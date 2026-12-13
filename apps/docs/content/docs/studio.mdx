@@ -8,7 +8,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 <DocsHero
 	eyebrow="Local workspace"
 	headline="Inspect every customer, invoice, webhook, and test clock, straight from your database"
-	summary="Senly Studio (`@senly/studio`) is a local developer dashboard that connects directly to your billing instance. Debug renewals, advance test clocks, and inspect billing records without writing ad-hoc SQL."
+	summary="Senly Studio (`@senlys/studio`) is a local developer dashboard that connects directly to your billing instance. Debug renewals, advance test clocks, and inspect billing records without writing ad-hoc SQL."
 	pills={[
 		"Direct DB access",
 		"Dev-only safety lock",
@@ -26,19 +26,19 @@ import { Callout } from "fumadocs-ui/components/callout";
 Pass the path to the billing file that exports your `billing` instance (usually `./src/billing.ts`):
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts
+NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 ```
 
 Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
@@ -100,12 +100,12 @@ Studio pairs with the CLI during day-to-day development:
 	</StepItem>
 	<StepItem number="02" title="Launch Studio">
 		Open Studio in Terminal 2:{" "}
-		<code>NODE_ENV=development npx @senly/studio ./src/billing.ts</code>.
+		<code>NODE_ENV=development npx @senlys/studio@next ./src/billing.ts</code>.
 	</StepItem>
 	<StepItem number="03" title="Trigger events & watch live">
-		In Terminal 3, run <code>npx @senly/cli trigger invoice.paid</code> or{" "}
-		<code>npx @senly/cli listen</code>. Every customer, invoice, payment, and
-		webhook delivery appears in Studio right away.
+		In Terminal 3, run <code>npx @senlys/cli@next trigger invoice.paid</code> or{" "}
+		<code>npx @senlys/cli@next listen</code>. Every customer, invoice, payment,
+		and webhook delivery appears in Studio right away.
 	</StepItem>
 </StepRail>
 

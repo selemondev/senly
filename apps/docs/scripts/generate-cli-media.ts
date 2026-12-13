@@ -9,7 +9,7 @@ const OUT_FILE = join(
 	"src/components/cli/media/generated-captures.json",
 );
 
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v3";
 
 function computeFingerprint(): string {
 	const hash = createHash("sha256").update(CACHE_VERSION);
@@ -44,6 +44,16 @@ if (existsSync(OUT_FILE)) {
 }
 
 const captures = await captureCli();
-writeFileSync(OUT_FILE, JSON.stringify({ fingerprint, captures }), "utf8");
+const output = JSON.stringify({ fingerprint, captures })
+	.replaceAll(
+		/(npx|bunx|pnpm dlx|yarn dlx) @senly\/([\w-]+)/g,
+		"$1 @senlys/$2@next",
+	)
+	.replaceAll('\\"npx\\",\\"@senly/cli\\"', '\\"npx\\",\\"@senlys/cli@next\\"')
+	.replaceAll(/(?:npm install|(?:bun|yarn|pnpm) add) [\w @/.-]+/g, (command) =>
+		command.replaceAll(/@senly\/([\w-]+)/g, "@senlys/$1@next"),
+	)
+	.replaceAll("@senly/", "@senlys/");
+writeFileSync(OUT_FILE, output, "utf8");
 console.log("Generated CLI captures.");
 process.exit(0);

@@ -18,7 +18,7 @@ Input renders a styled native `<input>` element for single-line text, email, pas
 <CodeBlockTab value="react">
 
 ```tsx title="src/email-input.tsx"
-import { Input } from "@senly/ui/react/input";
+import { Input } from "@senlys/ui/react/input";
 
 export function EmailInput() {
 	return <Input type="email" placeholder="billing@acme.example" />;
@@ -31,7 +31,7 @@ export function EmailInput() {
 ```vue title="src/components/EmailInput.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Input } from "@senly/ui/vue/input";
+import { Input } from "@senlys/ui/vue/input";
 
 const email = ref("");
 </script>
@@ -46,7 +46,7 @@ const email = ref("");
 
 ```svelte title="src/lib/EmailInput.svelte"
 <script lang="ts">
-	import { Input } from "@senly/ui/svelte/input";
+	import { Input } from "@senlys/ui/svelte/input";
 
 	let email = $state("");
 </script>
@@ -73,8 +73,8 @@ const email = ref("");
 Pair `Input` with [Field](/docs/senly-ui/components/field) to wire labels, helper text, and error messages automatically:
 
 ```tsx title="src/customer-email-field.tsx"
-import { Field, FieldDescription, FieldLabel } from "@senly/ui/react/field";
-import { Input } from "@senly/ui/react/input";
+import { Field, FieldDescription, FieldLabel } from "@senlys/ui/react/field";
+import { Input } from "@senlys/ui/react/input";
 
 export function CustomerEmailField() {
 	return (

@@ -13,7 +13,7 @@ For each encrypted variable name, the CLI uses the first source that provides a 
 2. The project's `@dotenvx/dotenvx` package, using `DOTENV_PRIVATE_KEY*` variables from the process environment or `.env.keys`.
 3. If neither succeeds, the command exits with code `1` and **`env_not_decrypted`**.
 
-`@dotenvx/dotenvx` is an optional peer dependency of **`@senly/cli`**.
+`@dotenvx/dotenvx` is an optional peer dependency of **`@senlys/cli`**.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @dotenvx/dotenvx
@@ -36,19 +36,19 @@ bun add @dotenvx/dotenvx
 `dotenvx run` decrypts environment values in memory before the CLI starts:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @dotenvx/dotenvx run -f .env -- npx @senly/cli doctor
+npx @dotenvx/dotenvx run -f .env -- npx @senlys/cli@next doctor
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @dotenvx/dotenvx run -f .env -- pnpm dlx @senly/cli doctor
+pnpm dlx @dotenvx/dotenvx run -f .env -- pnpm dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="yarn"
-yarn dlx @dotenvx/dotenvx run -f .env -- yarn dlx @senly/cli doctor
+yarn dlx @dotenvx/dotenvx run -f .env -- yarn dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="bun"
-bunx @dotenvx/dotenvx run -f .env -- bunx @senly/cli doctor
+bunx @dotenvx/dotenvx run -f .env -- bunx @senlys/cli@next doctor
 ```
 
 ## Private keys

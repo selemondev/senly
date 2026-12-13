@@ -62,7 +62,7 @@ await billing.paymentLinks.update({
 The public page at `link.url` loads the link via `GET /payment_links/public/{token}`, collects the buyer's email and optional name, and opens a checkout session:
 
 ```ts title="checkout-page.ts"
-import type { CheckoutSessionResponse } from "@senly/core/schemas";
+import type { CheckoutSessionResponse } from "@senlys/core/schemas";
 // ---cut---
 const response = await fetch(
 	"https://shop.example.com/api/billing/payment_links/public/plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu/sessions",

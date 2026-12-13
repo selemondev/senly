@@ -136,7 +136,7 @@ Server-side calls such as `billing.customers.retrieve` reject with an `ApiError`
 | `message`        | Readable message, such as `No customer found with id: 'cus_123'` |
 | `context`        | Extra details, when present                                      |
 
-`isApiError(value)` returns `true` for any `ApiError`, including instances from another installed copy of **`@senly/core`**. Unmapped failures such as raw database driver errors reject with the original error, and `isApiError` returns `false`.
+`isApiError(value)` returns `true` for any `ApiError`, including instances from another installed copy of **`@senlys/core`**. Unmapped failures such as raw database driver errors reject with the original error, and `isApiError` returns `false`.
 
 ### Validation errors
 
@@ -151,7 +151,7 @@ Requests that fail schema validation reject with `errorCode:` **`VALIDATION_ERRO
 **`SENLY_BASE_ERROR_CODES`** exports built-in error codes with their default messages, and `billing.$ERROR_CODES` exposes the same map. Runtime-only codes such as **`VALIDATION_ERROR`** and **`IDEMPOTENCY_KEY_REQUIRED`** are added per request outside that map.
 
 ```ts twoslash title="src/error-codes.ts"
-import { SENLY_BASE_ERROR_CODES } from "@senly/core/errors";
+import { SENLY_BASE_ERROR_CODES } from "@senlys/core/errors";
 
 SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
 // { code: "CUSTOMER_NOT_FOUND", message: "Customer not found" }
@@ -170,9 +170,9 @@ Webhook endpoints and deliveries add these codes:
 
 Missing tables or columns (typically before `senly migrate` applies a schema change) return **`SCHEMA_NOT_MIGRATED`** instead of **`INTERNAL_SERVER_ERROR`**, and the server log records the underlying driver error.
 
-| Code                      | Status | Meaning                                                                                             | Fix                                                                         |
-| ------------------------- | ------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| **`SCHEMA_NOT_MIGRATED`** | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | Run `npx @senly/cli migrate` against this database, then retry the request. |
+| Code                      | Status | Meaning                                                                                             | Fix                                                                               |
+| ------------------------- | ------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **`SCHEMA_NOT_MIGRATED`** | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | Run `npx @senlys/cli@next migrate` against this database, then retry the request. |
 
 Paid x402 routes add these codes (see [x402 paid routes](/docs/x402)):
 
@@ -407,7 +407,7 @@ Spans record route templates rather than raw path values, and never include paye
 
 ## Exports
 
-| Import path              | Exports                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`@senly/core/logger`** | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
-| **`@senly/core/errors`** | `ApiError`, `isApiError`, **`SENLY_BASE_ERROR_CODES`**, the `ApiErrorEnvelope` and `AgentGuidance` types, and the error classes built on `ApiError`                                                                                                                                                                                                                             |
+| Import path               | Exports                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`@senlys/core/logger`** | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
+| **`@senlys/core/errors`** | `ApiError`, `isApiError`, **`SENLY_BASE_ERROR_CODES`**, the `ApiErrorEnvelope` and `AgentGuidance` types, and the error classes built on `ApiError`                                                                                                                                                                                                                             |

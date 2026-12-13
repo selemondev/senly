@@ -8,19 +8,19 @@ The `trigger` command creates test billing objects in a local dev server and wai
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger invoice.paid
+npx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli trigger invoice.paid
+pnpm dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli trigger invoice.paid
+yarn dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli trigger invoice.paid
+bunx @senlys/cli@next trigger invoice.paid
 ```
 
 Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another terminal to deliver generated events straight to a local webhook handler. `trigger` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -72,19 +72,19 @@ With `--json`, `trigger` prints the recorded event summary and **`accepted`** ou
 `payment.succeeded`, `payment.failed`, and `payment.cancelled` execute a test payment of `100` minor units in the selected currency through the configured payment provider and dev tunnel:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia
+npx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia
+pnpm dlx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia
+yarn dlx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia
+bunx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 - **`payment.succeeded`**: Sends a payment prompt or prepares transfer instructions; complete the prompt or transfer to finish settlement.

@@ -1,4 +1,4 @@
-import { shared } from "@senly/core";
+import { shared } from "@senlys/core";
 
 import { billing } from "./billing";
 

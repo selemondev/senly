@@ -1,6 +1,6 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { Ingestion } from "@senly/ingestion";
-import { S3Strategy } from "@senly/ingestion/s3";
+import { Ingestion } from "@senlys/ingestion";
+import { S3Strategy } from "@senlys/ingestion/s3";
 
 import { billing } from "./billing";
 

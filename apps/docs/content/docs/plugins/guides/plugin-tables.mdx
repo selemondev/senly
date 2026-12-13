@@ -7,13 +7,13 @@ A plugin that needs persistent storage beyond invoice `external_references` can 
 
 ## Declare tables with `defineTable`
 
-Build each table with `defineTable` and `column` from **`@senly/schema`**, then expose the map on `schema.tables`.
+Build each table with `defineTable` and `column` from **`@senlys/schema`**, then expose the map on `schema.tables`.
 
 - **Prefix physical SQL names:** Start every physical table name with the plugin name (for example, `erp_sync_links`) and never start a table name with `senly_`. Colliding with a core table or another plugin's table fails schema compilation (`conflicting_table_definition`) and plugin startup validation.
-- **Tables only on `SenlyPlugin.schema`:** `createSenly()` bridges `schema.tables` into `buildSchema()`. Extending core tables or declaring schema-level plugin dependencies lives in **`@senly/schema`** directly; see the Schema guides below.
+- **Tables only on `SenlyPlugin.schema`:** `createSenly()` bridges `schema.tables` into `buildSchema()`. Extending core tables or declaring schema-level plugin dependencies lives in **`@senlys/schema`** directly; see the Schema guides below.
 
 ```ts title="src/plugins/erp-links/schema.ts"
-import { column, defineTable, index, unique } from "@senly/schema";
+import { column, defineTable, index, unique } from "@senlys/schema";
 
 export const erpSyncLinksTable = defineTable(
 	"erp_sync_links",
@@ -42,7 +42,7 @@ Pass the logical key from `schema.tables` (here `erpSyncLinks`) to `ctx.adapter`
 
 ```ts title="src/plugins/erp-links/plugin.ts"
 // @filename: schema.ts
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 export const erpSyncTables = {
 	erpSyncLinks: defineTable("erp_sync_links", {
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -54,7 +54,7 @@ export const erpSyncTables = {
 };
 // @filename: plugin.ts
 // ---cut---
-import { defineSenlyPlugin, type SenlyPluginContext } from "@senly/core";
+import { defineSenlyPlugin, type SenlyPluginContext } from "@senlys/core";
 
 import { erpSyncTables } from "./schema";
 
@@ -94,19 +94,19 @@ export const erpLinks = defineSenlyPlugin({
 Apply migrations with the CLI whenever a plugin adds, alters, or removes tables:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 ## Schema documentation

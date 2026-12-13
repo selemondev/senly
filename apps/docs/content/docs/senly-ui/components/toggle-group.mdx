@@ -18,7 +18,7 @@ Toggle Group links related toggle buttons into one segmented control. Use it for
 <CodeBlockTab value="react">
 
 ```tsx title="src/range-toggle-group.tsx"
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/react/toggle-group";
 
 export function RangeToggleGroup() {
 	return (
@@ -37,7 +37,7 @@ export function RangeToggleGroup() {
 ```vue title="src/components/RangeToggleGroup.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/vue/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/vue/toggle-group";
 
 const range = ref("30d");
 </script>
@@ -56,7 +56,7 @@ const range = ref("30d");
 
 ```svelte title="src/lib/RangeToggleGroup.svelte"
 <script lang="ts">
-	import { ToggleGroup, ToggleGroupItem } from "@senly/ui/svelte/toggle-group";
+	import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/svelte/toggle-group";
 
 	let range = $state("30d");
 </script>

@@ -50,6 +50,7 @@ const shown = (source: string): string =>
 		.filter((line) => !line.trimStart().startsWith("//"))
 		.join("\n")
 		.replaceAll("\t", "  ")
+		.replaceAll("@senly/schema", "@senlys/schema")
 		.replaceAll('"./sample-schema"', '"./schema"')
 		.trimEnd();
 

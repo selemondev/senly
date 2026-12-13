@@ -34,9 +34,9 @@ bun add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ## Configure storage
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { s3StorageAdapter } from "@senly/core/storage";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { s3StorageAdapter } from "@senlys/core/storage";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -55,7 +55,7 @@ export const billing = createSenly({
 });
 ```
 
-Omit `endpoint` for AWS S3, and omit `credentials` to use the AWS SDK default credential chain. Use `memoryStorageAdapter()` from **`@senly/core/storage`** for in-memory tests. See [Storage](/docs/file-storage) for every option.
+Omit `endpoint` for AWS S3, and omit `credentials` to use the AWS SDK default credential chain. Use `memoryStorageAdapter()` from **`@senlys/core/storage`** for in-memory tests. See [Storage](/docs/file-storage) for every option.
 
 ## Create the benefit
 
@@ -124,7 +124,7 @@ The portal page calls `GET /benefits/portal/:token/files/:fileId`, which returns
 The customer state lists each file as `{ id, filename, size }`. `toBrowserState(state)` keeps `filename` and `size`.
 
 ```ts title="src/routes/library.ts"
-import { check } from "@senly/core";
+import { check } from "@senlys/core";
 
 import { billing } from "../billing";
 

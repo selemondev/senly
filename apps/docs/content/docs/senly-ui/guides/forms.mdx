@@ -19,22 +19,22 @@ Wrap each control in a `Field` and pass matching `id` and `htmlFor` (or `for` in
 
 ```tsx
 import { useState } from "react";
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 import {
 	Card,
 	CardContent,
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@senly/ui/react/card";
-import { Checkbox } from "@senly/ui/react/checkbox";
+} from "@senlys/ui/react/card";
+import { Checkbox } from "@senlys/ui/react/checkbox";
 import {
 	Field,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/react/field";
-import { Input } from "@senly/ui/react/input";
+} from "@senlys/ui/react/field";
+import { Input } from "@senlys/ui/react/input";
 
 export function CustomerBillingForm() {
 	const [email, setEmail] = useState("");
@@ -95,22 +95,22 @@ export function CustomerBillingForm() {
 ```vue
 <script setup lang="ts">
 import { ref } from "vue";
-import { Button } from "@senly/ui/vue/button";
+import { Button } from "@senlys/ui/vue/button";
 import {
 	Card,
 	CardContent,
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@senly/ui/vue/card";
-import { Checkbox } from "@senly/ui/vue/checkbox";
+} from "@senlys/ui/vue/card";
+import { Checkbox } from "@senlys/ui/vue/checkbox";
 import {
 	Field,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/vue/field";
-import { Input } from "@senly/ui/vue/input";
+} from "@senlys/ui/vue/field";
+import { Input } from "@senlys/ui/vue/input";
 
 const email = ref("");
 const sendReceipts = ref(true);
@@ -164,16 +164,16 @@ function handleSave() {
 
 ```svelte
 <script lang="ts">
-import { Button } from "@senly/ui/svelte/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@senly/ui/svelte/card";
-import { Checkbox } from "@senly/ui/svelte/checkbox";
+import { Button } from "@senlys/ui/svelte/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
+import { Checkbox } from "@senlys/ui/svelte/checkbox";
 import {
 	Field,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/svelte/field";
-import { Input } from "@senly/ui/svelte/input";
+} from "@senlys/ui/svelte/field";
+import { Input } from "@senlys/ui/svelte/input";
 
 let email = $state("");
 let sendReceipts = $state(true);

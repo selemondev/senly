@@ -15,13 +15,15 @@ type EngineError = Extract<EngineResponse, { ok: false }>["error"];
 
 const requireModule = (specifier: string) => {
 	switch (specifier) {
+		case "@senlys/schema":
 		case "@senly/schema":
 			return schemaRoot;
+		case "@senlys/schema/engine":
 		case "@senly/schema/engine":
 			return schemaEngine;
 		default:
 			throw new Error(
-				`Cannot import "${specifier}". The playground provides "@senly/schema" and "@senly/schema/engine".`,
+				`Cannot import "${specifier}". The playground provides "@senlys/schema" and "@senlys/schema/engine".`,
 			);
 	}
 };

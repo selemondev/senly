@@ -9,7 +9,7 @@ This walkthrough builds an `erp-sync` plugin that pushes paid invoices to an ext
 
 ## Prerequisites
 
-Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside **`@senly/core`**:
+Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside **`@senlys/core`**:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install bullmq
@@ -55,7 +55,7 @@ export declare const erpClient: {
 };
 // @filename: jobs.ts
 // ---cut---
-import { defineSenlyJob } from "@senly/core";
+import { defineSenlyJob } from "@senlys/core";
 
 import { erpClient } from "./erp-client";
 
@@ -108,13 +108,13 @@ export const syncPaidInvoice = defineSenlyJob<{ invoiceId: string }>({
 
 ```ts title="src/erp-sync/plugin.ts"
 // @filename: jobs.ts
-import { defineSenlyJob } from "@senly/core";
+import { defineSenlyJob } from "@senlys/core";
 export declare const syncPaidInvoice: ReturnType<
 	typeof defineSenlyJob<{ invoiceId: string }>
 >;
 // @filename: plugin.ts
 // ---cut---
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 
 import { syncPaidInvoice } from "./jobs";
 
@@ -150,11 +150,11 @@ Pass the plugin in the `plugins` array of `createSenly()`:
 
 ```ts title="src/billing.ts"
 // @filename: erp-sync/plugin.ts
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 export const erpSync = defineSenlyPlugin({ id: "erp-sync" });
 // @filename: billing.ts
 // ---cut---
-import { createSenly } from "@senly/core";
+import { createSenly } from "@senlys/core";
 
 import { erpSync } from "./erp-sync/plugin";
 

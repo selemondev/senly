@@ -57,8 +57,8 @@ export declare function scheduleOnboarding(
 export declare function cancelOnboarding(grantId: string): Promise<void>;
 // @filename: webhooks/benefits.ts
 // ---cut---
-import { webhooks } from "@senly/core";
-import type { SenlyWebhookEvent } from "@senly/core/schemas";
+import { webhooks } from "@senlys/core";
+import type { SenlyWebhookEvent } from "@senlys/core/schemas";
 
 import { cancelOnboarding, scheduleOnboarding } from "../onboarding";
 
@@ -97,7 +97,7 @@ Webhooks can arrive more than once and out of order. Key your application's work
 `check(state, slug)` returns `{ allowed, benefit }`, where `allowed` is `true` while the customer has a live grant.
 
 ```ts title="src/routes/onboarding.ts"
-import { check } from "@senly/core";
+import { check } from "@senlys/core";
 
 import { billing } from "../billing";
 

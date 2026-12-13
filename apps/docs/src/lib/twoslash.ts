@@ -13,6 +13,15 @@ import {
 	type TransformerTwoslashOptions,
 } from "fumadocs-twoslash";
 import type { BundledLanguage, ShikiTransformer } from "shiki";
+import { z } from "zod";
+
+const snippetConfig = z
+	.object({
+		compilerOptions: z.object({
+			paths: z.record(z.string(), z.array(z.string())),
+		}),
+	})
+	.parse(JSON.parse(readFileSync(resolve("tsconfig.snippets.json"), "utf8")));
 
 export const POPUP_LANGUAGES: BundledLanguage[] = ["js", "json", "bash"];
 
@@ -82,7 +91,7 @@ type TypesCache = NonNullable<TransformerTwoslashOptions["typesCache"]>;
 type CachedTwoslashResult = ReturnType<NonNullable<TypesCache["read"]>>;
 
 const TWOSLASH_CACHE_DIR = resolve("node_modules/.cache/senly-twoslash");
-const TWOSLASH_CACHE_VERSION = "v4";
+const TWOSLASH_CACHE_VERSION = "v5";
 
 export function computeTypesFingerprint(): string {
 	const hash = createHash("sha256").update(TWOSLASH_CACHE_VERSION);
@@ -175,6 +184,14 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 			jsx: "react-jsx",
 			types: ["node"],
 			paths: {
+				...Object.fromEntries(
+					Object.entries(snippetConfig.compilerOptions.paths).map(
+						([name, paths]) => [
+							name,
+							paths.map((path) => resolve(path).replaceAll("\\", "/")),
+						],
+					),
+				),
 				"@/*": [`${SNIPPETS_DIR}/*`],
 				"@/lib/*": [`${SNIPPETS_DIR}/*`],
 				"~/*": [`${SNIPPETS_DIR}/*`],

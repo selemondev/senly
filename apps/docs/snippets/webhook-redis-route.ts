@@ -1,4 +1,4 @@
-import { processWebhookOnce, verifyWebhookFromRequest } from "@senly/webhooks";
+import { processWebhookOnce, verifyWebhookFromRequest } from "@senlys/webhooks";
 
 import { redis, store } from "./webhook-redis";
 

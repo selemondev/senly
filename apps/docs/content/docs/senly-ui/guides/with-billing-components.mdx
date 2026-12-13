@@ -3,7 +3,7 @@ title: With Billing Components
 description: Share one theme and token system between Senly UI primitives and Senly's prebuilt billing components.
 ---
 
-Senly's prebuilt billing packages (**`@senly/react`**, **`@senly/vue`**, and **`@senly/svelte`**) are built directly on top of Senly UI. Both layers consume the exact same **`--senly-*`** CSS custom properties from **`@senly/ui/tokens.css`**, so customizing your tokens once styles both your app chrome and embedded billing widgets together.
+Senly's prebuilt billing packages (**`@senlys/react`**, **`@senlys/vue`**, and **`@senlys/svelte`**) are built directly on top of Senly UI. Both layers consume the exact same **`--senly-*`** CSS custom properties from **`@senlys/ui/tokens.css`**, so customizing your tokens once styles both your app chrome and embedded billing widgets together.
 
 ## Shared token cascade
 
@@ -11,7 +11,7 @@ Override tokens once in your app stylesheet. Buttons, cards, tables, checkout fo
 
 ```css
 /* app.css */
-@import "@senly/ui/tokens.css";
+@import "@senlys/ui/tokens.css";
 
 :root {
 	--senly-primary: #0f766e;
@@ -39,8 +39,18 @@ Use Senly UI layout components (`Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, `T
 <CodeBlockTab value="react">
 
 ```tsx
-import { Card, CardContent, CardHeader, CardTitle } from "@senly/ui/react/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@senlys/ui/react/tabs";
 
 export function BillingSettingsLayout() {
 	return (
@@ -79,8 +89,8 @@ export function BillingSettingsLayout() {
 
 ```vue
 <script setup lang="ts">
-import { Card, CardContent, CardHeader, CardTitle } from "@senly/ui/vue/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/vue/tabs";
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
 </script>
 
 <template>
@@ -118,8 +128,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/vue/tabs";
 
 ```svelte
 <script lang="ts">
-import { Card, CardContent, CardHeader, CardTitle } from "@senly/ui/svelte/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/svelte/tabs";
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs";
 </script>
 
 <Tabs value="plan">

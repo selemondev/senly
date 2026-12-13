@@ -18,9 +18,14 @@ description: Scrollable viewport with custom-styled overlay scrollbars.
 <CodeBlockTab value="react">
 
 ```tsx
-import { Card, CardContent, CardHeader, CardTitle } from "@senly/ui/react/card";
-import { ScrollArea } from "@senly/ui/react/scroll-area";
-import { Separator } from "@senly/ui/react/separator";
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import { ScrollArea } from "@senlys/ui/react/scroll-area";
+import { Separator } from "@senlys/ui/react/separator";
 
 const events = [
 	"invoice.paid",
@@ -57,8 +62,8 @@ export function EventFeed() {
 
 ```vue
 <script setup lang="ts">
-import { ScrollArea } from "@senly/ui/vue/scroll-area";
-import { Separator } from "@senly/ui/vue/separator";
+import { ScrollArea } from "@senlys/ui/vue/scroll-area";
+import { Separator } from "@senlys/ui/vue/separator";
 
 const events = [
 	"invoice.paid",
@@ -85,8 +90,8 @@ const events = [
 
 ```svelte
 <script lang="ts">
-import { ScrollArea } from "@senly/ui/svelte/scroll-area";
-import { Separator } from "@senly/ui/svelte/separator";
+import { ScrollArea } from "@senlys/ui/svelte/scroll-area";
+import { Separator } from "@senlys/ui/svelte/separator";
 
 const events = [
 	"invoice.paid",

@@ -1,6 +1,6 @@
 ---
 title: "Coming from Drizzle"
-description: "Map Drizzle ORM table, column, index, foreign key, and migration patterns to @senly/schema."
+description: "Map Drizzle ORM table, column, index, foreign key, and migration patterns to @senlys/schema."
 ---
 
 If you are used to Drizzle ORM (`pgTable` / `mysqlTable`), Senly Schema follows a similar TypeScript-first style while emitting portable DDL for both PostgreSQL and MySQL from a single table definition.
@@ -30,7 +30,7 @@ import {
 	unique,
 	type InferInsert,
 	type InferSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const accounts = defineTable(
 	"accounts",

@@ -1,6 +1,6 @@
 ---
 title: "Use with PostgreSQL"
-description: "Compile @senly/schema tables for PostgreSQL, execute session settings, and apply DDL and triggers with pg."
+description: "Compile @senlys/schema tables for PostgreSQL, execute session settings, and apply DDL and triggers with pg."
 ---
 
 Senly Schema targets PostgreSQL with native `uuid`, `jsonb`, `boolean`, `timestamp(6) with time zone`, `CREATE TYPE ... AS ENUM`, partial unique indexes (`WHERE`), and PL/pgSQL mutation-guard functions.
@@ -22,12 +22,12 @@ Execute `plan.session` before `plan.statements` on the same client connection so
 Use a single `PoolClient` (or wrap in a transaction) when applying statements so session settings apply to every statement in the batch.
 
 ```ts title="scripts/apply-postgres.ts"
-import { column, defineTable, immutable } from "@senly/schema";
+import { column, defineTable, immutable } from "@senlys/schema";
 import {
 	buildSchema,
 	generateSQL,
 	generateTriggers,
-} from "@senly/schema/engine";
+} from "@senlys/schema/engine";
 import { Pool } from "pg";
 
 const ledgerEvents = defineTable(

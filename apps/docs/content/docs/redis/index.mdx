@@ -3,7 +3,7 @@ title: "Redis"
 description: "Connect Senly to Redis using ioredis or Upstash and configure production persistence."
 ---
 
-Senly requires Redis alongside your SQL database for background queues and distributed rate limits. **`@senly/redis`** ships two adapters:
+Senly requires Redis alongside your SQL database for background queues and distributed rate limits. **`@senlys/redis`** ships two adapters:
 
 - **[ioredis](/docs/redis/ioredis)**: Direct TCP client for self-hosted Redis, Sentinel, Render, Railway, ElastiCache, or Redis Cloud. No extra `queueConnection` option is needed.
 - **[Upstash](/docs/redis/upstash)**: Serverless REST client paired with a `rediss://` TCP `queueConnection` to the same Redis database. Omitting `queueConnection` stops `createSenly()` at startup with an error naming the missing option.
@@ -33,19 +33,19 @@ Payments, balances, invoices, and idempotency keys live in your SQL database, ne
 Run `senly doctor` to verify the eviction policy, Redis mode, and persistence configuration:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor
+npx @senlys/cli@next doctor
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli doctor
+pnpm dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli doctor
+yarn dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="bun"
-bunx @senly/cli doctor
+bunx @senlys/cli@next doctor
 ```
 
 `doctor` expects **`REDIS_URL`** in `.env` for ioredis, and **`UPSTASH_REDIS_REST_URL`**, **`UPSTASH_REDIS_REST_TOKEN`**, and **`REDIS_URL`** for Upstash.

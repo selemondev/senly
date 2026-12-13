@@ -10,7 +10,7 @@ Use `check` inside `defineTable` to enforce row invariants in both PostgreSQL an
 `check` supports passing an expression directly, chaining `.expr(...)`, or passing a factory callback:
 
 ```ts title="src/schema.ts"
-import { and, check, column, defineTable, gt } from "@senly/schema";
+import { and, check, column, defineTable, gt } from "@senlys/schema";
 
 export const coupons = defineTable(
 	"coupons",

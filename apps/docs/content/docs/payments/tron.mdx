@@ -104,11 +104,11 @@ A check that fails with **`STABLECOIN_ASSET_PAUSED`** or **`STABLECOIN_RECEIVING
 
 ## Browser wallets
 
-By default the buyer sends the amount manually. `tronWallets` from **`@senly/react/wallets/tron`** lets the buyer approve the transfer in TronLink. Vue and Svelte use **`@senly/vue/wallets/tron`** and **`@senly/svelte/wallets/tron`**, with no extra package required.
+By default the buyer sends the amount manually. `tronWallets` from **`@senlys/react/wallets/tron`** lets the buyer approve the transfer in TronLink. Vue and Svelte use **`@senlys/vue/wallets/tron`** and **`@senlys/svelte/wallets/tron`**, with no extra package required.
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { tronWallets } from "@senly/react/wallets/tron";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { tronWallets } from "@senlys/react/wallets/tron";
 
 const wallets = [tronWallets()];
 

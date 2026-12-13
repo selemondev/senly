@@ -13,7 +13,7 @@ import {
 	defineTable,
 	type InferPhysicalInsert,
 	type InferPhysicalSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const invoices = defineTable("invoices", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -42,7 +42,7 @@ export type NewInvoiceRow = InferPhysicalInsert<typeof invoices>;
 Map each table in your compiled schema to `InferPhysicalSelect` (or a `Kysely` table helper wrapping `InferPhysicalSelect` / `InferPhysicalInsert`) so SQL queries stay aligned with your schema definitions.
 
 ```ts title="src/db-types.ts"
-import { column, defineTable, type InferPhysicalSelect } from "@senly/schema";
+import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";
 
 export const invoices = defineTable("invoices", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

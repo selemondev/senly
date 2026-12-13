@@ -1,16 +1,19 @@
 ---
 title: "Request and event schemas"
-description: "Validate API payloads in Node or the browser and type webhook events using @senly/core/schemas."
+description: "Validate API payloads in Node or the browser and type webhook events using @senlys/core/schemas."
 ---
 
-**`@senly/core/schemas`** exports Zod schemas and TypeScript types for Senly's API requests, API responses, and webhook events.
+**`@senlys/core/schemas`** exports Zod schemas and TypeScript types for Senly's API requests, API responses, and webhook events.
 
 ## Validate requests and forms
 
-The **`@senly/core/schemas`** subpath uses a browser-safe build with no database or Node.js dependencies, so you can reuse the exact same schemas in client forms and server handlers:
+The **`@senlys/core/schemas`** subpath uses a browser-safe build with no database or Node.js dependencies, so you can reuse the exact same schemas in client forms and server handlers:
 
 ```ts title="src/forms/customer.ts"
-import { customerCreateSchema, type CustomerCreate } from "@senly/core/schemas";
+import {
+	customerCreateSchema,
+	type CustomerCreate,
+} from "@senlys/core/schemas";
 
 export function parseCustomerInput(input: unknown) {
 	return customerCreateSchema.safeParse(input);
@@ -21,14 +24,14 @@ export type NewCustomerPayload = CustomerCreate;
 
 ## Currency rule in money schemas
 
-Money inputs in **`@senly/core/schemas`** always pair an integer `amount` in minor units with an ISO currency code (for example `{ amount: 150000, currency: "KES" }` for `KES 1,500.00` or `{ amount: 1200, currency: "USD" }` for `12.00 USDC` or `12.00 USDT` at 1:1). Senly never accepts floating-point amounts or exchange-rate conversions in request payloads.
+Money inputs in **`@senlys/core/schemas`** always pair an integer `amount` in minor units with an ISO currency code (for example `{ amount: 150000, currency: "KES" }` for `KES 1,500.00` or `{ amount: 1200, currency: "USD" }` for `12.00 USDC` or `12.00 USDT` at 1:1). Senly never accepts floating-point amounts or exchange-rate conversions in request payloads.
 
 ## Type webhook events
 
 Use `SenlyWebhookEvent<T>` and `SenlyThinWebhookEvent<T>` to narrow incoming webhook payloads by event type:
 
 ```ts title="src/webhooks/handle-invoice.ts"
-import type { SenlyWebhookEvent } from "@senly/core/schemas";
+import type { SenlyWebhookEvent } from "@senlys/core/schemas";
 
 export function onInvoicePaid(event: SenlyWebhookEvent<"invoice.paid">) {
 	return {
@@ -46,4 +49,4 @@ export function onInvoicePaid(event: SenlyWebhookEvent<"invoice.paid">) {
 | `WebhookEventData<T>`      | Inner `data` payload type for a single event type `T`.                               |
 | `webhookEventSchemaFor`    | Returns the Zod schema for validating one webhook event envelope at runtime.         |
 
-For custom plugins that declare `webhook: true` events, use `InferWebhookEvents<typeof billing>` from **`@senly/core`**. See [Webhooks](/docs/webhooks) for signature verification and replay handling.
+For custom plugins that declare `webhook: true` events, use `InferWebhookEvents<typeof billing>` from **`@senlys/core`**. See [Webhooks](/docs/webhooks) for signature verification and replay handling.

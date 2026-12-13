@@ -66,7 +66,7 @@ await billing.benefitGrants.revoke({ id: grant.id });
 `checkFlag(state, flag)` returns `{ allowed, benefits }`. `allowed` is `true` when the customer has a live grant for any **`FEATURE_FLAG`** benefit with that flag.
 
 ```ts title="src/routes/exports.ts"
-import { checkFlag } from "@senly/core";
+import { checkFlag } from "@senlys/core";
 
 import { billing } from "../billing";
 
@@ -87,7 +87,7 @@ export async function canExportCsv(userId: string) {
 `toBrowserState(state)` keeps each benefit's `slug`, `name`, `type`, and `flag`, and strips internal IDs and grant properties.
 
 ```ts title="src/routes/me.ts"
-import { toBrowserState } from "@senly/core";
+import { toBrowserState } from "@senlys/core";
 
 import { billing } from "../billing";
 
@@ -100,7 +100,7 @@ export async function getAccountState(userId: string) {
 ```
 
 ```ts title="src/client/flags.ts"
-import type { BrowserCustomerState } from "@senly/core";
+import type { BrowserCustomerState } from "@senlys/core";
 
 export const hasFlag = (state: BrowserCustomerState, flag: string) =>
 	state.benefits.some(

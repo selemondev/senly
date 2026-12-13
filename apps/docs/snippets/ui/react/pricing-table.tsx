@@ -2,7 +2,7 @@ import {
 	PricingTable,
 	type PricingInterval,
 	type PricingPlan,
-} from "@senly/react";
+} from "@senlys/react";
 
 const plans: PricingPlan[] = [
 	{

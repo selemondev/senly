@@ -58,7 +58,7 @@ const check: ShikiTransformer = {
 		hovers += hints.length;
 		const positions = new Set(hints.map((node) => node.start));
 		for (const match of result.code.matchAll(
-			/import (?:type )?\{([^{}]+)\}\s+from\s+["'](@senly\/[^"']+)["']/g,
+			/import (?:type )?\{([^{}]+)\}\s+from\s+["'](@senlys?\/[^"']+)["']/g,
 		)) {
 			for (const entry of match[1]!.split(",")) {
 				const name = entry.trim().split(/\s+/).pop();

@@ -7,10 +7,18 @@ Expressions in Senly Schema construct `ExpressionIR` trees for `check()` constra
 
 ## Two ways to write expressions
 
-Inside a `defineTable()` extras callback, each `table.<column>` reference exposes chainable methods (`eq`, `ne`, `isNotNull`, `in`, `like`, `matches`, and ordering methods on numeric/temporal columns). Standalone functions (`eq`, `and`, `or`, `not`, `isNull`, `inArray`, and others) are exported from **`@senly/schema`** and work identically.
+Inside a `defineTable()` extras callback, each `table.<column>` reference exposes chainable methods (`eq`, `ne`, `isNotNull`, `in`, `like`, `matches`, and ordering methods on numeric/temporal columns). Standalone functions (`eq`, `and`, `or`, `not`, `isNull`, `inArray`, and others) are exported from **`@senlys/schema`** and work identically.
 
 ```ts title="src/schema.ts"
-import { and, check, column, defineTable, eq, gt, unique } from "@senly/schema";
+import {
+	and,
+	check,
+	column,
+	defineTable,
+	eq,
+	gt,
+	unique,
+} from "@senlys/schema";
 
 export const invoices = defineTable(
 	"invoices",

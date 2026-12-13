@@ -18,7 +18,7 @@ Textarea renders a styled native `<textarea>` element for multi-line text entry.
 <CodeBlockTab value="react">
 
 ```tsx title="src/invoice-memo.tsx"
-import { Textarea } from "@senly/ui/react/textarea";
+import { Textarea } from "@senlys/ui/react/textarea";
 
 export function InvoiceMemo() {
 	return (
@@ -36,7 +36,7 @@ export function InvoiceMemo() {
 ```vue title="src/components/InvoiceMemo.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Textarea } from "@senly/ui/vue/textarea";
+import { Textarea } from "@senlys/ui/vue/textarea";
 
 const memo = ref("");
 </script>
@@ -55,7 +55,7 @@ const memo = ref("");
 
 ```svelte title="src/lib/InvoiceMemo.svelte"
 <script lang="ts">
-	import { Textarea } from "@senly/ui/svelte/textarea";
+	import { Textarea } from "@senlys/ui/svelte/textarea";
 
 	let memo = $state("");
 </script>

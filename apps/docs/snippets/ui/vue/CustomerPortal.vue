@@ -3,7 +3,7 @@ import {
 	CustomerPortal,
 	type CustomerPortalInvoice,
 	type CustomerPortalSubscription,
-} from "@senly/vue";
+} from "@senlys/vue";
 
 const customer = { name: "Amani Otieno", email: "amani@acme.co.ke" };
 

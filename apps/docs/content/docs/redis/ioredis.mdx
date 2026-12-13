@@ -3,24 +3,24 @@ title: "ioredis"
 description: "Connect Senly to standalone or Sentinel Redis over TCP using the ioredis adapter."
 ---
 
-Use **`@senly/redis/ioredis-adapter`** for self-hosted Redis, managed Redis (Render, Railway, Fly, ElastiCache, Redis Cloud), or Redis Sentinel. ioredis communicates over TCP directly, so no separate `queueConnection` option is required.
+Use **`@senlys/redis/ioredis-adapter`** for self-hosted Redis, managed Redis (Render, Railway, Fly, ElastiCache, Redis Cloud), or Redis Sentinel. ioredis communicates over TCP directly, so no separate `queueConnection` option is required.
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/redis ioredis
+npm install @senlys/redis@next ioredis
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/redis ioredis
+pnpm add @senlys/redis@next ioredis
 ```
 
 ```bash tab="yarn"
-yarn add @senly/redis ioredis
+yarn add @senlys/redis@next ioredis
 ```
 
 ```bash tab="bun"
-bun add @senly/redis ioredis
+bun add @senlys/redis@next ioredis
 ```
 
 ## Configure
@@ -34,8 +34,8 @@ REDIS_URL=redis://localhost:6379
 Pass `ioRedisAdapter({ client })` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -62,7 +62,7 @@ With `ioredis`, `queueConnection` inherits the client's host, port, credentials,
 
 - Set `maxmemory-policy noeviction` so Redis never evicts Senly's queued jobs.
 - Use **Standalone** or **Sentinel** mode (Redis Cluster is not supported).
-- Turn on persistence (`appendonly yes` or RDB `save` rules) and verify with `npx @senly/cli doctor`.
+- Turn on persistence (`appendonly yes` or RDB `save` rules) and verify with `npx @senlys/cli@next doctor`.
 
 ## Next steps
 

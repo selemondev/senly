@@ -27,7 +27,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ```tsx
 import { useState } from "react";
-import { Calendar } from "@senly/ui/react/calendar";
+import { Calendar } from "@senlys/ui/react/calendar";
 
 export function BillingCycleCalendar() {
 	const [selected, setSelected] = useState<Date | undefined>(new Date());
@@ -42,7 +42,7 @@ export function BillingCycleCalendar() {
 ```vue
 <script setup lang="ts">
 import { ref } from "vue";
-import { Calendar } from "@senly/ui/vue/calendar";
+import { Calendar } from "@senlys/ui/vue/calendar";
 
 const selected = ref<Date | undefined>(new Date());
 </script>
@@ -57,7 +57,7 @@ const selected = ref<Date | undefined>(new Date());
 
 ```svelte
 <script lang="ts">
-import { Calendar } from "@senly/ui/svelte/calendar";
+import { Calendar } from "@senlys/ui/svelte/calendar";
 
 let selected = $state<Date | undefined>(new Date());
 </script>

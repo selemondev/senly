@@ -58,7 +58,7 @@ You can also pass an array of `{ currency, amount }` objects (`CustomerPortalBal
 Pass `invoiceCheckout` when clicking **Pay now** on an `open` or `overdue` invoice should open `Checkout` inside a portal drawer rather than navigating away:
 
 ```tsx title="src/billing-page.tsx"
-import { CustomerPortal, createCheckoutClient } from "@senly/react";
+import { CustomerPortal, createCheckoutClient } from "@senlys/react";
 
 export function PortalWithInlinePay({ token }: { token: string }) {
 	return (

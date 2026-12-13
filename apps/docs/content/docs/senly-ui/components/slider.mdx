@@ -18,7 +18,7 @@ Slider lets users pick a numeric value or a range along a horizontal track. Pass
 <CodeBlockTab value="react">
 
 ```tsx title="src/alert-threshold-slider.tsx"
-import { Slider } from "@senly/ui/react/slider";
+import { Slider } from "@senlys/ui/react/slider";
 
 export function AlertThresholdSlider() {
 	return <Slider defaultValue={80} min={10} max={100} step={5} />;
@@ -31,7 +31,7 @@ export function AlertThresholdSlider() {
 ```vue title="src/components/AlertThresholdSlider.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Slider } from "@senly/ui/vue/slider";
+import { Slider } from "@senlys/ui/vue/slider";
 
 const threshold = ref([80]);
 </script>
@@ -46,7 +46,7 @@ const threshold = ref([80]);
 
 ```svelte title="src/lib/AlertThresholdSlider.svelte"
 <script lang="ts">
-	import { Slider } from "@senly/ui/svelte/slider";
+	import { Slider } from "@senlys/ui/svelte/slider";
 
 	let threshold = $state(80);
 </script>

@@ -8,7 +8,7 @@ Senly Schema provides `column.string()` for bounded strings and `column.text()` 
 ## Signatures
 
 ```ts
-import type { ColumnBuilder } from "@senly/schema";
+import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function string(
 	name: string,
@@ -33,7 +33,7 @@ MySQL also emits a portable domain check (`locate(char(0), col) = 0`) on `string
 Use `column.string()` for identifiers, ISO currency codes, emails, and indexed labels. Use `column.text()` for long descriptions, notes, or payloads that do not need a unique key or inline index.
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const products = defineTable("products", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

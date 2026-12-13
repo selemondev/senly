@@ -17,10 +17,10 @@ Usage alerts prevent surprise overages by warning customers in real time and blo
 
 ## Checking allowance in code
 
-Fetch customer state (`GET /customers/:id/state`) and call `checkUsage()` from **`@senly/core`** before serving a metered request:
+Fetch customer state (`GET /customers/:id/state`) and call `checkUsage()` from **`@senlys/core`** before serving a metered request:
 
 ```ts title="src/routes/api.ts"
-import { checkUsage } from "@senly/core";
+import { checkUsage } from "@senlys/core";
 
 const { allowed } = checkUsage(state, "api-calls");
 if (!allowed) {

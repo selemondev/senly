@@ -15,7 +15,7 @@ import type {
 	SchemaPlugin,
 	TableBuilder,
 	TableIR,
-} from "@senly/schema/engine";
+} from "@senlys/schema/engine";
 // ---cut---
 declare function defineSchema<
 	TTables extends Record<string, TableBuilder | TableIR>,
@@ -30,8 +30,8 @@ declare function defineSchema<
 Use `defineSchema()` when you want schema module exports to match the `defineTable()` and `definePlugin()` naming convention.
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
-import { defineSchema } from "@senly/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+import { defineSchema } from "@senlys/schema/engine";
 
 export const projects = defineTable("projects", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

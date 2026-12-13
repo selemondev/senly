@@ -7,7 +7,7 @@ Senly UI components render clean HTML on the server and hydrate without layout f
 
 ## Load tokens once in your root layout
 
-Import **`@senly/ui/tokens.css`** at the top of your root layout or entry stylesheet so server-rendered HTML already has every **`--senly-*`** custom property defined before JavaScript loads.
+Import **`@senlys/ui/tokens.css`** at the top of your root layout or entry stylesheet so server-rendered HTML already has every **`--senly-*`** custom property defined before JavaScript loads.
 
 <CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -19,7 +19,7 @@ Import **`@senly/ui/tokens.css`** at the top of your root layout or entry styles
 
 ```tsx
 // app/layout.tsx
-import "@senly/ui/tokens.css";
+import "@senlys/ui/tokens.css";
 import type { ReactNode } from "react";
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -33,7 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 ```ts
 // nuxt.config.ts
 export default {
-	css: ["@senly/ui/tokens.css"],
+	css: ["@senlys/ui/tokens.css"],
 };
 ```
 
@@ -43,7 +43,7 @@ export default {
 ```svelte
 <!-- src/routes/+layout.svelte -->
 <script lang="ts">
-import "@senly/ui/tokens.css";
+import "@senlys/ui/tokens.css";
 
 let { children } = $props();
 </script>
@@ -56,7 +56,7 @@ let { children } = $props();
 
 ## React Server Components
 
-Interactive components (`Dialog`, `Popover`, `Select`, `Tabs`, `Toast`, `Sidebar`, and controlled form inputs) depend on React hooks and browser events. Every interactive React subpath in `@senly/ui/react/*` includes the `"use client"` directive so you can import them directly inside Server Components without adding extra wrapper files.
+Interactive components (`Dialog`, `Popover`, `Select`, `Tabs`, `Toast`, `Sidebar`, and controlled form inputs) depend on React hooks and browser events. Every interactive React subpath in `@senlys/ui/react/*` includes the `"use client"` directive so you can import them directly inside Server Components without adding extra wrapper files.
 
 When you compose state or event handlers around Senly UI components in Next.js App Router, place `"use client"` at the top of your own component file:
 
@@ -64,7 +64,7 @@ When you compose state or event handlers around Senly UI components in Next.js A
 "use client";
 
 import { useState } from "react";
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 import {
 	Dialog,
 	DialogContent,
@@ -72,7 +72,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
-} from "@senly/ui/react/dialog";
+} from "@senlys/ui/react/dialog";
 
 export function RefundModal() {
 	const [open, setOpen] = useState(false);

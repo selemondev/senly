@@ -36,10 +36,10 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Process agent events in TypeScript
 
-Use `InferWebhookEvents` from **`@senly/core`** to narrow incoming webhook payloads by `event.type`:
+Use `InferWebhookEvents` from **`@senlys/core`** to narrow incoming webhook payloads by `event.type`:
 
 ```ts title="src/agent-webhooks.ts"
-import type { InferWebhookEvents } from "@senly/core";
+import type { InferWebhookEvents } from "@senlys/core";
 
 import { billing } from "./billing";
 

@@ -1,4 +1,4 @@
-import { verifyWebhookFromRequest } from "@senly/webhooks";
+import { verifyWebhookFromRequest } from "@senlys/webhooks";
 
 export async function POST(request: Request) {
 	const result = await verifyWebhookFromRequest(request, {

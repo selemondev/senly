@@ -52,7 +52,7 @@ const importTables = async (
 ): Promise<Record<string, TableBuilder>> => {
 	sequence += 1;
 	const file = join(scratch, `schema-${sequence}.ts`);
-	writeFileSync(file, source);
+	writeFileSync(file, source.replaceAll("@senlys/schema", "@senly/schema"));
 	const exportsList = Object.entries(await import(file)).sort(
 		([a], [b]) =>
 			source.indexOf(`export const ${a} `) -

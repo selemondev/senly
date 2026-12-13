@@ -1,6 +1,6 @@
 ---
 title: "Svelte"
-description: "Install and configure @senly/svelte billing components in Svelte 5 and SvelteKit apps."
+description: "Install and configure @senlys/svelte billing components in Svelte 5 and SvelteKit apps."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Svelte"
 	headline="Use Senly billing components in Svelte 5 and SvelteKit"
-	summary="`@senly/svelte` exports all 17 billing components written with Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue."
+	summary="`@senlys/svelte` exports all 17 billing components written with Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue."
 />
 
 ## Install and load styles
@@ -16,25 +16,25 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 Requires Svelte `>= 5.57.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/svelte
+npm install @senlys/svelte@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/svelte
+pnpm add @senlys/svelte@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/svelte
+yarn add @senlys/svelte@next
 ```
 
 ```bash tab="bun"
-bun add @senly/svelte
+bun add @senlys/svelte@next
 ```
 
 Import the stylesheet once in your SvelteKit root layout (`src/routes/+layout.ts` or `src/routes/+layout.svelte`):
 
 ```ts title="src/routes/+layout.ts"
-import "@senly/svelte/styles.css";
+import "@senlys/svelte/styles.css";
 ```
 
 ## Checkout client lifecycle
@@ -50,7 +50,7 @@ Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect
 - **Bindable state:** Controlled props such as `interval` on `PricingTable`, `section` and `checkoutPlanId` on `CustomerPortal`, and field values on `Checkout` support `bind:` syntax (`bind:interval`, `bind:section`).
 - **Callback props:** Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls render only when their callback prop is provided.
 - **Class overrides:** Pass classes through the `class` prop. Base styles are wrapped in `:where(...)` so utility classes override them.
-- **Vite SSR:** Add **`@senly/svelte`** and **`@senly/ui`** to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+- **Vite SSR:** Add **`@senlys/svelte`** and **`@senlys/ui`** to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
 
 ## Package exports
 
@@ -58,7 +58,7 @@ Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect
 - **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
 - **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
 - **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
-- **Wallet subpaths:** **`@senly/svelte/wallets/evm`**, **`@senly/svelte/wallets/solana`**, **`@senly/svelte/wallets/tron`**, and **`@senly/svelte/wallets/walletconnect`**.
+- **Wallet subpaths:** **`@senlys/svelte/wallets/evm`**, **`@senlys/svelte/wallets/solana`**, **`@senlys/svelte/wallets/tron`**, and **`@senlys/svelte/wallets/walletconnect`**.
 
 ## Next steps
 

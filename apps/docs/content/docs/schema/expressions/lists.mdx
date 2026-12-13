@@ -3,7 +3,7 @@ title: "inArray and notInArray"
 description: "Check whether a column matches or excludes a fixed list of scalar values with inArray() and notInArray()."
 ---
 
-`inArray()` and `notInArray()` emit SQL `IN (...)` and `NOT IN (...)` expressions. Both are exported from **`@senly/schema`** and exposed as `.in(values)` and `.notIn(values)` on comparable `ColumnRef` objects.
+`inArray()` and `notInArray()` emit SQL `IN (...)` and `NOT IN (...)` expressions. Both are exported from **`@senlys/schema`** and exposed as `.in(values)` and `.notIn(values)` on comparable `ColumnRef` objects.
 
 ## Signatures
 
@@ -12,7 +12,7 @@ import type {
 	AnyColumnRef,
 	ExpressionIR,
 	ExpressionValue,
-} from "@senly/schema";
+} from "@senlys/schema";
 // ---cut---
 declare function inArray(
 	expression: ExpressionValue | ExpressionIR | AnyColumnRef,
@@ -35,7 +35,7 @@ import {
 	inArray,
 	notInArray,
 	unique,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const payouts = defineTable(
 	"payouts",

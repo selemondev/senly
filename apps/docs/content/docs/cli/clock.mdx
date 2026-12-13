@@ -30,19 +30,19 @@ All `clocks` subcommands accept `--url <URL>` to override `baseURL` in the billi
 Create a clock starting at a specific ISO date with `--time` and label it with `--name` (defaults to `"Test clock"` at the current time):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks create --name "Annual renewal" --time 2030-01-31
+npx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks create --name "Annual renewal" --time 2030-01-31
+pnpm dlx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks create --name "Annual renewal" --time 2030-01-31
+yarn dlx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks create --name "Annual renewal" --time 2030-01-31
+bunx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
 ```
 
 Sample output:
@@ -57,19 +57,19 @@ Sample output:
 Inspect a clock's current frozen time, status (**`READY`**, **`ADVANCING`**, or **`FAILED`**), and queued outcomes. `clocks inspect` accepts the negatable `--wait` / `--no-wait` flag (default `false`) and `--timeout <DURATION>` (default `2m`) to wait until an advancing clock finishes:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
+npx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
+pnpm dlx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
+yarn dlx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
+bunx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 ```
 
 ## Advance time
@@ -77,19 +77,19 @@ bunx @senly/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 Advance a clock either by `--to <TIME>` (an ISO date or relative offset such as `12h`, `30d`, `2w`, or `1m`) or to the next scheduled billing event with `--next-event` (pass one or the other, not both):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+npx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+pnpm dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+yarn dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+bunx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 - Relative months (`1m`) preserve the day of the month on the billing file's `billingTimeZone` (`Africa/Nairobi` by default), so advancing from January 31 lands on the last day of February.
@@ -121,19 +121,19 @@ With `--json`, `clocks advance --wait` returns the updated clock and outcome:
 Queue comma-separated results for the next simulated payments, refunds, or payouts (`--kind payment|refund|payout`, default `payment`):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
+npx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
+pnpm dlx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
+yarn dlx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
+bunx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
 ```
 
 Supported outcomes are **`success`**, **`insufficient_funds`**, **`no_response`**, **`cancelled`**, and **`wrong_pin`**.
@@ -143,19 +143,19 @@ Supported outcomes are **`success`**, **`insufficient_funds`**, **`no_response`*
 Simulate an inbound reference or transfer payment against an invoice number or attempt using `clocks pay`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
+npx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
+pnpm dlx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
+yarn dlx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
+bunx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
 ```
 
 | Flag                  | Required | Description                                                        |
@@ -174,19 +174,19 @@ When validation rejects the transfer, `clocks pay` returns outcome **`rejected`*
 Remove a test clock and all customers created on it:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
+npx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
+pnpm dlx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
+yarn dlx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
+bunx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
 Non-interactive invocations require `--yes` (`-y`); otherwise `clocks delete` exits with code `2` and **`confirmation_required`**.

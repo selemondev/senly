@@ -22,22 +22,22 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 Invoke any command directly through a package manager runner without a global install:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli <command>
+npx @senlys/cli@next <command>
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli <command>
+pnpm dlx @senlys/cli@next <command>
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli <command>
+yarn dlx @senlys/cli@next <command>
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli <command>
+bunx @senlys/cli@next <command>
 ```
 
-The CLI supports Node.js 24+ and Bun. Pass `--help` to any command to inspect its flags, or invoke `npx @senly/cli --version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
+The CLI supports Node.js 24+ and Bun. Pass `--help` to any command to inspect its flags, or invoke `npx @senlys/cli@next --version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
 
 ## Typical workflow
 
@@ -47,19 +47,19 @@ The CLI supports Node.js 24+ and Bun. Pass `--help` to any command to inspect it
 ### Scaffold billing into an application
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init
+npx @senlys/cli@next init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init
+pnpm dlx @senlys/cli@next init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init
+yarn dlx @senlys/cli@next init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init
+bunx @senlys/cli@next init
 ```
 
 Detects the framework, database, and Redis client, previews file changes, writes the billing config and route handler, and applies initial tables.
@@ -70,19 +70,19 @@ Detects the framework, database, and Redis client, previews file changes, writes
 ### Verify the environment
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor
+npx @senlys/cli@next doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli doctor
+pnpm dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli doctor
+yarn dlx @senlys/cli@next doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli doctor
+bunx @senlys/cli@next doctor
 ```
 
 Checks runtime version, **`SENLY_SECRET`**, database connectivity, Redis ping, schema drift, and mounted `/api/billing` routes.
@@ -93,19 +93,19 @@ Checks runtime version, **`SENLY_SECRET`**, database connectivity, Redis ping, s
 ### Simulate payments and stream events locally
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/cli trigger invoice.paid
+NODE_ENV=development npx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid
+NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid
+NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/cli trigger invoice.paid
+NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid
 ```
 
 Creates a test customer, subscription, and invoice, settles the payment locally, and emits `invoice.paid` through the application routes and webhooks.
@@ -120,7 +120,7 @@ Creates a test customer, subscription, and invoice, settles the payment locally,
 | [`init`](/docs/cli/init)                                 | Scaffold `billing.ts`, route handler, env keys, and packages                                      |
 | [`doctor`](/docs/cli/doctor)                             | Diagnose config, database, Redis, schema, and route health                                        |
 | [`upgrade`](/docs/cli/upgrade)                           | Rewrite application code for breaking changes between two Senly versions                          |
-| [`studio`](/docs/cli/studio)                             | Launch `@senly/studio` against the project billing file                                           |
+| [`studio`](/docs/cli/studio)                             | Launch `@senlys/studio` against the project billing file                                          |
 | [`migrate`](/docs/cli/migrate)                           | Diff the live database against the billing schema and apply changes                               |
 | [`generate`](/docs/cli/generate)                         | Write pending schema changes to a timestamped SQL file                                            |
 | [`rehash`](/docs/cli/rehash)                             | Recompute payer hashes after rotating **`SENLY_SECRET`**                                          |
@@ -132,7 +132,7 @@ Creates a test customer, subscription, and invoice, settles the payment locally,
 | [`providers`](/docs/cli/providers)                       | Accept rotated provider receiving accounts and update account pins                                |
 | [`agents`](/docs/cli/agents)                             | Write Senly rules and skills for coding agents                                                    |
 | [`agents run`](/docs/cli/ai)                             | Delegate a billing task to a coding agent and verify the result                                   |
-| [`mcp`](/docs/cli/mcp)                                   | Launch `@senly/mcp` auto-configured for the project or print editor configs                       |
+| [`mcp`](/docs/cli/mcp)                                   | Launch `@senlys/mcp` auto-configured for the project or print editor configs                      |
 | [`telemetry`](/docs/cli/installation#telemetry)          | Inspect, enable, or disable anonymous CLI usage telemetry                                         |
 | [`completion`](/docs/cli/installation#shell-completions) | Print shell completion scripts for Bash, Zsh, or Fish                                             |
 | `help`                                                   | Show help for a command, list every command (`--all`), or search commands (`help search <words>`) |

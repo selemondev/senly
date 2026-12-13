@@ -10,7 +10,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 ## Signature
 
 ```ts
-import type { PrintResult, SchemaInput } from "@senly/schema/engine";
+import type { PrintResult, SchemaInput } from "@senlys/schema/engine";
 // ---cut---
 declare function generateSQL(input: {
 	dialect: "postgres" | "mysql";
@@ -37,8 +37,8 @@ declare function generateSQL(input: {
 ## Usage
 
 ```ts title="scripts/emit-sql.ts"
-import { column, defineTable } from "@senly/schema";
-import { buildSchema, generateSQL } from "@senly/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, generateSQL } from "@senlys/schema/engine";
 
 const projects = defineTable("projects", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -62,7 +62,7 @@ console.log(mysql.sql.join("\n\n"));
 
 ## Helper exports
 
-**`@senly/schema/engine`** also exports `renderExpression(dialect, expression)` for rendering structured expressions, `planMysqlTable(table)` for inspecting generated MySQL emulation columns and index key parts, and `mysqlEnumDomainChecks(table)` for inspecting MySQL enum `CHECK` definitions.
+**`@senlys/schema/engine`** also exports `renderExpression(dialect, expression)` for rendering structured expressions, `planMysqlTable(table)` for inspecting generated MySQL emulation columns and index key parts, and `mysqlEnumDomainChecks(table)` for inspecting MySQL enum `CHECK` definitions.
 
 ## Next steps
 

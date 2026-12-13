@@ -16,7 +16,7 @@ import { HeroStage } from "./hero-stage";
 
 import "./ui-hero.css";
 
-const STEM = "@senly/";
+const STEM = "@senlys/";
 
 const HERO_PACKAGES: readonly InstallPackage[] = FRAMEWORKS.map(
 	(framework) => ({

@@ -9,14 +9,14 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Ingestion"
 	headline="Turn software activity and hardware telemetry into billable meter events"
-	summary="`@senly/ingestion` wraps the AI, storage, and tracing clients your app already calls, or subscribes to physical meters and MQTT brokers, and batches idempotent events into Senly."
+	summary="`@senlys/ingestion` wraps the AI, storage, and tracing clients your app already calls, or subscribes to physical meters and MQTT brokers, and batches idempotent events into Senly."
 />
 
-## Why use **`@senly/ingestion`**
+## Why use **`@senlys/ingestion`**
 
 Direct `billing.meterEvents.create()` calls work for simple endpoints, but high-volume and hardware sources need batching, retries, error isolation, and checkpointed counter state across restarts.
 
-**`@senly/ingestion`** routes every strategy through one outbox, retry loop, and error handler:
+**`@senlys/ingestion`** routes every strategy through one outbox, retry loop, and error handler:
 
 <FeatureGrid>
 	<FeatureTile
@@ -39,37 +39,37 @@ Direct `billing.meterEvents.create()` calls work for simple endpoints, but high-
 
 ## Built-in strategies
 
-| Strategy                                                               | Subpath                              | Measures                                                             | Emits                                                                                      |
-| ---------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [`LLMStrategy`](/docs/ingestion/llm)                                   | **`@senly/ingestion/llm`**           | AI SDK models, OpenAI or Anthropic SDK clients, TanStack AI adapters | `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_tokens` |
-| [`S3Strategy`](/docs/ingestion/s3)                                     | **`@senly/ingestion/s3`**            | AWS SDK v3 `S3Client` uploads (`PutObject`, `UploadPart`)            | `bytes` plus `bucket`, `key`, `content_type`                                               |
-| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)                  | **`@senly/ingestion/opentelemetry`** | **OpenTelemetry** `ReadableSpan` exports                             | One event per span with attributes and `duration_ms`                                       |
-| [`CounterStrategy`](/docs/ingestion/hardware#counter)                  | **`@senly/ingestion`**               | Cumulative registers (kWh, liters, bytes)                            | Growth since the last event                                                                |
-| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)                      | **`@senly/ingestion`**               | Live rates (watts, bits per second)                                  | Rate integrated over time                                                                  |
-| [`DeltaStrategy`](/docs/ingestion/hardware#delta)                      | **`@senly/ingestion`**               | Finished readings (closed Wi-Fi sessions, dispensed volumes)         | One event per reading                                                                      |
-| [`subscribe`](/docs/ingestion/mqtt)                                    | **`@senly/ingestion/mqtt`**          | MQTT broker topics with named wildcards                              | Readings fed into `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`                   |
-| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers#elapsed-time) | **`@senly/ingestion`**               | Any clock function (`Date.now`, `performance.now`)                   | `delta_time`                                                                               |
-| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams)         | **`@senly/ingestion`**               | Node.js `Readable` streams                                           | `bytes` read when the stream ends                                                          |
+| Strategy                                                               | Subpath                               | Measures                                                             | Emits                                                                                      |
+| ---------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [`LLMStrategy`](/docs/ingestion/llm)                                   | **`@senlys/ingestion/llm`**           | AI SDK models, OpenAI or Anthropic SDK clients, TanStack AI adapters | `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_tokens` |
+| [`S3Strategy`](/docs/ingestion/s3)                                     | **`@senlys/ingestion/s3`**            | AWS SDK v3 `S3Client` uploads (`PutObject`, `UploadPart`)            | `bytes` plus `bucket`, `key`, `content_type`                                               |
+| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)                  | **`@senlys/ingestion/opentelemetry`** | **OpenTelemetry** `ReadableSpan` exports                             | One event per span with attributes and `duration_ms`                                       |
+| [`CounterStrategy`](/docs/ingestion/hardware#counter)                  | **`@senlys/ingestion`**               | Cumulative registers (kWh, liters, bytes)                            | Growth since the last event                                                                |
+| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)                      | **`@senlys/ingestion`**               | Live rates (watts, bits per second)                                  | Rate integrated over time                                                                  |
+| [`DeltaStrategy`](/docs/ingestion/hardware#delta)                      | **`@senlys/ingestion`**               | Finished readings (closed Wi-Fi sessions, dispensed volumes)         | One event per reading                                                                      |
+| [`subscribe`](/docs/ingestion/mqtt)                                    | **`@senlys/ingestion/mqtt`**          | MQTT broker topics with named wildcards                              | Readings fed into `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`                   |
+| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers#elapsed-time) | **`@senlys/ingestion`**               | Any clock function (`Date.now`, `performance.now`)                   | `delta_time`                                                                               |
+| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams)         | **`@senlys/ingestion`**               | Node.js `Readable` streams                                           | `bytes` read when the stream ends                                                          |
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/ingestion
+npm install @senlys/ingestion@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/ingestion
+pnpm add @senlys/ingestion@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/ingestion
+yarn add @senlys/ingestion@next
 ```
 
 ```bash tab="bun"
-bun add @senly/ingestion
+bun add @senlys/ingestion@next
 ```
 
-**`@senly/ingestion`** requires Node.js 24 or later. Strategy-specific packages (`ai`, `openai`, `@anthropic-ai/sdk`, `@tanstack/ai`, `@aws-sdk/client-s3`, `mqtt`, `@opentelemetry/api`) are only installed when you use those subpaths.
+**`@senlys/ingestion`** requires Node.js 24 or later. Strategy-specific packages (`ai`, `openai`, `@anthropic-ai/sdk`, `@tanstack/ai`, `@aws-sdk/client-s3`, `mqtt`, `@opentelemetry/api`) are only installed when you use those subpaths.
 
 ## How a pipeline works
 

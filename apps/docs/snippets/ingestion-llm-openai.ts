@@ -1,5 +1,5 @@
-import { Ingestion } from "@senly/ingestion";
-import { LLMStrategy } from "@senly/ingestion/llm";
+import { Ingestion } from "@senlys/ingestion";
+import { LLMStrategy } from "@senlys/ingestion/llm";
 import OpenAI from "openai";
 
 import { billing } from "./billing";

@@ -8,7 +8,7 @@ description: "Combine and negate boolean expressions in checks and partial uniqu
 ## Signatures
 
 ```ts
-import type { ExpressionIR } from "@senly/schema";
+import type { ExpressionIR } from "@senlys/schema";
 // ---cut---
 declare function and(...expressions: ExpressionIR[]): ExpressionIR;
 declare function or(...expressions: ExpressionIR[]): ExpressionIR;
@@ -26,7 +26,7 @@ import {
 	not,
 	or,
 	unique,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const subscriptions = defineTable(
 	"subscriptions",

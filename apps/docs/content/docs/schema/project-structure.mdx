@@ -5,7 +5,7 @@ description: "Organize table definitions, plugins, compiled schemas, and migrati
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Keep schema authoring (**`@senly/schema`**) separate from compilation and SQL generation (**`@senly/schema/engine`**).
+Keep schema authoring (**`@senlys/schema`**) separate from compilation and SQL generation (**`@senlys/schema/engine`**).
 
 ## Recommended layout
 
@@ -25,7 +25,7 @@ scripts/
 
 ### Keep authoring files free of engine imports
 
-Files in `src/db/tables/` and `src/db/plugins/` only import from **`@senly/schema`**. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
+Files in `src/db/tables/` and `src/db/plugins/` only import from **`@senlys/schema`**. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
 
 ### Compile once in a central module
 
@@ -33,12 +33,12 @@ Call `buildSchema` once in `src/db/schema.ts` and export the resulting `SchemaIR
 
 ```ts title="src/db/schema.ts"
 // @filename: src/db/tables/customers.ts
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 });
 // @filename: src/db/plugins/audit.ts
-import { column, definePlugin } from "@senly/schema";
+import { column, definePlugin } from "@senlys/schema";
 export const auditPlugin = definePlugin({
 	name: "audit",
 	tables: (schema) => ({
@@ -49,7 +49,7 @@ export const auditPlugin = definePlugin({
 });
 // @filename: src/db/schema.ts
 // ---cut---
-import { buildSchema } from "@senly/schema/engine";
+import { buildSchema } from "@senlys/schema/engine";
 
 import { auditPlugin } from "./plugins/audit";
 import { customers } from "./tables/customers";

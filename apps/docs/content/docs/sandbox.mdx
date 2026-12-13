@@ -1,6 +1,6 @@
 ---
 title: Local sandbox
-description: Emulate payment provider APIs locally with @senly/sandbox using deterministic test phone numbers, a control API, and direct callbacks without tunnels.
+description: Simulate local payment flows across Daraja, EVM, Solana and Tron with the Senly sandbox.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -8,8 +8,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
 	eyebrow="Testing"
-	headline="Test local payments without tunnels or flaky provider sandboxes"
-	summary="`@senly/sandbox` is a local, stateful payment sandbox that emulates provider APIs in memory, settles prompts on demand, and delivers real callbacks straight to your app."
+	headline="Test mobile money and stablecoins in a local sandbox"
+	summary="Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron."
 	ctaHref="#quick-start"
 	ctaLabel="Quick start"
 	secondaryHref="#test-phone-numbers"
@@ -20,14 +20,14 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 A **payment sandbox** is a simulated payment provider server that lets you test checkouts, callbacks, failures, retries, and edge cases without moving real money.
 
-Remote provider sandboxes (such as Safaricom's hosted Daraja sandbox) are often inconsistent, go down unpredictably, cannot be reset between tests, and require a public tunnel just to receive callbacks. **`@senly/sandbox`** is the recommended default for day-to-day local development and automated testing: it reproduces Safaricom's exact endpoints, JSON payloads, error codes, and callback delivery locally in memory, and posts callbacks straight to `localhost`.
+The local sandbox runs mobile money and stablecoin flows on a development machine with repeatable state. Use it to test interactive prompts, inspect callbacks and record token transfers locally.
 
 ### Local sandbox vs. Cloudflare Tunnel
 
 | Workflow                                       | Use                                                           | Why                                                                                                 |
 | ---------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Day-to-day local dev & automated tests         | **`@senly/sandbox`**                                          | Faithful Daraja behavior, instant deterministic outcomes, works offline, no tunnel needed.          |
-| Remote Studio access (Drizzle Studio style)    | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Exposes your local Senly server so a hosted Studio session can connect to it.                       |
+| Day-to-day local dev & automated tests         | **`@senlys/sandbox`**                                         | Runs day-to-day local tests for mobile money and stablecoins.                                       |
+| Remote Studio access                           | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Exposes your local Senly server so a hosted Studio session can connect to it.                       |
 | Final pre-launch check against a real provider | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Forwards real callbacks from Safaricom's hosted servers or other external providers to `localhost`. |
 
 ## Quick start
@@ -38,19 +38,19 @@ Remote provider sandboxes (such as Safaricom's hosted Daraja sandbox) are often 
 ### Start the local sandbox
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/sandbox
+npx @senlys/sandbox@next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/sandbox
+pnpm dlx @senlys/sandbox@next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/sandbox
+yarn dlx @senlys/sandbox@next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/sandbox
+bunx @senlys/sandbox@next
 ```
 
 By default, the sandbox listens on `http://127.0.0.1:8989`. Pass `--port` and `--host` to change the bind address.
@@ -60,9 +60,12 @@ By default, the sandbox listens on `http://127.0.0.1:8989`. Pass `--port` and `-
 
 ### Point Senly at the sandbox
 
-Set **`DARAJA_API_URL`** and the sandbox credentials in `.env`:
+Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers determine the prompt results.
 
 ```bash title=".env"
+SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
+SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
+SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 DARAJA_API_URL=http://127.0.0.1:8989
 DARAJA_CONSUMER_KEY=local
 DARAJA_CONSUMER_SECRET=local
@@ -145,12 +148,12 @@ Control interactive prompts, inspect callbacks, and reset state between tests:
 
 ## Programmatic usage in tests
 
-Embed **`@senly/sandbox`** inside automated integration tests on port `0` so every test finishes locally with zero external network calls:
+Embed **`@senlys/sandbox`** inside automated integration tests on port `0` so every test finishes locally with zero external network calls:
 
 ```ts title="tests/checkout.integration.test.ts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SANDBOX_PASSKEY } from "@senly/sandbox";
-import { type SandboxServer, serve } from "@senly/sandbox/server";
+import { SANDBOX_PASSKEY } from "@senlys/sandbox";
+import { type SandboxServer, serve } from "@senlys/sandbox/server";
 
 let sandbox: SandboxServer;
 
@@ -179,23 +182,15 @@ describe("checkout settlement", () => {
 });
 ```
 
-<Callout type="info" title="Combining with Test Clocks and @senly/mcp">
-	Pair **`@senly/sandbox`** with [Test Clocks](/docs/test-clocks) to simulate
+<Callout type="info" title="Combining with Test Clocks and @senlys/mcp">
+	Pair **`@senlys/sandbox`** with [Test Clocks](/docs/test-clocks) to simulate
 	full renewal and dunning cycles locally: advance the clock to the billing
 	date, fail the first charge with `254708000002` (`insufficient_funds`), settle
 	the retry with `254708000001`, and verify double-entry ledger balance per
-	currency using `senly_ledger_audit` in [**`@senly/mcp`**](/docs/mcp).
+	currency using `senly_ledger_audit` in [**`@senlys/mcp`**](/docs/mcp).
 </Callout>
 
 ## Stablecoin rails (EVM, Solana, and TRON without external nodes)
-
-In addition to M-PESA Daraja, **`@senly/sandbox`** emulates EVM, Solana, and TRON RPC endpoints directly in memory on the same server, so you can test stablecoin checkouts, sub-cent offset matching, partial payments, and confirmations offline without Foundry (`anvil`), Agave (`solana-test-validator`), or Nile faucets:
-
-```bash title=".env"
-SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
-SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
-SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
-```
 
 | Rail                    | RPC endpoint                                                                                                                                  | Control endpoints                                                                                      |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |

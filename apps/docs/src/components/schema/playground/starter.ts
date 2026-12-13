@@ -5,7 +5,7 @@ export const STARTER_SOURCE = `import {
 	index,
 	positive,
 	unique,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const customers = defineTable(
 	"customers",
@@ -140,7 +140,7 @@ const appendEntry = (
 };
 
 const ensureImported = (source: string, name: string): string => {
-	const named = /import\s*\{([^}]*)\}\s*from\s*["']@senly\/schema["']/.exec(
+	const named = /import\s*\{([^}]*)\}\s*from\s*["']@senlys?\/schema["']/.exec(
 		source,
 	);
 	if (!named || new RegExp(`\\b${name}\\b`).test(named[1]!)) return source;

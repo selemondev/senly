@@ -100,7 +100,10 @@ test("command categories expose copyable commands and matching guides", async ({
 	).toHaveAttribute("href", "/docs/cli/clock");
 	await screen.getByRole("tab", "Safe migrations").tap();
 	await expect(
-		screen.getByRole("button", "Copy command npx @senly/cli migrate --dry-run"),
+		screen.getByRole(
+			"button",
+			"Copy command npx @senlys/cli@next migrate --dry-run",
+		),
 	).toBeVisible();
 	const picker = screen.getByRole(
 		"combobox",
@@ -118,7 +121,7 @@ test("command categories expose copyable commands and matching guides", async ({
 	await expect(
 		screen.getByRole(
 			"button",
-			"Copy command bunx @senly/cli mcp --print-config cursor",
+			"Copy command bunx @senlys/cli@next mcp --print-config cursor",
 		),
 	).toBeVisible();
 	// Capture the clipboard boundary without requiring browser clipboard permissions.
@@ -136,14 +139,14 @@ test("command categories expose copyable commands and matching guides", async ({
 	await screen
 		.getByRole(
 			"button",
-			"Copy command bunx @senly/cli mcp --print-config cursor",
+			"Copy command bunx @senlys/cli@next mcp --print-config cursor",
 		)
 		.tap();
 	expect(
 		await browser.evaluate(
 			() => document.documentElement.dataset.copied ?? null,
 		),
-	).toBe("bunx @senly/cli mcp --print-config cursor");
+	).toBe("bunx @senlys/cli@next mcp --print-config cursor");
 	await expect(
 		screen
 			.getByRole("region", "Coding agents output")
@@ -153,7 +156,7 @@ test("command categories expose copyable commands and matching guides", async ({
 		await browser.evaluate(
 			() => document.querySelector("#cli-output code")?.textContent ?? null,
 		),
-	).toBe('bunx @senly/cli ai "add a yearly plan"✓');
+	).toBe('bunx @senlys/cli@next ai "add a yearly plan"✓');
 	await screen.getByRole("tab", "Setup checks").tap();
 	await expect(
 		screen.getByRole("link", "doctor documentation"),
@@ -312,7 +315,7 @@ test("the coding agent command appears once with its completion tick", async ({
 		await browser.evaluate(
 			() => document.querySelector("#cli-output code")?.textContent ?? null,
 		),
-	).toBe('npx @senly/cli ai "add a yearly plan"✓');
+	).toBe('npx @senlys/cli@next ai "add a yearly plan"✓');
 	await expect(output.getByText(/Claude Code finished/)).toBeVisible();
 });
 

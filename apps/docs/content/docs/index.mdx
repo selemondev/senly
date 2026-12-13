@@ -42,19 +42,19 @@ Senly mounts on 15 TypeScript frameworks and runtimes. Select your stack to insp
 Run `init` from your project root (or an empty folder):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init
+npx @senlys/cli@next init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init
+pnpm dlx @senlys/cli@next init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init
+yarn dlx @senlys/cli@next init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init
+bunx @senlys/cli@next init
 ```
 
 `init` detects your framework, package manager, database, and Redis client, previews every file before writing, and sets up:
@@ -101,19 +101,19 @@ NODE_ENV=development bun run dev
 In a second terminal, trigger a full subscription and renewal cycle through the local simulator:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/cli trigger invoice.paid
+NODE_ENV=development npx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid
+NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid
+NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/cli trigger invoice.paid
+NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid
 ```
 
 `trigger` creates a test clock, customer, product, price, and subscription, pays the first invoice, advances past renewal, and emits `invoice.paid` through your billing routes and webhooks.
@@ -157,19 +157,19 @@ Call `billing.checkout.sessions.create()` from your server code and redirect the
 Run `doctor` to verify your database, Redis, secrets, schema, and routes, then launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor && NODE_ENV=development npx @senly/studio ./src/billing.ts
+npx @senlys/cli@next doctor && NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli doctor && NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+pnpm dlx @senlys/cli@next doctor && NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli doctor && NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+yarn dlx @senlys/cli@next doctor && NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli doctor && NODE_ENV=development bunx @senly/studio ./src/billing.ts
+bunx @senlys/cli@next doctor && NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 ```
 
 <Accordions>

@@ -1,41 +1,41 @@
 ---
 title: "Installation"
-description: "Install @senly/schema and configure its entry points in a TypeScript project."
+description: "Install @senlys/schema and configure its entry points in a TypeScript project."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Install **`@senly/schema`** to define portable tables, constraints, plugins, and row types.
+Install **`@senlys/schema`** to define portable tables, constraints, plugins, and row types.
 
 ## Install the package
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/schema
+npm install @senlys/schema@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/schema
+pnpm add @senlys/schema@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/schema
+yarn add @senlys/schema@next
 ```
 
 ```bash tab="bun"
-bun add @senly/schema
+bun add @senlys/schema@next
 ```
 
-If you only generate SQL during builds or migrations and do not import row types at runtime, you can install **`@senly/schema`** as a dev dependency (`-D` / `-d`).
+If you only generate SQL during builds or migrations and do not import row types at runtime, you can install **`@senlys/schema`** as a dev dependency (`-D` / `-d`).
 
 ## Package entry points
 
 Senly Schema splits schema authoring from compilation and DDL generation so application code never bundles compiler internals:
 
-| Entry point                | Use in                                | Exports                                                                                                                    |
-| -------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| **`@senly/schema`**        | App tables, plugins, shared types     | `column`, `defineTable`, `definePlugin`, constraints, expressions, `InferSelect`, `InferInsert`                            |
-| **`@senly/schema/engine`** | Build scripts, migration runners, CLI | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL`, `SchemaError` |
+| Entry point                 | Use in                                | Exports                                                                                                                    |
+| --------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **`@senlys/schema`**        | App tables, plugins, shared types     | `column`, `defineTable`, `definePlugin`, constraints, expressions, `InferSelect`, `InferInsert`                            |
+| **`@senlys/schema/engine`** | Build scripts, migration runners, CLI | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL`, `SchemaError` |
 
 Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built-in imports.
 
@@ -46,8 +46,8 @@ Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built
 - **Database driver** (`pg`, `mysql2`, or Kysely) only when you call `introspect` or execute generated migration SQL.
 
 <Callout type="info">
-	If you already use **`@senly/core`**, **`@senly/schema`** is already included
-	as a dependency and exposed through `billing.$schema`.
+	If you already use **`@senlys/core`**, **`@senlys/schema`** is already
+	included as a dependency and exposed through `billing.$schema`.
 </Callout>
 
 ## Next steps

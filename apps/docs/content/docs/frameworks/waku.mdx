@@ -10,40 +10,40 @@ Senly mounts in a Waku app as a single catch-all API route under `src/pages/_api
 Run the CLI to install dependencies, generate the billing config, API route, and checkout page, and populate `.env`. Pass `--framework waku` to skip framework detection.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework waku
+npx @senlys/cli@next init --framework waku
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework waku
+pnpm dlx @senlys/cli@next init --framework waku
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework waku
+yarn dlx @senlys/cli@next init --framework waku
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework waku
+bunx @senlys/cli@next init --framework waku
 ```
 
 To install manually instead, add the packages imported by the billing config and checkout page:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 bun add -d @types/pg
 ```
 
@@ -54,8 +54,8 @@ By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to
 Create `src/lib/billing.ts` to export the shared Senly instance used across your API routes and Server Components.
 
 ```ts title="src/lib/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -91,7 +91,7 @@ Waku maps files under `src/pages/_api` to routes relative to `_api`, so this fil
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also generates a dynamically rendered checkout page at `src/pages/checkout/[token].tsx` paired with a client component at `src/components/checkout-view.tsx`, rendering `Checkout` from **`@senly/react`** for `session.url`.
+The CLI also generates a dynamically rendered checkout page at `src/pages/checkout/[token].tsx` paired with a client component at `src/components/checkout-view.tsx`, rendering `Checkout` from **`@senlys/react`** for `session.url`.
 
 ## Set the environment
 

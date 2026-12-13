@@ -10,7 +10,7 @@ Senly Schema provides `column.enum()` for inline string tuples and `column.enumO
 ## Signatures
 
 ```ts
-import type { ColumnBuilder } from "@senly/schema";
+import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function enumColumn(
 	name: string,
@@ -36,7 +36,7 @@ declare function enumOf(
 `column.enum()` infers the literal union directly into `InferSelect` and `InferInsert`.
 
 ```ts title="src/schema.ts"
-import { column, defineTable, type InferSelect } from "@senly/schema";
+import { column, defineTable, type InferSelect } from "@senlys/schema";
 
 export const orders = defineTable("orders", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -56,7 +56,7 @@ export type Order = InferSelect<typeof orders>;
 Use `column.enumOf()` when you already have a string-backed TypeScript `enum` or constant object and want the inferred row type to stay typed as that enum.
 
 ```ts title="src/schema.ts"
-import { column, defineTable, type InferSelect } from "@senly/schema";
+import { column, defineTable, type InferSelect } from "@senlys/schema";
 
 export enum PayoutState {
 	Queued = "queued",

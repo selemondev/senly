@@ -13,30 +13,30 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Vite-based frameworks
 
-Vite SSR externalizes `node_modules` to Node by default, which causes Node to fail on `.css` imports. List the billing package and **`@senly/ui`** in `ssr.noExternal` so Vite processes their imports during SSR builds:
+Vite SSR externalizes `node_modules` to Node by default, which causes Node to fail on `.css` imports. List the billing package and **`@senlys/ui`** in `ssr.noExternal` so Vite processes their imports during SSR builds:
 
 ```ts title="vite.config.ts"
 import { defineConfig } from "vite";
 
 export default defineConfig({
 	ssr: {
-		noExternal: ["@senly/react", "@senly/ui"],
+		noExternal: ["@senlys/react", "@senlys/ui"],
 	},
 });
 ```
 
-Replace **`@senly/react`** with **`@senly/vue`** or **`@senly/svelte`** to match your project. `senly init` adds this entry for React Vite frameworks.
+Replace **`@senlys/react`** with **`@senlys/vue`** or **`@senlys/svelte`** to match your project. `senly init` adds this entry for React Vite frameworks.
 
 ## Framework setup
 
 ### Next.js App Router
 
-All interactive React components in **`@senly/react`** and **`@senly/ui`** carry the `"use client"` directive. Import **`@senly/react/styles.css`** in your root `app/layout.tsx`, and add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
+All interactive React components in **`@senlys/react`** and **`@senlys/ui`** carry the `"use client"` directive. Import **`@senlys/react/styles.css`** in your root `app/layout.tsx`, and add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
 
 ```tsx title="app/checkout/[token]/page.tsx"
 "use client";
 
-import { Checkout, createCheckoutClient } from "@senly/react";
+import { Checkout, createCheckoutClient } from "@senlys/react";
 import { useEffect, useState } from "react";
 
 export default function CheckoutRoute({
@@ -63,11 +63,11 @@ export default function CheckoutRoute({
 
 ### Nuxt
 
-Register **`@senly/vue/styles.css`** in `nuxt.config.ts` and initialize `createCheckoutClient` inside `<script setup>` using `shallowRef` and `onBeforeUnmount`. Avoid creating browser wallet adapters during SSR; guard wallet construction with `import.meta.client` or `onMounted`.
+Register **`@senlys/vue/styles.css`** in `nuxt.config.ts` and initialize `createCheckoutClient` inside `<script setup>` using `shallowRef` and `onBeforeUnmount`. Avoid creating browser wallet adapters during SSR; guard wallet construction with `import.meta.client` or `onMounted`.
 
 ### SvelteKit
 
-Import **`@senly/svelte/styles.css`** in `src/routes/+layout.ts` (or `src/routes/+layout.svelte`). Use `$derived` and `$effect` in Svelte 5 components so `client.destroy()` executes on route transitions and unmount.
+Import **`@senlys/svelte/styles.css`** in `src/routes/+layout.ts` (or `src/routes/+layout.svelte`). Use `$derived` and `$effect` in Svelte 5 components so `client.destroy()` executes on route transitions and unmount.
 
 ## Strict CSP and SSR style tags
 

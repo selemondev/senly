@@ -8,7 +8,7 @@ description: "Load tables, columns, indexes, constraints, triggers, and enums fr
 ## Signature
 
 ```ts
-import type { LiveSchema } from "@senly/schema/engine";
+import type { LiveSchema } from "@senlys/schema/engine";
 // ---cut---
 type QueryFn = (
 	sql: string,
@@ -36,7 +36,7 @@ declare function introspect(input: {
 On PostgreSQL, pass a `pg` `Pool` or `Client` query wrapper. On MySQL, wrap `mysql2/promise` so `query()` returns `{ rows }`.
 
 ```ts title="scripts/introspect-pg.ts"
-import { introspect } from "@senly/schema/engine";
+import { introspect } from "@senlys/schema/engine";
 import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -48,7 +48,7 @@ export const live = await introspect({
 ```
 
 ```ts title="scripts/introspect-mysql.ts"
-import { introspect } from "@senly/schema/engine";
+import { introspect } from "@senlys/schema/engine";
 import { createPool } from "mysql2/promise";
 
 const pool = createPool({ uri: process.env.DATABASE_URL });

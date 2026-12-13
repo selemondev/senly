@@ -25,8 +25,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ```tsx
 import { useState } from "react";
-import { DateTimePicker } from "@senly/ui/react/date-time-picker";
-import { Field, FieldLabel } from "@senly/ui/react/field";
+import { DateTimePicker } from "@senlys/ui/react/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/react/field";
 
 export function ScheduledPayoutField() {
 	const [scheduledAt, setScheduledAt] = useState("2026-06-01T09:00");
@@ -51,8 +51,8 @@ export function ScheduledPayoutField() {
 ```vue
 <script setup lang="ts">
 import { ref } from "vue";
-import { DateTimePicker } from "@senly/ui/vue/date-time-picker";
-import { Field, FieldLabel } from "@senly/ui/vue/field";
+import { DateTimePicker } from "@senlys/ui/vue/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/vue/field";
 
 const scheduledAt = ref("2026-06-01T09:00");
 </script>
@@ -70,8 +70,8 @@ const scheduledAt = ref("2026-06-01T09:00");
 
 ```svelte
 <script lang="ts">
-import { DateTimePicker } from "@senly/ui/svelte/date-time-picker";
-import { Field, FieldLabel } from "@senly/ui/svelte/field";
+import { DateTimePicker } from "@senlys/ui/svelte/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/svelte/field";
 
 let scheduledAt = $state("2026-06-01T09:00");
 </script>

@@ -5,7 +5,7 @@ import { highlightRunCommands } from "@/components/landing/kit/highlight";
 import { LiveDemo } from "@/components/studio/live-demo";
 import { ArrowLink } from "@/components/studio/window";
 
-export const STUDIO_PACKAGE = "@senly/studio";
+export const STUDIO_PACKAGE = "@senlys/studio@next";
 
 function SetupGuideLink() {
 	return (

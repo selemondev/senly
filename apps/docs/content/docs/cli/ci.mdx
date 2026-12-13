@@ -10,19 +10,19 @@ When **`CI`** is set to a truthy value, or when `--non-interactive` or `--json` 
 Run `migrate --dry-run --json` in pull request checks to inspect planned SQL statements and capture `effectsDigest`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate --dry-run --json
+npx @senlys/cli@next migrate --dry-run --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli migrate --dry-run --json
+pnpm dlx @senlys/cli@next migrate --dry-run --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli migrate --dry-run --json
+yarn dlx @senlys/cli@next migrate --dry-run --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli migrate --dry-run --json
+bunx @senlys/cli@next migrate --dry-run --json
 ```
 
 Sample `--dry-run --json` output:
@@ -61,19 +61,19 @@ In a deployment job, choose the command that matches the change type:
 - **Changes that drop or rewrite data**: Pass `--database <name>`, `--yes`, and `--effects-digest <digest>` so the migration aborts with **`effects_changed`** (exit `1`) if the live database diff changed after review:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+npx @senlys/cli@next migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+pnpm dlx @senlys/cli@next migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+yarn dlx @senlys/cli@next migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+bunx @senlys/cli@next migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
 ```
 
 If a release drops columns while live payment provider callbacks can still arrive, activate [intake mode](/docs/cli/migrate#migrate-while-provider-callbacks-arrive) (**`SENLY_INTAKE=1`**) on the old build before migrating. Unsafe operations such as unconfirmed table renames stop with **`migration_blocked`** (exit `1`), and concurrent migrations stop with **`migration_running`** (exit `1`).
@@ -83,19 +83,19 @@ If a release drops columns while live payment provider callbacks can still arriv
 Run `doctor --json` before deploying or as a post-deploy verification step:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor --json
+npx @senlys/cli@next doctor --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli doctor --json
+pnpm dlx @senlys/cli@next doctor --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli doctor --json
+yarn dlx @senlys/cli@next doctor --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli doctor --json
+bunx @senlys/cli@next doctor --json
 ```
 
 `doctor` exits with `0` when all checks report **`pass`** or **`warn`** (for example, a local route check when the server is stopped during a build step), and exits with `1` (**`checks_failed`**) when any check reports **`fail`**.
@@ -109,19 +109,19 @@ When a pipeline uses dotenvx-encrypted `.env` files, invoke the CLI through `dot
 In CI, `listen` requires `--timeout <DURATION>` so test jobs cannot hang indefinitely. Omitting `--timeout` when **`CI`** is set exits with `2` and **`timeout_required`**:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+npx @senlys/cli@next listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+pnpm dlx @senlys/cli@next listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+yarn dlx @senlys/cli@next listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+bunx @senlys/cli@next listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
 ```
 
 When the timeout expires, `listen --json` emits `{"event":"stopped","reason":"timeout","timeoutMs":30000}` and exits `0`.

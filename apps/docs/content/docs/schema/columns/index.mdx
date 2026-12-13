@@ -28,7 +28,7 @@ Every column in Senly Schema maps to compatible types on PostgreSQL and MySQL, w
 Every column except `column.id()` starts nullable (`nullable: true`). Chain `.notNull()` on required columns and `.primaryKey()` on primary key columns.
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const invoices = defineTable("invoices", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

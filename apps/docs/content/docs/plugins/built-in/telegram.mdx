@@ -17,7 +17,7 @@ Paid channel bindings live in the plugin `telegram_benefit_channels` table, leav
 
 ## 1. Set Environment Variables
 
-All Telegram bot credentials load from the environment through `@senly/std-env`. Startup throws an error if a required variable is missing.
+All Telegram bot credentials load from the environment. Startup throws an error if a required variable is missing.
 
 | Variable                  | Required | Default               | Purpose                                                                          |
 | ------------------------- | -------- | --------------------- | -------------------------------------------------------------------------------- |
@@ -27,12 +27,12 @@ All Telegram bot credentials load from the environment through `@senly/std-env`.
 
 ## 2. Register the Plugin
 
-Import `telegram` from `@senly/core/plugins` and include it in the `plugins` array passed to `createSenly()`.
+Import `telegram` from `@senlys/core/plugins` and include it in the `plugins` array passed to `createSenly()`.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { telegram } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { telegram } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -62,19 +62,19 @@ export const billing = createSenly({
 Run the migration command after adding `telegram()` so the database creates all five plugin tables (`telegram_customer_links`, `telegram_link_tokens`, `telegram_benefit_channels`, `telegram_channel_grants`, and `telegram_inbound_updates`).
 
 ```bash tab="npm" tab-group="senly-pm" title="Terminal"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm" title="Terminal"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn" title="Terminal"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun" title="Terminal"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 ## 4. Configure the Webhook
@@ -121,9 +121,9 @@ Binding a Senly benefit verifies that the benefit exists and checks `getChatMemb
 
 ```ts title="src/telegram-channels.ts"
 // @filename: billing-telegram.ts
-import { createSenly } from "@senly/core";
-import { telegram } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { telegram } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Signals",
@@ -198,9 +198,9 @@ If an eligible grant changes concurrently before the database update commits, `i
 
 ```ts title="src/telegram-access.ts"
 // @filename: billing-telegram-access.ts
-import { createSenly } from "@senly/core";
-import { telegram } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { telegram } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Signals",
@@ -237,9 +237,9 @@ Bot checkout supports direct mobile money prompts through `promptPayment` and ho
 
 ```ts title="src/telegram-checkout.ts"
 // @filename: billing-telegram-checkout.ts
-import { createSenly } from "@senly/core";
-import { telegram } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { telegram } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Signals",
@@ -290,9 +290,9 @@ export async function startTelegramCheckout(
 
 ```ts title="src/telegram-mini-app.ts"
 // @filename: billing-telegram-mini.ts
-import { createSenly } from "@senly/core";
-import { telegram } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { telegram } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Signals",
@@ -330,7 +330,7 @@ const session = await billing.telegram.miniApp.verifyInitData({
 
 ## Error Codes
 
-`TELEGRAM_ERROR_CODES` exports all typed error codes from `@senly/core/plugins`.
+`TELEGRAM_ERROR_CODES` exports all typed error codes from `@senlys/core/plugins`.
 
 | Code                            | HTTP | Meaning                                                                         |
 | ------------------------------- | ---- | ------------------------------------------------------------------------------- |

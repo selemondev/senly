@@ -20,7 +20,7 @@ A table can declare at most one mutation guard. Only the table's owner (the appl
 ## Append-only tables with `immutable` and `undeletable`
 
 ```ts title="src/schema.ts"
-import { column, defineTable, immutable, undeletable } from "@senly/schema";
+import { column, defineTable, immutable, undeletable } from "@senlys/schema";
 
 export const ledgerEvents = defineTable(
 	"ledger_events",
@@ -48,7 +48,7 @@ export const customers = defineTable(
 `freezeWhen(column, values, options?)` lets a row transition normally until `column` enters one of the terminal values in `values`. Once `OLD.<column>` matches `values`, updates and deletes are rejected, except updates that modify only columns listed in `options.writable`:
 
 ```ts title="src/schema.ts"
-import { column, defineTable, freezeWhen } from "@senly/schema";
+import { column, defineTable, freezeWhen } from "@senlys/schema";
 
 export const invoices = defineTable(
 	"invoices",

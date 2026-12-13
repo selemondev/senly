@@ -48,8 +48,8 @@ export const db = drizzle({ client: pool });
 ```
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
 import { pool } from "./db";
@@ -69,19 +69,19 @@ export const billing = createSenly({
 `senly migrate` manages Senly's tables, not `drizzle-kit`. Keep Senly's tables out of your Drizzle schema files.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 If you apply every schema change through a single migration pipeline, run `senly generate` to export Senly's changes as a SQL file. See [Migrations](/docs/database/migrations).

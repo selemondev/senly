@@ -10,7 +10,7 @@ Use `index(name).on(...columns)` inside a table's `extras` callback to create no
 ## Usage
 
 ```ts title="src/schema.ts"
-import { column, defineTable, index } from "@senly/schema";
+import { column, defineTable, index } from "@senlys/schema";
 
 export const ledgerEntries = defineTable(
 	"ledger_entries",
@@ -37,7 +37,7 @@ For single-column indexes where `<table>_<column>_idx` is acceptable, you can al
 Attach custom metadata to an index with `.metadata(...)`:
 
 ```ts title="src/schema.ts"
-import { column, defineTable, index } from "@senly/schema";
+import { column, defineTable, index } from "@senlys/schema";
 
 export const events = defineTable(
 	"events",
