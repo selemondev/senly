@@ -5,6 +5,7 @@
     "declaration": false,
     "emitDeclarationOnly": false,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "incremental": true,
     "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/test.tsbuildinfo",
     "jsx": "react-jsx",
