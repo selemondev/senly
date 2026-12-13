@@ -150,7 +150,9 @@ describe("captureCli", () => {
 		expect(rows(captures.agents)).toContain("✓ Updated         AGENTS.md");
 		expect(rows(captures.agents).at(-1)).toMatch(/\bagents run\b/);
 		expect(
-			rows(captures.trigger).some((row) => row.endsWith("+254712345678")),
+			rows(captures.trigger).some((row) =>
+				row.includes("recorded payment_intent.succeeded"),
+			),
 		).toBe(true);
 		expect(
 			rows(captures.trigger).some((row) => /\bpi_[0-9a-f-]{36}\b/.test(row)),
