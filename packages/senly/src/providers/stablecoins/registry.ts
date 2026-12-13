@@ -678,7 +678,7 @@ const solanaNetwork = (spec: {
 					min: STABLECOIN_ASSET_MIN,
 					max_amount: STABLECOIN_ASSET_MAX,
 					high_value_from: STABLECOIN_HIGH_VALUE_FROM,
-					reserveOffset: false,
+					reserveOffset: true,
 					source: assetPin.source,
 					checked: assetPin.checked,
 				});

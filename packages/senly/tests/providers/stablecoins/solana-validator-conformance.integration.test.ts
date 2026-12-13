@@ -1,10 +1,14 @@
+import { createHttpCheckoutTransport } from "@senly/billing-core";
+import { CollectionMethod, Currency } from "@senly/shared";
 import { address } from "@solana/kit";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
 import type { TransferFact } from "@/core/payments/contract";
 import {
 	amountMatchKey,
 	referenceMatchKey,
+	SOLANA_LOCAL_NETWORK_ID,
 	solanaReference,
 } from "@/core/providers/stablecoins";
 import { adapterConformanceCases } from "@/test-support/conformance/adapter";
@@ -20,10 +24,78 @@ import {
 	type SolanaValidatorHarness,
 	solanaValidatorUnavailableReason,
 } from "@/test-support/solana/validator-harness";
+import {
+	BASE_URL,
+	createTestClockApp,
+	testClockUnavailable,
+	type TestClockApp,
+} from "@/test-support/test-clock-harness";
 
 const unavailable = solanaValidatorUnavailableReason();
 const PRO_PLAN_ENTROPY = new Uint8Array(16).fill(42);
 const PRO_PLAN_REFERENCE = address(solanaReference(PRO_PLAN_ENTROPY));
+
+const openInvoice = async (app: TestClockApp, channel: "manual" | "wallet") => {
+	const create = async (
+		path: string,
+		body: Record<string, string | number>,
+	) => {
+		const result = await app.request<{ id: string }>("POST", path, body);
+		expect([200, 201], JSON.stringify(result.json)).toContain(result.status);
+		return result.json.id;
+	};
+	const customer = await create("/customers", {
+		email: `solana.${channel}@example.com`,
+		first_name: "Sam",
+		last_name: "Lee",
+	});
+	const invoice = await create("/invoices", {
+		customer_id: customer,
+		currency: Currency.USD,
+		collection_method: CollectionMethod.SEND_INVOICE,
+		days_until_due: 7,
+	});
+	await create("/invoice_line_items", {
+		invoice_id: invoice,
+		description: "Pro plan",
+		unit_amount: 1035,
+		currency: Currency.USD,
+	});
+	await create(`/invoices/${invoice}/finalize`, {});
+	const { rows } = await app.database.pool.query<{ payment_token: string }>(
+		"select payment_token from invoices where id = $1",
+		[stripPrefix(invoice)],
+	);
+	const transport = createHttpCheckoutTransport({
+		apiURL: `${BASE_URL}/api/billing`,
+		token: rows[0]!.payment_token,
+		kind: "pay",
+		fetch: (url, init) => app.senly.handler(new Request(url, init)),
+	});
+	const signal = new AbortController().signal;
+	const { nextAction } = await transport.pay(
+		{
+			selection: {
+				type: "stablecoin",
+				network: SOLANA_LOCAL_NETWORK_ID,
+				asset: "USDC",
+				channel,
+			},
+			idempotencyKey: crypto.randomUUID(),
+		},
+		signal,
+	);
+	if (nextAction.type !== "send_transfer")
+		throw new Error("expected a transfer");
+	const attempt = nextAction.attempt;
+	const reference = new URL(attempt.paymentUri!).searchParams.get("reference");
+	return {
+		invoice,
+		amount: BigInt(attempt.amount),
+		reference: address(reference!),
+		current: () => transport.attempt(signal),
+	};
+};
 
 describe.skipIf(unavailable !== null)(
 	"Solana conformance on solana-test-validator",
@@ -56,6 +128,92 @@ describe.skipIf(unavailable !== null)(
 				await entry.run();
 			}
 		}, 180_000);
+
+		describe.skipIf(testClockUnavailable() !== null)(
+			"Solana invoice payments",
+			() => {
+				test("settles equal USD invoices independently by amount and by reference after a short transfer", async () => {
+					const app = await createTestClockApp({
+						env: {
+							SENLY_SOLANA_LOCAL_ADDRESS: validator.merchant,
+							SENLY_SOLANA_LOCAL_RPC_URLS: validator.rpcUrl,
+						},
+					});
+					try {
+						await app.waitFor(
+							async () =>
+								(
+									await app.database.pool.query(
+										"select status from provider_network_health where provider = 'SOLANA' and network = $1",
+										[SOLANA_LOCAL_NETWORK_ID],
+									)
+								).rows[0]?.status,
+							(status) => status === "healthy",
+							60_000,
+						);
+						const [manual, wallet] = await Promise.all([
+							openInvoice(app, "manual"),
+							openInvoice(app, "wallet"),
+						]);
+						expect(manual.amount / 10_000n).toBe(1035n);
+						expect(wallet.amount / 10_000n).toBe(1035n);
+						expect(wallet.amount).not.toBe(manual.amount);
+						expect(wallet.reference).not.toBe(manual.reference);
+						const to = validator.merchant;
+						await validator.transfer({ to, amount: manual.amount });
+						await validator.transfer({
+							to,
+							amount: 10_300_000n,
+							reference: wallet.reference,
+						});
+						const partial = await vi.waitFor(
+							async () => {
+								const view = await wallet.current();
+								if (
+									view?.type !== "stablecoin" ||
+									view.stage !== "partially_paid"
+								)
+									throw new Error("waiting for the top-up amount");
+								return view;
+							},
+							{ timeout: 90_000, interval: 2_000 },
+						);
+						const uri = new URL(partial.paymentUri!);
+						expect(uri.searchParams.get("reference")).toBe(wallet.reference);
+						expect(uri.searchParams.get("spl-token")).toBe(validator.mint);
+						expect(BigInt(partial.remaining) / 10_000n).toBe(5n);
+						expect(uri.searchParams.get("amount")).toBe(
+							`0.${partial.remaining.padStart(6, "0")}`,
+						);
+						await validator.transfer({
+							to,
+							amount: 50_000n,
+							reference: wallet.reference,
+						});
+						for (const payment of [manual, wallet]) {
+							const paid = await app.waitFor(
+								async () =>
+									(await app.request("GET", `/invoices/${payment.invoice}`))
+										.json,
+								(invoice) => invoice.status === "PAID",
+								90_000,
+							);
+							expect(paid).toMatchObject({
+								amount_paid: 1035,
+								amount_remaining: 0,
+							});
+							expect(await payment.current()).toMatchObject({
+								stage: "succeeded",
+								remaining: "0",
+							});
+						}
+						expect(await app.ledgerBalanced()).toBe(true);
+					} finally {
+						await app.teardown();
+					}
+				}, 300_000);
+			},
+		);
 
 		test("a hint lookup for a transfer not yet finalized returns pending with the transfer under trust seen", async () => {
 			const { adapter } = createSolanaAdapterHarness(

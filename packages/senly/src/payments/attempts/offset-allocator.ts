@@ -1,6 +1,19 @@
 import { randomInt as cryptoRandomInt } from "node:crypto";
 
-import type { PaymentAttemptMatchKeyRecord } from "@/core/types/context";
+import type {
+	PaymentAttemptMatchKeyRecord,
+	PaymentAttemptRecord,
+} from "@/core/types/context";
+
+export const remainingStepAmount = (
+	attempt: Pick<
+		PaymentAttemptRecord,
+		"asset_amount" | "asset_offset" | "asset_amount_received"
+	>,
+	step: bigint,
+	received = attempt.asset_amount_received,
+): bigint =>
+	attempt.asset_amount - attempt.asset_offset - (received / step) * step;
 
 export const isValidReservationOffset = (
 	offset: bigint,

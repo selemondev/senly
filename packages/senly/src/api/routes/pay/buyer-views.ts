@@ -27,6 +27,10 @@ import {
 	isLivePaymentAttempt,
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
+import {
+	isValidReservationOffset,
+	remainingStepAmount,
+} from "@/core/payments/attempts/offset-allocator";
 import type { WirePaymentMethod } from "@/core/payments/attempts/resolve-confirm";
 import { findNetworkOutage } from "@/core/payments/observe/network-availability";
 import type {
@@ -376,26 +380,35 @@ export const buildBuyerAttemptView = async (
 		currentTime,
 		networkDelayed,
 	);
-	const remaining =
-		attempt.asset_amount > attempt.asset_amount_received
-			? attempt.asset_amount - attempt.asset_amount_received
-			: 0n;
 	const nextAction = attemptNextAction(attempt);
+	const transfer = nextAction?.type === "send_transfer" ? nextAction : null;
+	const outstanding = attempt.asset_amount - attempt.asset_amount_received;
+	const remaining =
+		stage === "succeeded" || outstanding <= 0n ? 0n : outstanding;
+	let reservedRemainder: string | null = null;
+	if (stage === "partially_paid" && transfer) {
+		const asset = owner?.network.assets.find(
+			(entry) => entry.id === attempt.asset_id,
+		);
+		if (asset && /^\d+$/.test(transfer.amount)) {
+			const offset =
+				BigInt(transfer.amount) - remainingStepAmount(attempt, asset.step);
+			if (isValidReservationOffset(offset, asset.step))
+				reservedRemainder = transfer.amount;
+		}
+	}
+	const reserving = stage === "partially_paid" && reservedRemainder === null;
 	return {
 		type: "stablecoin",
 		id: attempt.id,
-		stage,
+		stage: reserving ? "confirming" : stage,
 		network: attempt.network,
 		asset: attempt.asset_symbol,
 		amount: attempt.asset_amount.toString(),
-		remaining: remaining.toString(),
+		remaining: reservedRemainder ?? remaining.toString(),
 		decimals: attempt.asset_decimals,
-		address:
-			nextAction?.type === "send_transfer"
-				? nextAction.recipient
-				: attempt.account,
-		payment_uri:
-			nextAction?.type === "send_transfer" ? nextAction.payment_uri : null,
+		address: transfer?.recipient ?? attempt.account,
+		payment_uri: reserving ? null : (transfer?.payment_uri ?? null),
 		expires_at: (attempt.expires_at ?? currentTime).toISOString(),
 		server_time: currentTime.toISOString(),
 		tx_id:

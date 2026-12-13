@@ -8,10 +8,18 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
-import { formatNextAction } from "@/core/db/adapters/internal/responses/billing";
+import {
+	attemptNextAction,
+	formatNextAction,
+} from "@/core/db/adapters/internal/responses/billing";
 import { mergeAttemptRawWithProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { NextActionBody, ProviderTiming } from "@/core/payments/contract";
+import type {
+	CollectPort,
+	NextActionBody,
+	ProviderTiming,
+} from "@/core/payments/contract";
+import { isAmountMatchKey } from "@/core/payments/match-keys";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
@@ -474,6 +482,34 @@ const liveForKey = async (
 	});
 };
 
+export const remainderNextAction = (
+	attempt: PaymentAttemptRecord,
+	amount: bigint,
+	collect: CollectPort | undefined,
+) => {
+	const action = attemptNextAction(attempt);
+	const reference = action?.type === "send_transfer" ? action.reference : null;
+	const payment = {
+		network: attempt.network,
+		asset: attempt.asset_id,
+		recipient: attempt.account,
+		amount,
+		...(reference !== null && { reference }),
+	};
+	return formatNextAction(
+		collect?.describePayment?.(payment) ?? {
+			type: "send_transfer",
+			network: attempt.network,
+			assetId: attempt.asset_id,
+			recipient: attempt.account,
+			amount,
+			paymentUri: null,
+			reference,
+		},
+		attempt.expires_at,
+	);
+};
+
 export type PreparedAttemptData = {
 	provider: string;
 	network: string;
@@ -640,23 +676,19 @@ export const openStkRound = (
 		) {
 			const attemptId = stripPrefix(created.id);
 			for (const matchKey of matchKeysToPersist) {
-				if (reservationGroupId !== null && reservedOffset !== null) {
-					await stores.internalAdapter.createPaymentAttemptMatchKey({
-						attempt_id: attemptId,
-						provider: prepared.provider,
-						network: prepared.network,
-						match_key: matchKey,
-						group_id: reservationGroupId,
-						offset: reservedOffset,
-					});
-				} else {
-					await stores.internalAdapter.createPaymentAttemptMatchKey({
-						attempt_id: attemptId,
-						provider: prepared.provider,
-						network: prepared.network,
-						match_key: matchKey,
-					});
-				}
+				const reservation =
+					reservationGroupId !== null &&
+					reservedOffset !== null &&
+					isAmountMatchKey(matchKey)
+						? { group_id: reservationGroupId, offset: reservedOffset }
+						: {};
+				await stores.internalAdapter.createPaymentAttemptMatchKey({
+					attempt_id: attemptId,
+					provider: prepared.provider,
+					network: prepared.network,
+					match_key: matchKey,
+					...reservation,
+				});
 			}
 		}
 		return created;

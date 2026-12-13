@@ -29,19 +29,17 @@ import {
 	lockCustomer,
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
-import {
-	attemptNextAction,
-	formatNextAction,
-} from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	isLivePaymentAttempt,
+	remainderNextAction,
 	receiptPaidAsset,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
 	allocateReservationOffset,
+	remainingStepAmount,
 	summarizeGroupOffsets,
 } from "@/core/payments/attempts/offset-allocator";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
@@ -244,10 +242,11 @@ const reserveRemainderForAttempt = async (
 		? matchKeyQuarantineMs(owner.network)
 		: MATCH_KEY_QUARANTINE_BUFFER_MS;
 	const quarantineUntil = new Date(currentTime.getTime() + quarantineMs);
-	const expectedStepAmount =
-		lockedAttempt.asset_amount - lockedAttempt.asset_offset;
-	const receivedWholeStep = (newReceivedBase / step) * step;
-	const remainderStepAmount = expectedStepAmount - receivedWholeStep;
+	const remainderStepAmount = remainingStepAmount(
+		lockedAttempt,
+		step,
+		newReceivedBase,
+	);
 	if (remainderStepAmount <= 0n) return null;
 
 	const rawAttemptId = stripPrefix(lockedAttempt.id);
@@ -322,33 +321,11 @@ const reserveRemainderForAttempt = async (
 		group_id: group.id,
 		offset,
 	});
-	const currentNextAction = attemptNextAction(lockedAttempt);
-	const updatedNextAction =
-		currentNextAction?.type === "send_transfer"
-			? formatNextAction(
-					{
-						type: "send_transfer",
-						network: currentNextAction.network,
-						assetId: currentNextAction.asset_id,
-						recipient: currentNextAction.recipient,
-						amount: remainderAmount,
-						paymentUri: null,
-						reference: currentNextAction.reference,
-					},
-					lockedAttempt.expires_at,
-				)
-			: formatNextAction(
-					{
-						type: "send_transfer",
-						network: lockedAttempt.network,
-						assetId: lockedAttempt.asset_id,
-						recipient: lockedAttempt.account,
-						amount: remainderAmount,
-						paymentUri: null,
-						reference: null,
-					},
-					lockedAttempt.expires_at,
-				);
+	const updatedNextAction = remainderNextAction(
+		lockedAttempt,
+		remainderAmount,
+		owner?.adapter.collect,
+	);
 	const attemptRaw = rawObjectSchema.parse(lockedAttempt.raw);
 	await internalAdapter.updatePaymentAttemptStatusIfCurrent(
 		lockedAttempt.id,

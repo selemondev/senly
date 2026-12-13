@@ -592,6 +592,7 @@ export const createChainAdapter = (
 	};
 
 	const collect: CollectPort = {
+		describePayment: (payment) => family.describePayment(payment),
 		normalizePayer: (network, value) => {
 			if (!byId.has(network)) return null;
 			return family.canonicalAddress(network, value);
