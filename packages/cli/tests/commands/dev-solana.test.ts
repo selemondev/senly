@@ -383,17 +383,19 @@ describe("senly dev on Local Solana", () => {
 	});
 
 	it("fails with both install pages when neither anvil nor solana-test-validator is on PATH, and refuses an unknown --only", async () => {
-		const result = await runMain(["dev", "--cwd", dir], {
-			env: { PATH: dir },
-		});
+		vi.stubEnv("PATH", dir);
+		const result = await runMain(["dev", "--cwd", dir]);
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain(FOUNDRY_INSTALL_URL);
 		expect(result.stderr).toContain(AGAVE_INSTALL_URL);
 
-		const onlyMissing = await runMain(
-			["dev", "--cwd", dir, "--only", "solana"],
-			{ env: { PATH: dir } },
-		);
+		const onlyMissing = await runMain([
+			"dev",
+			"--cwd",
+			dir,
+			"--only",
+			"solana",
+		]);
 		expect(onlyMissing.code).toBe(1);
 		expect(onlyMissing.stderr).toContain("solana-test-validator");
 		expect(onlyMissing.stderr).toContain(AGAVE_INSTALL_URL);
