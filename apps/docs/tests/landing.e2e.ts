@@ -18,6 +18,24 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	}
 });
 
+test("Configure email opens the email overview and its provider guides", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/");
+	await screen.getByRole("link", "Configure email").tap();
+	await expect(browser).toHaveURL("/docs/email");
+	await expect(
+		screen.getByRole("heading", "Email", { level: 1 }),
+	).toBeVisible();
+	await screen.getByRole("table").getByRole("link", "Resend").tap();
+	await expect(browser).toHaveURL("/docs/email/resend");
+	await expect(
+		screen.getByRole("heading", "Resend", { exact: true }),
+	).toBeVisible();
+});
+
 test("the Studio list opens the row a visitor picks", async ({
 	app,
 	agent,

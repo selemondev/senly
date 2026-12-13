@@ -5,7 +5,7 @@ description: Replace Senly's built-in line-tax calculation using a single synchr
 
 A plugin can replace Senly's default VAT calculation by declaring `calculateLineTax` on `defineSenlyPlugin()`. Senly calls it inside the database transaction that prices invoice and checkout lines whenever a line has a tax subject and no fixed tax.
 
-For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs/billing/tax#tax-plugins).
+For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs/tax#tax-plugins).
 
 ## Contract
 
@@ -23,7 +23,7 @@ For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs
 
 ## Rules enforced by Senly
 
-- **Synchronous, pure, and local:** `calculateLineTax` executes inside the pricing database transaction. Perform no network calls or database writes inside it; pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (see [Rates from a tax service](/docs/billing/tax#rates-from-a-tax-service)).
+- **Synchronous, pure, and local:** `calculateLineTax` executes inside the pricing database transaction. Perform no network calls or database writes inside it; pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (see [Rates from a tax service](/docs/tax#rates-from-a-tax-service)).
 - **One plugin per application:** At most one plugin may declare `calculateLineTax`. Registering a second plugin with `calculateLineTax` aborts `createSenly()` at startup; combine every tax or levy into one plugin.
 - **Strict line-tax invariants:** Senly validates every return value before writing the line and rejects any violation or thrown error with `500` **`INVALID_LINE_TAX`**:
   - Both `amount` and `taxAmount` must be safe integers (`Number.isSafeInteger`).
@@ -33,6 +33,6 @@ For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs
 
 ## Related pages
 
-- [Tax plugins](/docs/billing/tax#tax-plugins): Multi-levy calculation and cached external rate examples.
+- [Tax plugins](/docs/tax#tax-plugins): Multi-levy calculation and cached external rate examples.
 - [Build a plugin](/docs/plugins/build-a-plugin): Submit paid or finalized invoices to an external system after commit and store `external_references`.
 - [Reference](/docs/plugins/reference): Full plugin field and startup validation tables.

@@ -170,7 +170,7 @@ export const validatePluginGraph = (
 		.map((node) => node.plugin.id);
 	if (lineTaxOwners.length > 1) {
 		diagnostics.push(
-			`calculateLineTax is provided by more than one plugin (${lineTaxOwners.join(", ")}); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/billing/tax#tax-plugins`,
+			`calculateLineTax is provided by more than one plugin (${lineTaxOwners.join(", ")}); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/tax#tax-plugins`,
 		);
 	}
 

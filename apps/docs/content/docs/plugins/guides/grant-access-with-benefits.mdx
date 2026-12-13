@@ -7,7 +7,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 A benefit plugin connects Senly's grant lifecycle to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit, and calls `validateBenefit` before saving a benefit create or properties update.
 
-The built-in [GitHub](/docs/benefit-types/github), [Discord](/docs/benefit-types/discord), and [Slack](/docs/benefit-types/slack) plugins follow this pattern.
+The built-in [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord), and [Slack](/docs/benefits/slack) plugins follow this pattern.
 
 ## Hook lifecycle and delivery guarantees
 
@@ -200,6 +200,6 @@ export const slackChannelGuard = defineSenlyPlugin({
 ## Related pages
 
 - [Benefits](/docs/benefits): Core benefit types, grants, and revocation rules.
-- [GitHub](/docs/benefit-types/github), [Discord](/docs/benefit-types/discord), [Slack](/docs/benefit-types/slack): Built-in benefit delivery plugins.
+- [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord), [Slack](/docs/benefits/slack): Built-in benefit delivery plugins.
 - [Rules](/docs/plugins/best-practices/rules): Runtime rules for hooks, jobs, and answer calls.
 - [Reference](/docs/plugins/reference): Exact `onBenefitGranted`, `onBenefitRevoked`, and `validateBenefit` signatures.

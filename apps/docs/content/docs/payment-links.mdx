@@ -90,7 +90,7 @@ const session: CheckoutSessionResponse = await response.json();
 | `success_url`           | Application-relative path starting with `/` after payment. Required.                                                     |
 | `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                                                |
 | `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`.                            |
-| `allow_promotion_codes` | `true` allows [promotion codes](/docs/promotion-codes) at checkout. Default `false`.                                     |
+| `allow_promotion_codes` | `true` allows [promotion codes](/docs/catalog/promotion-codes) at checkout. Default `false`.                             |
 | `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                                                      |
 | `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                                                |
 | `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                                            |

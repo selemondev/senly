@@ -143,12 +143,12 @@ export const receiptPlugin = defineSenlyPlugin({
 
 ## Money rules
 
-Every plugin follows the same currency rules as core Senly (see [Money & Currencies](/docs/basics/money)):
+Every plugin follows the same currency rules as core Senly (see [Money & Currencies](/docs/concepts/money)):
 
 - **Represent every amount as a safe integer in minor units paired with an ISO currency code** because decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00`; `2500` with `USD` is `USD 25.00`).
 - **Never convert currencies or accept a merchant-defined fixed exchange rate** because Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
 - **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Use `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from **`@senly/shared`** (also re-exported under `shared` on **`@senly/core`**), which throw on currency mismatch or non-integer inputs.
-- **Record reporting equivalents only through `ctx.reporting.set()`** because Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout` and never uses them to compute totals, balances, or webhook amounts (see [Reporting values](/docs/billing/tax#reporting-values)).
+- **Record reporting equivalents only through `ctx.reporting.set()`** because Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout` and never uses them to compute totals, balances, or webhook amounts (see [Reporting values](/docs/tax#reporting-values)).
 
 ```ts title="src/plugins/money-incorrect.ts"
 import type { InvoiceResponse } from "@senly/core/schemas";
@@ -400,7 +400,7 @@ Answer calls are callbacks whose return value or thrown error decides whether a 
 - **Keep `validateBenefit` read-only and return early for other benefit types** because Senly calls every plugin's `validateBenefit` in registration order before creating a benefit or updating its `properties`, and a later check can still reject the request.
 - **Set explicit timeouts inside `validateBenefit` when checking external APIs** because Senly awaits `validateBenefit` with no built-in timeout, so an unbounded request stalls the HTTP call. Throw a `SenlyPluginError` with a `4xx` status (such as `422`) when properties are invalid. See [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits).
 - **Keep `calculateLineTax` synchronous, pure, and local** because it executes inside the database transaction that prices invoice and checkout lines. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
-- **Return safe integers that satisfy line-tax invariants and register at most one `calculateLineTax` plugin** because `createSenly()` rejects a second tax calculator at startup, and any invalid result or throw fails the request with `500` **`INVALID_LINE_TAX`** (`amount` and `taxAmount` must be safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`). See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/billing/tax#tax-plugins).
+- **Return safe integers that satisfy line-tax invariants and register at most one `calculateLineTax` plugin** because `createSenly()` rejects a second tax calculator at startup, and any invalid result or throw fails the request with `500` **`INVALID_LINE_TAX`** (`amount` and `taxAmount` must be safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`). See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
 
 ## Testing a plugin
 

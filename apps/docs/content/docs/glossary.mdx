@@ -27,7 +27,7 @@ Every Senly record uses a typed prefix so IDs stay self-describing in logs, URLs
 | `in_`    | Invoice                      | [Invoices](/docs/invoices)                           |
 | `sub_`   | Subscription                 | [Subscriptions](/docs/subscriptions)                 |
 | `cn_`    | Credit Note                  | [Credit Notes](/docs/credit-notes)                   |
-| `ref_`   | Refund                       | [Refunds](/docs/refunds)                             |
+| `ref_`   | Refund                       | [Refunds](/docs/payments/refunds)                    |
 | `cbt_`   | Customer Balance Transaction | [Customer Credits & Balance](/docs/customer-balance) |
 | `ben_`   | Benefit                      | [Benefits & Fulfillment](/docs/benefits)             |
 | `bgr_`   | Benefit Grant                | [Benefits & Fulfillment](/docs/benefits)             |
@@ -47,7 +47,7 @@ A digital asset or capability attached to a [product](/docs/catalog), such as a 
 
 ### Billing cycle anchor
 
-The reference timestamp (`billing_cycle_anchor`) and **IANA** time zone (`billing_time_zone`) that determine a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/billing-periods).
+The reference timestamp (`billing_cycle_anchor`) and **IANA** time zone (`billing_time_zone`) that determine a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/subscriptions/billing-periods).
 
 ### Checkout session
 
@@ -63,7 +63,7 @@ Per-currency store credit (`cbt_...`) applied automatically to future finalized 
 
 ### Dunning
 
-Automated recovery for failed automatic subscription charges. Retries failed invoices on a configurable schedule (`[1, 3, 5, 7]` days by default), respects local quiet hours, emails payment links, and moves the subscription to **`UNPAID`** when retries exhaust. See [Failed Payments & Dunning](/docs/dunning).
+Automated recovery for failed automatic subscription charges. Retries failed invoices on a configurable schedule (`[1, 3, 5, 7]` days by default), respects local quiet hours, emails payment links, and moves the subscription to **`UNPAID`** when retries exhaust. See [Failed Payments & Dunning](/docs/subscriptions/dunning).
 
 ### Entitlement
 
@@ -75,7 +75,7 @@ A configurable delay (`finalizationGraceMinutes`, default `60`) after a metered 
 
 ### Idempotency key
 
-A client-generated unique string (`idempotencyKey` / `Idempotency-Key` header) so a retried write request returns the original response instead of creating a duplicate charge, invoice, or refund. Reusing a key with a different request body returns **`422`** **`IDEMPOTENCY_KEY_REUSE`**. See [Idempotency](/docs/basics/idempotency).
+A client-generated unique string (`idempotencyKey` / `Idempotency-Key` header) so a retried write request returns the original response instead of creating a duplicate charge, invoice, or refund. Reusing a key with a different request body returns **`422`** **`IDEMPOTENCY_KEY_REUSE`**. See [Idempotency](/docs/concepts/idempotency).
 
 ### Invoice
 
@@ -99,7 +99,7 @@ The proportional charge or credit calculated when a customer upgrades, downgrade
 
 ### Subscription schedule
 
-An ordered list of up to 10 phases that replace a subscription's items and quantities at future renewals. See [Subscription Schedules](/docs/subscription-schedules).
+An ordered list of up to 10 phases that replace a subscription's items and quantities at future renewals. See [Subscription Schedules](/docs/subscriptions/schedules).
 
 ### Test clock
 

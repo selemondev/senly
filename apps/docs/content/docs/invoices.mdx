@@ -153,7 +153,7 @@ const vatInclusive = defineSenlyPlugin({
 });
 ```
 
-- `calculateLineTax` must be synchronous with no I/O, and credit or proration lines pass a negative `amount`. Only results whose `amount` and `taxAmount` match the original line total (tax exclusive or tax inclusive) are accepted, and any other result fails with `INVALID_LINE_TAX`. See [Tax plugins](/docs/billing/tax#tax-plugins).
+- `calculateLineTax` must be synchronous with no I/O, and credit or proration lines pass a negative `amount`. Only results whose `amount` and `taxAmount` match the original line total (tax exclusive or tax inclusive) are accepted, and any other result fails with `INVALID_LINE_TAX`. See [Tax plugins](/docs/tax#tax-plugins).
 - When a tax plugin is active, changing only `price_id` on a usage, tiered, or volume invoice item requires `quantity` and `unit_amount` (`409` `INVOICE_ITEM_AMOUNT_REQUIRED`).
 
 ## Pay-with-reference instructions
@@ -174,7 +174,7 @@ For payment methods that support manual reference transfers, confirming a paymen
 
 - `account` is the configured receiving account, and the buyer enters `reference` (case- and space-insensitive) as the transfer reference.
 - `amount` and `currency` use minor units in the invoice currency (such as `10000` `KES` for `KES 100.00`, or `USD` for `USDC`/`USDT` transfers on stablecoin rails).
-- `expires_at` is 15 minutes after confirmation, followed by a 60-minute grace window (75 minutes total). An exact-amount payment settles once, a mismatched amount emits `payment_receipt.needs_review`, and a late payment stays unmatched until resolved with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer). See [Payment Providers](/docs/providers) for setup.
+- `expires_at` is 15 minutes after confirmation, followed by a 60-minute grace window (75 minutes total). An exact-amount payment settles once, a mismatched amount emits `payment_receipt.needs_review`, and a late payment stays unmatched until resolved with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer). See [Payment Providers](/docs/payments) for setup.
 
 ## Whole-unit amounts
 
@@ -185,4 +185,4 @@ When a currency's active payment provider only accepts multiples of `100` minor 
 - Rejected at creation or finalization: `ONE_TIME` prices (`POST /prices`), `PAYMENT` checkout sessions (`param: "line_items"`), and `SEND_INVOICE` invoices (`param: "amount_due"`).
 - Rejected at payment: `POST /payment_intents`, `POST /invoices/:id/pay`, `POST /pay/:token`, and part payments that leave a non-whole-unit remainder.
 - Automatic subscription invoices round down instead: first invoices, renewals, and plan-change prorations collected with `CHARGE_AUTOMATICALLY` add a negative `Rounding` line (for example, `-33` on `29333` charges `29300`). Prorations that round to `0` finalize as `PAID` with no payment prompt.
-- If an automatic charge encounters an unrounded API-created invoice, Senly records `invoice.payment_failed` with code `invalid_amount`, a stop-class failure in [Failed Payments & Dunning](/docs/dunning) that is not retried.
+- If an automatic charge encounters an unrounded API-created invoice, Senly records `invoice.payment_failed` with code `invalid_amount`, a stop-class failure in [Failed Payments & Dunning](/docs/subscriptions/dunning) that is not retried.

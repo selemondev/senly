@@ -33,15 +33,15 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		<FrameworkMark key="drizzle" mark={{ src: "/logos/drizzle.svg" }} />,
 	],
 	[
-		"/docs/services/redis",
+		"/docs/redis",
 		<FrameworkMark key="redis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
 	],
 	[
-		"/docs/services/ioredis",
+		"/docs/redis/ioredis",
 		<FrameworkMark key="ioredis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
 	],
 	[
-		"/docs/services/upstash",
+		"/docs/redis/upstash",
 		<FrameworkMark
 			key="upstash"
 			mark={{ src: "/logos/sidebar/upstash-icon.svg" }}
@@ -78,7 +78,7 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		/>,
 	],
 	[
-		"/docs/services/storage",
+		"/docs/file-storage",
 		<FrameworkMark key="aws-s3" mark={{ src: "/logos/sidebar/aws-s3.svg" }} />,
 	],
 	[
@@ -113,21 +113,21 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		/>,
 	],
 	[
-		"/docs/benefit-types/discord",
+		"/docs/benefits/discord",
 		<FrameworkMark
 			key="discord"
 			mark={{ src: "/logos/sidebar/discord-icon.svg" }}
 		/>,
 	],
 	[
-		"/docs/benefit-types/github",
+		"/docs/benefits/github",
 		<FrameworkMark
 			key="github"
 			mark={iconifyMark("github-icon", [['fill="#161614"', ""]])}
 		/>,
 	],
 	[
-		"/docs/benefit-types/slack",
+		"/docs/benefits/slack",
 		<FrameworkMark
 			key="slack"
 			mark={{ src: "/logos/sidebar/slack-icon.svg" }}
@@ -170,7 +170,7 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		/>,
 	],
 	[
-		"/docs/solana",
+		"/docs/payments/solana",
 		<FrameworkMark key="solana" mark={{ src: "/logos/sidebar/solana.svg" }} />,
 	],
 	[
