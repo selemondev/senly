@@ -98,9 +98,8 @@ describe("senly dev", () => {
 			local: true,
 		});
 		expect(findAnvilBinary(dir)).toBeNull();
-		const result = await runMain(["dev", "--cwd", dir], {
-			env: { PATH: dir },
-		});
+		vi.stubEnv("PATH", dir);
+		const result = await runMain(["dev", "--cwd", dir, "--only", "evm"]);
 		expect(result.code).toBe(1);
 		expect(result.stderr).toContain("anvil");
 		expect(result.stderr).toContain(FOUNDRY_INSTALL_URL);
