@@ -14,9 +14,9 @@ const PLUGINS: Tile[] = [
 		name: "Better Auth",
 		href: "/docs/plugins/built-in/better-auth",
 	},
-	{ id: "github", name: "GitHub", href: "/docs/benefit-types/github" },
-	{ id: "discord", name: "Discord", href: "/docs/benefit-types/discord" },
-	{ id: "slack", name: "Slack", href: "/docs/benefit-types/slack" },
+	{ id: "github", name: "GitHub", href: "/docs/benefits/github" },
+	{ id: "discord", name: "Discord", href: "/docs/benefits/discord" },
+	{ id: "slack", name: "Slack", href: "/docs/benefits/slack" },
 	{
 		id: "cloudflare",
 		name: "Cloudflare Tunnel",
@@ -91,7 +91,7 @@ export function Ecosystem() {
 						label="Email"
 						title="Send through your own email provider"
 						lede="Deliver invoices, renewal reminders, and failed-payment notices with Resend, Postmark, SendGrid, Amazon SES, MailerSend, or Nodemailer."
-						action={{ label: "Configure email", href: "/docs/services/email" }}
+						action={{ label: "Configure email", href: "/docs/email" }}
 					/>
 					<TileGrid label="Email providers" tiles={EMAIL_PROVIDERS} />
 				</div>

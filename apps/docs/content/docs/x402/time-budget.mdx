@@ -1,0 +1,77 @@
+---
+title: "Time budget"
+description: "How handler abort deadlines, settlement claims, and expired payment voiding work on x402 routes."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Time budget"
+	headline="Bound handler execution before EIP-3009 authorizations expire"
+	summary="Every paid x402 request executes under a claim deadline and settlement margin so your route either settles in time or releases the payment without charging the caller."
+/>
+
+## Handler deadline
+
+When a request claims a payment, Senly sets a 30-second claim (`claimed_until`) and computes the handler abort deadline as the earlier of two timestamps:
+
+- **Claim expiry**: 30 seconds after the claim begins.
+- **Settle margin**: 20 seconds before the signed authorization's `validBefore`.
+
+`signal` aborts at that deadline. When it aborts before your handler resolves, Senly discards the response, releases the claim without calling `/settle`, and returns `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "handler_deadline"`).
+
+```ts title="src/routes/upstream.ts"
+declare const senly: typeof billing;
+// ---cut---
+export const GET = senly.x402.protect({
+	price: "price_01J8...",
+	identify: async () => ({
+		customer_id: "cus_01J8...",
+		agent_identity_id: "agi_01J8...",
+		authorization_policy_id: "agp_01J8...",
+	}),
+	handler: async (_request, { signal }) => {
+		const upstream = await fetch("https://api.example.com/quote", { signal });
+		return new Response(upstream.body, {
+			status: upstream.status,
+			headers: upstream.headers,
+		});
+	},
+});
+```
+
+Forward `signal` to upstream `fetch` calls, database queries, and model calls so aborted handlers stop work immediately.
+
+## Settlement claim renewal and retries
+
+Once the handler returns a status below `400`, Senly moves the payment to `SETTLING`, renews `claimed_until` for another 30 seconds, and sends `/settle` to the facilitator.
+
+- While a claim is active, duplicate requests with the same payment receive `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "claimed"`) without invoking the handler again.
+- Once `/settle` has been sent, retries skip the `validBefore` margin check and are bounded only by the 30-second claim, since the facilitator already received the authorization.
+- If `/settle` returns no transaction hash (`reason: "no_transaction"`) or RPC lookups miss the transfer within 4 seconds (`reason: "not_detected"`), Senly moves the payment to `UNCONFIRMED` and clears `claimed_until` so the caller can retry.
+
+## Voiding payments that never settle
+
+A recorded payment can remain unsettled when a handler fails before `/settle`, `/settle` times out without returning a transaction, or the transaction never lands on chain.
+
+1. **Attempt expiry**: After `validBefore` and the attempt watch window pass, Senly loads `authorizationState` on the token contract for the payer and nonce.
+2. **Safe voiding**: If the authorization was never used on chain, Senly has no matching transfer receipt, and no live claim protects the payment, Senly moves the payment to `VOIDED`, its attempt to `FAILED`, and its payment intent to `CANCELED` (emitting `payment_intent.canceled` once).
+3. **Contract unreachable**: If `authorizationState` fails to load, the expiry job retries 60 seconds later.
+4. **Lapsed sweep**: Every 5 minutes, a background sweep checks open `VERIFIED`, `UNCONFIRMED`, `CLAIMED`, or `SETTLING` payments whose attempt closed and watch window passed (for example after a worker crash), applying the same voiding rules.
+
+Payments whose authorization was used on chain or whose transfer receipt exists are never voided. Retrying a `VOIDED` payment returns `409` `X402_PAYMENT_ALREADY_USED`, prompting the agent to sign a fresh authorization.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Undelivered payments"
+		description="Resolve transfers that settle after a response was withheld."
+		href="/docs/x402/undelivered-payments"
+	/>
+	<Card
+		title="Protect a route"
+		description="Review route configuration, headers, and rate limits."
+		href="/docs/x402/routes"
+	/>
+</Cards>

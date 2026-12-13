@@ -63,12 +63,12 @@ SENLY_BASE_RPC_URLS=https://base-mainnet.example-rpc.com/v2/KEY,https://base.oth
 SENLY_BASE_ASSETS=USDC
 ```
 
-| Variable                      | Secret | Meaning                                                                                               |
-| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------------- |
-| `SENLY_<SLUG>_ADDRESS`        | No     | The **EIP-55** checksummed address that receives payments. Lower-case and zero addresses are refused. |
-| `SENLY_<SLUG>_RPC_URLS`       | Yes    | `http` or `https` RPC URLs separated by commas, with no duplicates.                                   |
-| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Unset accepts every asset the network supports.                              |
-| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Extra checksummed addresses that send [recorded refunds](/docs/refunds), separated by commas.         |
+| Variable                      | Secret | Meaning                                                                                                |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `SENLY_<SLUG>_ADDRESS`        | No     | The **EIP-55** checksummed address that receives payments. Lower-case and zero addresses are refused.  |
+| `SENLY_<SLUG>_RPC_URLS`       | Yes    | `http` or `https` RPC URLs separated by commas, with no duplicates.                                    |
+| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Unset accepts every asset the network supports.                               |
+| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Extra checksummed addresses that send [recorded refunds](/docs/payments/refunds), separated by commas. |
 
 Senly loads token contracts from its registry, so contract addresses are not environment variables.
 
@@ -177,7 +177,7 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 
 ## Next steps
 
-- [Payment providers](/docs/providers)
+- [Payment providers](/docs/payments)
 - [x402 payments](/docs/x402)
-- [Refunds](/docs/refunds)
+- [Refunds](/docs/payments/refunds)
 - [Go live](/docs/go-live)

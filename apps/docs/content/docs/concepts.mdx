@@ -83,9 +83,9 @@ For a one-time purchase or new subscription, you typically create only a [Checko
 
 A **Subscription** (`sub_...`) bills a customer on a repeating schedule (daily, weekly, monthly, or yearly).
 
-- At the end of each [billing period](/docs/billing-periods), Senly generates and finalizes the next invoice.
+- At the end of each [billing period](/docs/subscriptions/billing-periods), Senly generates and finalizes the next invoice.
 - When a customer upgrades or downgrades mid-period, Senly can calculate **proration** to charge or credit only for unused time.
-- When a payment fails, [dunning](/docs/dunning) retries collection on a configurable schedule and notifies the customer before ending access.
+- When a payment fails, [dunning](/docs/subscriptions/dunning) retries collection on a configurable schedule and notifies the customer before ending access.
 
 ### 6. Entitlements and Benefits
 
@@ -135,4 +135,4 @@ Money arrives asynchronously, and provider callbacks can arrive late, twice, or 
 - **Complete your first payment:** Follow the [Quickstart](/docs) to set up Senly and pay a simulated invoice locally.
 - **Inspect your database visually:** Explore [Studio](/docs/studio).
 - **Test renewals in seconds:** Configure [Test Clocks](/docs/test-clocks).
-- **Accept live payments:** See [Payment Providers](/docs/providers) to turn on only the providers you need.
+- **Accept live payments:** See [Payment Providers](/docs/payments) to turn on only the providers you need.

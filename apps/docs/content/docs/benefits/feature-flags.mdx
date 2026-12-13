@@ -1,0 +1,130 @@
+---
+title: "Feature Flags"
+description: "Turn a feature on for every customer who buys a product, and check the flag on the server or in the browser."
+---
+
+A **`FEATURE_FLAG`** benefit gives a customer one named flag while their grant is active. Your app checks the flag with `checkFlag()` and shows or hides the feature.
+
+## What the customer gets
+
+- One named flag, such as `exports` or `priority-support`.
+- The flag stays active while the grant is live and turns off when the grant is revoked.
+- No email or external account connection is required; the flag only controls what your app allows.
+
+## Create the benefit
+
+```ts title="scripts/benefits.ts"
+import { billing } from "../src/billing";
+
+const exports = await billing.benefits.create({
+	type: "FEATURE_FLAG",
+	name: "CSV exports",
+	slug: "csv-exports",
+	properties: { flag: "exports" },
+});
+
+await billing.products.benefits.attach({
+	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
+	benefit_id: exports.id,
+});
+```
+
+| Property | Type     | Required | Rules                |
+| -------- | -------- | -------- | -------------------- |
+| `flag`   | `string` | Yes      | 1 to 255 characters. |
+
+- `slug` names the benefit; `flag` names the switch your app checks. They can differ.
+- Multiple benefits can use the same `flag`. For example, a Pro product and a Team product can each grant their own `exports` benefit.
+- `properties` accepts only `flag`. Any other key returns `400` **`VALIDATION_ERROR`**.
+
+## Grant and revoke
+
+Purchases grant and revoke the benefit as described in [Benefits](/docs/benefits). No external service is needed, so the grant turns `GRANTED` as soon as the purchase completes.
+
+| Event                         | Result                                                         |
+| ----------------------------- | -------------------------------------------------------------- |
+| Grant                         | The flag appears in the customer state.                        |
+| Revoke                        | The flag leaves the customer state.                            |
+| `flag` changes on the benefit | Every live grant reports the new flag on the next state check. |
+
+To turn on a flag without a purchase, such as for a beta tester, grant it manually. Pass `expires_at` in Unix seconds to end the grant on a specific date:
+
+```ts title="scripts/beta.ts"
+import { billing } from "../src/billing";
+
+const grant = await billing.benefitGrants.create({
+	benefit_id: "ben_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71",
+	customer_id: "cus_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d72",
+	expires_at: 1798761600,
+});
+
+await billing.benefitGrants.revoke({ id: grant.id });
+```
+
+## Check the flag on the server
+
+`checkFlag(state, flag)` returns `{ allowed, benefits }`. `allowed` is `true` when the customer has a live grant for any **`FEATURE_FLAG`** benefit with that flag.
+
+```ts title="src/routes/exports.ts"
+import { checkFlag } from "@senly/core";
+
+import { billing } from "../billing";
+
+export async function canExportCsv(userId: string) {
+	const state = await billing.customers.stateByExternalId({
+		external_id: userId,
+	});
+	return checkFlag(state, "exports").allowed;
+}
+```
+
+- `check(state, slug)` answers the same question by benefit slug instead of flag name.
+- Subscription grants count while the subscription is `ACTIVE`, `TRIALING`, or **`PAST_DUE`**.
+- A manual grant stops counting at its `expires_at` timestamp.
+
+## Check the flag in the browser
+
+`toBrowserState(state)` keeps each benefit's `slug`, `name`, `type`, and `flag`, and strips internal IDs and grant properties.
+
+```ts title="src/routes/me.ts"
+import { toBrowserState } from "@senly/core";
+
+import { billing } from "../billing";
+
+export async function getAccountState(userId: string) {
+	const state = await billing.customers.stateByExternalId({
+		external_id: userId,
+	});
+	return toBrowserState(state);
+}
+```
+
+```ts title="src/client/flags.ts"
+import type { BrowserCustomerState } from "@senly/core";
+
+export const hasFlag = (state: BrowserCustomerState, flag: string) =>
+	state.benefits.some(
+		(benefit) => benefit.type === "FEATURE_FLAG" && benefit.flag === flag,
+	);
+```
+
+A browser check only shapes the UI. Always enforce access on the server.
+
+## Keep cached state fresh
+
+Every grant and revoke increments `state.version` and sends `customer.state_changed`. If your app caches state, refetch on that [webhook](/docs/webhooks) and keep the copy with the higher `version`.
+
+## Errors and limits
+
+| Code                                | Status | Meaning                                                  |
+| ----------------------------------- | ------ | -------------------------------------------------------- |
+| **`VALIDATION_ERROR`**              | 400    | `flag` is missing, empty, or longer than 255 characters. |
+| **`BENEFIT_SLUG_CONFLICT`**         | 409    | A live benefit already uses this slug.                   |
+| **`BENEFIT_GRANT_EXPIRY_IN_PAST`**  | 400    | A manual grant has an `expires_at` in the past.          |
+| **`BENEFIT_GRANT_ALREADY_GRANTED`** | 409    | The customer already has this manual benefit grant.      |
+
+## Next steps
+
+- [Entitlements & Seats](/docs/entitlements): numeric caps with `LIMIT` benefits.
+- [Credits](/docs/benefits/credits): prepaid usage units.
+- [Custom Benefits](/docs/benefits/custom): access your app delivers itself.

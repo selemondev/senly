@@ -11,7 +11,7 @@ Paid channel bindings live in the plugin `telegram_benefit_channels` table, leav
 
 - A Telegram bot created through `@BotFather` with a webhook pointing to `POST /api/billing/telegram/webhook` (or the custom base path mounted on `billing.handler`).
 - Administrator access for the bot in each target private channel or supergroup with `can_invite_users`, plus `can_restrict_members` when `removeOnRevoke` is enabled.
-- A Redis connection for plugin background job queues (see [Redis](/docs/services/redis)).
+- A Redis connection for plugin background job queues (see [Redis](/docs/redis)).
 - At least one Senly instance running in normal mode. Intake mode skips plugin initialization.
 - A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development.
 
