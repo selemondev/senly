@@ -64,7 +64,8 @@ import { MOD_KEY } from "./src/components/site/mod-key";
 import { NAV_MENUS } from "./src/components/site/nav-data";
 import { MobileNavMenu, NavMenu } from "./src/components/site/nav-menu";
 import { SenlyNotFound } from "./src/components/site/not-found";
-import { OgImage } from "./src/components/site/og-image";
+import { getOgFonts, getOgImages } from "./src/components/site/og-assets";
+import { docsOgProps, OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
@@ -595,7 +596,32 @@ export default defineConfig({
 		{
 			name: "senly-head",
 			configure() {
-				this.interceptPageMeta(({ next }) => withSiteName(next()));
+				this.interceptPageMeta(({ page, next }) => {
+					const pageTitle = page.data.title ?? SITE_NAME;
+					const ogTitle = `${pageTitle} | ${SITE_NAME}`;
+					const ogAlt = `${pageTitle} | ${SITE_NAME} documentation`;
+					const imagePath =
+						page.url === "/" ? "/index.webp" : `${page.url}.webp`;
+					const imageUrl = this.absoluteUrl(imagePath);
+					return (
+						<>
+							{withSiteName(next())}
+							<meta property="og:type" content="article" />
+							<meta property="og:image:type" content="image/webp" />
+							<meta property="og:image:alt" content={ogAlt} />
+							<meta name="twitter:card" content="summary_large_image" />
+							<meta name="twitter:title" content={ogTitle} />
+							{page.data.description ? (
+								<meta
+									name="twitter:description"
+									content={page.data.description}
+								/>
+							) : null}
+							<meta name="twitter:image" content={imageUrl} />
+							<meta name="twitter:image:alt" content={ogAlt} />
+						</>
+					);
+				});
 				this.interceptRootMeta(({ next }) => (
 					<>
 						{next()}
@@ -631,21 +657,48 @@ export default defineConfig({
 			},
 			configureRoutes({ getRoutes }) {
 				for (const route of getRoutes()) {
-					if (route.path !== "/") continue;
-					route.meta.push(() => (
-						<meta property="og:site_name" content={SITE_NAME} />
-					));
+					if (!route.takumiOptions) continue;
+					route.meta.push((props) => {
+						const imagePath =
+							props.path === "/" ? "/index.webp" : `${props.path}.webp`;
+						const imageUrl = this.absoluteUrl(imagePath);
+						return (
+							<>
+								<meta property="og:site_name" content={SITE_NAME} />
+								<meta property="og:type" content="website" />
+								<meta property="og:image:type" content="image/webp" />
+								<meta name="twitter:card" content="summary_large_image" />
+								<meta name="twitter:image" content={imageUrl} />
+							</>
+						);
+					});
 				}
 			},
 		},
 		takumiPlugin({
-			options: { module: takumiWasm },
-			generate(page) {
+			options: {
+				module: takumiWasm,
+				fonts: getOgFonts(),
+				images: getOgImages(),
+				quality: 92,
+			},
+			async generate(page) {
+				const loader = await this.getLoader();
+				const placement = placementOf(
+					loader.getPageTree(page.locale),
+					page.url,
+				);
 				return {
 					node: (
 						<OgImage
-							title={page.data.title ?? SITE_NAME}
-							description={page.data.description}
+							{...docsOgProps({
+								title: page.data.title ?? SITE_NAME,
+								description: page.data.description,
+								url: page.url,
+								slugs: page.slugs,
+								section: placement?.section,
+								group: placement?.group,
+							})}
 						/>
 					),
 				};
