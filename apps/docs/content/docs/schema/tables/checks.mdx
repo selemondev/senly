@@ -38,7 +38,7 @@ export const coupons = defineTable(
 
 ## Rules enforced by `buildSchema`
 
-- **Structured expressions only:** Raw SQL strings or `{ kind: "raw" }` nodes fail with **`unsupported_raw_expression`**. Build predicates with [expressions](/docs/schema/expressions/overview) or [check helpers](/docs/schema/tables/check-helpers).
+- **Structured expressions only:** Raw SQL strings or `{ kind: "raw" }` nodes fail with **`unsupported_raw_expression`**. Build predicates with [expressions](/docs/schema/expressions) or [check helpers](/docs/schema/tables/check-helpers).
 - **Same-table columns only:** A check constraint can reference only columns of its own table (**`cross_table_expression_reference`**).
 - **Boolean result required:** The top-level expression must evaluate to a boolean predicate.
 - **No duplicate checks:** Two check constraints on the same table with identical expressions fail with **`duplicate_check_constraint`**.

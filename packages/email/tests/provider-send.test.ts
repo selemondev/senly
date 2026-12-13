@@ -6,7 +6,6 @@ import type { AddressInfo, Server as TcpServer, Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { awsSesAdapter } from "../src/aws-ses-adapter/index.js";
-import { inboundAdapter } from "../src/inbound-adapter/index.js";
 import { EmailDeliveryError } from "../src/index.js";
 import type { EmailAdapter } from "../src/index.js";
 import { mailerSendAdapter } from "../src/mailersend-adapter/index.js";
@@ -270,55 +269,6 @@ describe("MailerSend adapter against a fake MailerSend API", () => {
 	});
 });
 
-describe("Inbound adapter against a fake Inbound API", () => {
-	it("sends the full message and returns the Inbound message id", async () => {
-		const fake = await provider();
-		fake.respondWith({ status: 200, body: { id: "in-message-1" } });
-
-		const result = await inboundAdapter({
-			...baseOptions,
-			apiKey: "in-key",
-			clientOptions: { baseURL: fake.url },
-		}).send(message);
-
-		expect(result).toEqual({
-			id: "in-message-1",
-			provider: "inbound",
-			accepted: message.to,
-		});
-		expect(fake.requests).toHaveLength(1);
-		const [request] = fake.requests;
-		expect(request?.method).toBe("POST");
-		expect(request?.headers.authorization).toBe("Bearer in-key");
-		expect(request?.body).toEqual({
-			from: "Billing <billing@example.test>",
-			to: message.to,
-			cc: message.cc,
-			bcc: message.bcc,
-			reply_to: "reply@example.test",
-			subject: "Invoice INV-0042",
-			html: message.html,
-			text: message.text,
-		});
-	});
-
-	it("turns an Inbound error into a delivery error named inbound", async () => {
-		const fake = await provider();
-		fake.respondWith({ status: 400, body: { error: "Domain not verified" } });
-
-		const error = await rejection(
-			inboundAdapter({
-				...baseOptions,
-				apiKey: "in-key",
-				clientOptions: { baseURL: fake.url },
-			}),
-		);
-
-		expect(error).toMatchObject({ provider: "inbound" });
-		expect(error.message).toContain("Domain not verified");
-	});
-});
-
 describe("AWS SES adapter against a fake SES API", () => {
 	const sesAdapter = () =>
 		awsSesAdapter({
@@ -576,21 +526,6 @@ describe("retry flag of every adapter", () => {
 				);
 
 				expect(error).toMatchObject({ provider: "mailersend", retryable });
-			});
-
-			it("flags Inbound", async () => {
-				const fake = await provider();
-				fake.respondWith({ status, body: { error: "Inbound refused" } });
-
-				const error = await rejection(
-					inboundAdapter({
-						...baseOptions,
-						apiKey: "in-key",
-						clientOptions: { baseURL: fake.url, maxRetries: 0 },
-					}),
-				);
-
-				expect(error).toMatchObject({ provider: "inbound", retryable });
 			});
 
 			it("flags AWS SES", async () => {

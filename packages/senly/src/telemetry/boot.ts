@@ -28,7 +28,6 @@ const BUILTIN_PLUGINS = new Set([
 ]);
 const EMAIL_PROVIDERS = new Set([
 	"aws-ses",
-	"inbound",
 	"mailersend",
 	"nodemailer",
 	"postmark",

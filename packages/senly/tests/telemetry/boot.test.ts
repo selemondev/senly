@@ -1,5 +1,4 @@
 import { awsSesAdapter } from "@senly/email/aws-ses-adapter";
-import { inboundAdapter } from "@senly/email/inbound-adapter";
 import { mailerSendAdapter } from "@senly/email/mailersend-adapter";
 import { nodemailerAdapter } from "@senly/email/nodemailer-adapter";
 import { postmarkAdapter } from "@senly/email/postmark-adapter";
@@ -162,7 +161,6 @@ describe("coreBootProperties", () => {
 	const from = "Billing <billing@example.test>";
 	it.each([
 		["aws-ses", () => awsSesAdapter({ from, region: "us-east-1" })],
-		["inbound", () => inboundAdapter({ from, apiKey: "inbound_test" })],
 		["mailersend", () => mailerSendAdapter({ from, apiKey: "ms_test" })],
 		[
 			"nodemailer",

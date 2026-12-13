@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { awsSesAdapter } from "../src/aws-ses-adapter/index.js";
-import { inboundAdapter } from "../src/inbound-adapter/index.js";
 import { mailerSendAdapter } from "../src/mailersend-adapter/index.js";
 import { nodemailerAdapter } from "../src/nodemailer-adapter/index.js";
 import { postmarkAdapter } from "../src/postmark-adapter/index.js";
@@ -17,7 +16,6 @@ describe("email provider adapters", () => {
 	it("constructs each adapter without requiring unused brand metadata", () => {
 		const adapters = [
 			awsSesAdapter({ ...baseOptions, region: "us-east-1" }),
-			inboundAdapter({ ...baseOptions, apiKey: "inbound_test" }),
 			mailerSendAdapter({ ...baseOptions, apiKey: "mailersend_test" }),
 			nodemailerAdapter({
 				...baseOptions,

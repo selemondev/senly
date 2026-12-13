@@ -5,7 +5,7 @@ description: Adjust finalized invoices to lower amount due, credit customer bala
 
 A credit note (`cn_...`) is a numbered adjustment document issued against a finalized [invoice](/docs/invoices) without modifying its lines. For example, if a merchant overbilled an invoice of KES 2,000.00 (or 16.00 USDC) by KES 580.00 (or 4.64 USDC), issuing credit note `CN-000001` reduces the unpaid balance, credits the customer's balance, or creates a refund with proportional VAT adjustment.
 
-Finalized invoices keep immutable lines and sequential numbers for audit and VAT integrity. Credit notes tie adjustments directly to `amount_due`, [customer balance](/docs/customer-balance), [refunds](/docs/refunds), and subscription restoration when a credit clears an open invoice.
+Finalized invoices keep immutable lines and sequential numbers for audit and VAT integrity. Credit notes tie adjustments directly to `amount_due`, [customer balance](/docs/customer-balance), [refunds](/docs/payments/refunds), and subscription restoration when a credit clears an open invoice.
 
 Every credit note amount and `tax` value is an integer in minor units in the invoice's **ISO 4217** currency, with no cross-currency conversion. Creating a credit note requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) and allocates an immutable sequential number starting with `CN-` (`CN-000001`).
 
@@ -32,11 +32,11 @@ const creditNote = await billing.creditNotes.create(
 );
 ```
 
-| Invoice status | `outcome`           | Effect                                                                                                                                                                         |
-| -------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `OPEN`         | `REDUCE_AMOUNT_DUE` | Increases `amount_credited` and lowers `amount_due`. Reaching `0` marks the invoice `PAID`, emits `invoice.paid`, and restores a `PAST_DUE` or `UNPAID` subscription.          |
-| `PAID`         | `CUSTOMER_BALANCE`  | Credits the [customer balance](/docs/customer-balance) with a `CREDIT_NOTE` transaction.                                                                                       |
-| `PAID`         | `REFUND`            | Creates a `PENDING` [refund](/docs/refunds) (`refund_id`) processed via `POST /refunds/:id/process`. Linked refunds cannot be canceled (`409` `REFUND_LINKED_TO_CREDIT_NOTE`). |
+| Invoice status | `outcome`           | Effect                                                                                                                                                                                  |
+| -------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN`         | `REDUCE_AMOUNT_DUE` | Increases `amount_credited` and lowers `amount_due`. Reaching `0` marks the invoice `PAID`, emits `invoice.paid`, and restores a `PAST_DUE` or `UNPAID` subscription.                   |
+| `PAID`         | `CUSTOMER_BALANCE`  | Credits the [customer balance](/docs/customer-balance) with a `CREDIT_NOTE` transaction.                                                                                                |
+| `PAID`         | `REFUND`            | Creates a `PENDING` [refund](/docs/payments/refunds) (`refund_id`) processed via `POST /refunds/:id/process`. Linked refunds cannot be canceled (`409` `REFUND_LINKED_TO_CREDIT_NOTE`). |
 
 - Credit notes share one sequence (`CN-000001`, `CN-000002`, and so on). Voided notes keep their number, and `invoices.numberPrefix` cannot be `CN-`.
 - `tax` mirrors the invoice's or line's VAT share automatically. `REDUCE_AMOUNT_DUE` caps future tax booked to `tax - tax_credited`, `CUSTOMER_BALANCE` applies immediately, and `REFUND` settles when the refund completes.

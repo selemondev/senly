@@ -197,7 +197,7 @@ export const FRAMEWORK_SIDEBAR_MARKS = new Map<string, ReactNode>(
 	FRAMEWORKS.map((framework): [string, ReactNode] => {
 		const src = SIDEBAR_ICON_SRCS[framework.id];
 		return [
-			`/docs/integrations/${framework.slug}`,
+			`/docs/frameworks/${framework.slug}`,
 			<FrameworkMark
 				key={framework.slug}
 				mark={src ? { src } : framework.mark}

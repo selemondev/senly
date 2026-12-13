@@ -1,0 +1,101 @@
+---
+title: "Lists & Pagination"
+description: "Paginate list endpoints using cursor parameters, page limits, and consistent filters."
+---
+
+Every `list` call in Senly returns one page of records ordered newest first, paired with `has_more` to indicate whether additional pages exist.
+
+## List response
+
+```json
+{
+	"object": "list",
+	"data": [
+		{ "id": "cus_01923f3a-7c2e-7000-8000-000000000009", "object": "customer" },
+		{ "id": "cus_01923f3a-7c2e-7000-8000-000000000008", "object": "customer" }
+	],
+	"has_more": true
+}
+```
+
+| Field      | Meaning                                              |
+| ---------- | ---------------------------------------------------- |
+| `data`     | Records returned on this page.                       |
+| `has_more` | `true` when additional records exist past this page. |
+
+Some list responses also include `url`, the endpoint path for the list.
+
+## Parameters
+
+| Parameter        | Meaning                                                               |
+| ---------------- | --------------------------------------------------------------------- |
+| `limit`          | Records per page, from `1` to `100` (defaults to `10` on most lists). |
+| `starting_after` | Object ID cursor. Returns records older than the specified object.    |
+| `ending_before`  | Object ID cursor. Returns records newer than the specified object.    |
+
+Each resource supports its own filters, such as `external_id` on `customers.list` or `type` on `events.list`; see the [API reference](/docs/api) for per-resource filters.
+
+`starting_after` and `ending_before` cannot be combined in one call. The customer portal's invoice list defaults `limit` to `24` and accepts `starting_after` only.
+
+## Next page
+
+```ts title="src/customers.ts"
+const first = await billing.customers.list({ limit: 100 });
+
+const next = first.has_more
+	? await billing.customers.list({
+			limit: 100,
+			starting_after: first.data.at(-1)?.id,
+		})
+	: null;
+```
+
+To page backward toward newer records, pass the first ID from the current page as `ending_before`. Records on that page still appear newest first.
+
+## Iterate through every page
+
+```ts title="src/export-customers.ts"
+import { billing } from "./billing";
+
+type Customer = Awaited<
+	ReturnType<typeof billing.customers.list>
+>["data"][number];
+
+export async function allCustomers(): Promise<Customer[]> {
+	const customers: Customer[] = [];
+	let startingAfter: string | undefined;
+	while (true) {
+		const page = await billing.customers.list({
+			limit: 100,
+			starting_after: startingAfter,
+		});
+		customers.push(...page.data);
+		const last = page.data.at(-1);
+		if (!page.has_more || !last) return customers;
+		startingAfter = last.id;
+	}
+}
+```
+
+Keep filters identical across every page request. Changing filters mid-loop can cause the cursor to reference a record excluded by the new filter.
+
+## Over HTTP
+
+Pass the same pagination parameters in the query string:
+
+```bash title="Terminal"
+curl "https://acme.example/api/billing/customer_portal/<token>/invoices?limit=20&starting_after=in_01923f3a-7c2e-7000-8000-000000000021"
+```
+
+## Errors
+
+| Code                   | Status    | Cause                                                                              |
+| ---------------------- | --------- | ---------------------------------------------------------------------------------- |
+| **`INVALID_CURSOR`**   | **`400`** | `starting_after` or `ending_before` does not match a record in the filtered list.  |
+| **`VALIDATION_ERROR`** | **`400`** | `limit` is outside `1` to `100`, or both cursor parameters were provided together. |
+
+## Next steps
+
+- [Customers](/docs/concepts/customers) filters customers by external ID, email, or balance.
+- [Events](/docs/concepts/events) filters events by type and target object.
+- [API reference](/docs/api) documents filters across all list endpoints.

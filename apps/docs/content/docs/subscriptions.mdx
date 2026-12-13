@@ -5,7 +5,7 @@ description: Create, prorate, renew, and cancel recurring subscriptions with aut
 
 A subscription (`sub_...`) bills a customer for one or more recurring or metered [prices](/docs/catalog) on a `DAY`, `WEEK`, `MONTH`, or `YEAR` interval until canceled. For example, a monthly Pro plan charges a customer KES 1,500.00 (or 12.00 USDC) on the same billing day every month.
 
-Senly finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/dunning), and updates [entitlements and benefits](/docs/benefits) from subscription state, since mobile money prompts and emailed invoices settle asynchronously. One subscription can combine flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/trial-reminders)), collecting payment through `CHARGE_AUTOMATICALLY` (default) or `SEND_INVOICE` (an emailed invoice due in `days_until_due` days).
+Senly finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/subscriptions/dunning), and updates [entitlements and benefits](/docs/benefits) from subscription state, since mobile money prompts and emailed invoices settle asynchronously. One subscription can combine flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/subscriptions/trials)), collecting payment through `CHARGE_AUTOMATICALLY` (default) or `SEND_INVOICE` (an emailed invoice due in `days_until_due` days).
 
 Subscription amounts use integer minor units paired with a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), with no conversion across items (`400` `CURRENCY_MISMATCH`). Billing cycles follow an **IANA** time zone (`billing_time_zone`, default `Africa/Nairobi`), and `POST /subscriptions` requires an `Idempotency-Key` (`idempotencyKey` option) so retries return the original subscription (`422` `IDEMPOTENCY_KEY_REUSE` if the body differs).
 
@@ -14,7 +14,7 @@ Subscription amounts use integer minor units paired with a single **ISO 4217** c
 1. A subscription starts in `TRIALING` when `trial_period_days` or `trial_end` applies, `ACTIVE` when `collection_method` is `SEND_INVOICE` or customer balance covers the first invoice, or `INCOMPLETE` when `CHARGE_AUTOMATICALLY` awaits payment on the first invoice.
 2. An `INCOMPLETE` subscription moves to `ACTIVE` once its first invoice is paid, or ends in `INCOMPLETE_EXPIRED` if still unpaid after 23 hours (or when its checkout session expires).
 3. A `TRIALING` subscription moves to `ACTIVE` when the trial ends and billing succeeds, or to `PAST_DUE` if the trial-end automatic charge fails.
-4. An `ACTIVE` subscription renews on its [billing cycle anchor](/docs/billing-periods), moves to `PAST_DUE` when an automatic charge fails, or moves to `PAUSED` when paused (resuming to `ACTIVE`, or back to `TRIALING` if trial time remains).
+4. An `ACTIVE` subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods), moves to `PAST_DUE` when an automatic charge fails, or moves to `PAUSED` when paused (resuming to `ACTIVE`, or back to `TRIALING` if trial time remains).
 5. When dunning exhausts with an invoice still unpaid under the default policy, the subscription moves to `UNPAID` and revokes its benefits; paying all open automatically charged invoices returns a `PAST_DUE` or `UNPAID` subscription to `ACTIVE`.
 6. Canceling immediately or at period end moves any live subscription to the terminal `CANCELED` state and revokes its benefits.
 
@@ -58,8 +58,8 @@ console.log(subscription.id, subscription.status);
 - `payment_method_id` is required for `CHARGE_AUTOMATICALLY` unless the customer already has a default payment method (`400` `PAYMENT_METHOD_REQUIRED`). For `SEND_INVOICE`, omit `payment_method_id` and pass `days_until_due`.
 - The first invoice finalizes in the same request, takes its sequential [invoice number](/docs/invoices), and spends available [customer balance](/docs/customer-balance) first.
 - Omitting `trial_period_days` and `trial_end` inherits the longest `trial_period_days` configured on the item prices.
-- To bill a trial, an introductory price and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscription-schedules#phases-on-create).
-- To bill on a fixed day of the month, such as payday on the 25th, send `billing_cycle_anchor_config: { day_of_month: 25 }` or a `billing_cycle_anchor` timestamp. The first, shorter period is prorated. See [Choosing the billing day](/docs/billing-periods#choosing-the-billing-day).
+- To bill a trial, an introductory price and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscriptions/schedules#phases-on-create).
+- To bill on a fixed day of the month, such as payday on the 25th, send `billing_cycle_anchor_config: { day_of_month: 25 }` or a `billing_cycle_anchor` timestamp. The first, shorter period is prorated. See [Choosing the billing day](/docs/subscriptions/billing-periods#choosing-the-billing-day).
 
 Applications grant and revoke access from [Entitlements and Benefits](/docs/entitlements) (`billing.customers.state({ id })`) or verified [Webhooks](/docs/webhooks):
 
@@ -96,7 +96,7 @@ await billing.subscriptions.update({
 | `NONE`               | Skips mid-cycle proration; the new prices bill starting at the next renewal.            |
 
 - When `proration_behavior` is omitted, Senly defaults to `CREATE_PRORATIONS` if `items` adds or removes a price, and `NONE` if only quantities or metadata change.
-- Pass `apply_at: "period_end"` to switch items at the end of the current period with no proration; Senly creates a one-phase [Subscription Schedule](/docs/subscription-schedules).
+- Pass `apply_at: "period_end"` to switch items at the end of the current period with no proration; Senly creates a one-phase [Subscription Schedule](/docs/subscriptions/schedules).
 - All items in `items` must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). Switching every item to a different billing interval on an `ACTIVE` or `PAST_DUE` subscription starts a new period and invoices immediately, crediting the unused time of the old period under `CREATE_PRORATIONS` or `ALWAYS_INVOICE` (on `TRIALING`, the new interval starts at trial end).
 - Downgrade credits created with `CREATE_PRORATIONS` apply to the next invoice, or move to the [customer balance](/docs/customer-balance#what-credits-the-balance) if the subscription ends first.
 - Automatic proration charges on whole-unit currencies round down with a `Rounding` line (for example `29333` charges `29300`, and amounts under `100` settle with no prompt). See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
@@ -156,10 +156,10 @@ In this example, `proration_credit` returns `15484` minor units in the subscript
 
 ## Renewals
 
-Each subscription renews on its [billing cycle anchor](/docs/billing-periods), finalizing one invoice per period:
+Each subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods), finalizing one invoice per period:
 
 - Subscriptions with metered, tiered, or volume prices wait until [finalization grace](/docs/metering#late-usage) closes (default 60 minutes after period end) so late usage events bill on that invoice.
-- `PAST_DUE` and `UNPAID` subscriptions keep renewing with one invoice per period; see [Renewals while unpaid](/docs/dunning#renewals-while-unpaid). Once all open automatically charged invoices are paid, the subscription returns to `ACTIVE`.
+- `PAST_DUE` and `UNPAID` subscriptions keep renewing with one invoice per period; see [Renewals while unpaid](/docs/subscriptions/dunning#renewals-while-unpaid). Once all open automatically charged invoices are paid, the subscription returns to `ACTIVE`.
 - [Test Clocks](/docs/test-clocks) advance renewal cycles, trial expirations, and dunning schedules in development.
 
 ## Error codes

@@ -3,7 +3,6 @@
   "include": [
     "src/index.ts",
     "src/aws-ses-adapter/index.ts",
-    "src/inbound-adapter/index.ts",
     "src/mailersend-adapter/index.ts",
     "src/nodemailer-adapter/index.ts",
     "src/postmark-adapter/index.ts",

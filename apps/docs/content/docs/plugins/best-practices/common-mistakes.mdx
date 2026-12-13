@@ -114,7 +114,7 @@ When using a REST-only Redis client (such as Upstash) without `queueConnection`,
 
 **Cause:** `calculateLineTax` executes inside the database transaction that prices invoice and checkout lines. Senly checks that `amount` and `taxAmount` are safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`.
 
-**Fix:** Pre-load external rates during `init(ctx)` into an in-memory map, refresh them on an `.unref()` interval, and keep `calculateLineTax` synchronous and integer-only. See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/billing/tax#tax-plugins).
+**Fix:** Pre-load external rates during `init(ctx)` into an in-memory map, refresh them on an `.unref()` interval, and keep `calculateLineTax` synchronous and integer-only. See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
 
 ## Registering a second `calculateLineTax` plugin
 
@@ -122,7 +122,7 @@ When using a REST-only Redis client (such as Upstash) without `queueConnection`,
 
 ```txt title="Startup error"
 Plugin validation failed with 1 error(s):
-  - calculateLineTax is provided by more than one plugin (kenya-vat, tourism-levy); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/billing/tax#tax-plugins
+  - calculateLineTax is provided by more than one plugin (kenya-vat, tourism-levy); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/tax#tax-plugins
 ```
 
 **Cause:** Two plugins splitting the same tax-inclusive price cannot agree on a single net amount, so startup validation rejects any configuration with more than one `calculateLineTax` implementation.
