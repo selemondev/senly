@@ -1,14 +1,20 @@
 {
   "name": "@senly/sandbox",
   "version": "0.0.0",
-  "description": "Local, stateful payment sandbox for Senly (starting with M-PESA Daraja) with test phone numbers, control endpoints, and real callbacks.",
+  "description": "Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron.",
   "keywords": [
     "daraja",
+    "evm",
     "mpesa",
     "payments",
     "safaricom",
     "sandbox",
-    "senly"
+    "senly",
+    "solana",
+    "stablecoins",
+    "tron",
+    "usdc",
+    "usdt"
   ],
   "bugs": {
     "url": "https://github.com/selemondev/senly/issues"
