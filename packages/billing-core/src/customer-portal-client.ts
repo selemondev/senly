@@ -163,6 +163,7 @@ type WireSubscriptionItem = {
 	billing_interval?: string | null;
 	billing_interval_count?: number | null;
 	quantity?: number;
+	billable_quantity?: number;
 };
 
 type WireSubscription = {
@@ -333,7 +334,8 @@ function mapSubscription(
 		let amount = 0;
 		for (const item of items) {
 			if (item.currency === currency && item.unit_amount != null) {
-				amount += item.unit_amount * (item.quantity ?? 1);
+				amount +=
+					item.unit_amount * (item.billable_quantity ?? item.quantity ?? 1);
 			}
 		}
 		const names = items.flatMap((item) =>

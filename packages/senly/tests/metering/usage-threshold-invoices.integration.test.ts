@@ -113,6 +113,7 @@ describe.skipIf(unavailable !== null)(
 				trialDays?: number;
 				status?: "PAST_DUE" | "UNPAID";
 				perUnit?: number;
+				packageSize?: number;
 				volume?: boolean;
 				thresholdAt?: "subscription" | "price";
 			} = {},
@@ -140,7 +141,6 @@ describe.skipIf(unavailable !== null)(
 				meter_id: meter.id,
 				currency: Currency.KES,
 				type: Price.METERED,
-				usage_aggregation: UsageAggregation.SUM,
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			};
@@ -150,6 +150,7 @@ describe.skipIf(unavailable !== null)(
 				metered = await created<MeteredPrice>("/prices", {
 					...meteredBody,
 					pricing_model: Model.VOLUME,
+					usage_aggregation: UsageAggregation.SUM,
 				});
 				await created(`/prices/${metered.id}/tiers`, {
 					tiers: [
@@ -160,7 +161,18 @@ describe.skipIf(unavailable !== null)(
 			} else {
 				metered = await created<MeteredPrice>("/prices", {
 					...meteredBody,
-					pricing_model: Model.PER_UNIT,
+					...(options.packageSize
+						? {
+								pricing_model: Model.PACKAGE,
+								transform_quantity: {
+									divide_by: options.packageSize,
+									round: "NEAREST",
+								},
+							}
+						: {
+								pricing_model: Model.PER_UNIT,
+								usage_aggregation: UsageAggregation.SUM,
+							}),
 					unit_amount: options.perUnit ?? 5,
 					...(options.thresholdAt === "price" && {
 						billing_thresholds: threshold,
@@ -371,6 +383,29 @@ describe.skipIf(unavailable !== null)(
 			if (!renewal) throw new Error("No renewal invoice");
 			expect(renewal.subtotal).toBe(11_500);
 			expect(await usageAmount(renewal.id)).toBe(10_000);
+		}, 240_000);
+
+		it("nearest package rounding reaches the threshold at 150 calls and bills no extra package at 220", async () => {
+			const scenario = await setup({
+				packageSize: 100,
+				perUnit: 10_000,
+				threshold: 15_000,
+				thresholdAt: "price",
+			});
+			await accepted(scenario, 120);
+			await thresholdJobsDone(scenario);
+			expect(await thresholdInvoices(scenario)).toHaveLength(0);
+
+			await accepted(scenario, 30);
+			const early = await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			expect(early).toMatchObject([{ subtotal: 20_000 }]);
+
+			await accepted(scenario, 70);
+			await thresholdJobsDone(scenario);
+			const [renewal] = await renew(scenario);
+			expect(await usageAmount(renewal!.id)).toBe(0);
+			expect(await usageBilled(scenario)).toBe(20_000);
 		}, 240_000);
 
 		it("50 events in one second that cross the threshold make one threshold invoice and the period bills KES 60,000 of usage", async () => {

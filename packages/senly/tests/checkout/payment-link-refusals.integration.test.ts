@@ -154,6 +154,36 @@ describe.skipIf(skip !== null)(
 			expect(Number(rows[0]?.count)).toBe(0);
 		}, 120_000);
 
+		test("public payment links show package totals for the ordered quantity", async () => {
+			const product = await created<Resource>("/products", {
+				name: "Request packs",
+				type: Product.SERVICE,
+			});
+			const price = await created<Resource>("/prices", {
+				product_id: product.id,
+				currency: Currency.KES,
+				unit_amount: 10000,
+				type: Price.ONE_TIME,
+				pricing_model: "PACKAGE",
+				transform_quantity: { divide_by: 100, round: "NEAREST" },
+			});
+			const link = await created<Link>(
+				"/payment_links",
+				linkBody([price.id], {
+					line_items: [{ price_id: price.id, quantity: 120 }],
+				}),
+			);
+			const view = await app.request(
+				"GET",
+				`/payment_links/public/${link.token}`,
+			);
+			expect(view.json).toMatchObject({
+				currency: "KES",
+				amount_total: 10000,
+				line_items: [{ quantity: 120, unit_amount: null, amount: 10000 }],
+			});
+		});
+
 		test("a turned-off link refuses a new session and accepts one again once turned on", async () => {
 			const link = await created<Link>(
 				"/payment_links",

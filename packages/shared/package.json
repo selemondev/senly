@@ -29,6 +29,7 @@
     "src/currency.ts",
     "src/money.ts",
     "src/money-format.ts",
+    "src/package-quantity.ts",
     "LICENSE"
   ],
   "type": "module",

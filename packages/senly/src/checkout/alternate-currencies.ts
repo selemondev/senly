@@ -8,7 +8,7 @@ import * as z from "zod";
 
 import { now } from "@/core/context/clock";
 import {
-	exactUsageAmount,
+	unitLineAmount,
 	meteredLineAmount,
 } from "@/core/db/adapters/internal/usage-math";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -116,18 +116,7 @@ const lineAmountInCurrency = (
 		}));
 		return meteredLineAmount(price, quantity, tiers).amount;
 	}
-	const resolvedPrice: DbPrice = {
-		...price,
-		unit_amount: resolved.unit_amount,
-		currency,
-	};
-	if (price.model === "PACKAGE") {
-		return meteredLineAmount(resolvedPrice, quantity, []).amount;
-	}
-	return exactUsageAmount(
-		resolved.unit_amount * quantity,
-		`Price ${price.id} line amount`,
-	);
+	return unitLineAmount(price, quantity, resolved.unit_amount).amount;
 };
 
 const offersAlternateCurrencies = (
