@@ -50,6 +50,7 @@ import {
 	SYSTEM_ERROR_STATUS,
 	SYSTEM_LANE_BASE,
 } from "../lanes/system";
+import { WRITE_BODY_LIMIT_BYTES, parseWriteJson } from "../lanes/write-json";
 import type { HandshakeInfo } from "./handshake";
 import type { RpcJournal, RpcJournalEntry, RpcLane } from "./journal";
 import type { StudioGuard } from "./security";
@@ -347,8 +348,6 @@ export const handleStudioRequest = async (
 	return serveAsset(request, response, url, ctx.shellAssets);
 };
 
-const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
-
 const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
 
 const REFERENCE_PROXY_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -588,7 +587,7 @@ const serveDomain = async (
 
 	let payload: unknown;
 	if (mutating) {
-		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "domain");
+		const body = await readBody(request, WRITE_BODY_LIMIT_BYTES, "domain");
 		if (!body.ok) {
 			respond(
 				response,
@@ -601,20 +600,17 @@ const serveDomain = async (
 		}
 
 		if (body.text.trim() !== "") {
-			try {
-				payload = JSON.parse(body.text);
-			} catch {
+			const parsed = parseWriteJson(body.text);
+			if (!parsed.ok) {
 				respond(
 					response,
 					DOMAIN_ERROR_STATUS.invalid_input,
-					JSON.stringify({
-						code: "invalid_input",
-						message: "the request body is not valid json.",
-					}),
+					JSON.stringify({ code: "invalid_input", message: parsed.message }),
 					headers,
 				);
 				return;
 			}
+			payload = parsed.value;
 		}
 	}
 
@@ -714,7 +710,7 @@ const serveJobs = async (
 
 	let payload: unknown;
 	if (mutating) {
-		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "jobs");
+		const body = await readBody(request, WRITE_BODY_LIMIT_BYTES, "jobs");
 		if (!body.ok) {
 			jobsError(response, "invalid_input", body.message, {
 				...headers,
@@ -724,17 +720,12 @@ const serveJobs = async (
 			return;
 		}
 		if (body.text.trim() !== "") {
-			try {
-				payload = JSON.parse(body.text);
-			} catch {
-				jobsError(
-					response,
-					"invalid_input",
-					"the request body is not valid json.",
-					headers,
-				);
+			const parsed = parseWriteJson(body.text);
+			if (!parsed.ok) {
+				jobsError(response, "invalid_input", parsed.message, headers);
 				return;
 			}
+			payload = parsed.value;
 		}
 	}
 

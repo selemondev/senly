@@ -9,6 +9,7 @@ import type {
 	CustomerSummary,
 	CustomerUpdateInput,
 } from "../../../../src/lanes/domain/contract";
+import { parseWriteJson } from "../../../../src/lanes/write-json";
 import { DomainLaneError } from "../../lib/domain-client";
 
 export type EditableCustomer = CustomerSummary & {
@@ -55,23 +56,28 @@ const metadataBagSchema = z.record(z.string(), metadataValueSchema.optional());
 export type MetadataValue = z.infer<typeof metadataValueSchema>;
 export type MetadataMap = Record<string, MetadataValue>;
 
-const metadataValue = (text: string): MetadataValue => {
-	try {
-		const parsed = metadataValueSchema.safeParse(JSON.parse(text));
-		return parsed.success ? parsed.data : text;
-	} catch {
-		return text;
-	}
+type ParsedMetadata = { value: MetadataValue; error?: string };
+
+const metadataValue = (text: string): ParsedMetadata => {
+	const parsed = parseWriteJson(text);
+	if (!parsed.ok)
+		return parsed.reason === "syntax"
+			? { value: text }
+			: { value: text, error: parsed.message };
+	const checked = metadataValueSchema.safeParse(parsed.value);
+	return { value: checked.success ? checked.data : text };
 };
 
 const metadataText = (value: MetadataValue | undefined): string => {
 	const parsed = z.string().safeParse(value);
 	if (!parsed.success) return JSON.stringify(value) ?? "";
 	const text = parsed.data;
+	const raw = metadataValue(text);
 	const survivesRaw =
 		text.trim() === text &&
 		!/[\n\r]/u.test(text) &&
-		metadataValue(text) === text;
+		raw.value === text &&
+		!raw.error;
 	return survivesRaw ? text : JSON.stringify(text);
 };
 
@@ -117,7 +123,10 @@ export const withoutMetadataRowError = <
 	id: string,
 ): TErrors => ({
 	...errors,
-	metadataRows: withoutRowError(errors.metadataRows, id),
+	metadataRows: withoutRowError(
+		withoutRowError(errors.metadataRows, id),
+		`${id}.value`,
+	),
 });
 
 export const customerFormValues = (
@@ -195,7 +204,16 @@ const fieldErrors = (
 	for (const issue of issues) {
 		const field = customerFormFieldSchema.safeParse(issue.path[0]);
 		if (!field.success) continue;
-		errors[field.data] ??= issue.message;
+		const name = field.data;
+		if (name === "first_name" || name === "last_name") {
+			const label = name === "first_name" ? "first name" : "last name";
+			errors[name] ??=
+				issue.message === "First name is required"
+					? "Enter a first name."
+					: `Use 50 characters or fewer for the ${label}.`;
+		} else {
+			errors[name] ??= issue.message;
+		}
 	}
 	return errors;
 };
@@ -217,12 +235,22 @@ export const assembleMetadata = (
 			rowErrors[row.id] = "Give this value a key, or clear it.";
 			continue;
 		}
+		if (key === "__proto__") {
+			rowErrors[row.id] =
+				"Choose a different metadata key. This one is reserved.";
+			continue;
+		}
 		if (entries.has(key)) {
 			rowErrors[row.id] =
 				`The key "${key}" is already set above. Rename it, or remove this row.`;
 			continue;
 		}
-		entries.set(key, metadataValue(text));
+		const parsed = metadataValue(text);
+		if (parsed.error) {
+			rowErrors[`${row.id}.value`] = parsed.error;
+			continue;
+		}
+		entries.set(key, parsed.value);
 	}
 	return { map: Object.fromEntries(entries), rows: rowErrors };
 };
@@ -284,6 +312,7 @@ export const validateCustomerCreate = (
 	const errors: CustomerFormErrors = parsed.success
 		? {}
 		: fieldErrors(parsed.error.issues);
+	if (!values.email.trim()) errors.email = "Enter an email address.";
 	if (Object.keys(metadata.rows).length > 0)
 		errors.metadataRows = metadata.rows;
 	return parsed.success && errors.metadataRows === undefined
@@ -322,7 +351,7 @@ export const customerUpdatePatch = (
 		if (next === before[field].trim()) continue;
 		if (next === "") {
 			errors[field] =
-				"The API cannot clear this field. Give it a value, or leave it as it was.";
+				"You can change this value, but you can’t leave it blank.";
 			continue;
 		}
 		patch[field] = next;

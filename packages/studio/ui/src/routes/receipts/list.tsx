@@ -70,6 +70,7 @@ const route = getRouteApi("/receipts/");
 const MATCH_OPTIONS = receiptMatchSchema.options.map((match) => ({
 	value: match,
 	label: RECEIPT_MATCH_LABELS[match],
+	tone: RECEIPT_MATCH_TONES[match],
 }));
 
 const SEARCH_LABEL = "receipt number, account, phone or name";
@@ -435,9 +436,7 @@ export const ReceiptsListPage = (): ReactElement => {
 							}}
 						/>
 						<Button
-							variant={
-								search.review_reason === "low_value" ? "secondary" : "outline"
-							}
+							variant="outline"
 							size="sm"
 							aria-pressed={search.review_reason === "low_value"}
 							onClick={() =>

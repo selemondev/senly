@@ -1,3 +1,6 @@
+import { MAX_CHECKOUT_SESSION_LINE_ITEMS } from "@senly/core/schemas";
+
+import { checkoutSessionCreateInputSchema } from "../../../../src/lanes/domain/contract";
 import type { CheckoutSessionCreateInput } from "../../../../src/lanes/domain/contract";
 import { nextRowId } from "../customers/write-form";
 import { positiveWhole, QUANTITY } from "../invoices/write-form";
@@ -11,20 +14,12 @@ const CANCEL_PATH =
 const BASE_URL =
 	"Enter a full http or https address, like https://shop.example.com";
 
-const SITE_PATH = /^\/(?!\/)/u;
-
-const isHttpUrl = (text: string): boolean => {
-	try {
-		const { protocol } = new URL(text);
-		return protocol === "http:" || protocol === "https:";
-	} catch {
-		return false;
-	}
-};
+const checkoutFields = checkoutSessionCreateInputSchema.shape;
 
 export type CheckoutLineValues = {
 	id: string;
 	priceId: string | null;
+	currency: string | null;
 	quantity: string;
 };
 
@@ -54,21 +49,27 @@ export type CheckoutCreateVerdict =
 
 export const emptyCheckoutForm = (): CheckoutFormValues => ({
 	customerId: null,
-	lines: [{ id: "0", priceId: null, quantity: "1" }],
+	lines: [{ id: "0", priceId: null, currency: null, quantity: "1" }],
 	successPath: "/checkout/success",
 	cancelPath: "/checkout/cancel",
 	linkBaseUrl: "",
 });
 
-export const withLineAdded = (
-	values: CheckoutFormValues,
-): CheckoutFormValues => ({
-	...values,
-	lines: [
-		...values.lines,
-		{ id: nextRowId(values.lines), priceId: null, quantity: "1" },
-	],
-});
+export const withLineAdded = (values: CheckoutFormValues): CheckoutFormValues =>
+	values.lines.length >= MAX_CHECKOUT_SESSION_LINE_ITEMS
+		? values
+		: {
+				...values,
+				lines: [
+					...values.lines,
+					{
+						id: nextRowId(values.lines),
+						priceId: null,
+						currency: null,
+						quantity: "1",
+					},
+				],
+			};
 
 export const withLineRemoved = (
 	values: CheckoutFormValues,
@@ -103,13 +104,18 @@ export const validateCheckoutCreate = (
 ): CheckoutCreateVerdict => {
 	const errors: CheckoutFormErrors = {};
 	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
+	const currency = values.lines.find(
+		(line) => line.currency !== null,
+	)?.currency;
 	const lineItems: CheckoutSessionCreateInput["lineItems"] = [];
 	const lineErrors = values.lines.map((line) => {
 		const quantity = positiveWhole(line.quantity);
 		const error: CheckoutLineErrors = {};
-		if (line.priceId === null) error.price = PRICE_REQUIRED;
+		if (line.priceId === null || !line.currency) error.price = PRICE_REQUIRED;
+		else if (line.currency !== currency)
+			error.price = `Choose a price in ${currency}`;
 		if (quantity === null) error.quantity = QUANTITY;
-		if (line.priceId !== null && quantity !== null) {
+		if (line.priceId !== null && quantity !== null && !error.price) {
 			lineItems.push({ priceId: line.priceId, quantity });
 		}
 		return error;
@@ -118,9 +124,14 @@ export const validateCheckoutCreate = (
 	const successPath = values.successPath.trim();
 	const cancelPath = values.cancelPath.trim();
 	const linkBaseUrl = values.linkBaseUrl.trim();
-	if (!SITE_PATH.test(successPath)) errors.successPath = SUCCESS_PATH;
-	if (!SITE_PATH.test(cancelPath)) errors.cancelPath = CANCEL_PATH;
-	if (linkBaseUrl !== "" && !isHttpUrl(linkBaseUrl)) {
+	if (!checkoutFields.successPath.safeParse(successPath).success)
+		errors.successPath = SUCCESS_PATH;
+	if (!checkoutFields.cancelPath.safeParse(cancelPath).success)
+		errors.cancelPath = CANCEL_PATH;
+	if (
+		linkBaseUrl !== "" &&
+		!checkoutFields.linkBaseUrl.safeParse(linkBaseUrl).success
+	) {
 		errors.linkBaseUrl = BASE_URL;
 	}
 	if (values.customerId === null || Object.keys(errors).length > 0) {

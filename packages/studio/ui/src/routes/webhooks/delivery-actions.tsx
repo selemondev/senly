@@ -61,7 +61,7 @@ export const ResendDeliveryDialog = ({
 		>
 			<AlertDialogContent className="domain-write">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Retry this delivery?</AlertDialogTitle>
+					<AlertDialogTitle>Retry delivery?</AlertDialogTitle>
 					<AlertDialogDescription>{RETRY_WARNING}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
@@ -69,6 +69,7 @@ export const ResendDeliveryDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
+						data-action-tone="info"
 						variant="default"
 						size="sm"
 						pending={retry.isPending}
@@ -94,6 +95,7 @@ export const ResendDeliveryButton = ({
 	return (
 		<>
 			<Button
+				data-action-tone="info"
 				variant="ghost"
 				size="xs"
 				disabled={handshake.readOnly}

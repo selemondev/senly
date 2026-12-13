@@ -18,10 +18,6 @@
 	}
 }
 
-.jobs-tab-count {
-	font-variant-numeric: tabular-nums;
-}
-
 .jobs-details__progress {
 	display: flex;
 	align-items: center;

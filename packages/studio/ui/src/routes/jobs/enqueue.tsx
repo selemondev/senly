@@ -19,7 +19,6 @@ import {
 	Sheet,
 	SheetClose,
 	SheetContent,
-	SheetDescription,
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
@@ -30,7 +29,7 @@ import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type {
 	ChangeEvent,
 	Dispatch,
@@ -39,17 +38,23 @@ import type {
 } from "react";
 import * as z from "zod";
 
+import { validJobDelay } from "../../../../src/lanes/jobs/contract";
 import type { EnqueueInput, JobRef } from "../../../../src/lanes/jobs/contract";
+import {
+	fitsWriteBody,
+	parseWriteJson,
+} from "../../../../src/lanes/write-json";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import type { WriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
 import { useConnection } from "../../shell/connection";
 import { DiscardGuard } from "../customers/write";
-import { focusFirstInvalid, StepperField } from "../invoices/write";
+import { StepperField } from "../invoices/write";
 
 import "./enqueue.css";
 import type { JobDraft } from "./enqueue-context";
@@ -81,15 +86,6 @@ type EnqueueErrors = Partial<
 		string
 	>
 >;
-
-const FIELD_ORDER: readonly string[] = [
-	"queue",
-	"name",
-	"payload",
-	"delay",
-	"priority",
-	"attempts",
-];
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -130,14 +126,18 @@ const enqueueDirty = (
 const parsePayload = (
 	text: string,
 ): { data: JsonPayload } | { error: string } => {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(text);
-	} catch (cause) {
-		const detail = cause instanceof Error ? ` ${cause.message}` : "";
-		return { error: `Enter valid JSON.${detail}` };
+	if (!fitsWriteBody(text.trim()))
+		return { error: "Reduce the job payload to fit within 64 KiB." };
+	const parsed = parseWriteJson(text, 1);
+	if (!parsed.ok) {
+		return {
+			error:
+				parsed.reason === "syntax"
+					? "Enter valid JSON. Use double quotes around keys and remove trailing commas."
+					: parsed.message,
+		};
 	}
-	const result = jsonPayloadSchema.safeParse(parsed);
+	const result = jsonPayloadSchema.safeParse(parsed.value);
 	if (!result.success) {
 		return { error: "Enter a JSON object, such as {}." };
 	}
@@ -151,6 +151,7 @@ const wholeNumber = (
 ): number | undefined | null => {
 	const trimmed = text.trim();
 	if (trimmed === "") return undefined;
+	if (!/^\d+$/u.test(trimmed)) return null;
 	const value = Number(trimmed);
 	return Number.isInteger(value) && value >= min && value <= max ? value : null;
 };
@@ -171,8 +172,15 @@ const validateEnqueue = (
 
 	const delayText = values.delay.trim();
 	const delaySeconds = delayText === "" ? 0 : Number(delayText);
-	if (!Number.isFinite(delaySeconds) || delaySeconds < 0) {
-		errors.delay = "Enter a delay of 0 seconds or more.";
+	const delayMs = Math.round(delaySeconds * 1_000);
+	if (
+		delayText !== "" &&
+		!/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/u.test(delayText)
+	) {
+		errors.delay =
+			"Enter seconds with up to three decimal places, such as 1.5.";
+	} else if (!validJobDelay(delayMs)) {
+		errors.delay = "Enter a shorter delay.";
 	}
 	const priority = wholeNumber(values.priority, 1, PRIORITY_MAX);
 	if (priority === null) {
@@ -192,10 +200,17 @@ const validateEnqueue = (
 		return { state: "invalid", errors };
 	}
 	const input: EnqueueInput = { queue: values.queue, name, data: payload.data };
-	const delayMs = Math.round(delaySeconds * 1_000);
 	if (delayMs > 0) input.delayMs = delayMs;
 	if (priority !== undefined) input.priority = priority;
 	if (attempts !== undefined) input.attempts = attempts;
+	if (!fitsWriteBody(JSON.stringify(input))) {
+		return {
+			state: "invalid",
+			errors: {
+				payload: "Reduce the payload so the entire job fits within 64 KiB.",
+			},
+		};
+	}
 	return { state: "valid", input };
 };
 
@@ -232,7 +247,7 @@ const EnqueueForm = ({
 	const navigate = useNavigate();
 	const overview = useJobsOverview();
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
+
 	const payloadId = useId();
 	const payloadErrorId = useId();
 	const payloadHelpId = useId();
@@ -300,12 +315,11 @@ const EnqueueForm = ({
 		const verdict = validateEnqueue(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusFirstInvalid(body, FIELD_ORDER, verdict.errors);
 			return;
 		}
 		setErrors({});
 		const { input } = verdict;
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		enqueue.mutate(input, {
 			onSuccess: (ref) => {
 				const now = new Date();
@@ -339,231 +353,235 @@ const EnqueueForm = ({
 		<>
 			<SheetHeader>
 				<SheetTitle>Enqueue job</SheetTitle>
-				<SheetDescription>
-					Adds one job to a queue, to run now or after a delay.
-				</SheetDescription>
 			</SheetHeader>
-			<div
-				className="customer-sheet__body"
-				ref={body}
-				onKeyDown={(event) => {
-					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-						event.preventDefault();
-						submit();
-					}
-				}}
-			>
-				{readOnly ? (
-					<Alert role="status">
-						<Lock aria-hidden="true" />
-						<AlertDescription>
-							{`${READ_ONLY_REASON}, so this job can't be enqueued.`}
-						</AlertDescription>
-					</Alert>
-				) : null}
-				<div className="customer-sheet__section">
-					<h3 className="customer-sheet__section-title">Job</h3>
-					<div className="customer-sheet__grid">
-						<Field name="queue" invalid={errors.queue !== undefined} required>
-							<FieldLabel>Queue</FieldLabel>
-							<Select
-								items={queueItems}
-								value={values.queue === "" ? null : values.queue}
-								disabled={pending}
-								onValueChange={(next: string | null) => {
-									if (next !== null && next !== values.queue) changeQueue(next);
-								}}
-							>
-								<SelectTrigger aria-label="Queue">
-									<SelectValue
-										placeholder={
-											overview.isPending ? "Loading queues…" : "Choose a queue"
-										}
-									/>
-								</SelectTrigger>
-								<SelectContent>
-									{Object.entries(queueItems).map(([name, label]) => (
-										<SelectItem key={name} value={name}>
-											{label}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<FieldError match={errors.queue !== undefined}>
-								{errors.queue}
-							</FieldError>
-						</Field>
-						<Field name="template">
-							<FieldLabel>Job type</FieldLabel>
-							<Select
-								key={values.queue}
-								items={templateItems}
-								value={templateValue}
-								disabled={pending || values.queue === ""}
-								onValueChange={(next: string | null) => {
-									if (next === null || next === templateValue) return;
-									const picked = templates.find((entry) => entry.id === next);
-									if (picked === undefined) change({ template: CUSTOM });
-									else applyTemplate(picked);
-								}}
-							>
-								<SelectTrigger aria-label="Job type">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{templates.map((entry) => (
-										<SelectItem key={entry.id} value={entry.id}>
+			<WriteForm submit={submit} explicit>
+				<div className="customer-sheet__body">
+					{readOnly ? (
+						<Alert role="status">
+							<Lock aria-hidden="true" />
+							<AlertDescription>
+								{`${READ_ONLY_REASON}, so this job can't be enqueued.`}
+							</AlertDescription>
+						</Alert>
+					) : null}
+					<div className="customer-sheet__section">
+						<h3 className="customer-sheet__section-title">Job</h3>
+						<div className="customer-sheet__grid">
+							<Field name="queue" invalid={errors.queue !== undefined} required>
+								<FieldLabel>Queue</FieldLabel>
+								<Select
+									items={queueItems}
+									value={values.queue === "" ? null : values.queue}
+									disabled={pending}
+									onValueChange={(next: string | null) => {
+										if (next !== null && next !== values.queue)
+											changeQueue(next);
+									}}
+								>
+									<SelectTrigger aria-label="Queue">
+										<SelectValue
+											placeholder={
+												overview.isPending
+													? "Loading queues…"
+													: "Choose a queue"
+											}
+										/>
+									</SelectTrigger>
+									<SelectContent>
+										{Object.entries(queueItems).map(([name, label]) => (
+											<SelectItem key={name} value={name}>
+												{label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<FieldError match={errors.queue !== undefined}>
+									{errors.queue}
+								</FieldError>
+							</Field>
+							<Field name="template">
+								<FieldLabel>Job type</FieldLabel>
+								<Select
+									key={values.queue}
+									items={templateItems}
+									value={templateValue}
+									disabled={pending || values.queue === ""}
+									onValueChange={(next: string | null) => {
+										if (next === null || next === templateValue) return;
+										const picked = templates.find((entry) => entry.id === next);
+										if (picked === undefined) change({ template: CUSTOM });
+										else applyTemplate(picked);
+									}}
+								>
+									<SelectTrigger aria-label="Job type">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{templates.map((entry) => (
+											<SelectItem key={entry.id} value={entry.id}>
+												<span className="price-sheet__option">
+													<span>{entry.label}</span>
+													<span
+														className="price-sheet__option-hint jobs-enqueue__job-name"
+														translate="no"
+													>
+														{entry.name}
+													</span>
+												</span>
+											</SelectItem>
+										))}
+										<SelectItem value={CUSTOM}>
 											<span className="price-sheet__option">
-												<span>{entry.label}</span>
-												<span
-													className="price-sheet__option-hint jobs-enqueue__job-name"
-													translate="no"
-												>
-													{entry.name}
+												<span>{templateItems[CUSTOM]}</span>
+												<span className="price-sheet__option-hint">
+													Any job name and payload
 												</span>
 											</span>
 										</SelectItem>
-									))}
-									<SelectItem value={CUSTOM}>
-										<span className="price-sheet__option">
-											<span>{templateItems[CUSTOM]}</span>
-											<span className="price-sheet__option-hint">
-												Any job name and payload
-											</span>
-										</span>
-									</SelectItem>
-								</SelectContent>
-							</Select>
-							<FieldDescription>
-								Fills the job name and payload.
-							</FieldDescription>
-						</Field>
-						<Field name="name" invalid={errors.name !== undefined} required>
-							<FieldLabel>Job name</FieldLabel>
-							<FieldControl
-								value={values.name}
-								disabled={pending}
-								spellCheck={false}
-								autoComplete="off"
-								translate="no"
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									change({ name: event.target.value })
-								}
-							/>
-							<FieldError match={errors.name !== undefined}>
-								{errors.name}
-							</FieldError>
-						</Field>
-						<Field
-							name="payload"
-							invalid={errors.payload !== undefined}
-							required
-						>
-							<FieldLabel htmlFor={payloadId}>Payload</FieldLabel>
-							<Textarea
-								id={payloadId}
-								name="payload"
-								className="jobs-enqueue__payload"
-								rows={12}
-								value={values.payload}
-								disabled={pending}
-								spellCheck={false}
-								autoComplete="off"
-								autoCapitalize="off"
-								translate="no"
-								aria-required
-								aria-invalid={errors.payload !== undefined}
-								aria-describedby={
-									errors.payload === undefined ? payloadHelpId : payloadErrorId
-								}
-								onChange={(event) => change({ payload: event.target.value })}
-								onBlur={checkPayload}
-							/>
-							{errors.payload === undefined ? (
-								<FieldDescription id={payloadHelpId}>
-									A JSON object the job receives as its data.
+									</SelectContent>
+								</Select>
+								<FieldDescription>
+									Fills the job name and payload.
 								</FieldDescription>
-							) : null}
-							<FieldError
-								id={payloadErrorId}
-								match={errors.payload !== undefined}
+							</Field>
+							<Field name="name" invalid={errors.name !== undefined} required>
+								<FieldLabel>Job name</FieldLabel>
+								<FieldControl
+									value={values.name}
+									disabled={pending}
+									spellCheck={false}
+									autoComplete="off"
+									translate="no"
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										change({ name: event.target.value })
+									}
+								/>
+								<FieldError match={errors.name !== undefined}>
+									{errors.name}
+								</FieldError>
+							</Field>
+							<Field
+								name="payload"
+								invalid={errors.payload !== undefined}
+								required
 							>
-								{errors.payload}
-							</FieldError>
-						</Field>
+								<FieldLabel htmlFor={payloadId}>Payload</FieldLabel>
+								<Textarea
+									id={payloadId}
+									name="payload"
+									className="jobs-enqueue__payload"
+									rows={7}
+									value={values.payload}
+									disabled={pending}
+									spellCheck={false}
+									autoComplete="off"
+									autoCapitalize="off"
+									translate="no"
+									aria-required
+									aria-invalid={errors.payload !== undefined}
+									aria-describedby={
+										errors.payload === undefined
+											? payloadHelpId
+											: payloadErrorId
+									}
+									onChange={(event) => change({ payload: event.target.value })}
+									onBlur={checkPayload}
+								/>
+								{errors.payload === undefined ? (
+									<FieldDescription id={payloadHelpId}>
+										A JSON object the job receives as its data.
+									</FieldDescription>
+								) : null}
+								<FieldError
+									id={payloadErrorId}
+									match={errors.payload !== undefined}
+								>
+									{errors.payload}
+								</FieldError>
+							</Field>
+						</div>
 					</div>
-				</div>
-				<div className="customer-sheet__section">
-					<h3 className="customer-sheet__section-title">Options</h3>
-					<p className="jobs-enqueue__note">
-						Empty fields keep the queue's defaults.
-					</p>
-					<div className="customer-sheet__grid">
-						<StepperField
-							name="delay"
-							label="Delay in seconds"
-							description="Empty or 0 runs the job now."
-							min={0}
-							placeholder="0"
-							value={values.delay}
-							error={errors.delay}
-							disabled={pending}
-							onChange={(delay) => change({ delay })}
-						/>
-						<StepperField
-							name="priority"
-							label="Priority"
-							description="1 runs first; larger numbers wait longer."
-							min={1}
-							max={PRIORITY_MAX}
-							value={values.priority}
-							error={errors.priority}
-							disabled={pending}
-							onChange={(priority) => change({ priority })}
-						/>
-						<StepperField
-							name="attempts"
-							label="Attempts"
-							description="Tries before the job is marked failed."
-							min={1}
-							max={ATTEMPTS_MAX}
-							value={values.attempts}
-							error={errors.attempts}
-							disabled={pending}
-							onChange={(attempts) => change({ attempts })}
-						/>
+					<div className="customer-sheet__section">
+						<h3 className="customer-sheet__section-title">Options</h3>
+						<p className="jobs-enqueue__note">
+							Empty fields keep the queue's defaults.
+						</p>
+						<div className="customer-sheet__grid">
+							<Field name="delay" invalid={errors.delay !== undefined}>
+								<FieldLabel>Delay in seconds</FieldLabel>
+								<FieldControl
+									inputMode="decimal"
+									autoComplete="off"
+									spellCheck={false}
+									placeholder="0"
+									value={values.delay}
+									disabled={pending}
+									onChange={(event) => change({ delay: event.target.value })}
+								/>
+								{errors.delay === undefined ? (
+									<FieldDescription>
+										Empty or 0 runs the job now.
+									</FieldDescription>
+								) : null}
+								<FieldError match={errors.delay !== undefined}>
+									{errors.delay}
+								</FieldError>
+							</Field>
+							<StepperField
+								name="priority"
+								label="Priority"
+								description="1 runs first. Larger numbers wait longer."
+								min={1}
+								max={PRIORITY_MAX}
+								value={values.priority}
+								error={errors.priority}
+								disabled={pending}
+								onChange={(priority) => change({ priority })}
+							/>
+							<StepperField
+								name="attempts"
+								label="Attempts"
+								description="Tries before the job is marked failed."
+								min={1}
+								max={ATTEMPTS_MAX}
+								value={values.attempts}
+								error={errors.attempts}
+								disabled={pending}
+								onChange={(attempts) => change({ attempts })}
+							/>
+						</div>
 					</div>
+					<SheetError error={enqueue.error} />
 				</div>
-				<SheetError error={enqueue.error} />
-			</div>
-			<SheetFooter>
-				<span
-					className="jobs-enqueue__shortcut studio-shortcut"
-					aria-hidden="true"
-				>
-					<Kbd>{formatForDisplay(SUBMIT_HOTKEY)}</Kbd>
-					enqueues the job
-				</span>
-				<SheetClose render={<Button variant="outline" size="sm" />}>
-					Cancel
-				</SheetClose>
-				<Button
-					size="sm"
-					pending={pending}
-					disabled={readOnly}
-					focusableWhenDisabled
-					aria-keyshortcuts="Meta+Enter Control+Enter"
-					aria-label={
-						readOnly
-							? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
-							: undefined
-					}
-					title={`Enqueue job (${formatForDisplay(SUBMIT_HOTKEY)})`}
-					onClick={submit}
-				>
-					Enqueue job
-				</Button>
-			</SheetFooter>
+				<SheetFooter>
+					<span
+						className="jobs-enqueue__shortcut studio-shortcut"
+						aria-hidden="true"
+					>
+						<Kbd>{formatForDisplay(SUBMIT_HOTKEY)}</Kbd>
+						enqueues the job
+					</span>
+					<SheetClose render={<Button variant="outline" size="sm" />}>
+						Cancel
+					</SheetClose>
+					<Button
+						size="sm"
+						pending={pending}
+						disabled={readOnly}
+						focusableWhenDisabled
+						aria-keyshortcuts="Meta+Enter Control+Enter"
+						aria-label={
+							readOnly
+								? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
+								: undefined
+						}
+						title={`Enqueue job (${formatForDisplay(SUBMIT_HOTKEY)})`}
+						type="submit"
+					>
+						Enqueue job
+					</Button>
+				</SheetFooter>
+			</WriteForm>
 		</>
 	);
 };

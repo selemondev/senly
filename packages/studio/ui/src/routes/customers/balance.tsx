@@ -33,12 +33,13 @@ import { Skeleton } from "@senly/ui/react/skeleton";
 import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import {
 	BALANCE_TRANSACTION_AMOUNT_MAX,
 	BALANCE_TRANSACTION_DESCRIPTION_MAX,
+	publishedCurrencySchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	CustomerBalanceTransaction,
@@ -51,6 +52,7 @@ import { RelatedCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { cursorPager, firstPage, PAGE_SIZES } from "../../lib/cursor-pager";
 import type { CursorSearch, PageSize } from "../../lib/cursor-pager";
 import { DomainLaneError } from "../../lib/domain-client";
@@ -392,6 +394,7 @@ const DESCRIPTION_TOO_LONG = `Use ${BALANCE_TRANSACTION_DESCRIPTION_MAX} charact
 
 const validateAdjust = (
 	values: AdjustValues,
+	balances: Readonly<Record<string, number>>,
 ):
 	| { state: "invalid"; errors: AdjustErrors }
 	| {
@@ -399,15 +402,21 @@ const validateAdjust = (
 			input: Omit<CustomerBalanceTransactionCreateInput, "idempotencyKey">;
 	  } => {
 	const errors: AdjustErrors = {};
-	const currency = values.currency.trim().toUpperCase();
-	if (!/^[A-Z]{3}$/.test(currency)) errors.currency = CURRENCY_REQUIRED;
+	const currency = publishedCurrencySchema.safeParse(
+		values.currency.trim().toUpperCase(),
+	);
+	if (!currency.success) errors.currency = CURRENCY_REQUIRED;
 	const text = values.amount.trim();
 	const minor = toMinorUnits(text);
 	if (text === "") errors.amount = AMOUNT_REQUIRED;
+	else if (text.startsWith("-") || minor === 0) errors.amount = AMOUNT_ZERO;
 	else if (minor === null) errors.amount = AMOUNT_FORMAT;
-	else if (minor === 0) errors.amount = AMOUNT_ZERO;
 	else if (minor > BALANCE_TRANSACTION_AMOUNT_MAX) {
 		errors.amount = AMOUNT_TOO_LARGE;
+	} else if (currency.success && values.direction === "debit") {
+		const balance = balances[currency.data] ?? 0;
+		if (minor > balance)
+			errors.amount = `Debit at most ${formatMoney(balance, currency.data)}`;
 	}
 	const description = values.description.trim();
 	if (description.length > BALANCE_TRANSACTION_DESCRIPTION_MAX) {
@@ -415,7 +424,7 @@ const validateAdjust = (
 	}
 	if (
 		minor === null ||
-		errors.currency !== undefined ||
+		!currency.success ||
 		errors.amount !== undefined ||
 		errors.description !== undefined
 	) {
@@ -426,8 +435,8 @@ const validateAdjust = (
 		state: "ready",
 		input:
 			description === ""
-				? { amount, currency }
-				: { amount, currency, description },
+				? { amount, currency: currency.data }
+				: { amount, currency: currency.data, description },
 	};
 };
 
@@ -454,7 +463,9 @@ export const BalanceAdjustSheet = ({
 		for (const currency of report.data?.currencies ?? []) {
 			set.add(currency.toUpperCase());
 		}
-		return [...set].sort();
+		return [...set]
+			.filter((code) => publishedCurrencySchema.safeParse(code).success)
+			.sort();
 	}, [balances, report.data]);
 	const defaultCurrency = currencies[0] ?? "";
 	const create = useCreateCustomerBalanceTransaction(
@@ -467,21 +478,30 @@ export const BalanceAdjustSheet = ({
 	);
 	const activeCurrency =
 		values.currency === "" ? defaultCurrency : values.currency;
+	const currencyOptions =
+		currencies.length &&
+		(!activeCurrency || currencies.includes(activeCurrency))
+			? currencies
+			: publishedCurrencySchema.options;
 	const selectedBalance = balances[activeCurrency] ?? 0;
-	const dirty = values.amount !== "" || values.description !== "";
+	const dirty =
+		values.direction !== "grant" ||
+		activeCurrency !== defaultCurrency ||
+		values.amount.trim() !== "" ||
+		values.description.trim() !== "";
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty,
 		values: { ...values, currency: activeCurrency },
-		check: (next) => verdictErrors(validateAdjust(next), {}),
+		check: (next) => verdictErrors(validateAdjust(next, balances), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		seed: () => setValues(emptyAdjustValues(defaultCurrency)),
 		clearForm: () => setValues(emptyAdjustValues(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
+
 	const directionLabel = useId();
 	const currencyId = useId();
 	const amountId = useId();
@@ -504,20 +524,16 @@ export const BalanceAdjustSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateAdjust({ ...values, currency: activeCurrency });
+		const verdict = validateAdjust(
+			{ ...values, currency: activeCurrency },
+			balances,
+		);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			const invalid =
-				verdict.errors.currency !== undefined
-					? "currency"
-					: verdict.errors.amount !== undefined
-						? "amount"
-						: "description";
-			body.current?.querySelector<HTMLElement>(`[name="${invalid}"]`)?.focus();
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(
 			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
 			{
@@ -547,137 +563,131 @@ export const BalanceAdjustSheet = ({
 					<SheetDescription>
 						{activeCurrency === ""
 							? `Adjust a currency balance for ${customerName}.`
-							: `${customerName} has a ${activeCurrency} balance of ${formatMoney(selectedBalance, activeCurrency)}.`}
+							: `${customerName}'s ${activeCurrency} balance is ${formatMoney(selectedBalance, activeCurrency)}.`}
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<div className="domain-write__choice">
-							<span id={directionLabel} className="domain-write__choice-label">
-								Balance change
-							</span>
-							<RadioGroup
-								aria-labelledby={directionLabel}
-								value={values.direction}
-								disabled={pending}
-								onValueChange={(next) => {
-									if (isDirection(next)) update({ direction: next });
-								}}
+				<WriteForm submit={submit} explicit>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<div className="domain-write__choice">
+								<span
+									id={directionLabel}
+									className="domain-write__choice-label"
+								>
+									Balance change
+								</span>
+								<RadioGroup
+									aria-labelledby={directionLabel}
+									value={values.direction}
+									disabled={pending}
+									onValueChange={(next) => {
+										if (isDirection(next)) update({ direction: next });
+									}}
+								>
+									<label className="price-sheet__check">
+										<RadioGroupItem value="grant" />
+										Grant
+									</label>
+									<label className="price-sheet__check">
+										<RadioGroupItem value="debit" />
+										Debit
+									</label>
+								</RadioGroup>
+							</div>
+							<Field
+								name="currency"
+								invalid={errors.currency !== undefined}
+								required
 							>
-								<label className="price-sheet__check">
-									<RadioGroupItem value="grant" />
-									Grant
-								</label>
-								<label className="price-sheet__check">
-									<RadioGroupItem value="debit" />
-									Debit
-								</label>
-							</RadioGroup>
-						</div>
-						<Field name="currency" invalid={errors.currency !== undefined}>
-							<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
-							{currencies.length > 0 ? (
+								<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
 								<Select
-									value={activeCurrency}
+									value={activeCurrency || null}
 									disabled={pending}
 									onValueChange={(next) => {
 										if (next !== null) update({ currency: next });
 									}}
 								>
 									<SelectTrigger id={currencyId} aria-label="Currency">
-										<SelectValue />
+										<SelectValue placeholder={CURRENCY_REQUIRED} />
 									</SelectTrigger>
 									<SelectContent>
-										{currencies.map((code) => (
+										{currencyOptions.map((code) => (
 											<SelectItem key={code} value={code}>
 												{code}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
-							) : (
-								<FieldControl
-									id={currencyId}
-									name="currency"
-									value={activeCurrency}
-									placeholder="ISO currency code"
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ currency: event.target.value.toUpperCase() })
-									}
-								/>
-							)}
-							<FieldError match={errors.currency !== undefined}>
-								{errors.currency}
-							</FieldError>
-						</Field>
-						<Field name="amount" invalid={amountError !== undefined}>
-							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
-							<InputGroup>
-								<FieldControl
-									render={<InputGroupInput />}
-									id={amountId}
-									inputMode="decimal"
-									value={values.amount}
-									placeholder="1,500.00"
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ amount: event.target.value })
-									}
-								/>
-								{activeCurrency === "" ? null : (
-									<InputGroupAddon>
-										<InputGroupText>{activeCurrency}</InputGroupText>
-									</InputGroupAddon>
-								)}
-							</InputGroup>
-							<FieldError match={amountError !== undefined}>
-								{amountError}
-							</FieldError>
-						</Field>
-						<Field
-							name="description"
-							invalid={errors.description !== undefined}
-						>
-							<FieldLabel htmlFor={descriptionId}>Description</FieldLabel>
-							<Textarea
-								id={descriptionId}
+								<FieldError match={errors.currency !== undefined}>
+									{errors.currency}
+								</FieldError>
+							</Field>
+							<Field name="amount" invalid={amountError !== undefined} required>
+								<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
+								<InputGroup>
+									<FieldControl
+										render={<InputGroupInput />}
+										id={amountId}
+										inputMode="decimal"
+										value={values.amount}
+										placeholder="1,500.00"
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ amount: event.target.value })
+										}
+									/>
+									{activeCurrency === "" ? null : (
+										<InputGroupAddon>
+											<InputGroupText>{activeCurrency}</InputGroupText>
+										</InputGroupAddon>
+									)}
+								</InputGroup>
+								<FieldError match={amountError !== undefined}>
+									{amountError}
+								</FieldError>
+							</Field>
+							<Field
 								name="description"
-								rows={3}
-								value={values.description}
-								disabled={pending}
-								aria-invalid={errors.description !== undefined || undefined}
-								onChange={(event) =>
-									update({ description: event.target.value })
-								}
-								onKeyDown={(event) => {
-									if (
-										event.key === "Enter" &&
-										(event.metaKey || event.ctrlKey)
-									) {
-										submit();
+								invalid={errors.description !== undefined}
+							>
+								<FieldLabel htmlFor={descriptionId}>Description</FieldLabel>
+								<Textarea
+									id={descriptionId}
+									name="description"
+									rows={3}
+									value={values.description}
+									disabled={pending}
+									aria-describedby={
+										errors.description !== undefined
+											? `${descriptionId}-error`
+											: undefined
 									}
-								}}
-							/>
-							<FieldError match={errors.description !== undefined}>
-								{errors.description}
-							</FieldError>
-						</Field>
+									aria-invalid={errors.description !== undefined || undefined}
+									onChange={(event) =>
+										update({ description: event.target.value })
+									}
+								/>
+								<FieldError
+									id={`${descriptionId}-error`}
+									match={errors.description !== undefined}
+								>
+									{errors.description}
+								</FieldError>
+							</Field>
+						</div>
+						<SheetError error={insufficient ? null : create.error} />
 					</div>
-					<SheetError error={insufficient ? null : create.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						{values.direction === "grant" ? "Grant balance" : "Debit balance"}
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							{values.direction === "grant" ? "Grant balance" : "Debit balance"}
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>

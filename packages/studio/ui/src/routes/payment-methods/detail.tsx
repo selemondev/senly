@@ -237,6 +237,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	if (paymentMethod.state !== "deleted") {
 		secondary.push({
 			id: "edit-metadata",
+			tone: "info",
 			label: "Edit metadata",
 			name: "Edit payment method metadata",
 			icon: <Pencil aria-hidden="true" data-icon="inline-start" />,

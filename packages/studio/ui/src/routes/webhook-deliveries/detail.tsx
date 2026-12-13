@@ -143,7 +143,7 @@ const RetryDeliveryDialog = ({
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
 				<AlertDialogHeader>
-					<AlertDialogTitle>Retry this delivery?</AlertDialogTitle>
+					<AlertDialogTitle>Retry delivery?</AlertDialogTitle>
 					<AlertDialogDescription>{RETRY_WARNING}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
@@ -151,6 +151,7 @@ const RetryDeliveryDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
+						data-action-tone="info"
 						variant="default"
 						size="sm"
 						pending={retry.isPending}
@@ -295,6 +296,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	)
 		? {
 				id: "retry",
+				tone: "info",
 				label: "Retry delivery",
 				icon: <RotateCw aria-hidden="true" data-icon="inline-start" />,
 				disabledReason: retryBlocked,

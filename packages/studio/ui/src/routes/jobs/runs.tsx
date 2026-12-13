@@ -543,6 +543,7 @@ const ActivitySection = ({
 				<p className="job-activity__note">
 					{explainDomainError(activity.error).title}
 					<Button
+						data-action-tone="info"
 						variant="outline"
 						size="sm"
 						onClick={() => {

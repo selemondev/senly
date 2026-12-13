@@ -25,11 +25,15 @@ export const ForgetPairingDialog = ({
 	const cancel = useRef<HTMLButtonElement>(null);
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent initialFocus={cancel} finalFocus={finalFocus}>
+			<AlertDialogContent
+				className="domain-write"
+				initialFocus={cancel}
+				finalFocus={finalFocus}
+			>
 				<AlertDialogHeader>
-					<AlertDialogTitle>Forget this pairing?</AlertDialogTitle>
+					<AlertDialogTitle>Forget pairing?</AlertDialogTitle>
 					<AlertDialogDescription>
-						Studio will need the connector's pairing link again to reconnect.
+						You'll need the connector's pairing link to reconnect.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

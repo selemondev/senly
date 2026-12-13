@@ -57,6 +57,22 @@ describe("workedExample", () => {
 		expect(down).toMatchObject({ total: 600 });
 	});
 
+	it("shows nearest package counts on both sides of the midpoint", () => {
+		const price = {
+			model: "PACKAGE",
+			unitAmount: 10000,
+			transformQuantity: { divideBy: 100, round: "NEAREST" },
+		} as const;
+		expect(workedExample(price, [], 120)).toMatchObject({
+			total: 10000,
+			steps: [{ units: 1 }],
+		});
+		expect(workedExample(price, [], 150)).toMatchObject({
+			total: 20000,
+			steps: [{ units: 2 }],
+		});
+	});
+
 	it("reports uncovered quantities and rejects bad input", () => {
 		const closed = [{ upTo: 10, unitAmount: 100, flatAmount: 0 }];
 		const price = {

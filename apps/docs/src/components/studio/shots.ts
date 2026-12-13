@@ -1,3 +1,5 @@
+import versions from "./shot-versions.json";
+
 export interface Shot {
 	src: string;
 	alt: string;
@@ -8,9 +10,9 @@ export interface Shot {
 const WIDTH = 2880;
 const HEIGHT = 1800;
 
-function shot(name: string, alt: string): Shot {
+function shot(name: keyof typeof versions, alt: string): Shot {
 	return {
-		src: `/studio/shots/${name}.webp`,
+		src: `/studio/shots/${name}.webp?v=${versions[name]}`,
 		alt,
 		width: WIDTH,
 		height: HEIGHT,
@@ -20,11 +22,11 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Studio Customers page showing 37 customers with name, email, subscription, plan, total paid, phone, external ID and created date.",
+		"Studio customer list with contact details, subscriptions, plans and total payments.",
 	),
 	customers: shot(
 		"customers",
-		"Studio customer page for Hannah Ito with an active subscription, invoices, payment methods and balance history.",
+		"Hannah Ito’s customer record in Studio with her active subscription and recent invoices.",
 	),
 	jobs: shot(
 		"jobs",
@@ -36,7 +38,7 @@ export const SHOTS = {
 	),
 	sql: shot(
 		"sql",
-		"Studio SQL console with a query joining customers to invoices and its results: invoice count, amount paid, open balance and last invoice date per customer.",
+		"Studio SQL console showing invoice counts, payments, open balances and last invoice dates by customer and currency.",
 	),
 	webhooks: shot(
 		"webhooks",

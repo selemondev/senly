@@ -882,6 +882,30 @@ describe.skipIf(unavailable !== null)(
 			expect(await codeOf(response)).toBe("X402_PAYMENT_INVALID");
 		});
 
+		test("a grouped legacy price cannot be charged as a single x402 unit", async () => {
+			const product = await app.context.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Group ${randomUUID()}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const grouped = await app.context.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 500,
+					currency: Currency.USD,
+					type: Price.ONE_TIME,
+				}),
+			);
+			await app.database.pool.query(
+				"update prices set transform_quantity_divide_by = 100, transform_quantity_round = 'DOWN' where id = $1",
+				[stripPrefix(grouped.id)],
+			);
+			const response = await present(protect({ price: grouped.id }));
+			expect(response.status).toBe(400);
+			expect(await codeOf(response)).toBe("X402_PRICE_NOT_SUPPORTED");
+		});
+
 		test("a recurring price answers X402_PRICE_NOT_SUPPORTED", async () => {
 			const product = await app.context.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({

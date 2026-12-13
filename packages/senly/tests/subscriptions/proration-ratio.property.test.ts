@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { prorateRemainingPeriod } from "@/core/db/adapters/internal/invoice-pricing";
+import { billingFuzzSeed } from "@/test-support/billing-fuzz";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -94,7 +95,7 @@ describe("proration of the unused share of a period", () => {
 			fc.property(fc.oneof(anyInstant, exactlyHalfAUnit), (change) => {
 				expect(prorate(change) + 0).toBe(exactProration(change));
 			}),
-			{ numRuns: 10_000, seed: 1410 },
+			{ numRuns: 10_000, seed: billingFuzzSeed(1410) },
 		);
 	});
 });

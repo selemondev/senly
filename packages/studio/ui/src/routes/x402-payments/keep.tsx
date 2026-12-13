@@ -1,20 +1,20 @@
 import { Button } from "@senly/ui/react/button";
 import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@senly/ui/react/dialog";
+import {
 	Field,
 	FieldControl,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
 } from "@senly/ui/react/field";
-import {
-	Sheet,
-	SheetClose,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from "@senly/ui/react/sheet";
 import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { useId, useState } from "react";
@@ -27,6 +27,7 @@ import {
 import type { X402PaymentSummary } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { formatMoney } from "../../lib/domain-format";
 import { useKeepX402Payment } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -97,7 +98,7 @@ export const X402KeepSheet = ({
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		keep.mutate(
 			{
 				actor: values.actor.trim(),
@@ -115,64 +116,69 @@ export const X402KeepSheet = ({
 	};
 
 	return (
-		<Sheet {...dialog.sheet}>
-			<SheetContent side="right" className="customer-sheet">
-				<SheetHeader>
-					<SheetTitle>Keep payment</SheetTitle>
-					<SheetDescription>
-						Book {money} as revenue. A kept payment can't be refunded.
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body">
-					<div className="customer-sheet__section">
-						<Field name="actor" invalid={errors.actor !== undefined}>
-							<FieldLabel htmlFor={actorId}>Operator name</FieldLabel>
-							<FieldControl
-								id={actorId}
-								value={values.actor}
-								disabled={pending}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									update({ actor: event.target.value })
-								}
-							/>
-							<FieldDescription>Saved in the audit log.</FieldDescription>
-							<FieldError match={errors.actor !== undefined}>
-								{errors.actor}
-							</FieldError>
-						</Field>
-						<Field name="note" invalid={errors.note !== undefined}>
-							<FieldLabel htmlFor={noteId}>Note</FieldLabel>
-							<Textarea
-								id={noteId}
-								rows={4}
-								value={values.note}
-								disabled={pending}
-								aria-invalid={errors.note !== undefined}
-								onChange={(event) => update({ note: event.target.value })}
-								onKeyDown={(event) => {
-									if (event.key === "Enter" && (event.metaKey || event.ctrlKey))
-										submit();
-								}}
-							/>
-							<FieldError match={errors.note !== undefined}>
-								{errors.note}
-							</FieldError>
-						</Field>
+		<Dialog {...dialog.sheet}>
+			<DialogContent className="domain-write">
+				<DialogHeader>
+					<DialogTitle>Keep payment</DialogTitle>
+					<DialogDescription>
+						This records {money} as revenue. You can't refund it later.
+					</DialogDescription>
+				</DialogHeader>
+				<WriteForm submit={submit} explicit>
+					<div className="domain-write__body">
+						<div className="customer-sheet__section">
+							<Field name="actor" required invalid={errors.actor !== undefined}>
+								<FieldLabel htmlFor={actorId}>Operator name</FieldLabel>
+								<FieldControl
+									id={actorId}
+									value={values.actor}
+									disabled={pending}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										update({ actor: event.target.value })
+									}
+								/>
+								<FieldDescription>Saved in the audit log.</FieldDescription>
+								<FieldError match={errors.actor !== undefined}>
+									{errors.actor}
+								</FieldError>
+							</Field>
+							<Field name="note" required invalid={errors.note !== undefined}>
+								<FieldLabel htmlFor={noteId}>Note</FieldLabel>
+								<Textarea
+									id={noteId}
+									aria-required="true"
+									rows={4}
+									value={values.note}
+									disabled={pending}
+									aria-describedby={
+										errors.note !== undefined ? `${noteId}-error` : undefined
+									}
+									aria-invalid={errors.note !== undefined}
+									onChange={(event) => update({ note: event.target.value })}
+								/>
+								<FieldError
+									id={`${noteId}-error`}
+									match={errors.note !== undefined}
+								>
+									{errors.note}
+								</FieldError>
+							</Field>
+						</div>
+						<SheetError error={keep.error} />
 					</div>
-					<SheetError error={keep.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Keep payment
-					</Button>
-				</SheetFooter>
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</DialogClose>
+						<Button size="sm" pending={pending} type="submit">
+							Keep payment
+						</Button>
+					</DialogFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
-			</SheetContent>
-		</Sheet>
+			</DialogContent>
+		</Dialog>
 	);
 };

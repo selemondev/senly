@@ -8,6 +8,7 @@ import {
 	refundTaxPortion,
 	vatCollectionAccount,
 } from "@/core/ledger/tax-allocation";
+import { billingFuzzSeed } from "@/test-support/billing-fuzz";
 
 describe("largestRemainderSplit", () => {
 	it("preserves the nearest proportional share at the safe integer limit", () => {
@@ -26,7 +27,7 @@ describe("largestRemainderSplit", () => {
 					expect(parts).toEqual([first, total - first]);
 				},
 			),
-			{ numRuns: 500 },
+			{ seed: billingFuzzSeed(7823), numRuns: 500 },
 		);
 	});
 
@@ -62,7 +63,7 @@ describe("largestRemainderSplit", () => {
 					return allNonNegInt && summed === expectedSum;
 				},
 			),
-			{ numRuns: 1000 },
+			{ seed: billingFuzzSeed(21904), numRuns: 1_000 },
 		);
 	});
 });
@@ -152,18 +153,71 @@ describe("refundTaxPortion", () => {
 		expect(refundedTax).toBe(captured.capturedTax);
 	});
 
-	it("never un-books more tax than remains", () => {
+	it("preserves VAT across partial captures and refunds up to 2^53 - 1 minor units", () => {
+		const payments = fc
+			.integer({ min: 1, max: Number.MAX_SAFE_INTEGER })
+			.chain((invoiceTotal) =>
+				fc.record({
+					invoiceTotal: fc.constant(invoiceTotal),
+					invoiceTax: fc.integer({ min: 0, max: invoiceTotal }),
+					cuts: fc.array(fc.integer({ min: 1, max: invoiceTotal }), {
+						maxLength: 16,
+					}),
+				}),
+			);
 		fc.assert(
-			fc.property(fc.integer({ min: 1, max: 25_000 }), (refundAmount) => {
-				const tax = refundTaxPortion({
-					refundAmount: Math.min(refundAmount, captured.capturedGross),
-					...captured,
-					previouslyRefundedGross: 0,
-					previouslyRefundedTax: 0,
-				});
-				return tax >= 0 && tax <= captured.capturedTax;
+			fc.property(payments, ({ invoiceTotal, invoiceTax, cuts }) => {
+				const endpoints = [...new Set([...cuts, invoiceTotal])].sort(
+					(a, b) => a - b,
+				);
+				let paidBefore = 0;
+				let capturedTax = 0;
+				const parts: number[] = [];
+				for (const paid of endpoints) {
+					const gross = paid - paidBefore;
+					const tax = captureTaxPortion({
+						gross,
+						invoiceTotal,
+						invoiceTax,
+						paidBefore,
+					});
+					expect(tax >= 0 && tax <= gross).toBe(true);
+					capturedTax += tax;
+					const deviation =
+						2n *
+						(BigInt(capturedTax) * BigInt(invoiceTotal) -
+							BigInt(paid) * BigInt(invoiceTax));
+					expect(
+						deviation >= -BigInt(invoiceTotal) &&
+							deviation < BigInt(invoiceTotal),
+					).toBe(true);
+					paidBefore = paid;
+					parts.push(gross);
+				}
+				expect(capturedTax).toBe(invoiceTax);
+				let previouslyRefundedGross = 0;
+				let previouslyRefundedTax = 0;
+				for (const refundAmount of parts.reverse()) {
+					const tax = refundTaxPortion({
+						refundAmount,
+						capturedGross: invoiceTotal,
+						capturedTax,
+						previouslyRefundedGross,
+						previouslyRefundedTax,
+					});
+					expect(
+						Number.isSafeInteger(tax) && tax >= 0 && tax <= refundAmount,
+					).toBe(true);
+					previouslyRefundedGross += refundAmount;
+					previouslyRefundedTax += tax;
+					const taxLeft = capturedTax - previouslyRefundedTax;
+					expect(
+						taxLeft >= 0 && taxLeft <= invoiceTotal - previouslyRefundedGross,
+					).toBe(true);
+				}
+				expect(previouslyRefundedTax).toBe(invoiceTax);
 			}),
-			{ numRuns: 500 },
+			{ seed: billingFuzzSeed(19385), numRuns: 5_000 },
 		);
 	});
 });

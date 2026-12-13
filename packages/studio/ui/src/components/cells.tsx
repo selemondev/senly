@@ -82,7 +82,7 @@ export const MoneyCell = ({
 	const shown = outgoing && amount !== 0 ? -Math.abs(amount) : amount;
 	return (
 		<span className="domain-money" title={moneyTitle(amount, currency)}>
-			{formatMoneyCompact(shown, currency)}
+			{formatMoneyCompact(shown, currency).replace("\u00a0", " ")}
 		</span>
 	);
 };

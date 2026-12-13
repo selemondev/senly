@@ -1,5 +1,4 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
@@ -272,10 +271,7 @@ export const ActivityCard = ({
 	return (
 		<Card className="domain-card domain-activity">
 			<div className="domain-related__head">
-				<h2 className="domain-card__title">
-					{DETAIL_LABELS.activity}
-					<Badge variant="secondary">{entries.length}</Badge>
-				</h2>
+				<h2 className="domain-card__title">{DETAIL_LABELS.activity}</h2>
 				{viewAll === undefined ? null : (
 					<div className="domain-related__actions">
 						<ViewAllLink
@@ -302,7 +298,6 @@ export const ActivityCard = ({
 					{options.map((option) => (
 						<ToggleGroupItem key={option.value} value={option.value}>
 							{option.label}
-							<span className="domain-activity__count">{option.count}</span>
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>

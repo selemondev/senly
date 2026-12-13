@@ -25,6 +25,7 @@ import { voidCreditNote } from "@/core/credit-notes/credit-notes";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { billingFuzzSeed } from "@/test-support/billing-fuzz";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
@@ -420,7 +421,7 @@ describe.skipIf(skip !== null)(
 						}
 					},
 				),
-				{ numRuns: RUNS, endOnFailure: true },
+				{ seed: billingFuzzSeed(69052), numRuns: RUNS, endOnFailure: true },
 			);
 			for (const count of Object.values(accepted)) {
 				expect(count).toBeGreaterThan(0);

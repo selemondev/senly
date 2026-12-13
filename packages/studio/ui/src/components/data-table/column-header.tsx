@@ -3,16 +3,13 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@senly/ui/react/dropdown-menu";
 import { ArrowDown, ArrowUp, EyeOff } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { isSortOrder } from "./search-fields";
-import type { SortState } from "./sort-menu";
+import { SortOptions, type SortState } from "./sort-menu";
 
 import "./data-table.css";
 
@@ -32,6 +29,7 @@ export const ColumnHeader = ({
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
+				aria-label={`${header} column options`}
 				render={
 					<Button
 						variant="ghost"
@@ -46,32 +44,15 @@ export const ColumnHeader = ({
 					<SortIcon aria-hidden="true" data-icon="inline-end" />
 				)}
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align}>
-				{sort === undefined ? null : (
-					<DropdownMenuRadioGroup
-						aria-label={`Sort by ${header}`}
-						value={sort.value}
-						onValueChange={(next: string) => {
-							if (isSortOrder(next)) sort.onChange(next);
-						}}
-					>
-						<DropdownMenuRadioItem value="asc" closeOnClick>
-							<ArrowUp aria-hidden="true" />
-							Asc
-						</DropdownMenuRadioItem>
-						<DropdownMenuRadioItem value="desc" closeOnClick>
-							<ArrowDown aria-hidden="true" />
-							Desc
-						</DropdownMenuRadioItem>
-					</DropdownMenuRadioGroup>
-				)}
+			<DropdownMenuContent align={align} aria-label={`${header} column`}>
+				{sort === undefined ? null : <SortOptions {...sort} />}
 				{sort === undefined || onHide === undefined ? null : (
 					<DropdownMenuSeparator />
 				)}
 				{onHide === undefined ? null : (
 					<DropdownMenuItem onClick={onHide}>
 						<EyeOff aria-hidden="true" />
-						Hide
+						Hide column
 					</DropdownMenuItem>
 				)}
 			</DropdownMenuContent>

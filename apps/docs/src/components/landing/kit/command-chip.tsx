@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "@senly/ui/react/copy-button";
 import {
 	Select,
 	SelectContent,
@@ -20,7 +21,6 @@ import {
 	usePackageManager,
 } from "./package-manager";
 import { PackageManagerLogo } from "./package-manager-logo";
-import { useCopyState } from "./use-copy-state";
 import { usePrefersReducedMotion } from "./use-playback";
 import { useSwap } from "./use-swap";
 
@@ -82,15 +82,80 @@ function SwapLine({
 			{leaving ? (
 				<span
 					aria-hidden="true"
-					className="code-leaving absolute inset-0 truncate [grid-area:1/1]"
+					className="code-leaving absolute inset-0 whitespace-pre-wrap [overflow-wrap:anywhere] [grid-area:1/1]"
 				>
 					{render(leaving)}
 				</span>
 			) : null}
-			<span data-phase={phase} className="code-swap truncate [grid-area:1/1]">
+			<span
+				data-phase={phase}
+				className="code-swap whitespace-pre-wrap [overflow-wrap:anywhere] [grid-area:1/1]"
+			>
 				{render(shown)}
 			</span>
 		</>
+	);
+}
+
+export function PackageManagerPicker({
+	manager,
+	setManager,
+	label = "Package manager",
+	compact = false,
+	settled = true,
+	fallback = DEFAULT_MANAGER,
+}: {
+	manager: PackageManager;
+	setManager: (manager: PackageManager) => void;
+	label?: string;
+	compact?: boolean;
+	settled?: boolean;
+	fallback?: PackageManager;
+}) {
+	return (
+		<Select
+			value={manager}
+			onValueChange={(next) => {
+				if (next) setManager(next);
+			}}
+		>
+			<SelectTrigger
+				aria-label={label}
+				className={compact ? "command-chip__picker" : undefined}
+			>
+				<SelectValue>
+					{(value: PackageManager) =>
+						!compact ? (
+							<span className="inline-flex items-center gap-2">
+								<PackageManagerLogo manager={value} />
+								{value}
+							</span>
+						) : settled ? (
+							<PackageManagerLogo manager={value} />
+						) : (
+							PACKAGE_MANAGERS.map((item) => (
+								<PackageManagerLogo
+									key={item}
+									manager={item}
+									{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
+								/>
+							))
+						)
+					}
+				</SelectValue>
+			</SelectTrigger>
+			<SelectContent
+				align={compact ? "start" : "end"}
+				className="command-chip__menu"
+			>
+				{PACKAGE_MANAGERS.map((item) => (
+					<SelectItem key={item} value={item} className="command-chip__option">
+						<PackageManagerLogo manager={item} />
+						{item}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
 	);
 }
 
@@ -117,7 +182,7 @@ export function CommandChip(props: CommandChipProps) {
 	const label =
 		props.label ??
 		(props.run === undefined ? "Copy install command" : "Copy command");
-	const [state, copy] = useCopyState();
+
 	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
 	const stemFor = (item: PackageManager) =>
 		props.stemTokens ? (
@@ -138,49 +203,17 @@ export function CommandChip(props: CommandChipProps) {
 			onPointerLeave={() => setHeld(false)}
 			onFocus={() => setHeld(true)}
 			onBlur={() => setHeld(false)}
-			className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-0 pl-4 font-mono text-sm text-fd-foreground"
+			className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-1.5 pl-3 pr-1.5 font-mono text-(length:--senly-text-sm) sm:pl-4 sm:pr-2 sm:text-sm text-fd-foreground"
 		>
-			<Select
-				value={manager}
-				onValueChange={(next) => {
-					if (next) setManager(next);
-				}}
-			>
-				<SelectTrigger
-					aria-label="Package manager"
-					className="command-chip__picker"
-				>
-					<SelectValue>
-						{(value: PackageManager) =>
-							settled ? (
-								<PackageManagerLogo manager={value} />
-							) : (
-								PACKAGE_MANAGERS.map((item) => (
-									<PackageManagerLogo
-										key={item}
-										manager={item}
-										{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
-									/>
-								))
-							)
-						}
-					</SelectValue>
-				</SelectTrigger>
-				<SelectContent className="command-chip__menu">
-					{PACKAGE_MANAGERS.map((item) => (
-						<SelectItem
-							key={item}
-							value={item}
-							className="command-chip__option"
-						>
-							<PackageManagerLogo manager={item} />
-							{item}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+			<PackageManagerPicker
+				compact
+				manager={manager}
+				setManager={setManager}
+				settled={settled}
+				fallback={fallback}
+			/>
 			{cycles ? (
-				<code className="min-w-0 truncate px-1">
+				<code translate="no" title={command} className="min-w-0 truncate px-1">
 					{settled
 						? stemFor(manager)
 						: PACKAGE_MANAGERS.map((item) => (
@@ -216,7 +249,10 @@ export function CommandChip(props: CommandChipProps) {
 					</span>
 				</code>
 			) : (
-				<code className="relative grid min-w-0 px-1">
+				<code
+					translate="no"
+					className="relative grid min-w-0 px-1 text-left leading-relaxed"
+				>
 					{settled ? (
 						<SwapLine manager={manager} render={lineFor} />
 					) : (
@@ -224,7 +260,7 @@ export function CommandChip(props: CommandChipProps) {
 							<span
 								key={item}
 								{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
-								className="truncate [grid-area:1/1]"
+								className="whitespace-pre-wrap [overflow-wrap:anywhere] [grid-area:1/1]"
 							>
 								{lineFor(item)}
 							</span>
@@ -232,47 +268,14 @@ export function CommandChip(props: CommandChipProps) {
 					)}
 				</code>
 			)}
-			<button
-				type="button"
-				onClick={() => copy(command)}
+			<CopyButton
+				key={command}
+				size="sm"
+				subject="command"
+				value={command}
 				aria-label={`${label}: ${command}`}
-				className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:text-fd-foreground"
-			>
-				{state === "copied" ? (
-					<svg
-						aria-hidden="true"
-						viewBox="0 0 16 16"
-						className="size-4 text-brand-text"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<path d="M3 8.5l3 3 7-7" />
-					</svg>
-				) : (
-					<svg
-						aria-hidden="true"
-						viewBox="0 0 16 16"
-						className="size-4"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						strokeLinejoin="round"
-					>
-						<rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
-						<path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5" strokeLinecap="round" />
-					</svg>
-				)}
-			</button>
-			<span role="status" aria-live="polite" className="sr-only">
-				{state === "copied"
-					? "Copied"
-					: state === "failed"
-						? "Copy failed"
-						: ""}
-			</span>
+				title={command}
+			/>
 		</div>
 	);
 }

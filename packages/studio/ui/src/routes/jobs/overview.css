@@ -165,10 +165,6 @@
 	padding-inline: 1.25rem;
 }
 
-.jobs-attention__count {
-	font-variant-numeric: tabular-nums;
-}
-
 .jobs-attention__rows {
 	margin: 0 0 -1.25rem;
 	padding: 0;

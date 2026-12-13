@@ -61,7 +61,6 @@ export type ActivityFilter = "all" | ActivityKind;
 export type ActivityFilterOption = {
 	value: ActivityFilter;
 	label: string;
-	count: number;
 };
 
 const kindOrder = (kind: ActivityKind): number => ACTIVITY_KINDS.indexOf(kind);
@@ -99,14 +98,14 @@ export const filterActivity = (
 export const activityFilterOptions = (
 	entries: ReadonlyArray<ActivityEntry>,
 ): ActivityFilterOption[] => {
-	const kinds = ACTIVITY_KINDS.flatMap((kind) => {
-		const count = entries.filter((entry) => entry.kind === kind).length;
-		return count === 0
-			? []
-			: [{ value: kind, label: ACTIVITY_FILTER_LABELS[kind], count }];
-	});
+	const present = new Set(entries.map((entry) => entry.kind));
+	const kinds = ACTIVITY_KINDS.flatMap((kind) =>
+		present.has(kind)
+			? [{ value: kind, label: ACTIVITY_FILTER_LABELS[kind] }]
+			: [],
+	);
 	if (kinds.length < 2) return [];
-	return [{ value: "all", label: "All", count: entries.length }, ...kinds];
+	return [{ value: "all", label: "All" }, ...kinds];
 };
 
 export const activityEmptyText = (

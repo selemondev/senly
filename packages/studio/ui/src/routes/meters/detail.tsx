@@ -346,6 +346,7 @@ export const MeterDetailPage = (): ReactElement => {
 								},
 								{
 									id: "rename",
+									tone: "info",
 									label: "Rename",
 									name: "Rename meter",
 									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
@@ -357,6 +358,7 @@ export const MeterDetailPage = (): ReactElement => {
 									: [
 											{
 												id: "reactivate",
+												tone: "success" as const,
 												label: "Reactivate",
 												name: "Reactivate meter",
 												disabledReason: readOnly,

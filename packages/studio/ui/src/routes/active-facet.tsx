@@ -14,8 +14,8 @@ export const ActiveFacet = ({
 	<FacetFilter
 		title="Status"
 		options={[
-			{ value: "active", label: "Active" },
-			{ value: "inactive", label: inactiveLabel },
+			{ value: "active", label: "Active", tone: "positive" },
+			{ value: "inactive", label: inactiveLabel, tone: "neutral" },
 		]}
 		selected={value === undefined ? [] : [value ? "active" : "inactive"]}
 		onChange={(values) =>

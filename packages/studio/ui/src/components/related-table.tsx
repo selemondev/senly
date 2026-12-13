@@ -1,5 +1,4 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
 import {
@@ -473,12 +472,7 @@ export const RelatedTableView = <T extends object>({
 
 	const heading = (
 		<div className="domain-related__head">
-			<h2 className="domain-card__title">
-				{title}
-				{total === undefined ? null : (
-					<Badge variant="secondary">{COUNT.format(total)}</Badge>
-				)}
-			</h2>
+			<h2 className="domain-card__title">{title}</h2>
 			{actions === undefined || actions === null ? null : (
 				<div className="domain-related__actions">{actions}</div>
 			)}
@@ -498,7 +492,12 @@ export const RelatedTableView = <T extends object>({
 					<AlertDescription>
 						<p className="domain-error__body">{copy.body}</p>
 						<div className="domain-error__actions">
-							<Button variant="outline" size="sm" onClick={onRetry}>
+							<Button
+								data-action-tone="info"
+								variant="outline"
+								size="sm"
+								onClick={onRetry}
+							>
 								Try again
 							</Button>
 						</div>
@@ -586,7 +585,12 @@ export const RelatedTableView = <T extends object>({
 			{error === null ? null : (
 				<p className="domain-related__empty" role="alert">
 					{explainDomainError(error).title}.{" "}
-					<Button variant="link" size="xs" onClick={onRetry}>
+					<Button
+						data-action-tone="info"
+						variant="link"
+						size="xs"
+						onClick={onRetry}
+					>
 						Try again
 					</Button>
 				</p>

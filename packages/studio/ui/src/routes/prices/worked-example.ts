@@ -1,3 +1,5 @@
+import { packageQuantity } from "@senly/shared";
+
 import type {
 	PriceFull,
 	PriceTier,
@@ -54,8 +56,7 @@ const packageExample = (
 ): WorkedExample => {
 	const { divideBy, round } = price.transformQuantity;
 	const size = divideBy ?? 1;
-	const divided = quantity / size;
-	const packages = round === "DOWN" ? Math.floor(divided) : Math.ceil(divided);
+	const packages = packageQuantity(quantity, size, round);
 	const unitAmount = price.unitAmount ?? 0;
 	const amount = packages * unitAmount;
 	return {

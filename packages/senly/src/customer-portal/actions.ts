@@ -8,6 +8,7 @@ import {
 	CollectionMethod,
 	EventsEnum,
 	InvoiceStatus,
+	packageQuantity,
 	SubscriptionStatus,
 } from "@senly/shared";
 
@@ -117,8 +118,20 @@ const portalSubscriptionView = (
 		price_id: item.price.id,
 		product_id: item.price.product_id,
 		product_name: names.get(item.price.product_id) ?? null,
-		unit_amount: item.price.unit_amount,
-		currency: item.price.currency,
+		unit_amount:
+			item.price.currency === subscription.currency
+				? item.price.unit_amount
+				: (item.price.currency_options[subscription.currency]?.unit_amount ??
+					null),
+		currency: subscription.currency,
+		billable_quantity:
+			item.price.transform_quantity.divide_by === null
+				? undefined
+				: packageQuantity(
+						item.quantity,
+						item.price.transform_quantity.divide_by,
+						item.price.transform_quantity.round,
+					),
 		billing_interval: item.price.billing_interval,
 		billing_interval_count: item.price.billing_interval_count,
 		quantity: item.quantity,

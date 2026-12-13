@@ -276,12 +276,12 @@ export const RotateSecretDialog = ({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
+			<DialogContent className="domain-write">
 				<DialogHeader>
 					<DialogTitle>Rotate signing secret</DialogTitle>
 					<DialogDescription>
-						Generates a new signing secret for this endpoint. Until the previous
-						secret expires, deliveries also carry a signature from it.
+						Deliveries include both signatures until the previous secret
+						expires.
 					</DialogDescription>
 				</DialogHeader>
 				<form id={formId} onSubmit={submit}>

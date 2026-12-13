@@ -120,7 +120,12 @@ const LoadFailed = ({
 }): ReactElement => (
 	<div className="price-sheet__notice" role="status">
 		<span>{message}</span>
-		<Button variant="outline" size="sm" onClick={onRetry}>
+		<Button
+			data-action-tone="info"
+			variant="outline"
+			size="sm"
+			onClick={onRetry}
+		>
 			Retry
 		</Button>
 	</div>
@@ -791,6 +796,7 @@ const LinePriceChoices = ({
 	product,
 	value,
 	priceType,
+	currency,
 	disabled,
 	onChoose,
 	onAnnounce,
@@ -798,6 +804,7 @@ const LinePriceChoices = ({
 	product: { id: string; name: string };
 	value: string | null;
 	priceType: PriceType | undefined;
+	currency?: string;
 	disabled: boolean;
 	onChoose: (price: PriceSummary) => void;
 	onAnnounce: (text: string) => void;
@@ -811,12 +818,16 @@ const LinePriceChoices = ({
 	});
 	const rows = prices.isPlaceholderData
 		? undefined
-		: prices.data?.data.filter((price) => price.unitAmount !== null);
+		: prices.data?.data.filter(
+				(price) =>
+					price.unitAmount !== null &&
+					(currency === undefined || price.currency === currency),
+			);
 	const settled = !prices.isFetching && rows !== undefined;
 	const count = rows?.length ?? 0;
 	const sentence =
 		count === 0
-			? `${product.name} has no active ${priceType === "ONE_TIME" ? "one-time " : ""}price with a single unit amount.`
+			? `${product.name} has no active ${priceType === "ONE_TIME" ? "one-time " : ""}price with a single unit amount${currency ? ` in ${currency}` : ""}.`
 			: count === 1
 				? `1 price for ${product.name}.`
 				: `${count} prices for ${product.name}.`;
@@ -888,12 +899,14 @@ export const LinePricePicker = ({
 	name,
 	priceId,
 	priceType,
+	currency,
 	disabled,
 	onPick,
 }: {
 	name: string;
 	priceId: string | null;
 	priceType?: PriceType;
+	currency?: string;
 	disabled: boolean;
 	onPick: (pick: PickedPrice | null) => void;
 }): ReactElement => {
@@ -949,6 +962,10 @@ export const LinePricePicker = ({
 					searchComboboxInput(search, next, details.reason)
 				}
 				onValueChange={(id: string | null) => {
+					if (priceId !== null && id !== product?.id) {
+						setLinkedLabel(null);
+						onPick(null);
+					}
 					setPricesAnnouncement("");
 					setProduct(id === null ? null : { id, name: names.get(id) ?? id });
 				}}
@@ -984,6 +1001,7 @@ export const LinePricePicker = ({
 					product={product}
 					value={priceId}
 					priceType={priceType}
+					currency={currency}
 					disabled={disabled}
 					onChoose={(price) => {
 						setLinkedLabel(`${product.name} · ${priceLabel(price)}`);

@@ -37,7 +37,11 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatRelativeTime, listTimeTitle } from "../../lib/domain-format";
+import {
+	CHECKOUT_SESSION_STATUS_TONES,
+	formatRelativeTime,
+	listTimeTitle,
+} from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
@@ -71,6 +75,7 @@ const route = getRouteApi("/checkout-sessions/");
 const STATUS_OPTIONS = checkoutSessionStatusSchema.options.map((status) => ({
 	value: status,
 	label: CHECKOUT_SESSION_STATUS_LABELS[status],
+	tone: CHECKOUT_SESSION_STATUS_TONES[status],
 }));
 
 export const expiresText = (

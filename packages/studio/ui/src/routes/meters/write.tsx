@@ -9,6 +9,15 @@ import {
 } from "@senly/ui/react/alert-dialog";
 import { Button } from "@senly/ui/react/button";
 import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@senly/ui/react/dialog";
+import {
 	Field,
 	FieldControl,
 	FieldDescription,
@@ -41,10 +50,10 @@ import type { MeterSummary } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { useCreateMeter, useUpdateMeter } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { focusFirstInvalid } from "../invoices/write";
 import {
 	AGGREGATION_LABELS,
 	emptyMeterForm,
@@ -96,13 +105,6 @@ const TextField = ({
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
-
-const CREATE_ORDER: readonly string[] = [
-	"name",
-	"slug",
-	"eventName",
-	"aggregationProperty",
-];
 
 type ReturnFocus = {
 	moved: RefObject<boolean>;
@@ -160,14 +162,12 @@ export const MeterRenameSheet = ({
 		clearForm: reseed,
 	});
 	const { errors: error, setErrors: setError, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const submit = (): void => {
 		if (pending) return;
 		const verdict = validateMeterRename(meter.name, name);
 		if (verdict.state === "invalid") {
 			setError(verdict.error);
-			focusFirstInvalid(body, ["name"], { name: verdict.error });
 			return;
 		}
 		setError(undefined);
@@ -175,7 +175,7 @@ export const MeterRenameSheet = ({
 			onOpenChange(false);
 			return;
 		}
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (next) => {
 				toast.success({ title: "Meter renamed", description: next.name });
@@ -186,48 +186,45 @@ export const MeterRenameSheet = ({
 	};
 
 	return (
-		<Sheet {...dialog.sheet}>
-			<SheetContent
-				side="right"
-				className="customer-sheet"
-				finalFocus={returnFocus}
-			>
-				<SheetHeader>
-					<SheetTitle>Rename meter</SheetTitle>
-					<SheetDescription>
-						Only the name changes. The event name and aggregation stay as they
-						are.
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__grid">
-						<TextField
-							name="name"
-							label="Name"
-							value={name}
-							error={error}
-							disabled={pending}
-							onChange={setName}
-						/>
+		<Dialog {...dialog.sheet}>
+			<DialogContent className="domain-write" finalFocus={returnFocus}>
+				<DialogHeader>
+					<DialogTitle>Rename meter</DialogTitle>
+					<DialogDescription>
+						The event name and aggregation stay unchanged.
+					</DialogDescription>
+				</DialogHeader>
+				<WriteForm submit={submit}>
+					<div className="domain-write__body">
+						<div className="customer-sheet__grid">
+							<TextField
+								name="name"
+								label="Name"
+								value={name}
+								error={error}
+								disabled={pending}
+								onChange={setName}
+							/>
+						</div>
+						<SheetError error={update.error} />
 					</div>
-					<SheetError error={update.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Rename meter
-					</Button>
-				</SheetFooter>
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</DialogClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Rename meter
+						</Button>
+					</DialogFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
-			</SheetContent>
-		</Sheet>
+			</DialogContent>
+		</Dialog>
 	);
 };
 
@@ -285,7 +282,7 @@ export const MeterActiveDialog = ({
 			<AlertDialogContent className="domain-write" finalFocus={returnFocus}>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						{retiring ? "Retire this meter?" : "Reactivate this meter?"}
+						{retiring ? "Retire meter?" : "Reactivate meter?"}
 					</AlertDialogTitle>
 					<AlertDialogDescription>
 						{retiring
@@ -298,7 +295,8 @@ export const MeterActiveDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
-						variant="default"
+						variant={retiring ? "destructive" : "default"}
+						data-action-tone={retiring ? undefined : "success"}
 						size="sm"
 						pending={update.isPending}
 						onClick={submit}
@@ -333,18 +331,16 @@ export const MeterCreateSheet = ({
 		clearForm: () => setValues(emptyMeterForm()),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const submit = (): void => {
 		if (pending) return;
 		const verdict = validateMeterCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusFirstInvalid(body, CREATE_ORDER, verdict.errors);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (meter) => {
 				toast.success({ title: "Meter created", description: meter.name });
@@ -362,107 +358,113 @@ export const MeterCreateSheet = ({
 				<SheetHeader>
 					<SheetTitle>Create meter</SheetTitle>
 					<SheetDescription>
-						Creates a usage meter. Its event name and aggregation can't change
-						later.
+						You can't change the event name or aggregation later.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__grid">
-						<TextField
-							name="name"
-							label="Name"
-							value={values.name}
-							error={errors.name}
-							disabled={pending}
-							onChange={(name) =>
-								setValues((current) => withMeterName(current, name))
-							}
-						/>
-						<TextField
-							name="slug"
-							label="Slug"
-							mono
-							description="Filled in from the name until you edit it."
-							value={values.slug}
-							error={errors.slug}
-							disabled={pending}
-							onChange={(slug) =>
-								setValues((current) => withMeterSlug(current, slug))
-							}
-						/>
-						<TextField
-							name="eventName"
-							label="Event name"
-							mono
-							placeholder="api.call"
-							description="Usage events with this name count toward the meter."
-							value={values.eventName}
-							error={errors.eventName}
-							disabled={pending}
-							onChange={(eventName) =>
-								setValues((current) => ({ ...current, eventName }))
-							}
-						/>
-						<Field name="aggregation">
-							<FieldLabel>Aggregation</FieldLabel>
-							<Select
-								items={AGGREGATION_LABELS}
-								value={values.aggregation}
-								disabled={pending}
-								onValueChange={(next: unknown) => {
-									const parsed = meterAggregationSchema.safeParse(next);
-									if (parsed.success) {
-										setValues((current) => ({
-											...current,
-											aggregation: parsed.data,
-										}));
-									}
-								}}
-							>
-								<SelectTrigger aria-label="Aggregation">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{meterAggregationSchema.options.map((option) => (
-										<SelectItem key={option} value={option}>
-											{AGGREGATION_LABELS[option]}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</Field>
-						{values.aggregation === "COUNT" ? null : (
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__grid">
 							<TextField
-								name="aggregationProperty"
-								label="Property"
-								mono
-								placeholder={
-									values.aggregation === "UNIQUE_COUNT" ? "user_id" : "quantity"
-								}
-								description={
-									values.aggregation === "UNIQUE_COUNT"
-										? "The event property whose distinct values the meter counts."
-										: "The numeric event property the meter aggregates."
-								}
-								value={values.aggregationProperty}
-								error={errors.aggregationProperty}
+								name="name"
+								label="Name"
+								value={values.name}
+								error={errors.name}
 								disabled={pending}
-								onChange={(aggregationProperty) =>
-									setValues((current) => ({ ...current, aggregationProperty }))
+								onChange={(name) =>
+									setValues((current) => withMeterName(current, name))
 								}
 							/>
-						)}
+							<TextField
+								name="slug"
+								label="Slug"
+								mono
+								description="Filled in from the name until you edit it."
+								value={values.slug}
+								error={errors.slug}
+								disabled={pending}
+								onChange={(slug) =>
+									setValues((current) => withMeterSlug(current, slug))
+								}
+							/>
+							<TextField
+								name="eventName"
+								label="Event name"
+								mono
+								placeholder="api.call"
+								description="Usage events with this name count toward the meter."
+								value={values.eventName}
+								error={errors.eventName}
+								disabled={pending}
+								onChange={(eventName) =>
+									setValues((current) => ({ ...current, eventName }))
+								}
+							/>
+							<Field name="aggregation">
+								<FieldLabel>Aggregation</FieldLabel>
+								<Select
+									items={AGGREGATION_LABELS}
+									value={values.aggregation}
+									disabled={pending}
+									onValueChange={(next: unknown) => {
+										const parsed = meterAggregationSchema.safeParse(next);
+										if (parsed.success) {
+											setValues((current) => ({
+												...current,
+												aggregation: parsed.data,
+											}));
+										}
+									}}
+								>
+									<SelectTrigger aria-label="Aggregation">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{meterAggregationSchema.options.map((option) => (
+											<SelectItem key={option} value={option}>
+												{AGGREGATION_LABELS[option]}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+							{values.aggregation === "COUNT" ? null : (
+								<TextField
+									name="aggregationProperty"
+									label="Property"
+									mono
+									placeholder={
+										values.aggregation === "UNIQUE_COUNT"
+											? "user_id"
+											: "quantity"
+									}
+									description={
+										values.aggregation === "UNIQUE_COUNT"
+											? "The event property whose distinct values the meter counts."
+											: "The numeric event property the meter aggregates."
+									}
+									value={values.aggregationProperty}
+									error={errors.aggregationProperty}
+									disabled={pending}
+									onChange={(aggregationProperty) =>
+										setValues((current) => ({
+											...current,
+											aggregationProperty,
+										}))
+									}
+								/>
+							)}
+						</div>
+						<SheetError error={create.error} />
 					</div>
-					<SheetError error={create.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create meter
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create meter
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>

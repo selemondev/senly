@@ -27,7 +27,6 @@ import {
 	Sheet,
 	SheetClose,
 	SheetContent,
-	SheetDescription,
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
@@ -35,15 +34,16 @@ import {
 import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
-import { useCallback, useId, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
-import * as z from "zod";
+import { useCallback, useId, useState } from "react";
+import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
+import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { handshakeTimeZone } from "../../lib/domain-format";
 import {
 	useCreateCustomer,
@@ -80,20 +80,10 @@ import type {
 } from "./write-form";
 
 export const normalizePhoneInput = (typed: string): string => {
-	const cleaned = typed.replace(/[^\d+]/gu, "");
-	if (cleaned === "") return "";
-	const digits = cleaned.replace(/\+/gu, "");
-	return digits === "" ? "+" : `+${digits}`;
+	const compact = typed.replace(/[\s().-]/gu, "");
+	if (!/^\+?\d*$/u.test(compact)) return typed;
+	return compact === "" || compact.startsWith("+") ? compact : `+${compact}`;
 };
-
-const FIELD_ORDER: readonly CustomerTextField[] = [
-	"first_name",
-	"last_name",
-	"email",
-	"phone_number",
-	"external_id",
-	"time_zone",
-];
 
 export const metaName = (id: string, part: "key" | "value"): string =>
 	`metadata.${id}.${part}`;
@@ -106,73 +96,6 @@ export type MetadataErrors = Pick<
 export type ForgetRowError = (
 	forget: <T extends MetadataErrors>(errors: T) => T,
 ) => void;
-
-type ErrorNode =
-	| string
-	| null
-	| undefined
-	| ErrorNode[]
-	| { [key: string]: ErrorNode };
-
-const errorNodeSchema: z.ZodType<ErrorNode> = z.lazy(() =>
-	z.union([
-		z.string(),
-		z.null(),
-		z.undefined(),
-		z.array(errorNodeSchema),
-		z.record(z.string(), errorNodeSchema),
-	]),
-);
-
-const errorRecordSchema = z.record(z.string(), errorNodeSchema);
-
-const hasErrorAtPath = (
-	root: Record<string, ErrorNode>,
-	path: string,
-): boolean => {
-	let node: ErrorNode = root;
-	for (const part of path.split(".")) {
-		const record = errorRecordSchema.safeParse(node);
-		if (!record.success) return false;
-		node = record.data[part];
-		if (node === undefined) return false;
-	}
-	return true;
-};
-
-const firstInvalidName = (
-	order: readonly string[],
-	errors: MetadataErrors,
-	rows: MetadataRow[],
-): string | undefined => {
-	const parsed = errorRecordSchema.safeParse(errors);
-	const field = parsed.success
-		? order.find((name) => hasErrorAtPath(parsed.data, name))
-		: undefined;
-	if (field !== undefined) return field;
-	const row =
-		rows.find(
-			(candidate) => errors.metadataRows?.[candidate.id] !== undefined,
-		) ?? (errors.metadata === undefined ? undefined : rows[0]);
-	return row === undefined ? undefined : metaName(row.id, "key");
-};
-
-export const useInvalidFocus = (
-	order: readonly string[],
-): [
-	RefObject<HTMLDivElement | null>,
-	(errors: MetadataErrors, rows: MetadataRow[]) => void,
-] => {
-	const body = useRef<HTMLDivElement>(null);
-	return [
-		body,
-		(errors, rows) => {
-			const name = firstInvalidName(order, errors, rows);
-			if (name === undefined) return;
-			body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
-		},
-	];
-};
 
 const TextField = ({
 	field,
@@ -204,6 +127,9 @@ const TextField = ({
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			type={type}
+			autoCapitalize={
+				type === "email" || field === "external_id" ? "none" : "words"
+			}
 			value={value}
 			disabled={disabled}
 			autoComplete="off"
@@ -228,109 +154,128 @@ export const MetadataEditor = ({
 	disabled: boolean;
 	onMetadata: (rows: MetadataRow[]) => void;
 	onErrors: ForgetRowError;
-}): ReactElement => (
-	<>
-		<div className="customer-sheet__meta">
-			{rows.length === 0 ? null : (
-				<div className="customer-sheet__meta-row" aria-hidden="true">
-					<span className="customer-sheet__meta-head">Key</span>
-					<span className="customer-sheet__meta-head">Value</span>
-				</div>
-			)}
-			{rows.map((row, index) => {
-				const error = errors.metadataRows?.[row.id];
-				const named = row.key === "" ? `entry ${index + 1}` : row.key;
-				return (
-					<div key={row.id} className="customer-sheet__meta-row">
-						<Field name={metaName(row.id, "key")} invalid={error !== undefined}>
-							<FieldControl
-								value={row.key}
-								aria-label={`Metadata key, ${named}`}
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onMetadata(
-										editMetadataRow(rows, row.id, {
-											key: event.target.value,
-										}),
-									)
-								}
-							/>
-							<FieldError match={error !== undefined}>{error}</FieldError>
-						</Field>
-						<Field name={metaName(row.id, "value")}>
-							<FieldControl
-								value={row.value}
-								aria-label={`Metadata value for ${named}`}
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onMetadata(
-										editMetadataRow(rows, row.id, {
-											value: event.target.value,
-										}),
-									)
-								}
-							/>
-						</Field>
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={`Remove metadata ${named}`}
-							disabled={disabled}
-							onClick={() => {
-								onMetadata(removeMetadataRow(rows, row.id));
-								onErrors((current) => withoutMetadataRowError(current, row.id));
-							}}
-						>
-							<X aria-hidden="true" />
-						</Button>
+}): ReactElement => {
+	const lastKey = useAddedRowFocus(rows.length);
+	return (
+		<>
+			<div className="customer-sheet__meta">
+				{rows.length === 0 ? null : (
+					<div className="customer-sheet__meta-row" aria-hidden="true">
+						<span className="customer-sheet__meta-head">Key</span>
+						<span className="customer-sheet__meta-head">Value</span>
 					</div>
-				);
-			})}
-			<Button
-				variant="outline"
-				size="sm"
-				className="customer-sheet__meta-add"
-				disabled={disabled}
-				onClick={() => onMetadata(addMetadataRow(rows))}
-			>
-				<Plus aria-hidden="true" data-icon="inline-start" />
-				Add metadata
-			</Button>
-		</div>
-		{errors.metadata === undefined ? null : (
-			<Field name="metadata" invalid>
-				<FieldError match>{errors.metadata}</FieldError>
-			</Field>
-		)}
-	</>
-);
+				)}
+				{rows.map((row, index) => {
+					const error = errors.metadataRows?.[row.id];
+					const valueError = errors.metadataRows?.[`${row.id}.value`];
+					const named = row.key === "" ? `entry ${index + 1}` : row.key;
+					return (
+						<div key={row.id} className="customer-sheet__meta-row">
+							<Field
+								name={metaName(row.id, "key")}
+								invalid={error !== undefined}
+							>
+								<FieldControl
+									ref={index === rows.length - 1 ? lastKey : undefined}
+									value={row.key}
+									aria-label={`Metadata key, ${named}`}
+									disabled={disabled}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										onMetadata(
+											editMetadataRow(rows, row.id, {
+												key: event.target.value,
+											}),
+										)
+									}
+								/>
+								<FieldError match={error !== undefined}>{error}</FieldError>
+							</Field>
+							<Field
+								name={metaName(row.id, "value")}
+								invalid={valueError !== undefined}
+							>
+								<FieldControl
+									value={row.value}
+									aria-label={`Metadata value for ${named}`}
+									disabled={disabled}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										onMetadata(
+											editMetadataRow(rows, row.id, {
+												value: event.target.value,
+											}),
+										)
+									}
+								/>
+								<FieldError match={valueError !== undefined}>
+									{valueError}
+								</FieldError>
+							</Field>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={`Remove metadata ${named}`}
+								disabled={disabled}
+								onClick={() => {
+									onMetadata(removeMetadataRow(rows, row.id));
+									onErrors((current) =>
+										withoutMetadataRowError(current, row.id),
+									);
+								}}
+							>
+								<X aria-hidden="true" />
+							</Button>
+						</div>
+					);
+				})}
+				<Button
+					variant="outline"
+					size="sm"
+					className="customer-sheet__meta-add"
+					disabled={disabled}
+					onClick={() => onMetadata(addMetadataRow(rows))}
+				>
+					<Plus aria-hidden="true" data-icon="inline-start" />
+					Add metadata
+				</Button>
+			</div>
+			{errors.metadata === undefined ? null : (
+				<Field name="metadata" invalid>
+					<FieldError match>{errors.metadata}</FieldError>
+				</Field>
+			)}
+		</>
+	);
+};
 
 const PhoneField = ({
 	value,
 	error,
 	disabled,
+	required,
 	onChange,
 }: {
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
+	required: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 }): ReactElement => (
 	<Field
 		name="phone_number"
 		className="customer-sheet__grid--full"
 		invalid={error !== undefined}
+		required={required}
 	>
 		<FieldLabel>Phone</FieldLabel>
 		<FieldControl
 			type="tel"
 			inputMode="tel"
 			value={value}
-			placeholder="+14155552671"
+			placeholder="+254712345678"
 			disabled={disabled}
 			autoComplete="off"
 			spellCheck={false}
@@ -340,7 +285,7 @@ const PhoneField = ({
 		/>
 		{error === undefined ? (
 			<FieldDescription>
-				International E.164 format, starting with +.
+				Include the country code, for example +254712345678.
 			</FieldDescription>
 		) : null}
 		<FieldError match={error !== undefined}>{error}</FieldError>
@@ -398,17 +343,15 @@ const TimeZoneField = ({
 					</ComboboxList>
 				</ComboboxContent>
 			</Combobox>
-			<FieldDescription>
-				New subscriptions for this customer bill in this zone.
-			</FieldDescription>
+			<FieldDescription>New subscriptions use this time zone.</FieldDescription>
 			<FieldError match={error !== undefined}>{error}</FieldError>
 		</Field>
 	);
 };
 
 const CustomerSheetBody = ({
-	bodyRef,
 	values,
+	shown,
 	errors,
 	failure,
 	disabled,
@@ -416,8 +359,8 @@ const CustomerSheetBody = ({
 	onMetadata,
 	onErrors,
 }: {
-	bodyRef: RefObject<HTMLDivElement | null>;
 	values: CustomerFormValues;
+	shown?: CustomerFormValues;
 	errors: CustomerFormErrors;
 	failure: Error | null;
 	disabled: boolean;
@@ -425,14 +368,13 @@ const CustomerSheetBody = ({
 	onMetadata: (rows: MetadataRow[]) => void;
 	onErrors: ForgetRowError;
 }): ReactElement => (
-	<div className="customer-sheet__body" ref={bodyRef}>
+	<div className="customer-sheet__body">
 		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Name</h3>
-			<div className="customer-sheet__grid">
+			<div className="customer-sheet__grid customer-sheet__grid--name">
 				<TextField
 					field="first_name"
 					label="First name"
-					required
+					required={shown === undefined || !!shown.first_name.trim()}
 					value={values.first_name}
 					error={errors.first_name}
 					disabled={disabled}
@@ -441,62 +383,49 @@ const CustomerSheetBody = ({
 				<TextField
 					field="last_name"
 					label="Last name"
+					required={!!shown?.last_name.trim()}
 					value={values.last_name}
 					error={errors.last_name}
 					disabled={disabled}
 					onChange={onChange}
 				/>
 			</div>
-		</div>
 
-		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Contact</h3>
-			<div className="customer-sheet__grid">
-				<TextField
-					field="email"
-					label="Email"
-					required
-					type="email"
-					value={values.email}
-					error={errors.email}
-					disabled={disabled}
-					full
-					onChange={onChange}
-				/>
-				<PhoneField
-					value={values.phone_number}
-					error={errors.phone_number}
-					disabled={disabled}
-					onChange={onChange}
-				/>
-			</div>
-		</div>
+			<TextField
+				field="email"
+				label="Email"
+				required={shown === undefined || !!shown.email.trim()}
+				type="email"
+				value={values.email}
+				error={errors.email}
+				disabled={disabled}
+				full
+				onChange={onChange}
+			/>
+			<PhoneField
+				required={!!shown?.phone_number.trim()}
+				value={values.phone_number}
+				error={errors.phone_number}
+				disabled={disabled}
+				onChange={onChange}
+			/>
 
-		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Reference</h3>
-			<div className="customer-sheet__grid">
-				<TextField
-					field="external_id"
-					label="External ID"
-					value={values.external_id}
-					error={errors.external_id}
-					disabled={disabled}
-					full
-					onChange={onChange}
-				/>
-			</div>
-		</div>
+			<TextField
+				field="external_id"
+				label="External ID"
+				value={values.external_id}
+				error={errors.external_id}
+				disabled={disabled}
+				full
+				onChange={onChange}
+			/>
 
-		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Billing</h3>
-			<div className="customer-sheet__grid">
-				<TimeZoneField
-					value={values.time_zone}
-					error={errors.time_zone}
-					disabled={disabled}
-					onChange={onChange}
-				/>
-			</div>
+			<TimeZoneField
+				value={values.time_zone}
+				error={errors.time_zone}
+				disabled={disabled}
+				onChange={onChange}
+			/>
 		</div>
 
 		<div className="customer-sheet__section">
@@ -525,10 +454,9 @@ export const DiscardGuard = ({
 	<AlertDialog open={open} onOpenChange={onOpenChange}>
 		<AlertDialogContent className="domain-write">
 			<AlertDialogHeader>
-				<AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+				<AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
 				<AlertDialogDescription>
-					This form has changes that are not saved. Closing it now throws them
-					away.
+					Closing this form will erase your edits.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
 			<AlertDialogFooter>
@@ -565,18 +493,17 @@ export const CustomerCreateDialog = ({
 		clearForm: () => setValues(EMPTY_CUSTOMER_FORM),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+
 	const zoneRefusal = timeZoneRefusal(create.error);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (customer) => {
 				toast.success({
@@ -596,39 +523,37 @@ export const CustomerCreateDialog = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create customer</SheetTitle>
-					<SheetDescription>
-						Creates a customer on this instance.
-					</SheetDescription>
 				</SheetHeader>
-				<CustomerSheetBody
-					bodyRef={body}
-					values={values}
-					errors={
-						zoneRefusal === undefined
-							? errors
-							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
-					}
-					failure={zoneRefusal === undefined ? create.error : null}
-					disabled={pending}
-					onChange={(field, value) => {
-						if (field === "time_zone" && zoneRefusal !== undefined) {
-							dialog.dismissFailure();
+				<WriteForm submit={submit}>
+					<CustomerSheetBody
+						values={values}
+						errors={
+							zoneRefusal === undefined
+								? errors
+								: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 						}
-						setValues((current) => ({ ...current, [field]: value }));
-					}}
-					onMetadata={(rows) =>
-						setValues((current) => ({ ...current, metadata: rows }))
-					}
-					onErrors={setErrors}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create customer
-					</Button>
-				</SheetFooter>
+						failure={zoneRefusal === undefined ? create.error : null}
+						disabled={pending}
+						onChange={(field, value) => {
+							if (field === "time_zone" && zoneRefusal !== undefined) {
+								dialog.dismissFailure();
+							}
+							setValues((current) => ({ ...current, [field]: value }));
+						}}
+						onMetadata={(rows) =>
+							setValues((current) => ({ ...current, metadata: rows }))
+						}
+						onErrors={setErrors}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create customer
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -666,7 +591,7 @@ export const CustomerEditDialog = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+
 	const zoneRefusal = timeZoneRefusal(update.error);
 
 	const submit = (): void => {
@@ -677,11 +602,10 @@ export const CustomerEditDialog = ({
 		}
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
@@ -699,47 +623,46 @@ export const CustomerEditDialog = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit customer</SheetTitle>
-					<SheetDescription>
-						Only the fields you change are sent.
-					</SheetDescription>
 				</SheetHeader>
-				<CustomerSheetBody
-					bodyRef={body}
-					values={form.values}
-					errors={
-						zoneRefusal === undefined
-							? errors
-							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
-					}
-					failure={zoneRefusal === undefined ? update.error : null}
-					disabled={pending}
-					onChange={(field, value) => {
-						if (field === "time_zone" && zoneRefusal !== undefined) {
-							dialog.dismissFailure();
+				<WriteForm submit={submit}>
+					<CustomerSheetBody
+						values={form.values}
+						shown={form.shown}
+						errors={
+							zoneRefusal === undefined
+								? errors
+								: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 						}
-						setForm((current) => editCustomerField(current, field, value));
-					}}
-					onMetadata={(rows) =>
-						setForm((current) => ({
-							...current,
-							values: { ...current.values, metadata: rows },
-						}))
-					}
-					onErrors={setErrors}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save customer
-					</Button>
-				</SheetFooter>
+						failure={zoneRefusal === undefined ? update.error : null}
+						disabled={pending}
+						onChange={(field, value) => {
+							if (field === "time_zone" && zoneRefusal !== undefined) {
+								dialog.dismissFailure();
+							}
+							setForm((current) => editCustomerField(current, field, value));
+						}}
+						onMetadata={(rows) =>
+							setForm((current) => ({
+								...current,
+								values: { ...current.values, metadata: rows },
+							}))
+						}
+						onErrors={setErrors}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save customer
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -785,7 +708,7 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<form id={formId} onSubmit={submit}>
-					<Field name="confirmation">
+					<Field name="confirmation" required>
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
 						<FieldControl
 							value={typed}
@@ -850,8 +773,8 @@ export const CustomerDeleteDialog = ({
 		<ConfirmDeleteDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Delete this customer?"
-			description={`Deleting ${customerName(customer)} marks them deleted on this instance. Subscriptions and invoices they own are not removed.`}
+			title="Delete customer?"
+			description={`This marks ${customerName(customer)} as deleted. Their subscriptions and invoices remain.`}
 			target={deleteConfirmationTarget(customer)}
 			action="Delete customer"
 			pending={remove.isPending}

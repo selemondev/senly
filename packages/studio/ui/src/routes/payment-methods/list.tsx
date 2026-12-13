@@ -54,6 +54,7 @@ import type { PaymentMethodsSearch } from "./search";
 import {
 	DefaultBadge,
 	PAYMENT_METHOD_STATE_FILTER_LABELS,
+	PAYMENT_METHOD_STATE_TONES,
 	PaymentMethodStateBadge,
 	paymentMethodProviderLabel,
 } from "./state";
@@ -67,6 +68,7 @@ const route = getRouteApi("/payment-methods/");
 const STATE_OPTIONS = paymentMethodStateSchema.options.map((state) => ({
 	value: state,
 	label: PAYMENT_METHOD_STATE_FILTER_LABELS[state],
+	tone: PAYMENT_METHOD_STATE_TONES[state],
 }));
 
 const CREATE_LABEL = "Add payment method";

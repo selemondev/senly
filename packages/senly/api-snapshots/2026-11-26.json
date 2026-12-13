@@ -8864,6 +8864,11 @@
 				"items": {
 					"additionalProperties": false,
 					"properties": {
+						"billable_quantity": {
+							"maximum": 9007199254740991,
+							"minimum": 0,
+							"type": "integer"
+						},
 						"billing_interval": {
 							"type": [
 								"string",

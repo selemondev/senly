@@ -90,6 +90,28 @@ describe("checkout session create body", () => {
 		for (const [label, bad] of [
 			["no lines", { ...body, lineItems: [] }],
 			[
+				"too many lines",
+				{
+					...body,
+					lineItems: Array.from({ length: 101 }, () => body.lineItems[0]),
+				},
+			],
+			[
+				"oversized quantity",
+				{
+					...body,
+					lineItems: [{ priceId: PRICE_ID, quantity: 2_147_483_648 }],
+				},
+			],
+			["backslash in path", { ...body, successPath: "/\\shop.test" }],
+			["line break in path", { ...body, cancelPath: "/cancel\nnext" }],
+			[
+				"credentials in link base",
+				{ ...body, linkBaseUrl: "https://name:password@shop.test" },
+			],
+			["missing slashes", { ...body, linkBaseUrl: "https:shop.test" }],
+			["invalid host", { ...body, linkBaseUrl: "https://[" }],
+			[
 				"zero quantity",
 				{ ...body, lineItems: [{ priceId: PRICE_ID, quantity: 0 }] },
 			],

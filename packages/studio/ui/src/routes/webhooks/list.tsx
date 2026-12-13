@@ -38,7 +38,7 @@ import { useListHotkeys } from "../use-list-hotkeys";
 import { WebhookDeliveries } from "./deliveries";
 import { EndpointStatusBadge } from "./endpoint";
 import {
-	LastDeliveryCell,
+	LastResponseCell,
 	SigningSecretCell,
 	useSendTestEventItem,
 } from "./endpoint-cells";
@@ -49,6 +49,8 @@ import {
 	webhookEndpointQueryFromSearch,
 } from "./search";
 import type { WebhooksSearch } from "./search";
+
+import "./webhooks.css";
 
 const route = getRouteApi("/webhooks/");
 
@@ -68,7 +70,7 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 						to="/webhooks/$id"
 						params={{ id: endpoint.id }}
 						state={{ from: "list" }}
-						className="domain-rows__link domain-cell__clip"
+						className="domain-rows__link domain-cell__clip webhook-endpoint-url"
 						translate="no"
 					>
 						{hostOf(endpoint.url)}
@@ -90,17 +92,24 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		cell: (endpoint) => <EndpointStatusBadge endpoint={endpoint} form="list" />,
 	},
 	{
-		id: "lastDelivery",
-		header: "Last delivery",
+		id: "lastResponse",
+		header: "Response",
 		kind: "status",
 		priority: 1,
-		cell: (endpoint) => <LastDeliveryCell endpoint={endpoint} />,
+		cell: (endpoint) => <LastResponseCell endpoint={endpoint} />,
+	},
+	{
+		id: "lastDelivery",
+		header: "Last delivery",
+		kind: "datetime",
+		priority: 2,
+		cell: (endpoint) => <TimeCell iso={endpoint.lastDelivery?.at ?? null} />,
 	},
 	{
 		id: "failed24h",
 		header: "Failed (24h)",
 		kind: "count",
-		priority: 1,
+		priority: 2,
 		title: (endpoint) =>
 			`${endpoint.failedDeliveries24h} failed of ${endpoint.totalDeliveries24h} deliveries in the last 24 hours`,
 		cell: (endpoint) =>
@@ -114,28 +123,28 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		id: "pendingRetries",
 		header: "Pending retries",
 		kind: "count",
-		priority: 2,
+		priority: 3,
 		cell: (endpoint) => <CountCell value={endpoint.pendingRetries} />,
 	},
 	{
 		id: "listening",
 		header: "Listening to",
 		kind: "count",
-		priority: 2,
+		priority: 3,
 		cell: (endpoint) => listeningLabel(endpoint.enabledEventCount),
 	},
 	{
 		id: "description",
 		header: "Description",
 		kind: "text",
-		priority: 3,
+		priority: 4,
 		cell: (endpoint) => <TextCell value={endpoint.description} clip />,
 	},
 	{
 		id: "signingSecret",
 		header: "Signing secret",
 		kind: "status",
-		priority: 2,
+		priority: 3,
 		cell: (endpoint) => <SigningSecretCell endpoint={endpoint} />,
 	},
 	{
@@ -152,7 +161,7 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 2,
+		priority: 3,
 		sortable: true,
 		cell: (endpoint) => <TimeCell iso={endpoint.createdAt} />,
 	},
@@ -163,9 +172,9 @@ const ACTIVE = "active";
 const INACTIVE = "inactive";
 
 const ACTIVE_OPTIONS = [
-	{ value: ACTIVE, label: "Active" },
-	{ value: INACTIVE, label: "Inactive" },
-];
+	{ value: ACTIVE, label: "Active", tone: "positive" },
+	{ value: INACTIVE, label: "Inactive", tone: "neutral" },
+] as const;
 
 const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 	const search = route.useSearch();

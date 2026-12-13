@@ -203,6 +203,49 @@ describe("payment method writes without an instance", () => {
 		expect(calls[1]?.context).toEqual({ params: { id: PM_ID } });
 	});
 
+	it("keeps the selected network when adding a Kenyan mobile number", async () => {
+		const { api, detailOf, calls } = paymentMethodApi(async () => ({
+			id: PM_ID,
+			object: "payment_method",
+		}));
+		await createPaymentMethod(
+			api,
+			{
+				customer_id: CUSTOMER_ID,
+				type: "mobile_money",
+				network: "mpesa",
+				phone_number: "+254712345678",
+			},
+			detailOf,
+		);
+		expect(calls[0]?.context?.body).toMatchObject({
+			phone_number: "+254712345678",
+			metadata: { type: "mobile_money", network: "mpesa" },
+		});
+	});
+
+	it("rejects invalid mobile money numbers before calling the SDK", async () => {
+		const { api, detailOf, calls } = paymentMethodApi(refuse);
+		for (const phone_number of [
+			"+14155552671",
+			"+7",
+			"+254212345678",
+			undefined,
+		]) {
+			const input = {
+				customer_id: CUSTOMER_ID,
+				type: "mobile_money",
+				network: "mpesa",
+				phone_number,
+			};
+			const error = await rejection(() =>
+				createPaymentMethod(api, input, detailOf),
+			);
+			expect(error.code).toBe("invalid_input");
+		}
+		expect(calls).toEqual([]);
+	});
+
 	it("sends the id as a path parameter, with the body only where the route takes one", async () => {
 		const { api, detailOf, calls } = paymentMethodApi(async () => ({
 			id: PM_ID,
@@ -274,6 +317,17 @@ describe("payment method writes without an instance", () => {
 				),
 			() =>
 				createPaymentMethod(api, { phone_number: "+254712345678" }, detailOf),
+			() =>
+				createPaymentMethod(
+					api,
+					{
+						customer_id: CUSTOMER_ID,
+						type: "stablecoin",
+						network: "wallet",
+						payer_identifier: "+254712345678",
+					},
+					detailOf,
+				),
 			() => attachPaymentMethod(api, PM_ID, {}, detailOf),
 		]) {
 			expect((await rejection(write)).code).toBe("invalid_input");

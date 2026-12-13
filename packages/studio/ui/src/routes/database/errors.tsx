@@ -171,7 +171,12 @@ export const DatabaseErrorPanel = ({
 					<div className="db-error__actions">
 						{actions}
 						{onRetry === undefined ? null : (
-							<Button variant="outline" size="sm" onClick={onRetry}>
+							<Button
+								data-action-tone="info"
+								variant="outline"
+								size="sm"
+								onClick={onRetry}
+							>
 								Try again
 							</Button>
 						)}

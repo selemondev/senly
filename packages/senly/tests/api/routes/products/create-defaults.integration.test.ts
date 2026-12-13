@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { ApiError } from "@senly/errors";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createPrice } from "@/core/api/routes/prices/index";
@@ -99,6 +101,7 @@ describe.skipIf(skip !== null)(
 				default_price_data: {
 					unit_amount: 100,
 					currency: "KES",
+					pricing_model: "PACKAGE",
 					transform_quantity: { divide_by: 10 },
 				},
 			});
@@ -119,6 +122,7 @@ describe.skipIf(skip !== null)(
 				product_id: product.id,
 				unit_amount: 100,
 				currency: "KES",
+				pricing_model: "PACKAGE",
 				transform_quantity: { divide_by: 10 },
 			});
 
@@ -194,16 +198,16 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
-		describe("default_price_data.billing_thresholds", () => {
-			type ThresholdResultJson = Partial<ProductResponse> & {
+		describe("default price settings", () => {
+			type ResultJson = Pick<Partial<ProductResponse>, "default_price"> & {
 				error?: { code: string };
 			};
 			const send = async (
 				endpoint: DirectEndpoint,
 				input: DirectEndpointInput,
 			): Promise<{
-				status: number | undefined;
-				json: ThresholdResultJson;
+				status: number;
+				json: ResultJson;
 			}> => {
 				try {
 					const response = await endpoint({
@@ -212,24 +216,78 @@ describe.skipIf(skip !== null)(
 						asResponse: true,
 					});
 					if (response instanceof Response) {
-						// SAFETY: product routes respond with JSON matching ProductResponse or an error envelope.
-						const json = (await response.json()) as ThresholdResultJson;
+						// SAFETY: Only the optional default price and error envelope are read.
+						const json = (await response.json()) as ResultJson;
 						return { status: response.status, json };
 					}
 					throw new Error("Expected Response from endpoint");
 				} catch (error) {
-					// SAFETY: EndpointError wraps ApiError with statusCode and errorCode on cause.
-					const caught = error as {
-						cause?: { statusCode?: number; errorCode?: string };
-					};
+					const cause = toCallError(error);
+					if (!(cause instanceof ApiError)) throw error;
 					return {
-						status: caught.cause?.statusCode,
-						json: {
-							error: { code: caught.cause?.errorCode ?? "" },
-						},
+						status: Number(cause.statusCode),
+						json: { error: { code: cause.errorCode } },
 					};
 				}
 			};
+
+			test.each(["FLAT", "PER_UNIT", "TIERED", "VOLUME", "PACKAGE"])(
+				"%s rejects an incompatible package size on prices and product defaults",
+				async (model) => {
+					const product = await post<ProductResponse>(createProductRoute, {
+						name: `Plan ${randomUUID()}`,
+					});
+					const price: UnknownRecord = {
+						currency: "KES",
+						unit_amount: model === "TIERED" || model === "VOLUME" ? 0 : 100,
+						pricing_model: model,
+						usage_aggregation: "SUM",
+					};
+					if (model !== "PACKAGE") price.transform_quantity = { divide_by: 10 };
+					const refused = {
+						status: 400,
+						json: { error: { code: "VALIDATION_ERROR" } },
+					};
+					expect(
+						await send(createPriceRoute, {
+							body: { product_id: product.id, ...price },
+						}),
+					).toMatchObject(refused);
+					expect(
+						await send(createProductRoute, {
+							body: { name: `Plan ${randomUUID()}`, default_price_data: price },
+						}),
+					).toMatchObject(refused);
+					expect(
+						await send(updateProductRoute, {
+							params: { id: product.id },
+							body: { default_price_data: price },
+						}),
+					).toMatchObject(refused);
+				},
+			);
+
+			test("a new default package price keeps the chosen rounding", async () => {
+				const product = await post<ProductResponse>(createProductRoute, {
+					name: `Plan ${randomUUID()}`,
+				});
+				const updated = await send(updateProductRoute, {
+					params: { id: product.id },
+					body: {
+						default_price_data: {
+							unit_amount: 100,
+							currency: "KES",
+							pricing_model: "PACKAGE",
+							transform_quantity: { divide_by: 10, round: "NEAREST" },
+						},
+					},
+				});
+				expect(updated.status).toBe(200);
+				expect(updated.json.default_price?.transform_quantity).toEqual({
+					divide_by: 10,
+					round: "NEAREST",
+				});
+			});
 
 			const meteredPriceData = async (pricingModel: string) => {
 				const meter = await createMeteringKit(kit).seedMeter();

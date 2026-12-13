@@ -14,7 +14,6 @@ import {
 } from "../../components/delivery-columns";
 import type { DetailMenuItem } from "../../components/detail-actions";
 import { StatusBadge } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { toastDomainError } from "../../lib/domain-errors";
 import { deliveryStatusLabel } from "../../lib/domain-labels";
@@ -27,7 +26,7 @@ import { useDomainClient } from "../customers/client";
 
 const MASKED_SECRET = "whsec_••••••••";
 
-export const LastDeliveryCell = ({
+export const LastResponseCell = ({
 	endpoint,
 }: {
 	endpoint: WebhookEndpointListRow;
@@ -35,23 +34,20 @@ export const LastDeliveryCell = ({
 	const last = endpoint.lastDelivery;
 	if (last === null) return <EmptyCell />;
 	return (
-		<span className="domain-time">
-			<Link
-				to="/webhook-deliveries/$id"
-				params={{ id: last.id }}
-				className="domain-row-link"
-				title={`Delivery ${deliveryStatusLabel(last.status)}`}
-			>
-				{last.statusCode === null ? (
-					<DeliveryStatusBadge status={last.status} />
-				) : (
-					<StatusBadge tone={responseCodeTone(last.statusCode)}>
-						{String(last.statusCode)}
-					</StatusBadge>
-				)}
-			</Link>
-			<TimeCell iso={last.at} />
-		</span>
+		<Link
+			to="/webhook-deliveries/$id"
+			params={{ id: last.id }}
+			className="domain-row-link"
+			title={`Delivery ${deliveryStatusLabel(last.status)}`}
+		>
+			{last.statusCode === null ? (
+				<DeliveryStatusBadge status={last.status} />
+			) : (
+				<StatusBadge tone={responseCodeTone(last.statusCode)}>
+					{String(last.statusCode)}
+				</StatusBadge>
+			)}
+		</Link>
 	);
 };
 

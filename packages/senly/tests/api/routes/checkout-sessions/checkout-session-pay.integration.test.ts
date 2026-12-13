@@ -123,14 +123,19 @@ describe.skipIf(skip !== null)(
 			quantity = 2,
 			unitAmount = UNIT_AMOUNT,
 			tax,
-			packageSize,
+			transformQuantity,
+			withBenefit = true,
 			allowPromotionCodes,
 		}: {
 			mode?: "PAYMENT" | "SUBSCRIPTION";
 			quantity?: number;
 			unitAmount?: number;
 			tax?: number;
-			packageSize?: number;
+			transformQuantity?: {
+				divide_by: number;
+				round?: "UP" | "DOWN" | "NEAREST";
+			};
+			withBenefit?: boolean;
 			allowPromotionCodes?: boolean;
 		} = {}) => {
 			seq += 1;
@@ -164,20 +169,24 @@ describe.skipIf(skip !== null)(
 							billing_interval: "MONTH",
 							billing_interval_count: 1,
 						};
-			if (mode === "PAYMENT" && packageSize !== undefined) {
+			if (transformQuantity !== undefined) {
 				priceBody.pricing_model = "PACKAGE";
-				priceBody.transform_quantity = { divide_by: packageSize };
+				priceBody.transform_quantity = transformQuantity;
 			}
 			const price = await created("/prices", priceBody);
-			const benefit = await created("/benefits", {
-				type: "FEATURE_FLAG",
-				name: `Guide access ${seq}`,
-				slug: `guide-access-${seq}-${crypto.randomUUID().slice(0, 8)}`,
-				properties: { flag: `guide-${seq}` },
-			});
-			await created(`/products/${product.id}/benefits`, {
-				benefit_id: benefit.id,
-			});
+			const benefit = withBenefit
+				? await created("/benefits", {
+						type: "FEATURE_FLAG",
+						name: `Guide access ${seq}`,
+						slug: `guide-access-${seq}-${crypto.randomUUID().slice(0, 8)}`,
+						properties: { flag: `guide-${seq}` },
+					})
+				: null;
+			if (benefit) {
+				await created(`/products/${product.id}/benefits`, {
+					benefit_id: benefit.id,
+				});
+			}
 			const session = await created<Session>("/checkout/sessions", {
 				mode,
 				customer_id: customer.id,
@@ -302,7 +311,7 @@ describe.skipIf(skip !== null)(
 					),
 				(rows) => rows.some((row) => row.status === BenefitGrantStatus.GRANTED),
 			);
-			expect(grants.map((grant) => grant.benefit_id)).toEqual([benefit.id]);
+			expect(grants.map((grant) => grant.benefit_id)).toEqual([benefit!.id]);
 
 			const hooks = await app.waitFor(
 				async () =>
@@ -591,33 +600,39 @@ describe.skipIf(skip !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 180_000);
 
-		it("charges a PACKAGE price per whole package", async () => {
-			const { session } = await openSession({
-				quantity: 25,
-				unitAmount: 1000,
-				packageSize: 10,
-			});
-			const view = await app.request<PublicSession>(
-				"GET",
-				`/checkout/sessions/public/${session.public_token}`,
-			);
-			expect(view.json.line_items.map((line) => line.unit_amount)).toEqual([
-				null,
-			]);
+		it.each([
+			["PAYMENT", 25, { divide_by: 10 }, 3000],
+			["PAYMENT", 12, { divide_by: 10, round: "NEAREST" }, 1000],
+			["SUBSCRIPTION", 12, { divide_by: 10, round: "NEAREST" }, 1000],
+		] as const)(
+			"%s checkout shows and charges the package total for %i units",
+			async (mode, quantity, transformQuantity, amount) => {
+				const { session } = await openSession({
+					mode,
+					quantity,
+					unitAmount: 1000,
+					transformQuantity,
+					withBenefit: false,
+				});
+				expect(await publicSession(session.public_token)).toMatchObject({
+					currency: "KES",
+					amount_total: amount,
+					line_items: [{ quantity, unit_amount: null, amount }],
+				});
 
-			const paid = await pay(session.public_token, {
-				phone_number: NO_RESPONSE_PHONE,
-			});
-			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
-			const { payment_intent_id } = await privateSession(session.id);
-			const charged = (
-				await app.request<PaymentIntent>(
+				const paid = await pay(session.public_token, {
+					phone_number: NO_RESPONSE_PHONE,
+				});
+				expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+				const { payment_intent_id } = await privateSession(session.id);
+				const charged = await app.request<PaymentIntent>(
 					"GET",
 					`/payment_intents/${payment_intent_id}`,
-				)
-			).json;
-			expect(charged.amount).toBe(3000);
-		}, 120_000);
+				);
+				expect(charged.json).toMatchObject({ currency: "KES", amount });
+			},
+			120_000,
+		);
 
 		it("refuses a session that belongs to an agent order", async () => {
 			const { clock, session } = await openSession();

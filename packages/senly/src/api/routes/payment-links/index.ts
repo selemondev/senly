@@ -30,6 +30,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { unitLineAmount } from "@/core/db/adapters/internal/usage-math";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -885,8 +886,10 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 				}
 				const priceId = addPrefix("prices", price.id);
 				const resolved = resolvedAmounts.get(price.id);
-				const unitAmount =
-					resolved?.kind === "unit" ? resolved.unit_amount : null;
+				const line =
+					resolved?.kind === "unit"
+						? unitLineAmount(price, item.quantity, resolved.unit_amount)
+						: null;
 				lineItems.push({
 					price_id: priceId,
 					quantity: item.quantity,
@@ -894,8 +897,9 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 					type: price.type,
 					billing_interval: price.billing_interval,
 					billing_interval_count: price.billing_interval_count,
-					unit_amount: unitAmount,
-					amount: unitAmount === null ? null : unitAmount * item.quantity,
+					unit_amount:
+						line?.quantity === item.quantity ? line.unitAmount : null,
+					amount: line?.amount ?? null,
 				});
 			}
 			const amounts = lineItems.map((line) => line.amount);

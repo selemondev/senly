@@ -12,7 +12,7 @@ import { createUsageAlertMethods } from "@/core/db/adapters/internal/usage-alert
 import {
 	aggregateUsageRecords,
 	carriesLastEverReading,
-	exactUsageAmount,
+	unitLineAmount,
 	meteredLineAmount,
 } from "@/core/db/adapters/internal/usage-math";
 import { addPrefix } from "@/core/db/utils";
@@ -459,22 +459,7 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 			}));
 			return meteredLineAmount(price, quantity, tiers);
 		}
-		const resolvedPrice: DbPrice = {
-			...price,
-			unit_amount: resolved.unit_amount,
-			currency: resolvedCurrency,
-		};
-		if (price.model === "PACKAGE") {
-			return meteredLineAmount(resolvedPrice, quantity, []);
-		}
-		return {
-			quantity,
-			unitAmount: resolved.unit_amount,
-			amount: exactUsageAmount(
-				resolved.unit_amount * quantity,
-				`Price ${price.id} line amount`,
-			),
-		};
+		return unitLineAmount(price, quantity, resolved.unit_amount);
 	};
 
 	const validatePriceUsage = async (

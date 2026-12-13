@@ -12,7 +12,6 @@ import type { ReactElement } from "react";
 
 import type { ProductListRow } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell, TextCell } from "../../components/cells";
-import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import {
 	orderParam,
@@ -28,11 +27,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import {
-	DomainPager,
-	listTotal,
-	pagerTotal,
-} from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -226,12 +221,6 @@ export const ProductsListPage = (): ReactElement => {
 	}
 	const filtered = emptyFilterCopy("products", filters);
 	const filteredTotal = listTotal(total, filters.length);
-	const headerCount =
-		filtered === null
-			? total
-			: list.isPending
-				? undefined
-				: pagerTotal(pager, filteredTotal);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({ status: "all", ...firstPage });
@@ -242,9 +231,6 @@ export const ProductsListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Products</h1>
-					{overview.error === null ? (
-						<ListCountBadge count={headerCount} filtered={filtered !== null} />
-					) : null}
 				</div>
 
 				<div className="domain-list__primary">

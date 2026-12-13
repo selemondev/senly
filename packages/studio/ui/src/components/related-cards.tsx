@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Card } from "@senly/ui/react/card";
 import {
 	Table,
@@ -18,7 +17,7 @@ import type {
 	PaymentIntentSummary,
 	TransactionSummary,
 } from "../../../src/lanes/domain/contract";
-import { relatedCapNote, relatedCountLabel } from "../lib/detail-copy";
+import { relatedCapNote } from "../lib/detail-copy";
 import {
 	formatMoney,
 	PAYMENT_INTENT_STATUS_TONES,
@@ -184,10 +183,7 @@ export const RelatedCard = <T extends { id: string }>({
 	return (
 		<Card id={id} className="domain-card" aria-busy={busy}>
 			<div className="domain-related__head">
-				<h2 className="domain-card__title">
-					{title}
-					<Badge variant="secondary">{relatedCountLabel(count)}</Badge>
-				</h2>
+				<h2 className="domain-card__title">{title}</h2>
 				{actions === undefined || actions === null ? null : (
 					<div className="domain-related__actions">{actions}</div>
 				)}

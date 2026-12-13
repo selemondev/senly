@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ReceiptDetail } from "../src/lanes/domain/contract";
-import { resolveReceipt } from "../src/lanes/domain/write";
+import { resolveReceipt, creditReceipt } from "../src/lanes/domain/write";
 import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
@@ -94,6 +94,9 @@ describe("resolveReceipt", () => {
 					idempotencyKey: "resolve-held-1",
 				},
 				detailOf,
+				async () => {
+					throw new Error("Unexpected invoice lookup");
+				},
 			),
 		);
 
@@ -142,6 +145,9 @@ describe("resolveReceipt", () => {
 					idempotencyKey: "resolve-held-claim",
 				},
 				detailOf,
+				async () => {
+					throw new Error("Unexpected invoice lookup");
+				},
 			),
 		);
 
@@ -150,5 +156,48 @@ describe("resolveReceipt", () => {
 		expect(error.message).toContain("Only another operator can approve it.");
 		expect(error.message).not.toContain("24 hours");
 		expect(detailOf).not.toHaveBeenCalled();
+	});
+});
+
+describe("Receipt invoice currency", () => {
+	it("rejects cross-currency invoices before either credit path calls the SDK", async () => {
+		const credit = vi.fn(refuse);
+		const resolve = vi.fn(refuse);
+		const api = callablesResolvingWith(resolve);
+		const writes = {
+			...api,
+			paymentReceipts: { ...api.paymentReceipts!, credit },
+		};
+		const payload = {
+			customerId: "cus_0199a0a0-0000-7000-8000-000000000011",
+			invoiceId: "in_0199a0a0-0000-7000-8000-000000000012",
+		};
+		const currencies = async () => ({ receipt: "KES", invoice: "USD" });
+		const detail = async (): Promise<ReceiptDetail> => {
+			throw new Error("Unexpected write");
+		};
+		for (const operation of [
+			() => creditReceipt(writes, RECEIPT_ID, payload, detail, currencies),
+			() =>
+				resolveReceipt(
+					writes,
+					RECEIPT_ID,
+					{
+						...payload,
+						actor: "Operator",
+						action: "credit_customer",
+						note: "Apply receipt",
+						idempotencyKey: "receipt-credit",
+					},
+					detail,
+					currencies,
+				),
+		]) {
+			const error = await rejection(operation);
+			expect(error.code).toBe("invalid_input");
+			expect(error.message).toContain("Choose an invoice in KES");
+		}
+		expect(credit).not.toHaveBeenCalled();
+		expect(resolve).not.toHaveBeenCalled();
 	});
 });

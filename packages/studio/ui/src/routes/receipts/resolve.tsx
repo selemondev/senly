@@ -1,7 +1,12 @@
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
-import { Field, FieldLabel } from "@senly/ui/react/field";
-import { Input } from "@senly/ui/react/input";
+import { Checkbox } from "@senly/ui/react/checkbox";
+import {
+	Field,
+	FieldLabel,
+	FieldControl,
+	FieldError,
+} from "@senly/ui/react/field";
 import {
 	Select,
 	SelectContent,
@@ -10,7 +15,7 @@ import {
 	SelectValue,
 } from "@senly/ui/react/select";
 import { toast } from "@senly/ui/react/toast";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import {
@@ -25,6 +30,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
+import { WriteForm } from "../../components/write-form";
 import { disabledActionLabel } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
 import {
@@ -81,11 +87,13 @@ const formatShortfallText = (
 
 const InvoicePicker = ({
 	customerId,
+	currency,
 	value,
 	disabled,
 	onChange,
 }: {
 	customerId: string;
+	currency: string;
 	value: string | null;
 	disabled: boolean;
 	onChange: (invoiceId: string | null) => void;
@@ -109,9 +117,18 @@ const InvoicePicker = ({
 	const invoices =
 		openRows === undefined || uncollectibleRows === undefined
 			? undefined
-			: [...openRows, ...uncollectibleRows].sort((a, b) =>
-					a.createdAt.localeCompare(b.createdAt),
-				);
+			: [...openRows, ...uncollectibleRows]
+					.filter((invoice) => invoice.currency === currency)
+					.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const unavailable = open.isError || uncollectible.isError;
+	const stale =
+		value !== null &&
+		(unavailable ||
+			(invoices !== undefined &&
+				!invoices.some((invoice) => invoice.id === value)));
+	useLayoutEffect(() => {
+		if (stale) onChange(null);
+	}, [stale, onChange]);
 	const items = {
 		[NO_INVOICE]: "Keep as customer balance",
 		...Object.fromEntries(
@@ -125,13 +142,17 @@ const InvoicePicker = ({
 	return (
 		<Field name="apply_to_invoice">
 			<FieldLabel id={labelId}>Apply balance to invoice (optional)</FieldLabel>
-			{invoices === undefined ? (
+			{unavailable ? (
+				<p role="alert" className="receipt-credit__notice">
+					Invoices failed to load. The credit will stay on the customer balance.
+				</p>
+			) : invoices === undefined ? (
 				<p className="receipt-credit__notice" aria-busy="true">
 					Loading open invoices…
 				</p>
 			) : invoices.length === 0 ? (
 				<p className="receipt-credit__notice">
-					No open or uncollectible invoices for this customer.
+					No open or uncollectible invoices in {currency}.
 				</p>
 			) : (
 				<Select
@@ -203,15 +224,20 @@ export const ReceiptResolveCard = ({
 	const [overrideScreening, setOverrideScreening] = useState(false);
 	const [confirmCompetingHints, setConfirmCompetingHints] = useState(false);
 	const [transferPredatesAttempt, setTransferPredatesAttempt] = useState(false);
-	const [fieldError, setFieldError] = useState<string | null>(null);
+	const [attempted, setAttempted] = useState(false);
 
 	const idempotencyRef = useRef<{ signature: string; key: string }>({
 		signature: "",
 		key: makeIdempotencyKey("resolve"),
 	});
 
+	const attemptId = selectedAttemptId.trim();
+	const hintIds = hintingAttempts
+		.map((item) => item.attemptId)
+		.sort()
+		.join(",");
 	const selectedCandidate = allCandidates.find(
-		(candidate) => candidate.attemptId === selectedAttemptId,
+		(candidate) => candidate.attemptId === attemptId,
 	);
 	const hasCompetingHints = hintingAttempts.length >= 2;
 	const screeningBlocked = receipt.screening?.status === "blocked";
@@ -239,30 +265,51 @@ export const ReceiptResolveCard = ({
 		[allCandidates],
 	);
 
+	useLayoutEffect(() => {
+		setConfirmCompetingHints(false);
+		setOverrideScreening(false);
+		setTransferPredatesAttempt(false);
+	}, [
+		receipt.id,
+		action,
+		attemptId,
+		customerId,
+		invoiceId,
+		screeningBlocked,
+		hintIds,
+		predatesTarget,
+	]);
+
+	const actorCheck = operatorActorSchema.safeParse(actor);
+	const actorError =
+		attempted && !actorCheck.success
+			? actorCheck.error.issues[0]?.message
+			: undefined;
+	const noteError =
+		attempted && !note.trim()
+			? "Enter a resolution note explaining this decision."
+			: undefined;
+	const invalidAttempt =
+		action === "apply_to_attempt" &&
+		!paymentAttemptIdSchema.safeParse(attemptId).success;
+	const needsCustomer = action === "credit_customer" && customerId === null;
+	const needsOverride = screeningBlocked && action !== "ignore";
+	const competingError = hasCompetingHints && !confirmCompetingHints;
+	const screeningError = needsOverride && !overrideScreening;
+	const predatesError = predatesTarget && !transferPredatesAttempt;
 	const submit = (): void => {
 		if (pending || blocked !== null) return;
-		const actorCheck = operatorActorSchema.safeParse(actor);
-		if (!actorCheck.success) {
-			setFieldError(
-				`Operator actor: ${actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor."}`,
-			);
+		setAttempted(true);
+		if (
+			!actorCheck.success ||
+			!note.trim() ||
+			invalidAttempt ||
+			needsCustomer ||
+			competingError ||
+			screeningError ||
+			predatesError
+		)
 			return;
-		}
-		if (note.trim() === "") {
-			setFieldError("Enter a resolution note explaining this decision.");
-			return;
-		}
-		if (action === "apply_to_attempt") {
-			if (!paymentAttemptIdSchema.safeParse(selectedAttemptId.trim()).success) {
-				setFieldError("Select or enter a valid payment attempt id (pat_...).");
-				return;
-			}
-		}
-		if (action === "credit_customer" && customerId === null) {
-			setFieldError("Choose a customer to credit.");
-			return;
-		}
-		setFieldError(null);
 
 		const payload: ReceiptResolvePayloadDraft = {
 			actor: actorCheck.data,
@@ -270,7 +317,7 @@ export const ReceiptResolveCard = ({
 			note: note.trim(),
 		};
 		if (action === "apply_to_attempt") {
-			payload.paymentAttemptId = selectedAttemptId.trim();
+			payload.paymentAttemptId = attemptId;
 		}
 		if (action === "credit_customer" && customerId !== null) {
 			payload.customerId = customerId;
@@ -278,13 +325,13 @@ export const ReceiptResolveCard = ({
 				payload.invoiceId = invoiceId;
 			}
 		}
-		if (overrideScreening) {
+		if (needsOverride && overrideScreening) {
 			payload.overrideScreening = true;
 		}
-		if (confirmCompetingHints) {
+		if (hasCompetingHints && confirmCompetingHints) {
 			payload.confirmCompetingHints = true;
 		}
-		if (transferPredatesAttempt) {
+		if (predatesTarget && transferPredatesAttempt) {
 			payload.transferPredatesAttempt = true;
 		}
 		const signature = JSON.stringify(payload);
@@ -318,7 +365,7 @@ export const ReceiptResolveCard = ({
 			data-testid="receipt-resolve-card"
 		>
 			<h2 className="domain-card__title">Resolve receipt</h2>
-			<div className="receipt-credit">
+			<WriteForm submit={submit} explicit className="receipt-credit">
 				<p
 					className="receipt-resolve__irreversible"
 					role="note"
@@ -339,7 +386,6 @@ export const ReceiptResolveCard = ({
 							onValueChange={(next: ReceiptResolutionAction | null) => {
 								if (next === null) return;
 								if (resolve.error !== null) resolve.reset();
-								setFieldError(null);
 								setAction(next);
 							}}
 						>
@@ -357,22 +403,19 @@ export const ReceiptResolveCard = ({
 					</Field>
 
 					{action === "apply_to_attempt" ? (
-						<Field name="payment_attempt">
+						<Field
+							name="payment_attempt"
+							required
+							invalid={attempted && invalidAttempt}
+						>
 							<FieldLabel id={attemptLabelId}>Payment attempt</FieldLabel>
 							{allCandidates.length > 0 ? (
 								<Select
 									items={candidateItems}
-									value={
-										allCandidates.some(
-											(item) => item.attemptId === selectedAttemptId,
-										)
-											? selectedAttemptId
-											: ""
-									}
+									value={selectedCandidate?.attemptId ?? null}
 									disabled={pending || blocked !== null}
 									onValueChange={(next: string | null) => {
 										if (resolve.error !== null) resolve.reset();
-										setFieldError(null);
 										onSelectAttempt(next ?? "");
 									}}
 								>
@@ -388,41 +431,52 @@ export const ReceiptResolveCard = ({
 									</SelectContent>
 								</Select>
 							) : null}
-							<Input
+							<FieldControl
+								autoComplete="off"
+								spellCheck={false}
 								aria-label="Payment attempt ID"
 								placeholder="pat_..."
 								value={selectedAttemptId}
 								disabled={pending || blocked !== null}
 								onChange={(event: ChangeEvent<HTMLInputElement>) => {
 									if (resolve.error !== null) resolve.reset();
-									setFieldError(null);
 									onSelectAttempt(event.target.value);
 								}}
 							/>
+							<FieldError match={attempted && invalidAttempt}>
+								Choose a payment attempt or enter its ID starting with pat_.
+							</FieldError>
 						</Field>
 					) : null}
 
 					{action === "credit_customer" ? (
 						<>
-							<Field name="customer">
+							<Field
+								name="customer"
+								required
+								invalid={attempted && needsCustomer}
+							>
 								<FieldLabel>Customer</FieldLabel>
 								<CustomerSelect
 									name="customer"
 									label="Customer"
 									placeholder="Search by name, email or phone"
 									value={customerId}
-									invalid={fieldError !== null && customerId === null}
+									invalid={attempted && needsCustomer}
 									disabled={pending || blocked !== null}
 									onValueChange={(id) => {
 										if (resolve.error !== null) resolve.reset();
-										setFieldError(null);
 										setCustomerId(id);
 										setInvoiceId(null);
 									}}
 								/>
+								<FieldError match={attempted && needsCustomer}>
+									Choose a customer to credit.
+								</FieldError>
 							</Field>
 							{customerId === null ? null : (
 								<InvoicePicker
+									currency={receipt.currency}
 									customerId={customerId}
 									value={invoiceId}
 									disabled={pending || blocked !== null}
@@ -435,9 +489,11 @@ export const ReceiptResolveCard = ({
 						</>
 					) : null}
 
-					<Field name="actor">
+					<Field name="actor" required invalid={actorError !== undefined}>
 						<FieldLabel>Operator actor</FieldLabel>
-						<Input
+						<FieldControl
+							autoComplete="off"
+							spellCheck={false}
 							aria-label="Operator actor"
 							placeholder="ops@company.example"
 							maxLength={64}
@@ -445,15 +501,19 @@ export const ReceiptResolveCard = ({
 							disabled={pending || blocked !== null}
 							onChange={(event: ChangeEvent<HTMLInputElement>) => {
 								if (resolve.error !== null) resolve.reset();
-								setFieldError(null);
 								setActor(event.target.value);
 							}}
 						/>
+						<FieldError match={actorError !== undefined}>
+							{actorError}
+						</FieldError>
 					</Field>
 
-					<Field name="note">
+					<Field name="note" required invalid={noteError !== undefined}>
 						<FieldLabel>Audit note</FieldLabel>
-						<Input
+						<FieldControl
+							autoComplete="off"
+							spellCheck={false}
 							aria-label="Audit note"
 							placeholder="Explain why this resolution is correct"
 							maxLength={1000}
@@ -461,62 +521,69 @@ export const ReceiptResolveCard = ({
 							disabled={pending || blocked !== null}
 							onChange={(event: ChangeEvent<HTMLInputElement>) => {
 								if (resolve.error !== null) resolve.reset();
-								setFieldError(null);
 								setNote(event.target.value);
 							}}
 						/>
+						<FieldError match={noteError !== undefined}>{noteError}</FieldError>
 					</Field>
 
 					{hasCompetingHints ? (
-						<label className="receipt-resolve__checkbox">
-							<input
-								type="checkbox"
-								checked={confirmCompetingHints}
-								disabled={pending || blocked !== null}
-								onChange={(event) =>
-									setConfirmCompetingHints(event.target.checked)
-								}
-							/>
-							<span>
-								Confirm resolution despite {hintingAttempts.length} competing
-								hinting attempts
-							</span>
-						</label>
+						<Field required invalid={attempted && competingError}>
+							<FieldLabel className="receipt-resolve__checkbox">
+								<Checkbox
+									checked={confirmCompetingHints}
+									disabled={pending || blocked !== null}
+									onCheckedChange={setConfirmCompetingHints}
+									aria-required="true"
+									aria-invalid={(attempted && competingError) || undefined}
+								/>
+								<span>
+									Confirm resolution despite {hintingAttempts.length} competing
+									payment attempts
+								</span>
+							</FieldLabel>
+							<FieldError match={attempted && competingError}>
+								Review the competing attempts before confirming.
+							</FieldError>
+						</Field>
 					) : null}
 
-					{screeningBlocked && action !== "ignore" ? (
-						<label className="receipt-resolve__checkbox">
-							<input
-								type="checkbox"
-								checked={overrideScreening}
-								disabled={pending || blocked !== null}
-								onChange={(event) => setOverrideScreening(event.target.checked)}
-							/>
-							<span>Override failed screening check</span>
-						</label>
+					{needsOverride ? (
+						<Field required invalid={attempted && screeningError}>
+							<FieldLabel className="receipt-resolve__checkbox">
+								<Checkbox
+									checked={overrideScreening}
+									disabled={pending || blocked !== null}
+									onCheckedChange={setOverrideScreening}
+									aria-required="true"
+									aria-invalid={(attempted && screeningError) || undefined}
+								/>
+								<span>Override failed screening check</span>
+							</FieldLabel>
+							<FieldError match={attempted && screeningError}>
+								Confirm the screening override to continue.
+							</FieldError>
+						</Field>
 					) : null}
 
 					{predatesTarget ? (
-						<label className="receipt-resolve__checkbox">
-							<input
-								type="checkbox"
-								checked={transferPredatesAttempt}
-								disabled={pending || blocked !== null}
-								onChange={(event) =>
-									setTransferPredatesAttempt(event.target.checked)
-								}
-							/>
-							<span>
-								Confirm applying a transfer that occurred before attempt
-								creation
-							</span>
-						</label>
-					) : null}
-
-					{fieldError !== null ? (
-						<p className="receipt-resolve__error" role="alert">
-							{fieldError}
-						</p>
+						<Field required invalid={attempted && predatesError}>
+							<FieldLabel className="receipt-resolve__checkbox">
+								<Checkbox
+									checked={transferPredatesAttempt}
+									disabled={pending || blocked !== null}
+									onCheckedChange={setTransferPredatesAttempt}
+									aria-required="true"
+									aria-invalid={(attempted && predatesError) || undefined}
+								/>
+								<span>
+									Confirm the transfer arrived before the payment attempt
+								</span>
+							</FieldLabel>
+							<FieldError match={attempted && predatesError}>
+								Confirm the transfer date to continue.
+							</FieldError>
+						</Field>
 					) : null}
 				</div>
 				<SheetError error={resolve.error} />
@@ -531,12 +598,12 @@ export const ReceiptResolveCard = ({
 								? undefined
 								: disabledActionLabel(ACTION_LABELS[action], blocked)
 						}
-						onClick={submit}
+						type="submit"
 					>
 						{ACTION_LABELS[action]}
 					</Button>
 				</div>
-			</div>
+			</WriteForm>
 		</Card>
 	);
 };
@@ -553,7 +620,7 @@ export const ReceiptReassignCard = ({
 	const [customerId, setCustomerId] = useState<string | null>(null);
 	const [actor, setActor] = useState("");
 	const [note, setNote] = useState("");
-	const [fieldError, setFieldError] = useState<string | null>(null);
+	const [attempted, setAttempted] = useState(false);
 	const idempotencyRef = useRef<{ signature: string; key: string }>({
 		signature: "",
 		key: makeIdempotencyKey("reassign"),
@@ -563,24 +630,30 @@ export const ReceiptReassignCard = ({
 	const blocked = readOnly;
 	const amount = formatMoney(receipt.amount, receipt.currency);
 
+	const actorCheck = operatorActorSchema.safeParse(actor);
+	const actorError =
+		attempted && !actorCheck.success
+			? actorCheck.error.issues[0]?.message
+			: undefined;
+	const noteError =
+		attempted && !note.trim()
+			? "Enter a note explaining the credit reassignment."
+			: undefined;
+	const sameCustomer =
+		receipt.match === "credited" &&
+		customerId !== null &&
+		customerId === receipt.customerId;
+	const needsCustomer = customerId === null || sameCustomer;
 	const submit = (): void => {
 		if (pending || blocked !== null) return;
-		if (customerId === null) {
-			setFieldError("Pick the target customer to receive this credit.");
+		setAttempted(true);
+		if (
+			customerId === null ||
+			sameCustomer ||
+			!actorCheck.success ||
+			!note.trim()
+		)
 			return;
-		}
-		const actorCheck = operatorActorSchema.safeParse(actor);
-		if (!actorCheck.success) {
-			setFieldError(
-				`Operator actor: ${actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor."}`,
-			);
-			return;
-		}
-		if (note.trim() === "") {
-			setFieldError("Enter a note explaining the credit reassignment.");
-			return;
-		}
-		setFieldError(null);
 		const payload = {
 			customerId,
 			actor: actorCheck.data,
@@ -612,7 +685,7 @@ export const ReceiptReassignCard = ({
 	return (
 		<Card className="domain-card" data-testid="receipt-reassign-card">
 			<h2 className="domain-card__title">Reassign customer credit</h2>
-			<div className="receipt-credit">
+			<WriteForm submit={submit} explicit className="receipt-credit">
 				<p className="receipt-credit__notice">
 					Moves this receipt&apos;s balance credit to another customer and posts
 					a resolution correction entry so inflow reconciliation stays balanced.
@@ -621,25 +694,39 @@ export const ReceiptReassignCard = ({
 					<p className="domain-related__summary">{blocked}</p>
 				)}
 				<div className="customer-sheet__section">
-					<Field name="target_customer">
+					<Field
+						name="target_customer"
+						required
+						invalid={attempted && needsCustomer}
+					>
 						<FieldLabel>Target customer</FieldLabel>
 						<CustomerSelect
 							name="target_customer"
 							label="Target customer"
 							placeholder="Search by name, email or phone"
 							value={customerId}
-							invalid={fieldError !== null && customerId === null}
+							invalid={attempted && needsCustomer}
 							disabled={pending || blocked !== null}
 							onValueChange={(id) => {
 								if (reassign.error !== null) reassign.reset();
-								setFieldError(null);
 								setCustomerId(id);
 							}}
 						/>
+						<FieldError match={attempted && needsCustomer}>
+							{sameCustomer
+								? "Choose a different customer to move this receipt's balance credit to."
+								: "Choose the customer who should receive this credit."}
+						</FieldError>
 					</Field>
-					<Field name="reassign_actor">
+					<Field
+						name="reassign_actor"
+						required
+						invalid={actorError !== undefined}
+					>
 						<FieldLabel>Operator actor</FieldLabel>
-						<Input
+						<FieldControl
+							autoComplete="off"
+							spellCheck={false}
 							aria-label="Reassign operator actor"
 							placeholder="ops@company.example"
 							maxLength={64}
@@ -647,14 +734,22 @@ export const ReceiptReassignCard = ({
 							disabled={pending || blocked !== null}
 							onChange={(event: ChangeEvent<HTMLInputElement>) => {
 								if (reassign.error !== null) reassign.reset();
-								setFieldError(null);
 								setActor(event.target.value);
 							}}
 						/>
+						<FieldError match={actorError !== undefined}>
+							{actorError}
+						</FieldError>
 					</Field>
-					<Field name="reassign_note">
+					<Field
+						name="reassign_note"
+						required
+						invalid={noteError !== undefined}
+					>
 						<FieldLabel>Audit note</FieldLabel>
-						<Input
+						<FieldControl
+							autoComplete="off"
+							spellCheck={false}
 							aria-label="Reassign audit note"
 							placeholder="Explain why the credit is being moved"
 							maxLength={1000}
@@ -662,16 +757,11 @@ export const ReceiptReassignCard = ({
 							disabled={pending || blocked !== null}
 							onChange={(event: ChangeEvent<HTMLInputElement>) => {
 								if (reassign.error !== null) reassign.reset();
-								setFieldError(null);
 								setNote(event.target.value);
 							}}
 						/>
+						<FieldError match={noteError !== undefined}>{noteError}</FieldError>
 					</Field>
-					{fieldError !== null ? (
-						<p className="receipt-resolve__error" role="alert">
-							{fieldError}
-						</p>
-					) : null}
 				</div>
 				<SheetError error={reassign.error} />
 				<div className="receipt-credit__actions">
@@ -685,12 +775,12 @@ export const ReceiptReassignCard = ({
 								? undefined
 								: disabledActionLabel("Reassign credit", blocked)
 						}
-						onClick={submit}
+						type="submit"
 					>
 						Reassign credit
 					</Button>
 				</div>
-			</div>
+			</WriteForm>
 		</Card>
 	);
 };

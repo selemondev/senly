@@ -1,6 +1,8 @@
 import {
 	benefitCreateSchema,
 	benefitUpdateSchema,
+	CheckoutSessionCreateRequestSchema,
+	checkoutSessionLineItemCreateRequestSchema,
 	customerCreateSchema,
 	customerUpdateSchema,
 	discountCreateRequestSchema,
@@ -9,6 +11,7 @@ import {
 	invoiceItemCreateSchema,
 	invoiceItemUpdateSchema,
 	invoiceUpdateRequestSchema,
+	MAX_CHECKOUT_SESSION_LINE_ITEMS,
 	paymentMethodAttachRequestSchema,
 	paymentMethodCreateRequestSchema,
 	paymentMethodUpdateRequestSchema,
@@ -625,16 +628,11 @@ export const decodePaymentMethodListQuery = (
 	});
 };
 
-export const paymentMethodCreateInputSchema = z.union([
-	paymentMethodCreateRequestSchema,
-	z.object({
-		customer_id: customerIdSchema,
-		type: z.enum(["mobile_money", "stablecoin"]),
+export const paymentMethodCreateInputSchema = z.discriminatedUnion("type", [
+	paymentMethodCreateRequestSchema.extend({ type: z.undefined().optional() }),
+	paymentMethodCreateRequestSchema.extend({
+		type: z.literal("mobile_money"),
 		network: z.string().trim().min(1),
-		phone_number: z.string().trim().min(1).optional(),
-		payer_identifier: z.string().trim().min(1).optional(),
-		provider: z.string().trim().min(1).optional(),
-		metadata: z.record(z.string(), z.unknown()).optional(),
 	}),
 ]);
 export type PaymentMethodCreateInput = z.input<
@@ -1176,10 +1174,7 @@ export const customerBalanceTransactionCreateInputSchema = z.object({
 		.min(-BALANCE_TRANSACTION_AMOUNT_MAX)
 		.max(BALANCE_TRANSACTION_AMOUNT_MAX)
 		.refine((amount) => amount !== 0, { message: "Enter an amount above 0" }),
-	currency: z
-		.string()
-		.trim()
-		.regex(/^[A-Z]{3}$/, "Expected a 3-letter currency code"),
+	currency: publishedCurrencySchema,
 	description: z
 		.string()
 		.trim()
@@ -3747,10 +3742,7 @@ export const decodePayoutListQuery = (
 export const payoutCreateInputSchema = z.object({
 	customerId: customerIdSchema,
 	amount: z.number().int().positive().max(PAYOUT_AMOUNT_MAX),
-	currency: z
-		.string()
-		.trim()
-		.regex(/^[A-Z]{3}$/, "Expected a 3-letter currency code"),
+	currency: publishedCurrencySchema,
 	account: z.string().trim().min(1).optional(),
 	fromBalance: z.boolean().optional(),
 	description: z
@@ -3820,6 +3812,7 @@ export const subscriptionPlanSchema = z
 		productName: z.string(),
 		unitAmount: z.number().int().nullable(),
 		quantity: z.number().int().default(1),
+		billedQuantity: z.number().int().nonnegative().optional(),
 		amount: z.number().int().nullable().optional(),
 		itemCount: z.number().int().default(1),
 		usageOnly: z.boolean().default(false),
@@ -3878,6 +3871,7 @@ export const subscriptionItemSchema = z.object({
 	interval: z.string().nullable(),
 	intervalCount: z.number().int().nullable(),
 	quantity: z.number().int(),
+	billedQuantity: z.number().int().nonnegative().nullable().optional(),
 	seats: z.object({
 		assigned: z.number().int(),
 		list: z.array(seatSummarySchema),
@@ -4291,9 +4285,11 @@ export const decodeCheckoutSessionListQuery = (
 	});
 };
 
-const appPathSchema = z
+const checkoutBaseUrl = z
 	.string()
-	.regex(/^\/(?!\/)/, "Expected a path starting with a single /");
+	.trim()
+	.regex(/^https?:\/\/[^/\\\s?#@]+(?:[/?#][^\\\s]*)?$/iu)
+	.pipe(z.url({ protocol: /^https?$/ }));
 
 export const checkoutSessionCreateInputSchema = z.object({
 	customerId: customerIdSchema,
@@ -4301,14 +4297,16 @@ export const checkoutSessionCreateInputSchema = z.object({
 		.array(
 			z.object({
 				priceId: priceIdSchema,
-				quantity: z.number().int().min(1),
+				quantity:
+					checkoutSessionLineItemCreateRequestSchema.shape.quantity.unwrap(),
 			}),
 		)
-		.min(1),
-	successPath: appPathSchema,
-	cancelPath: appPathSchema,
-	linkBaseUrl: z.url({ protocol: /^https?$/ }).optional(),
-	idempotencyKey: z.string().min(1),
+		.min(1)
+		.max(MAX_CHECKOUT_SESSION_LINE_ITEMS),
+	successPath: CheckoutSessionCreateRequestSchema.shape.success_url,
+	cancelPath: CheckoutSessionCreateRequestSchema.shape.cancel_url,
+	linkBaseUrl: checkoutBaseUrl.optional(),
+	idempotencyKey: z.string().trim().min(1).max(255),
 });
 export type CheckoutSessionCreateInput = z.input<
 	typeof checkoutSessionCreateInputSchema

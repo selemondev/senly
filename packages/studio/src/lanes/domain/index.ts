@@ -210,6 +210,7 @@ import {
 	readCreditNotes,
 	readCustomerBalanceTransactions,
 	readCustomerName,
+	INVOICE_ID_PREFIX,
 	readInvoiceDetail,
 	readInvoices,
 	readCustomerDetail,
@@ -668,6 +669,25 @@ export const createDomainLane = (input: {
 		return input.api;
 	};
 
+	const receiptInvoiceCurrencies = (receiptId: string, invoiceId: string) =>
+		run(async (ctx) => {
+			const [[receipt], invoice] = await Promise.all([
+				ctx.adapter.findMany({
+					model: "payment_receipts",
+					where: [{ field: "id", value: receiptId }],
+					limit: 1,
+				}),
+				ctx.internalAdapter.findInvoiceById(
+					invoiceId.slice(INVOICE_ID_PREFIX.length),
+				),
+			]);
+			if (!receipt?.currency)
+				throw new StudioDomainError("unknown_receipt", "Receipt not found.");
+			if (!invoice?.currency)
+				throw new StudioDomainError("unknown_invoice", "Invoice not found.");
+			return { receipt: receipt.currency, invoice: invoice.currency };
+		});
+
 	const customerNameOf = (customerId: string): Promise<string | null> =>
 		run((ctx) => readCustomerName(ctx, customerId));
 
@@ -891,12 +911,20 @@ export const createDomainLane = (input: {
 			return run((ctx) => readCorrelationSearch(ctx, parsed.data));
 		},
 		creditReceipt: async (receiptId, payload) =>
-			creditReceipt(callables(), receiptId, payload, (id) =>
-				run((ctx) => readReceiptDetail(ctx, id)),
+			creditReceipt(
+				callables(),
+				receiptId,
+				payload,
+				(id) => run((ctx) => readReceiptDetail(ctx, id)),
+				receiptInvoiceCurrencies,
 			),
 		resolveReceipt: async (receiptId, payload) =>
-			resolveReceipt(callables(), receiptId, payload, (id) =>
-				run((ctx) => readReceiptDetail(ctx, id)),
+			resolveReceipt(
+				callables(),
+				receiptId,
+				payload,
+				(id) => run((ctx) => readReceiptDetail(ctx, id)),
+				receiptInvoiceCurrencies,
 			),
 		reassignReceiptCredit: async (receiptId, payload) =>
 			reassignReceiptCredit(callables(), receiptId, payload, (id) =>

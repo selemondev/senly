@@ -299,6 +299,16 @@ describe("formatPlanAmount with quantity and items", () => {
 });
 
 describe("planAmountTitle", () => {
+	it("shows the billed package count instead of the raw number of seats", () => {
+		expect(
+			planAmountTitle({
+				...plan,
+				quantity: 150,
+				billedQuantity: 2,
+				amount: 900_000,
+			}),
+		).toBe("2 × KES\u00A04,500.00");
+	});
 	it("explains a quantity and the other items", () => {
 		expect(
 			planAmountTitle({
