@@ -1124,7 +1124,7 @@ const renderRequestExamples = (
 		"</CodeBlockTab>",
 		'<CodeBlockTab value="ts">',
 		"",
-		"```ts notwoslash",
+		"```ts",
 		...tsLines,
 		"```",
 		"",

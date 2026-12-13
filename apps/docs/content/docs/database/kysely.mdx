@@ -82,10 +82,15 @@ export const billing = createSenly({
 To give Senly its own Kysely instance on the same pool, pass `dialect` instead:
 
 ```ts title="src/billing.ts"
-database: {
-	dialect: new PostgresDialect({ pool }),
-	type: "postgres",
-},
+import { PostgresDialect } from "kysely";
+const config: Partial<import("@senly/core").SenlyOptions> = {
+	// ---cut---
+	database: {
+		dialect: new PostgresDialect({ pool }),
+		type: "postgres",
+	},
+	// ---cut-after---
+};
 ```
 
 </Step>

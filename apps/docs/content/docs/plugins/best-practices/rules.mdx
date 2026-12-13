@@ -279,27 +279,6 @@ export const openWebhook = defineSenlyPlugin({
 ```
 
 ```ts title="src/plugins/endpoints-correct.ts"
-// @filename: zod.d.ts
-declare module "zod" {
-	export interface ZodType<Output> {
-		readonly "~standard": {
-			readonly version: 1;
-			readonly vendor: string;
-			readonly validate: (value: unknown) => { readonly value: Output };
-			readonly types?: {
-				readonly input: Output;
-				readonly output: Output;
-			};
-		};
-		parse(value: unknown): Output;
-	}
-	export function object<T extends Record<string, ZodType<unknown>>>(
-		shape: T,
-	): ZodType<{ [K in keyof T]: T[K] extends ZodType<infer O> ? O : never }>;
-	export function string(): ZodType<string>;
-}
-// @filename: endpoints-correct.ts
-// ---cut---
 import {
 	createSenlyEndpoint,
 	defineSenlyErrors,
@@ -503,25 +482,6 @@ describe("erp-sync plugin", () => {
 ```
 
 ```ts title="tests/erp-sync.integration.test.ts"
-// @filename: zod.d.ts
-declare module "zod" {
-	export interface ZodType<Output> {
-		readonly "~standard": {
-			readonly version: 1;
-			readonly vendor: string;
-			readonly validate: (value: unknown) => { readonly value: Output };
-			readonly types?: {
-				readonly input: Output;
-				readonly output: Output;
-			};
-		};
-		parse(value: unknown): Output;
-	}
-	export function object<T extends Record<string, ZodType<unknown>>>(
-		shape: T,
-	): ZodType<{ [K in keyof T]: T[K] extends ZodType<infer O> ? O : never }>;
-	export function string(): ZodType<string>;
-}
 // @filename: erp-sync.ts
 import { createSenlyEndpoint, defineSenlyPlugin } from "@senly/core";
 import * as z from "zod";

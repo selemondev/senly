@@ -76,12 +76,18 @@ const mcpHandler = createSenlyMcpHttpHandler({
 ### Hono
 
 ```ts
+import type { Hono } from "hono";
+declare const app: Hono;
+declare const mcpHandler: import("@senly/mcp").SenlyMcpHttpHandler;
+// ---cut---
 app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
 ```
 
 ### Next.js App Router (`app/api/mcp/route.ts`)
 
 ```ts
+declare const mcpHandler: import("@senly/mcp").SenlyMcpHttpHandler;
+// ---cut---
 export async function POST(request: Request) {
 	return mcpHandler.handleRequest(request);
 }

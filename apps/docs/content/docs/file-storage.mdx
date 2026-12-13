@@ -42,28 +42,38 @@ export const billing = createSenly({
 ```
 
 ```ts title="src/billing.ts" tab="Cloudflare R2"
-storage: s3StorageAdapter({
-	bucket: "acme-benefit-files",
-	region: "auto",
-	endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-	credentials: {
-		accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-		secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-	},
-}),
+import { s3StorageAdapter } from "@senly/core/storage";
+const config: Partial<import("@senly/core").SenlyOptions> = {
+	// ---cut---
+	storage: s3StorageAdapter({
+		bucket: "acme-benefit-files",
+		region: "auto",
+		endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+		credentials: {
+			accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+			secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+		},
+	}),
+	// ---cut-after---
+};
 ```
 
 ```ts title="src/billing.ts" tab="MinIO"
-storage: s3StorageAdapter({
-	bucket: "acme-benefit-files",
-	region: "us-east-1",
-	endpoint: "http://localhost:9000",
-	forcePathStyle: true,
-	credentials: {
-		accessKeyId: process.env.MINIO_ACCESS_KEY!,
-		secretAccessKey: process.env.MINIO_SECRET_KEY!,
-	},
-}),
+import { s3StorageAdapter } from "@senly/core/storage";
+const config: Partial<import("@senly/core").SenlyOptions> = {
+	// ---cut---
+	storage: s3StorageAdapter({
+		bucket: "acme-benefit-files",
+		region: "us-east-1",
+		endpoint: "http://localhost:9000",
+		forcePathStyle: true,
+		credentials: {
+			accessKeyId: process.env.MINIO_ACCESS_KEY!,
+			secretAccessKey: process.env.MINIO_SECRET_KEY!,
+		},
+	}),
+	// ---cut-after---
+};
 ```
 
 ## S3 options

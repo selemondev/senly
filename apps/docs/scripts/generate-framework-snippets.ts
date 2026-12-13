@@ -1,17 +1,36 @@
 import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { basename, join } from "node:path";
+
 import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { join } from "node:path";
+	codeToHast,
+	getSingletonHighlighter,
+	type ShikiTransformer,
+} from "shiki";
 
-import { codeToHast, type ShikiTransformer } from "shiki";
+import { SENLY_CODE_THEME } from "../src/components/docs/code-theme.ts";
+import {
+	computeTypesFingerprint,
+	getSharedTwoslashTransformer,
+	POPUP_LANGUAGES,
+} from "../src/lib/twoslash.ts";
 
-import { SENLY_CODE_THEME } from "../src/components/docs/code-theme";
-import { FRAMEWORK_FILES } from "../src/components/landing/frameworks-snippets";
+const rawSnippets = registerHooks({
+	resolve(specifier, context, next) {
+		if (!specifier.startsWith("@snippets/") || !specifier.endsWith("?raw"))
+			return next(specifier, context);
+		const path = join("snippets", specifier.slice("@snippets/".length, -4));
+		const source = readFileSync(path, "utf8");
+		return {
+			shortCircuit: true,
+			url: `data:text/javascript,export default ${encodeURIComponent(JSON.stringify(source))}`,
+		};
+	},
+});
+const { FRAMEWORK_FILES } =
+	await import("../src/components/landing/frameworks-snippets.ts");
+rawSnippets.deregister();
 
 type ScalarProp = string | number | boolean;
 type CompactNode =
@@ -30,7 +49,7 @@ function normalizeProps(
 	let hasAny = false;
 	for (const [k, v] of Object.entries(raw)) {
 		if (v === undefined || v === null) continue;
-		const key = k === "class" ? "className" : k;
+		const key = k === "class" ? "className" : k === "tabindex" ? "tabIndex" : k;
 		if (Array.isArray(v)) {
 			out[key] = v.join(" ");
 			hasAny = true;
@@ -69,26 +88,13 @@ function compactRoot(root: ShikiRoot): CompactNode {
 
 const OUT_DIR = join(process.cwd(), "public/snippets/frameworks");
 const FINGERPRINT_FILE = join(OUT_DIR, ".fingerprint");
-const CACHE_VERSION = "v2";
-
-function computeFingerprint(): string {
-	const hash = createHash("sha256").update(CACHE_VERSION);
-	const files = [
-		join(process.cwd(), "src/components/landing/frameworks-snippets.ts"),
-		join(process.cwd(), "src/components/docs/code-theme.ts"),
-	];
-	for (const file of files) {
-		try {
-			const st = statSync(file);
-			hash.update(`${file}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
-		} catch {
-			hash.update(`${file}:missing\n`);
-		}
-	}
-	return hash.digest("hex").slice(0, 16);
-}
-
-const fingerprint = computeFingerprint();
+const fingerprint = createHash("sha256")
+	.update(readFileSync(import.meta.filename))
+	.update(JSON.stringify(FRAMEWORK_FILES))
+	.update(JSON.stringify(SENLY_CODE_THEME))
+	.update(computeTypesFingerprint())
+	.digest("hex")
+	.slice(0, 16);
 if (
 	existsSync(FINGERPRINT_FILE) &&
 	readFileSync(FINGERPRINT_FILE, "utf8").trim() === fingerprint
@@ -101,11 +107,54 @@ mkdirSync(join(OUT_DIR, "light"), { recursive: true });
 
 const stripPreProps: ShikiTransformer = {
 	pre(node) {
+		if (this.options.meta?.__raw === "twoslash" && !this.meta.twoslash)
+			throw new Error("Twoslash failed to analyze a framework snippet");
 		delete node.properties.tabindex;
 		delete node.properties.style;
 	},
 };
 
+function typedExample(id: string, name: string, code: string): string {
+	const setup: string[] = [];
+	if (id === "bun") setup.push('/// <reference types="bun" />');
+	if (id === "nuxt" && code.includes("defineEventHandler")) {
+		setup.push(
+			'import { defineEventHandler, getRequestIP, type H3Event } from "h3";',
+			"declare function toWebRequest(event: H3Event): Request;",
+			"declare function readBody(event: H3Event): Promise<{ customerId: string; priceId: string; attemptId: string }>;",
+		);
+	}
+	if (id === "sveltekit" && code.includes("./$types")) {
+		setup.push(
+			"// @filename: $types.ts",
+			'export type { RequestHandler } from "@sveltejs/kit";',
+			"// @filename: +server.ts",
+		);
+	}
+	if (id === "react-router" && code.includes("./+types/")) {
+		setup.push(
+			`// @filename: +types/${basename(name)}`,
+			"export namespace Route {",
+			'  export type LoaderArgs = import("react-router").LoaderFunctionArgs;',
+			'  export type ActionArgs = import("react-router").ActionFunctionArgs;',
+			"}",
+			`// @filename: ${basename(name)}`,
+		);
+	}
+	if (code.includes("request.json()")) {
+		setup.push(
+			"declare global {",
+			"  interface Body {",
+			"    json(): Promise<{ customerId: string; priceId: string; attemptId: string }>;",
+			"  }",
+			"}",
+		);
+	}
+	return setup.length ? [...setup, "// ---cut---", code].join("\n") : code;
+}
+
+await getSingletonHighlighter({ langs: POPUP_LANGUAGES, themes: [] });
+const twoslash = getSharedTwoslashTransformer();
 let written = 0;
 for (const [id, files] of Object.entries(FRAMEWORK_FILES)) {
 	if (id === "nextjs") continue;
@@ -119,10 +168,11 @@ for (const [id, files] of Object.entries(FRAMEWORK_FILES)) {
 			theme: "github-dark",
 			transformers: [stripPreProps],
 		});
-		const lightHast = await codeToHast(file.code, {
+		const lightHast = await codeToHast(typedExample(id, file.name, file.code), {
 			lang: "ts",
 			theme: SENLY_CODE_THEME,
-			transformers: [stripPreProps],
+			meta: { __raw: "twoslash" },
+			transformers: [twoslash, stripPreProps],
 		});
 		darkFiles.push({ name: file.name, tree: compactRoot(darkHast) });
 		lightFiles.push({ name: file.name, tree: compactRoot(lightHast) });

@@ -69,7 +69,10 @@ import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
 import { GITHUB_URL } from "./src/lib/site";
-import { getSharedTwoslashTransformer } from "./src/lib/twoslash";
+import {
+	getSharedTwoslashTransformer,
+	POPUP_LANGUAGES,
+} from "./src/lib/twoslash";
 
 const NOTEBOOK_LAYOUT_SCRIPT =
 	';if(location.pathname==="/docs"||location.pathname.startsWith("/docs/")){document.documentElement.setAttribute("data-notebook-layout","");document.addEventListener("DOMContentLoaded",function(){if(!document.getElementById("nd-notebook-layout"))document.documentElement.removeAttribute("data-notebook-layout");},{once:true});}';
@@ -332,6 +335,7 @@ const docs = defineDocs({
 			remarkPlugins: [remarkDropIncludePath],
 			rehypeCodeOptions: {
 				...rehypeCodeDefaultOptions,
+				langs: POPUP_LANGUAGES,
 				icon: {
 					extend: COLORED_CODE_ICONS,
 				},

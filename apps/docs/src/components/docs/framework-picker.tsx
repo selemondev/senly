@@ -1,3 +1,5 @@
+import { getHighlighter, highlight } from "fumadocs-core/highlight";
+import * as Twoslash from "fumadocs-twoslash/ui";
 import type { ReactNode } from "react";
 
 import elysiaSvg from "../../../public/logos/elysia.svg?raw";
@@ -8,12 +10,15 @@ import {
 	siTanstackPath,
 } from "../../lib/brand-paths";
 import {
+	getSharedTwoslashTransformer,
+	POPUP_LANGUAGES,
+} from "../../lib/twoslash";
+import {
 	fileMark,
 	iconifyMark,
 	type VectorMark,
 } from "../landing/ecosystem-logos";
 import { FRAMEWORK_FILES } from "../landing/frameworks-snippets";
-import { highlightCodeNode } from "../landing/kit/highlight-twoslash";
 import { SENLY_CODE_THEME } from "./code-theme";
 import {
 	FrameworkMark,
@@ -161,7 +166,29 @@ const FRAMEWORKS: FrameworkSpec[] = [
 	},
 ];
 
+function highlightExample(code: string) {
+	return highlight(code, {
+		lang: "ts",
+		theme: SENLY_CODE_THEME,
+		meta: { __raw: "twoslash" },
+		// SAFETY: Fumadocs renders Twoslash's custom tags even though its component map only lists intrinsic elements.
+		components: Twoslash as NonNullable<
+			Parameters<typeof highlight>[1]["components"]
+		>,
+		transformers: [
+			getSharedTwoslashTransformer(),
+			{
+				pre(node) {
+					delete node.properties.tabindex;
+					delete node.properties.style;
+				},
+			},
+		],
+	});
+}
+
 export async function FrameworkPicker() {
+	await getHighlighter("js", { langs: POPUP_LANGUAGES });
 	const items: FrameworkPickerItem[] = await Promise.all(
 		FRAMEWORKS.map(async (framework) => ({
 			...framework,
@@ -170,7 +197,7 @@ export async function FrameworkPicker() {
 					? await Promise.all(
 							FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
 								name,
-								node: await highlightCodeNode(code, "ts", [], SENLY_CODE_THEME),
+								node: await highlightExample(code),
 							})),
 						)
 					: FRAMEWORK_FILES[framework.id].map(({ name }) => ({ name })),
