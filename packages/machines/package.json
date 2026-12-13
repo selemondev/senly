@@ -1,6 +1,7 @@
 {
   "name": "@senly/machines",
   "version": "0.0.0",
+  "private": true,
   "description": "XState lifecycle state machines for Senly — payment-intent, subscription, and invoice status transitions.",
   "keywords": [
     "billing",
@@ -41,9 +42,6 @@
       "default": "./dist/*.js"
     },
     "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",

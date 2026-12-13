@@ -5,10 +5,10 @@ import {
 	type WorkspacePackage,
 } from "./packages.ts";
 
-export const topologicalPublishOrder = (
-	packages: WorkspacePackage[],
-): WorkspacePackage[] => {
-	const byName = new Map<string, WorkspacePackage>();
+export const topologicalPublishOrder = <T extends WorkspacePackage>(
+	packages: T[],
+): T[] => {
+	const byName = new Map<string, T>();
 	for (const pkg of packages) {
 		const name = pkg.manifest.name;
 		if (name !== undefined) byName.set(name, pkg);
@@ -33,7 +33,7 @@ export const topologicalPublishOrder = (
 		.flatMap(([name, count]) => (count === 0 ? [name] : []))
 		.sort();
 
-	const ordered: WorkspacePackage[] = [];
+	const ordered: T[] = [];
 	while (ready.length > 0) {
 		const current = ready.shift();
 		if (current === undefined) break;

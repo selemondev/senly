@@ -13,6 +13,8 @@ import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { packWorkspaces } from "../../../tools/release/pack-workspaces.ts";
+
 const execFileAsync = promisify(execFile);
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
@@ -68,21 +70,7 @@ beforeAll(async () => {
 	work = await mkdtemp(join(tmpdir(), "senly-template-builds-"));
 	const packed = join(work, "tarballs");
 	await mkdir(packed);
-	for (const entry of await readdir(join(repoRoot, "packages"), {
-		withFileTypes: true,
-	})) {
-		if (!entry.isDirectory()) continue;
-		const dir = join(repoRoot, "packages", entry.name);
-		const manifest: { private?: boolean } | null = JSON.parse(
-			await readFile(join(dir, "package.json"), "utf8").catch(() => "null"),
-		);
-		if (manifest === null || manifest.private) continue;
-		await run(
-			"bun",
-			["pm", "pack", "--ignore-scripts", "--destination", packed],
-			dir,
-		);
-	}
+	packWorkspaces(packed);
 	for (const file of await readdir(packed)) {
 		const tarball = join(packed, file);
 		const { name }: { name: string } = JSON.parse(
