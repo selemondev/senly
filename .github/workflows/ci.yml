@@ -241,6 +241,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  billing-fuzz:
+    needs: build-packages
+    uses: ./.github/workflows/billing-fuzz.yml
+    with:
+      package-artifact: packages-dist
+
   test-frameworks:
     name: Test Vue and Svelte
     needs: build-packages
@@ -599,6 +605,7 @@ jobs:
         build-packages,
         build,
         test,
+        billing-fuzz,
         test-frameworks,
         test-chain-nodes,
         test-mysql,
@@ -614,8 +621,13 @@ jobs:
       - name: Check needed jobs
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          BILLING_FUZZ: ${{ needs.billing-fuzz.result }}
         run: |
           echo "Job results: $RESULTS"
+          if [ "$BILLING_FUZZ" != success ]; then
+            echo "::error::Billing fuzz tests did not pass ($BILLING_FUZZ)."
+            exit 1
+          fi
           for result in $RESULTS; do
             if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
               exit 1
