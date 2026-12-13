@@ -1,158 +1,163 @@
-# @senly/sandbox
+<p align="center">
+  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+</p>
 
-A local, stateful payment sandbox for Senly (starting with M-PESA Daraja). It answers the same paths, JSON and error codes as Safaricom's Daraja API, keeps state in memory, and sends real STK callbacks to your app. Point any Daraja client at it by changing the base URL.
+<h1 align="center">Senly Sandbox</h1>
 
-Safaricom's own sandbox does not deliver STK prompts to phones, cannot be reset, and needs a public tunnel for callbacks. This sandbox runs on your machine, settles every prompt the way you choose, and calls your local app directly.
+<p align="center">
+  Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron.
+</p>
 
-## Start it
+<p align="center">
+  <a href="https://beta.senly.dev/docs/sandbox"><strong>Documentation</strong></a>
+  ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/sandbox"><strong>Source</strong></a>
+  ·
+  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+</p>
 
-```sh
-bunx @senly/sandbox
-# or
-npx @senly/sandbox
-# or
-pnpm dlx @senly/sandbox
-```
+`@senlys/sandbox`
 
-It listens on `http://127.0.0.1:8989` and prints the values to use. Pass `--port` and `--host` to change them.
+## Local endpoints
 
-| Setting                 | Value                                                              |
-| ----------------------- | ------------------------------------------------------------------ |
-| Base URL                | `http://127.0.0.1:8989`                                            |
-| Consumer key and secret | any non-empty pair                                                 |
-| Business short code     | `174379`                                                           |
-| Passkey                 | `bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919` |
+| Network | Simulation   | Base URL                       |
+| ------- | ------------ | ------------------------------ |
+| Daraja  | Mobile money | `http://127.0.0.1:8989`        |
+| EVM     | USDC         | `http://127.0.0.1:8989/evm`    |
+| Solana  | USDC         | `http://127.0.0.1:8989/solana` |
+| Tron    | USDT         | `http://127.0.0.1:8989/tron`   |
 
-### With Senly
+## Quick start
 
-Set `DARAJA_API_URL` and keep the sandbox credentials:
+Start the default server on `127.0.0.1` at port `8989`. The CLI prints the test settings on startup. Keep the unauthenticated control API on loopback only.
 
-```sh
+| Package manager | Install                               | Run                       |
+| --------------- | ------------------------------------- | ------------------------- |
+| `npm`           | `npm install -D @senlys/sandbox@next` | `npx senly-sandbox`       |
+| `pnpm`          | `pnpm add -D @senlys/sandbox@next`    | `pnpm exec senly-sandbox` |
+| `Yarn`          | `yarn add -D @senlys/sandbox@next`    | `yarn senly-sandbox`      |
+| `Bun`           | `bun add -D @senlys/sandbox@next`     | `bun run senly-sandbox`   |
+
+```dotenv
 DARAJA_API_URL=http://127.0.0.1:8989
-DARAJA_CONSUMER_KEY=local
-DARAJA_CONSUMER_SECRET=local
-DARAJA_BUSINESS_SHORT_CODE=174379
-DARAJA_PASS_KEY=bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919
+SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
+SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
+SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 ```
 
-When `DARAJA_API_URL` points at a loopback host (`127.0.0.1`, `localhost` or `[::1]`) on an instance that is not in production mode:
+## Stablecoin transfers
 
-- Senly sends Daraja callbacks to its own base URL, with no tunnel.
-- Senly accepts callbacks from `127.0.0.1` and `::1`. Senly reads the caller's address only from a source you trust, so set `trustSocketAddress: true` in `createSenly`, or trust the `x-forwarded-for` header the sandbox sends.
+Each curl example creates one simulated transfer with a string `amountBaseUnits` value of `1000000` in token base units, equal to one unit for the default six-decimal tokens. No real funds move.
 
-A production instance refuses a loopback or plain `http://` `DARAJA_API_URL` at startup.
+Set `finalized` to `false`, advance blocks or slots and confirm the updated state with `GET /sandbox/{network}/transfers`.
 
-## Supported endpoints
-
-| Method | Path                                               | Notes                                                                                                    |
-| ------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| GET    | `/oauth/v1/generate?grant_type=client_credentials` | Basic auth; returns `{ access_token, expires_in: "3599" }`.                                              |
-| POST   | `/mpesa/stkpush/v1/processrequest`                 | Checks the Password against the passkey, the Amount (whole shillings, at least 1) and the phone numbers. |
-| POST   | `/mpesa/stkpushquery/v1/query`                     | Answers HTTP 500 `500.001.1001` with an empty message while the prompt is pending, like Safaricom.       |
-
-Every other path answers 404 `404.001.01`. Calls without a valid token answer 404 `404.001.03` `Invalid Access Token`. A wrong Password answers 500 `500.001.1001` `Wrong credentials`. A field Daraja would refuse answers 400 `400.002.02` `Bad Request - Invalid <Field>`.
-
-## Test phone numbers
-
-Like test card numbers, each number below always gives the same result. Use it as `PhoneNumber` in an STK push.
-
-| Phone number     | Scenario              | ResultCode | What happens                                                                                                                |
-| ---------------- | --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `254708000000`   | `interactive`         | set by you | Waits for a control action (approve, cancel, wrong PIN, timeout). With no action it times out with `1037` after 60 seconds. |
-| `254708000001`   | `success`             | `0`        | Paid at once.                                                                                                               |
-| `254708000002`   | `insufficient_funds`  | `1`        | The customer has too little money.                                                                                          |
-| `254708000003`   | `no_response`         | `1037`     | The phone never answers the prompt.                                                                                         |
-| `254708000004`   | `cancelled`           | `1032`     | The customer cancels the prompt.                                                                                            |
-| `254708000005`   | `wrong_pin`           | `2001`     | The customer enters a wrong PIN.                                                                                            |
-| `254708000006`   | `subscriber_locked`   | `1001`     | Another payment is already in progress for the customer.                                                                    |
-| `254708000007`   | `transaction_expired` | `1019`     | The prompt expires before the customer acts.                                                                                |
-| `254708000008`   | `push_failed`         | `1025`     | M-PESA fails to send the prompt to the phone.                                                                               |
-| `254708000009`   | `slow_success`        | `0`        | Paid after 30 seconds. The status query answers `500.001.1001` until then.                                                  |
-| `254708000010`   | `duplicate_callback`  | `0`        | Paid at once. The callback arrives twice.                                                                                   |
-| `254708000011`   | `lost_callback`       | `0`        | Paid at once. The callback never arrives, but the status query reports the payment.                                         |
-| any other number | `default`             | `0`        | Paid after a short delay (3 seconds by default).                                                                            |
-
-The `ResultDesc` of each callback and status query is the text Daraja sends for that code. The table is exported as `TEST_PHONE_NUMBERS`, with the codes and texts in `STK_RESULTS`, so tools can show the same list. `GET /sandbox/test-phone-numbers` returns it as JSON.
-
-To pick a scenario for one request without changing the phone number, send the scenario name in the `X-Sandbox-Scenario` header:
+### USDC on EVM
 
 ```sh
-curl -H "X-Sandbox-Scenario: cancelled" ...
+curl -fsS http://127.0.0.1:8989/sandbox/evm/transfer \
+  -H 'Content-Type: application/json' \
+  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"1000000","finalized":false}'
+
+curl -fsS http://127.0.0.1:8989/sandbox/evm/advance-blocks \
+  -H 'Content-Type: application/json' \
+  -d '{"count":1,"finalize":true}'
+
+curl -fsS http://127.0.0.1:8989/sandbox/evm/transfers
 ```
 
-The sandbox picks the result in this order: a control action, the `X-Sandbox-Scenario` header, the test phone number, then the default.
-
-## Control API
-
-The control API has no authentication. Run the sandbox only on a trusted machine.
-
-| Method | Path                                            | What it does                                                              |
-| ------ | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| GET    | `/sandbox/prompts`                              | Lists pending prompts.                                                    |
-| GET    | `/sandbox/prompts/:checkoutRequestId`           | Shows one prompt in any state.                                            |
-| POST   | `/sandbox/prompts/:checkoutRequestId/approve`   | Pays the prompt (`0`).                                                    |
-| POST   | `/sandbox/prompts/:checkoutRequestId/cancel`    | Cancels it (`1032`).                                                      |
-| POST   | `/sandbox/prompts/:checkoutRequestId/wrong-pin` | Fails it with a wrong PIN (`2001`).                                       |
-| POST   | `/sandbox/prompts/:checkoutRequestId/timeout`   | Times it out (`1037`).                                                    |
-| GET    | `/sandbox/callbacks`                            | Lists callbacks with each delivery attempt.                               |
-| GET    | `/sandbox/requests`                             | Lists the last 1000 requests, with the reason each failed request failed. |
-| GET    | `/sandbox/test-phone-numbers`                   | Returns the test phone number table.                                      |
-| POST   | `/sandbox/reset`                                | Forgets prompts, callbacks and the request log. Issued tokens stay valid. |
-
-A control action settles the prompt at once and sends its callback. A prompt settles once: a second action answers 409.
-
-A prompt moves from `pending` to one of `completed`, `cancelled`, `timed_out` or `failed`.
-
-## Callbacks
-
-The sandbox POSTs the STK callback as JSON to the `CallBackURL` with `x-forwarded-for: 196.201.214.200`, one of Safaricom's callback addresses. A non-2xx answer or a network error is retried after 2, 10 and 30 seconds.
-
-## A full session
+### USDC on Solana
 
 ```sh
-B=http://127.0.0.1:8989
-TOKEN=$(curl -s -u key:secret "$B/oauth/v1/generate?grant_type=client_credentials" | jq -r .access_token)
-TS=$(TZ=Africa/Nairobi date +%Y%m%d%H%M%S)
-PW=$(printf '174379bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919%s' "$TS" | base64)
+curl -fsS http://127.0.0.1:8989/sandbox/solana/transfer \
+  -H 'Content-Type: application/json' \
+  -d '{"to":"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU","amountBaseUnits":"1000000","finalized":false}'
 
-ID=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  "$B/mpesa/stkpush/v1/processrequest" -d "{
-    \"BusinessShortCode\": 174379, \"Password\": \"$PW\", \"Timestamp\": \"$TS\",
-    \"TransactionType\": \"CustomerPayBillOnline\", \"Amount\": 1,
-    \"PartyA\": 254708000000, \"PartyB\": 174379, \"PhoneNumber\": 254708000000,
-    \"CallBackURL\": \"http://127.0.0.1:3000/payment_intents/callback\",
-    \"AccountReference\": \"INV-1\", \"TransactionDesc\": \"Invoice\"}" | jq -r .CheckoutRequestID)
+curl -fsS http://127.0.0.1:8989/sandbox/solana/advance-slots \
+  -H 'Content-Type: application/json' \
+  -d '{"count":1,"finalize":true}'
 
-curl -s -X POST "$B/sandbox/prompts/$ID/approve"
+curl -fsS http://127.0.0.1:8989/sandbox/solana/transfers
 ```
 
-## In-process use
+### USDT on Tron
 
-The same handler runs inside a test without a port:
+```sh
+curl -fsS http://127.0.0.1:8989/sandbox/tron/transfer \
+  -H 'Content-Type: application/json' \
+  -d '{"to":"TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE","amountBaseUnits":"1000000","finalized":false}'
+
+curl -fsS http://127.0.0.1:8989/sandbox/tron/advance-blocks \
+  -H 'Content-Type: application/json' \
+  -d '{"count":1,"finalize":true}'
+
+curl -fsS http://127.0.0.1:8989/sandbox/tron/transfers
+```
+
+## Daraja payments
+
+Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers determine the prompt results.
+
+```sh
+curl -fsS http://127.0.0.1:8989/sandbox/test-phone-numbers
+curl -fsS http://127.0.0.1:8989/sandbox/prompts
+```
+
+| Test phone     | Scenario              | Result code |
+| -------------- | --------------------- | ----------- |
+| `254708000000` | `interactive`         | Manual      |
+| `254708000001` | `success`             | 0           |
+| `254708000002` | `insufficient_funds`  | 1           |
+| `254708000003` | `no_response`         | 1037        |
+| `254708000004` | `cancelled`           | 1032        |
+| `254708000005` | `wrong_pin`           | 2001        |
+| `254708000006` | `subscriber_locked`   | 1001        |
+| `254708000007` | `transaction_expired` | 1019        |
+| `254708000008` | `push_failed`         | 1025        |
+| `254708000009` | `slow_success`        | 0           |
+| `254708000010` | `duplicate_callback`  | 0           |
+| `254708000011` | `lost_callback`       | 0           |
+
+Additional sandbox controls cover Daraja C2B simulations, B2C payouts, reversals, transaction status queries and wallet balances.
+
+## Sandbox controls
+
+| Request                                | Effect                                |
+| -------------------------------------- | ------------------------------------- |
+| `GET /sandbox/requests`                | Recent requests and validation errors |
+| `GET /sandbox/callbacks`               | Callback deliveries and retries       |
+| `POST /sandbox/prompts/{id}/approve`   | Approve a pending prompt              |
+| `POST /sandbox/prompts/{id}/cancel`    | Cancel a pending prompt               |
+| `POST /sandbox/prompts/{id}/wrong-pin` | Simulate an incorrect PIN             |
+| `POST /sandbox/prompts/{id}/timeout`   | Simulate a timeout                    |
+| `GET /sandbox/ledger`                  | Simulated Daraja transactions         |
+| `GET /sandbox/wallets`                 | Local wallet balances                 |
+
+`POST /sandbox/reset` clears state, callbacks and the request log for every network and leaves issued OAuth tokens valid.
+
+## In-memory tests
+
+Call `createSandbox` to run an in-memory sandbox without a listening port, and await `callbacksSettled` before calling `close`.
 
 ```ts
-import { createSandbox } from "@senly/sandbox";
+import { createSandbox } from "@senlys/sandbox";
 
-const sandbox = createSandbox({
-	callbackDelayMs: 0,
-	deliver: (request) => app.fetch(request),
-});
-const response = await sandbox.fetch(
-	new Request(
-		"http://sandbox/oauth/v1/generate?grant_type=client_credentials",
-		{
-			headers: { authorization: `Basic ${btoa("key:secret")}` },
-		},
-	),
-);
-await sandbox.callbacksSettled();
-sandbox.close();
+const sandbox = createSandbox();
+try {
+	const request = new Request("http://sandbox/sandbox/test-phone-numbers");
+	const response = await sandbox.fetch(request);
+	console.log(await response.json());
+	await sandbox.callbacksSettled();
+} finally {
+	sandbox.close();
+}
 ```
 
-`createSandbox` takes `now` (a clock to move time in tests), `deliver`, `random`, `callbackDelayMs`, `callbackRetryDelaysMs` and `passkey`. `serve` from `@senly/sandbox/server` starts the HTTP server on Bun or Node.
+## Documentation
 
-## Not covered yet
+- [Local sandbox](https://beta.senly.dev/docs/sandbox)
+- [Test clocks](https://beta.senly.dev/docs/test-clocks)
+- [Webhook testing](https://beta.senly.dev/docs/cli/local-webhooks)
 
-B2C, Account Balance, Transaction Status, Reversal, C2B and Pull answer 404 for now.
+## License
 
-[pesa-playground](https://github.com/OmentaElvis/pesa-playground) is another local M-PESA sandbox, with a desktop phone simulator.
+[MIT](https://github.com/selemondev/senly/blob/dev/packages/sandbox/LICENSE)
