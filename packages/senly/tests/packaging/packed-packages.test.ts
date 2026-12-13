@@ -21,6 +21,8 @@ import {
 	type TestRedis,
 } from "@/test-support/redis-harness";
 
+import { packWorkspaces } from "../../../../tools/release/pack-workspaces.ts";
+
 const run = promisify(execFile);
 
 const repoRoot = resolve(import.meta.dirname, "../../../..");
@@ -51,10 +53,6 @@ const manifestSchema = z.object({
 	exports: z.record(z.string(), exportTargetSchema).optional(),
 });
 
-const visibilitySchema = z.object({
-	private: z.boolean().optional(),
-});
-
 type Manifest = z.output<typeof manifestSchema>;
 
 type Packed = {
@@ -66,7 +64,7 @@ type Packed = {
 
 const CONSUMER_PACKAGES = [
 	"@senly/core",
-	"@senly/errors",
+	"@senly/webhooks",
 	"@senly/redis",
 	"@senly/react",
 	"@senly/svelte",
@@ -127,24 +125,6 @@ const listFiles = async (tarball: string): Promise<string[]> => {
 		.map((line) => line.slice("package/".length));
 };
 
-const publishedPackageDirs = async (): Promise<string[]> => {
-	const entries = await readdir(join(repoRoot, "packages"), {
-		withFileTypes: true,
-	});
-	const dirs: string[] = [];
-	for (const entry of entries) {
-		if (!entry.isDirectory()) continue;
-		const raw = await readFile(
-			join(repoRoot, "packages", entry.name, "package.json"),
-			"utf8",
-		).catch(() => null);
-		if (!raw) continue;
-		const parsed = visibilitySchema.safeParse(JSON.parse(raw));
-		if (parsed.success && !parsed.data.private) dirs.push(entry.name);
-	}
-	return dirs.sort();
-};
-
 beforeAll(async () => {
 	work = await mkdtemp(join(tmpdir(), "senly-packed-"));
 	const tarballs = join(work, "tarballs");
@@ -152,13 +132,7 @@ beforeAll(async () => {
 	consumer = join(work, "consumer");
 	await mkdir(consumer);
 
-	for (const dir of await publishedPackageDirs()) {
-		await run(
-			"bun",
-			["pm", "pack", "--ignore-scripts", "--destination", tarballs],
-			{ cwd: join(repoRoot, "packages", dir) },
-		);
-	}
+	packWorkspaces(tarballs);
 
 	const overrides: Record<string, string> = {};
 	for (const file of (await readdir(tarballs)).sort()) {
@@ -217,9 +191,16 @@ describe("packed tarballs", () => {
 				"@senly/core",
 				"@senly/react",
 				"@senly/ui",
-				"@senly/errors",
+				"@senly/webhooks",
 			]),
 		);
+	});
+
+	test("each public package ships its own README", async () => {
+		for (const pkg of packed) {
+			const readme = await readFile(join(pkg.dir, "README.md"), "utf8");
+			expect(readme).toContain(pkg.name.replace("@senly/", "@senlys/"));
+		}
 	});
 
 	test("each tarball contains every file its manifest points at", () => {
@@ -230,6 +211,38 @@ describe("packed tarballs", () => {
 				.map((target) => `${name}: ${target}`);
 		});
 		expect(missing).toEqual([]);
+	});
+
+	test("the public install works without private workspace packages", async () => {
+		for (const name of [
+			"machines",
+			"errors",
+			"std-env",
+			"billing-core",
+			"shared",
+			"telemetry",
+		]) {
+			await expect(
+				access(join(consumer, "node_modules", "@senly", name)),
+			).rejects.toThrow();
+		}
+		await run(
+			"node",
+			[
+				"--input-type=module",
+				"-e",
+				`
+			import assert from "node:assert/strict";
+			import { WebhookVerificationError } from "@senly/core/errors";
+			import { WebhookVerificationError as VerificationError } from "@senly/webhooks";
+			import { createSenly, shared } from "@senly/core";
+			assert.deepEqual(shared.addMoney(shared.money(150000, "KES"), shared.money(5000, "KES")), { amount: 155000, currency: "KES" });
+			assert.equal(VerificationError, WebhookVerificationError);
+			assert.equal(typeof createSenly, "function");
+		`,
+			],
+			{ cwd: consumer },
+		);
 	});
 
 	test("no tarball ships tests, configs or environment files", () => {
@@ -278,7 +291,7 @@ describe("a TypeScript consumer of the tarballs", () => {
 			[
 				'import { createSenly, type SenlyOptions } from "@senly/core";',
 				'import { github, slack } from "@senly/core/plugins";',
-				'import { ApiError } from "@senly/errors";',
+				'import { ApiError } from "@senly/core/errors";',
 				'import { PricingTable } from "@senly/react";',
 				'import { Button } from "@senly/ui/react/button";',
 				"",
