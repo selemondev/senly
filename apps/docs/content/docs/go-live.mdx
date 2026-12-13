@@ -20,7 +20,8 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## 1. Secrets and runtime environment
 
-- **Store secrets in a secret manager:** Inject **`SENLY_SECRET`**, **`DATABASE_URL`**, **`REDIS_URL`**, and payment provider credentials from **Infisical**, **AWS Secrets Manager**, **Doppler**, or **Vault** at runtime. Keep plaintext `.env` files off production hosts and out of Docker images. See [Secrets & Security](/docs/secrets) and [Deploy Secrets](/docs/deploy-secrets).
+- **Store secrets in a secret manager:** Inject **`SENLY_SECRET`**, **`DATABASE_URL`**, **`REDIS_URL`**, and payment provider credentials from [Infisical](https://infisical.com/docs/cli/usage), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Doppler](https://docs.doppler.com/docs/cli), or [Vault](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent/process-supervisor) at runtime. Keep plaintext `.env` files off production hosts and out of Docker images. See [Secrets & Security](/docs/secrets) and [Deploy Secrets](/docs/deploy-secrets).
+- **Use [dotenvx](https://dotenvx.com/docs/encrypted-env-file/) when encrypted environment files must live in Git.** `dotenvx run` decrypts environment values in memory before the CLI starts. Store the private key in your deployment platform’s secret settings. Keep `.env.keys` out of Git and Docker images. See [Encrypted env files](/docs/encrypted-env).
 - **Generate a strong **`SENLY_SECRET`**:** Run `openssl rand -base64 32` (24 to 64 base64 bytes). Never reuse a staging secret in production.
 - **Set `NODE_ENV=production`:** Disables [Test Clocks](/docs/test-clocks), prevents [Studio](/docs/studio) from booting, and enforces HTTPS validation on **`SENLY_URL`**.
 - **Set **`SENLY_URL`** to your `https://` origin:** Payment provider callbacks and email payment links derive from this base URL.
