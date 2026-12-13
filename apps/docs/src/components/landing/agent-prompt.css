@@ -86,9 +86,24 @@
 	mask: center / contain no-repeat;
 }
 
+.agent-prompt__action {
+	display: grid;
+	grid-template-columns: 8.75rem;
+}
+
+.agent-prompt__action[data-copied="true"] {
+	grid-template-columns: 2.5rem;
+}
+
+.agent-prompt__action > button {
+	min-width: 0;
+	overflow: hidden;
+}
+
 .agent-prompt__swap {
 	display: inline-grid;
 	place-items: center;
+	flex-shrink: 0;
 }
 
 .agent-prompt__swap > span {
@@ -101,6 +116,38 @@
 
 .agent-prompt__swap > [aria-hidden="true"] {
 	opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.agent-prompt__action {
+		transition: grid-template-columns var(--senly-duration-swap)
+			var(--senly-ease-control);
+	}
+
+	.agent-prompt__swap > span {
+		transition-property: opacity, scale, filter;
+		transition-duration: var(--senly-duration-swap);
+		transition-timing-function: var(--senly-ease-swap);
+	}
+
+	.agent-prompt__swap > [aria-hidden="true"] {
+		transition-duration: var(--senly-duration-control);
+		scale: 0.94;
+		filter: blur(4px);
+	}
+
+	.agent-prompt__success[aria-hidden="true"] {
+		scale: 0.25;
+	}
+
+	.agent-prompt__success svg {
+		stroke-dasharray: 24;
+		transition: stroke-dashoffset var(--senly-duration-surface) ease-out;
+	}
+
+	.agent-prompt__success[aria-hidden="true"] svg {
+		stroke-dashoffset: -24;
+	}
 }
 
 .agent-prompt__dialog {
@@ -144,13 +191,21 @@
 
 @container (max-width: 33rem) {
 	.agent-prompt {
-		grid-template-columns: auto minmax(0, 1fr);
-		width: min(100%, 21rem);
+		grid-template-columns: auto auto;
 		gap: 0.75rem;
 		padding: 0.75rem;
 	}
-	.agent-prompt > button {
+	.agent-prompt__request {
+		grid-row: 1;
 		grid-column: 1 / -1;
+		justify-items: center;
+		text-align: center;
+	}
+	.agent-prompt__request > button {
+		margin-inline-start: 0;
+	}
+	.agent-prompt__marks {
+		justify-self: end;
 	}
 	.agent-prompt__marks > span {
 		width: 2rem;
@@ -169,16 +224,10 @@
 	}
 }
 
-@container (max-width: 18.5rem) {
+@container (max-width: 16.5rem) {
 	.agent-prompt {
 		grid-template-columns: 1fr;
-	}
-	.agent-prompt__request {
 		justify-items: center;
-		text-align: center;
-	}
-	.agent-prompt__request > button {
-		margin-inline-start: 0;
 	}
 	.agent-prompt__marks {
 		display: none;
