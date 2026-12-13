@@ -67,25 +67,34 @@ export function createCopyController(
 	};
 }
 
-export function useCopyState(): [CopyState, (text: string) => void] {
+export function useCopyState({ persistFailure = false } = {}): [
+	CopyState,
+	(text: string) => void,
+	() => void,
+] {
 	const [state, setState] = useState<CopyState>("idle");
 	const controller = useRef<CopyController | null>(null);
 
 	useEffect(() => {
 		const next = createCopyController(
-			(text) => navigator.clipboard.writeText(text),
-			setState,
+			async (text) => navigator.clipboard.writeText(text),
+			(value) =>
+				setState((previous) =>
+					persistFailure && previous === "failed" && value === "idle"
+						? previous
+						: value,
+				),
 		);
 		controller.current = next;
 		return () => {
 			next.stop();
 			controller.current = null;
 		};
-	}, []);
+	}, [persistFailure]);
 
 	const copy = useCallback((text: string) => {
 		controller.current?.copy(text);
 	}, []);
 
-	return [state, copy];
+	return [state, copy, () => setState("idle")];
 }

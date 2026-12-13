@@ -1,11 +1,9 @@
 import { CodeWindow } from "@/components/landing/kit";
-import { GitHubMark } from "@/components/landing/kit/github-mark";
-import { GITHUB_URL } from "@/lib/site";
 import { snippets } from "@/lib/snippets";
 
+import { AgentPrompt } from "./agent-prompt";
 import { HeroBackdrop, HeroCorners } from "./hero-backdrop";
 import { HeroEnd } from "./hero-end";
-import { InstallTabs } from "./install-tabs";
 
 export function Hero() {
 	return (
@@ -34,25 +32,7 @@ export function Hero() {
 							database.
 						</p>
 					</div>
-					<div className="flex flex-wrap items-center justify-center gap-3">
-						<a
-							href="/docs"
-							className="btn-ember inline-flex min-h-11 items-center px-4 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-						>
-							Get started
-						</a>
-						<a
-							href={GITHUB_URL}
-							target="_blank"
-							rel="noreferrer"
-							className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-fd-border bg-fd-card/60 px-4 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-						>
-							<GitHubMark className="size-4" />
-							View on GitHub
-							<span className="sr-only"> (opens in a new tab)</span>
-						</a>
-					</div>
-					<InstallTabs className="text-left" />
+					<AgentPrompt />
 				</div>
 			</div>
 

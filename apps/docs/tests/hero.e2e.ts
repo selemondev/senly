@@ -1,37 +1,77 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-test("Get started opens the Quickstart", async ({ app, screen, browser }) => {
-	await app.open("/");
-	await screen.getByRole("link", "Get started").first().tap();
-	await expect(browser).toHaveURL("/docs");
-	await expect(
-		screen.getByRole("heading", "Quickstart", { level: 1 }),
-	).toBeVisible();
-	await expect(browser.locator("pre code").first()).toBeAttached();
-});
-
-test("install tabs switch the command and its copy button", async ({
+test("the hero and closing section copy the billing setup instructions", async ({
 	app,
-	screen,
+	browser,
 }) => {
 	await app.open("/");
-	const tabs = screen.getByRole("tablist", "Package manager").first();
-	for (const [manager, command] of [
-		["pnpm", "pnpm add @senly/core"],
-		["yarn", "yarn add @senly/core"],
-		["bun", "bun add @senly/core"],
-		["npm", "npm install @senly/core"],
-	] as const) {
-		await tabs.getByRole("tab", manager).tap();
-		await expect(tabs.getByRole("tab", manager)).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
-		await expect(
-			screen.getByRole("button", `Copy command: ${command}`).first(),
-		).toBeVisible();
+	await browser.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: {
+				writeText: async (value: string) => {
+					document.documentElement.dataset.copied = value;
+				},
+			},
+		});
+		return null;
+	});
+	for (const id of ["#hero", "#get-started"]) {
+		const section = browser.locator(id);
+		await section.scrollIntoView();
+		await expect(section).toContainText("Add Senly billing to my app");
+		await section.getByRole("button", "Copy prompt").tap();
+		await expect(section.getByRole("button", "Copied")).toBeVisible();
+		const prompt = await browser.evaluate(() => {
+			const text = document.documentElement.dataset.copied ?? "";
+			delete document.documentElement.dataset.copied;
+			return text;
+		});
+		for (const step of [
+			"npm install -D @senlys/cli@next",
+			"pnpm add -D @senlys/cli@next",
+			"yarn add -D @senlys/cli@next",
+			"bun add -D @senlys/cli@next",
+			"senly init --dry-run --no-migrate",
+			"@senlys/core",
+			"senly migrate --dry-run",
+			"senly trigger invoice.paid",
+			"/docs/checkout.md",
+			"/docs/subscriptions.md",
+			"/docs/metering.md",
+			"/docs/invoices.md",
+		])
+			expect(prompt).toContain(step);
 	}
+});
+
+test("mobile visitors can copy the prompt manually without clipboard access", async ({
+	app,
+	browser,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/");
+	await browser.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: undefined,
+		});
+		return null;
+	});
+	const hero = browser.locator("#hero");
+	await hero.getByRole("button", "Copy prompt").tap();
+	const prompt = hero.getByRole("textbox", "Billing prompt");
+	await expect(prompt).toBeVisible();
+	expect(
+		await browser.evaluate(
+			() =>
+				document.querySelector<HTMLTextAreaElement>("#hero textarea")?.value ??
+				"",
+		),
+	).toContain("Add Senly billing to my app.");
+	await hero.getByRole("button", "Dismiss prompt").tap();
+	await expect(prompt).toHaveCount(0);
 });
 
 for (const width of [360, 1440]) {
