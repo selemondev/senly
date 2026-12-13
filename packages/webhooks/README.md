@@ -5,20 +5,20 @@
 <h1 align="center">Senly Webhooks</h1>
 
 <p align="center">
-  Sign outgoing webhook deliveries and verify incoming webhook requests.
+  Sign outgoing webhook deliveries and inspect incoming webhook signatures.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/webhooks"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/webhooks"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/webhooks">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/webhooks`
-
 ## Quick start
+
+Webhooks supports Node.js 24 or later and Bun. Deno is not supported.
 
 | Package manager | Install                             |
 | --------------- | ----------------------------------- |
@@ -27,7 +27,7 @@
 | `Yarn`          | `yarn add @senlys/webhooks@next`    |
 | `Bun`           | `bun add @senlys/webhooks@next`     |
 
-## Verify a webhook request
+## Inspect a webhook request
 
 Pass the unmodified `Request` and endpoint secret to `verifyWebhookFromRequest`.
 
@@ -47,18 +47,16 @@ export async function receive(
 }
 ```
 
-Verification reads the raw request body to check the signature. When `result.ok` is `false`, reject the request before handling the event.
-
-Deduplicate deliveries with the delivery ID in `result.id` before updating account state.
+Signature inspection reads the raw request body. If `result.ok` is `false`, reject the request before processing the event. Deduplicate deliveries with `result.id` before updating account state.
 
 ## Delivery helpers
 
-| Function                        | Purpose                                         |
-| ------------------------------- | ----------------------------------------------- |
-| `signPayload`                   | Sign a payload for delivery                     |
-| `webhookDeliveryHeaders`        | Build delivery and signature headers            |
-| `processWebhookOnce`            | Check a delivery against a receipt store        |
-| `validateWebhookDestinationUrl` | Validate a destination before sending a request |
+| Function                        | Purpose                                            |
+| ------------------------------- | -------------------------------------------------- |
+| `signPayload`                   | Sign a payload for delivery                        |
+| `webhookDeliveryHeaders`        | Build delivery and signature headers               |
+| `processWebhookOnce`            | Match a delivery against a receipt store           |
+| `validateWebhookDestinationUrl` | Inspect a destination URL before sending a request |
 
 ## Documentation
 
@@ -68,4 +66,4 @@ Deduplicate deliveries with the delivery ID in `result.id` before updating accou
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/webhooks/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/webhooks/LICENSE). © 2026 Senly.

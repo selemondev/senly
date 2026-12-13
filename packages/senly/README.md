@@ -5,20 +5,20 @@
 <h1 align="center">Senly Core</h1>
 
 <p align="center">
-  Senly Core embeds a TypeScript billing server that handles checkout, subscriptions, usage and invoices inside an application.
+  Embed a TypeScript billing server for checkout, subscriptions, usage metering, and invoices inside an application.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/manual-setup"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/senly"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/senly">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/core` · Node.js 24+
-
 ## Quick start
+
+Core requires Node.js 24 or later (or Bun), PostgreSQL or MySQL, and Redis. Deno is not supported.
 
 | Package manager | Install                         |
 | --------------- | ------------------------------- |
@@ -29,7 +29,7 @@
 
 ## Serve billing requests
 
-Every `createSenly` call requires an explicit API version. Senly rejects missing or unsupported versions at startup.
+Every `createSenly` call requires an explicit supported API version such as `"2026-11-26"`. Senly rejects missing or unsupported versions at startup. Payment providers activate only from environment variables, and `createSenly` never accepts secrets or credentials in code.
 
 ```ts
 import { createSenly, type SenlyOptions } from "@senlys/core";
@@ -40,33 +40,39 @@ export function billingHandler(options: Omit<SenlyOptions, "version">) {
 }
 ```
 
-## Sum invoice amounts
+## Group per-currency amounts
 
-Add two KES invoice amounts with `shared` from `@senlys/core`.
+Store every amount as an integer in minor units paired with its 3-letter ISO currency code. Senly treats `USDC` and `USDT` as `USD` at 1:1 and never converts between currencies.
 
 ```ts
 import { shared } from "@senlys/core";
 
-const subtotal = shared.money(150000, "KES");
-const fee = shared.money(5000, "KES");
-const total = shared.addMoney(subtotal, fee);
+const totals = shared.totalsByCurrency([
+	shared.money(150000, "KES"),
+	shared.money(5000, "KES"),
+	shared.money(1500, "USD"),
+	shared.money(500, "USD"),
+]);
 
-console.log(shared.formatMoney(total));
+const kesTotal = totals.get("KES");
+const usdTotal = totals.get("USD");
+
+if (kesTotal && usdTotal) {
+	console.log(shared.formatMoney(kesTotal), shared.formatMoney(usdTotal));
+}
 ```
 
-The call returns `155000` KES minor units. When inputs share one currency, `shared.addMoney` sums their integer values.
-
-Store every amount as an integer in minor units with its currency code. For multiple currencies, call `shared.totalsByCurrency`.
+The call returns `155000` `KES` minor units and `2000` `USD` minor units separately. Call `shared.addMoney` when adding two amounts in the same currency.
 
 ## Package entry points
 
-| Import                 | Use                                              |
-| ---------------------- | ------------------------------------------------ |
-| `@senlys/core`         | Billing instance, HTTP handler and money helpers |
-| `@senlys/core/plugins` | Built-in plugins                                 |
-| `@senlys/core/schemas` | Request and response schemas                     |
-| `@senlys/core/errors`  | Typed API errors                                 |
-| `@senlys/core/storage` | Storage adapters                                 |
+| Import                 | Purpose                                           |
+| ---------------------- | ------------------------------------------------- |
+| `@senlys/core`         | Billing instance, HTTP handler, and money helpers |
+| `@senlys/core/plugins` | Built-in plugins                                  |
+| `@senlys/core/schemas` | Request and response schemas                      |
+| `@senlys/core/errors`  | Typed API errors                                  |
+| `@senlys/core/storage` | Storage adapters                                  |
 
 ## Documentation
 
@@ -79,4 +85,4 @@ Store every amount as an integer in minor units with its currency code. For mult
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE). © 2026 Senly.

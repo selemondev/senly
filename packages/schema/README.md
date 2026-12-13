@@ -5,20 +5,20 @@
 <h1 align="center">Senly Schema</h1>
 
 <p align="center">
-  Senly Schema provides typed table definitions and generates SQL for PostgreSQL and MySQL.
+  Define typed portable database tables and generate SQL migrations for PostgreSQL and MySQL.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/schema"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/schema"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/schema">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/schema`
-
 ## Quick start
+
+Schema supports Node.js 24 or later and Bun. Deno is not supported.
 
 | Package manager | Install                           |
 | --------------- | --------------------------------- |
@@ -29,7 +29,7 @@
 
 ## Define a portable table
 
-Declare a `workspaces` table with `defineTable` and infer its row type.
+Declare a `workspaces` table with `defineTable` and infer its TypeScript row type.
 
 `schema.ts`
 
@@ -48,7 +48,7 @@ export const workspaces = defineTable(
 export type Workspace = InferSelect<typeof workspaces>;
 ```
 
-`defineTable` only defines the table and TypeScript row type. Call `buildSchema` and separate generator functions to produce SQL.
+`defineTable` defines the table structure and TypeScript row type. Call `buildSchema` and `generateSQL` to produce SQL statements.
 
 ## Generate SQL
 
@@ -64,7 +64,7 @@ const mysql = generateSQL({ dialect: "mysql", schema });
 console.log(postgres.sql, mysql.sql);
 ```
 
-Declare keys, unique constraints, and column types in the definition, and review generated SQL diffs before migrating.
+Declare keys, unique constraints, and column types in the definition. Inspect generated SQL diffs before applying migrations.
 
 ## Row types
 
@@ -82,4 +82,4 @@ Declare keys, unique constraints, and column types in the definition, and review
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/schema/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/schema/LICENSE). © 2026 Senly.

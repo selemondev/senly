@@ -5,31 +5,29 @@
 <h1 align="center">Senly Sandbox</h1>
 
 <p align="center">
-  Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron.
+  Simulate local Daraja mobile payments, USDC transfers on EVM and Solana, and USDT transfers on Tron.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/sandbox"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/sandbox"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/sandbox">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
-
-`@senlys/sandbox`
 
 ## Local endpoints
 
 | Network | Simulation   | Base URL                       |
 | ------- | ------------ | ------------------------------ |
 | Daraja  | Mobile money | `http://127.0.0.1:8989`        |
-| EVM     | USDC         | `http://127.0.0.1:8989/evm`    |
-| Solana  | USDC         | `http://127.0.0.1:8989/solana` |
-| Tron    | USDT         | `http://127.0.0.1:8989/tron`   |
+| EVM     | `USDC`       | `http://127.0.0.1:8989/evm`    |
+| Solana  | `USDC`       | `http://127.0.0.1:8989/solana` |
+| Tron    | `USDT`       | `http://127.0.0.1:8989/tron`   |
 
 ## Quick start
 
-Start the default server on `127.0.0.1` at port `8989`. The CLI prints the test settings on startup. Keep the unauthenticated control API on loopback only.
+Sandbox requires Node.js 24 or later (or Bun). Deno is not supported. Start the default server on `127.0.0.1` at port `8989`. Keep the unauthenticated control API on loopback only.
 
 | Package manager | Install                               | Run                       |
 | --------------- | ------------------------------------- | ------------------------- |
@@ -47,9 +45,9 @@ SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 
 ## Stablecoin transfers
 
-Each curl example creates one simulated transfer with a string `amountBaseUnits` value of `1000000` in token base units, equal to one unit for the default six-decimal tokens. No real funds move.
+Each `curl` example creates one simulated transfer with `amountBaseUnits` set to `"1000000"`, equal to one unit for six-decimal tokens. No real funds move.
 
-Set `finalized` to `false`, advance blocks or slots and confirm the updated state with `GET /sandbox/{network}/transfers`.
+Set `finalized` to `false`, advance blocks or slots, and inspect the updated state with `GET /sandbox/{network}/transfers`.
 
 ### USDC on EVM
 
@@ -95,7 +93,7 @@ curl -fsS http://127.0.0.1:8989/sandbox/tron/transfers
 
 ## Daraja payments
 
-Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers determine the prompt results.
+Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers select the prompt outcome.
 
 ```sh
 curl -fsS http://127.0.0.1:8989/sandbox/test-phone-numbers
@@ -117,7 +115,7 @@ curl -fsS http://127.0.0.1:8989/sandbox/prompts
 | `254708000010` | `duplicate_callback`  | 0           |
 | `254708000011` | `lost_callback`       | 0           |
 
-Additional sandbox controls cover Daraja C2B simulations, B2C payouts, reversals, transaction status queries and wallet balances.
+Additional sandbox endpoints simulate Daraja C2B payments, B2C payouts, reversals, transaction status queries, and local wallet balances.
 
 ## Sandbox controls
 
@@ -132,11 +130,11 @@ Additional sandbox controls cover Daraja C2B simulations, B2C payouts, reversals
 | `GET /sandbox/ledger`                  | Simulated Daraja transactions         |
 | `GET /sandbox/wallets`                 | Local wallet balances                 |
 
-`POST /sandbox/reset` clears state, callbacks and the request log for every network and leaves issued OAuth tokens valid.
+`POST /sandbox/reset` clears state, callbacks, and the request log for every network while keeping issued OAuth tokens valid.
 
 ## In-memory tests
 
-Call `createSandbox` to run an in-memory sandbox without a listening port, and await `callbacksSettled` before calling `close`.
+Call `createSandbox` to start an in-memory sandbox without a listening port. Await `callbacksSettled` before calling `close`.
 
 ```ts
 import { createSandbox } from "@senlys/sandbox";
@@ -160,4 +158,4 @@ try {
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/sandbox/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/sandbox/LICENSE). © 2026 Senly.

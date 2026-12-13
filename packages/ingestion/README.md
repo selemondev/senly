@@ -11,14 +11,14 @@
 <p align="center">
   <a href="https://beta.senly.dev/docs/ingestion"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/ingestion"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/ingestion">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/ingestion` · Node.js 24+
-
 ## Quick start
+
+Ingestion requires Node.js 24 or later (or Bun). Deno is not supported.
 
 | Package manager | Install                              |
 | --------------- | ------------------------------------ |
@@ -56,19 +56,17 @@ await counter.record(145, { at: now });
 await usage.close();
 ```
 
-The first reading sets the `100` byte baseline, and the next reading emits a `45` byte meter event. Before process exit, flush buffered events.
-
-Counter state lives in process memory by default. To keep baselines across restarts, configure a persistent store.
+The first reading sets the `100` byte baseline, and the second reading emits a `45` byte meter event. Before process exit, call `usage.close()` to flush buffered events. Counter state stays in process memory by default, so configure a persistent store to keep baselines across restarts.
 
 ## Usage sources
 
-| Module                            | Input                                           |
-| --------------------------------- | ----------------------------------------------- |
-| `@senlys/ingestion`               | Counters, gauges, elapsed time and byte streams |
-| `@senlys/ingestion/llm`           | Token usage                                     |
-| `@senlys/ingestion/s3`            | S3 uploads                                      |
-| `@senlys/ingestion/opentelemetry` | OpenTelemetry spans                             |
-| `@senlys/ingestion/mqtt`          | Device readings                                 |
+| Module                            | Input                                            |
+| --------------------------------- | ------------------------------------------------ |
+| `@senlys/ingestion`               | Counters, gauges, elapsed time, and byte streams |
+| `@senlys/ingestion/llm`           | Token usage                                      |
+| `@senlys/ingestion/s3`            | S3 uploads                                       |
+| `@senlys/ingestion/opentelemetry` | OpenTelemetry spans                              |
+| `@senlys/ingestion/mqtt`          | Device readings                                  |
 
 ## Documentation
 
@@ -79,4 +77,4 @@ Counter state lives in process memory by default. To keep baselines across resta
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/ingestion/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/ingestion/LICENSE). © 2026 Senly.

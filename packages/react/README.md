@@ -5,20 +5,20 @@
 <h1 align="center">Senly React</h1>
 
 <p align="center">
-  Render pricing tables, checkout forms, and customer portals in React apps.
+  Render pricing tables, checkout screens, customer portals, invoices, and usage charts in React applications.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/ui/react"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/react"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/react">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/react` · React 18.2+
-
 ## Quick start
+
+React billing components require React 18.2 or later.
 
 | Package manager | Install                          |
 | --------------- | -------------------------------- |
@@ -40,8 +40,14 @@ import "@senlys/react/styles.css";
 
 const plans = [
 	{
-		id: "pro",
-		name: "Pro",
+		id: "starter-usd",
+		name: "Starter (USD)",
+		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
+		features: ["Usage reports", "Team access"],
+	},
+	{
+		id: "pro-kes",
+		name: "Pro (KES)",
 		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
 		features: ["Usage reports", "Team access"],
 	},
@@ -57,9 +63,7 @@ export function Plans() {
 }
 ```
 
-Selecting a tier passes the plan ID and billing interval. Send only those two values to a server checkout route.
-
-Validate the plan price on the server before creating a checkout session.
+Selecting a tier passes the plan ID and billing interval. Send only those two values to a server checkout route. Make sure that the server resolves plan prices before creating a checkout session.
 
 ## Billing components
 
@@ -78,4 +82,4 @@ Validate the plan price on the server before creating a checkout session.
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/react/LICENSE). © 2026 Senly.

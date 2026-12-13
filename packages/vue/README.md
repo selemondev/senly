@@ -5,20 +5,20 @@
 <h1 align="center">Senly Vue</h1>
 
 <p align="center">
-  Render pricing tables, checkout forms, and customer portals in Vue apps.
+  Render pricing tables, checkout screens, customer portals, invoices, and usage charts in Vue applications.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/ui/vue"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/vue"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/vue">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/vue` · Vue 3.5+
-
 ## Quick start
+
+Vue billing components require Vue 3.5 or later.
 
 | Package manager | Install                        |
 | --------------- | ------------------------------ |
@@ -41,8 +41,14 @@ import "@senlys/vue/styles.css";
 const interval = ref<"monthly" | "yearly">("monthly");
 const plans = [
 	{
-		id: "pro",
-		name: "Pro",
+		id: "starter-usd",
+		name: "Starter (USD)",
+		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
+		features: ["Usage reports", "Team access"],
+	},
+	{
+		id: "pro-kes",
+		name: "Pro (KES)",
 		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
 		features: ["Usage reports", "Team access"],
 	},
@@ -58,9 +64,7 @@ function select(id: string, period: string) {
 </template>
 ```
 
-Choosing a tier emits the plan ID and billing interval. Pass only those two values to a server checkout route.
-
-Import the stylesheet once in the Vue entry file, and validate plan prices on the server before creating checkout.
+Choosing a tier emits the plan ID and billing interval. Pass only those two values to a server checkout route. Import the stylesheet once in the Vue entry file, and make sure that the server resolves plan prices before creating a checkout session.
 
 ## Billing components
 
@@ -79,4 +83,4 @@ Import the stylesheet once in the Vue entry file, and validate plan prices on th
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/vue/LICENSE). © 2026 Senly.
