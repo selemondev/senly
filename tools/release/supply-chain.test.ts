@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
+import { OFFICIAL_PACKAGES } from "../../packages/cli/src/core/official-packages.ts";
 import {
 	failing,
 	isMalware,
@@ -15,7 +20,12 @@ import {
 	versionParityProblems,
 } from "./check-package-manifests.ts";
 import { senlyDependencies } from "./check-published-deps.ts";
-import type { WorkspacePackage } from "./packages.ts";
+import { publicScope, type WorkspacePackage } from "./packages.ts";
+import {
+	publicationState,
+	publishingTarget,
+	verifiedEntries,
+} from "./publish-all.ts";
 import { topologicalPublishOrder } from "./publish-order.ts";
 import { releaseTarget } from "./release-target.ts";
 import {
@@ -200,6 +210,9 @@ describe("release tags", () => {
 	});
 
 	it("refuses malformed tags and out-of-sync package versions", () => {
+		for (const tag of ["v1.2.0-beta..2", "v1.2.0-beta.01", "v01.2.0"]) {
+			expect(() => releaseTarget(tag, tag.slice(1), [])).toThrow(/release tag/);
+		}
 		expect(() =>
 			releaseTarget("@senly/errors@1.2.0", "1.2.0", [errors]),
 		).toThrow(
@@ -211,6 +224,155 @@ describe("release tags", () => {
 		expect(() => releaseTarget("v1.2.0", "1.0.0", [errors])).toThrow(
 			"package.json has version 1.0.0; the tag says 1.2.0",
 		);
+	});
+});
+
+describe("trusted npm releases", () => {
+	const env = {
+		GITHUB_ACTIONS: "true",
+		GITHUB_REPOSITORY: "selemondev/senly",
+		GITHUB_EVENT_NAME: "push",
+		GITHUB_REF: "refs/tags/v1.2.0-beta.2",
+		GITHUB_WORKFLOW_REF:
+			"selemondev/senly/.github/workflows/release.yml@refs/tags/v1.2.0-beta.2",
+		REPOSITORY_VISIBILITY: "public",
+		ACTIONS_ID_TOKEN_REQUEST_URL: "https://example.org/oidc",
+		ACTIONS_ID_TOKEN_REQUEST_TOKEN: "test",
+	};
+
+	it("accepts the tagged public release workflow and rejects other publishing contexts", () => {
+		expect(publishingTarget(env, "1.2.0-beta.2").distTag).toBe("next");
+		for (const override of [
+			{ REPOSITORY_VISIBILITY: "private" },
+			{ REPOSITORY_VISIBILITY: undefined },
+			{ GITHUB_REPOSITORY: "other/senly" },
+			{ GITHUB_EVENT_NAME: "workflow_dispatch" },
+			{ GITHUB_REF: "refs/heads/dev" },
+			{
+				GITHUB_WORKFLOW_REF:
+					"selemondev/senly/.github/workflows/ci.yml@refs/tags/v1.2.0-beta.2",
+			},
+			{ ACTIONS_ID_TOKEN_REQUEST_TOKEN: undefined },
+			{ ACTIONS_ID_TOKEN_REQUEST_URL: undefined },
+			{ NODE_AUTH_TOKEN: "test" },
+			{ NPM_TOKEN: "test" },
+		]) {
+			expect(() =>
+				publishingTarget({ ...env, ...override }, "1.2.0-beta.2"),
+			).toThrow(/OIDC/);
+		}
+		expect(() => publishingTarget(env, "1.2.0")).toThrow(/OIDC/);
+	});
+
+	it("uses the npm scope in generated commands, imports and CLI patterns", () => {
+		expect(
+			publicScope(String.raw`@senly/core @senlys/ui @senly\/schema @senly/`),
+		).toBe(String.raw`@senlys/core @senlys/ui @senlys\/schema @senlys/`);
+		expect(
+			senlyDependencies({ dependencies: { "@senlys/core": "1.2.0" } }),
+		).toEqual(["@senlys/core@1.2.0"]);
+	});
+
+	it("rejects incomplete, duplicate, redirected and changed artifacts before publishing", () => {
+		const dir = mkdtempSync(join(tmpdir(), "senly-manifest-"));
+		const path = join(dir, "publish-order.json");
+		const version = "1.2.0";
+		try {
+			const entries = OFFICIAL_PACKAGES.map((pkg) => {
+				const slug = pkg.split("/")[1];
+				const file = `senlys-${slug}-1.2.0.tgz`;
+				writeFileSync(join(dir, file), "");
+				return {
+					name: `@senlys/${slug}`,
+					version,
+					file,
+					integrity:
+						"sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+				};
+			});
+			const check = (items: typeof entries) => {
+				writeFileSync(path, JSON.stringify(items));
+				return verifiedEntries(path, version);
+			};
+			expect(check(entries).map((item) => item.name)).toContain("@senlys/core");
+			expect(() => check(entries.slice(1))).toThrow(/every public package/);
+			expect(() => check([entries[1]!, ...entries.slice(1)])).toThrow(
+				/Unexpected package/,
+			);
+			expect(() =>
+				check([{ ...entries[0]!, file: "../bad.tgz" }, ...entries.slice(1)]),
+			).toThrow(/Unexpected package/);
+			writeFileSync(join(dir, entries.at(-1)!.file), "modified");
+			expect(() => check(entries)).toThrow(/integrity mismatch/);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("only accepts an existing version with matching integrity and provenance", () => {
+		const entry = {
+			name: "@senlys/core",
+			version: "1.2.0",
+			file: "senlys-core-1.2.0.tgz",
+			integrity: "sha512-expected",
+		};
+		const dist = {
+			integrity: entry.integrity,
+			attestations: {
+				provenance: { predicateType: "https://slsa.dev/provenance/v1" },
+			},
+		};
+		const verified = {
+			"dist-tags": { latest: "1.2.0" },
+			versions: { "1.2.0": { ...entry, dist } },
+		};
+		expect(publicationState(entry, "latest", verified)).toBe("verified");
+		expect(
+			publicationState(entry, "latest", {
+				"dist-tags": { latest: "1.1.0" },
+				versions: {},
+			}),
+		).toBe("missing");
+		expect(() =>
+			publicationState(entry, "latest", {
+				...verified,
+				"dist-tags": { latest: "1.1.0" },
+			}),
+		).toThrow(/does not match/);
+		expect(() =>
+			publicationState(entry, "latest", {
+				...verified,
+				versions: {
+					"1.2.0": {
+						...entry,
+						dist: { ...dist, integrity: "sha512-different" },
+					},
+				},
+			}),
+		).toThrow(/Different contents/);
+		expect(() =>
+			publicationState(entry, "latest", {
+				...verified,
+				versions: {
+					"1.2.0": { ...entry, dist: { integrity: entry.integrity } },
+				},
+			}),
+		).toThrow(/Missing npm provenance/);
+	});
+
+	it("refuses to roll next back when resuming an older partial release", () => {
+		const entry = {
+			name: "@senlys/cli",
+			version: "1.2.0-beta.2",
+			file: "senlys-cli-1.2.0-beta.2.tgz",
+			integrity: "sha512-expected",
+		};
+		expect(() =>
+			publicationState(entry, "next", {
+				"dist-tags": { next: "1.2.0-beta.10" },
+				versions: {},
+			}),
+		).toThrow(/Refusing to move/);
 	});
 });
 

@@ -15,7 +15,7 @@ export interface ReleaseTarget {
 	packages: WorkspacePackage[];
 }
 
-const TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+const TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/;
 
 export const releaseTarget = (
 	tag: string,
@@ -23,7 +23,7 @@ export const releaseTarget = (
 	packages: WorkspacePackage[],
 ): ReleaseTarget => {
 	const match = TAG.exec(tag);
-	if (!match) {
+	if (!match || /(?:^v|[.-])0\d+(?=[.-]|$)/.test(tag)) {
 		throw new Error(
 			`"${tag}" is not a release tag; expected v<major>.<minor>.<patch>`,
 		);
