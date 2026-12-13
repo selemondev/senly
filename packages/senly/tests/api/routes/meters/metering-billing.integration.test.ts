@@ -8,8 +8,10 @@ import {
 	Price,
 	Product,
 	TaxBehavior,
+	TransformQuantityRound,
 	UsageAggregation,
 } from "@senly/shared";
+import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -20,6 +22,7 @@ import {
 	productCreateRequestSchema,
 	usageEventCreateSchema,
 } from "@/core/schemas";
+import { billingFuzzSeed } from "@/test-support/billing-fuzz";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -31,6 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type LineRow = {
 	description: string;
+	currency: Currency;
 	quantity: string;
 	unit_amount: number;
 	amount: string;
@@ -144,19 +148,19 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 			[stripPrefix(subscriptionId), start, end],
 		);
 
-	const closePeriod = async (subscriptionId: string) => {
-		await setPeriod(
-			subscriptionId,
-			openPeriod.end,
-			new Date(openPeriod.end.getTime() + 30 * DAY_MS),
-		);
+	const closePeriod = async (
+		subscriptionId: string,
+		period = openPeriod,
+		nextEnd = new Date(period.end.getTime() + 30 * DAY_MS),
+	) => {
+		await setPeriod(subscriptionId, period.end, nextEnd);
 		const invoice = await kit.internalAdapter.createRenewalInvoice(
 			subscriptionId,
-			openPeriod,
+			period,
 		);
 		if (!invoice) throw new Error("renewal created no invoice");
 		const { rows } = await kit.pool.query<LineRow>(
-			"select description, quantity, unit_amount, amount from invoice_line_items where invoice_id = $1 order by amount desc",
+			"select description, currency, quantity, unit_amount, amount from invoice_line_items where invoice_id = $1 order by amount desc",
 			[stripPrefix(invoice.id)],
 		);
 		return {
@@ -425,6 +429,108 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 
 			expect(renewal.invoice.subtotal).toBe(1500);
 		});
+
+		test("renewals bill each event once and round only the usage left after meter credits", async () => {
+			const event = fc.record({
+				quantity: fc.integer({ min: 0, max: 10_000 }),
+				replay: fc.boolean(),
+			});
+			const scenario = fc.record({
+				currency: fc.constantFrom(Currency.KES, Currency.USD),
+				unitAmount: fc.integer({ min: 1, max: 100_000 }),
+				divideBy: fc.integer({ min: 1, max: 5_000 }),
+				round: fc.constantFrom(...Object.values(TransformQuantityRound)),
+				credits: fc.integer({ min: 0, max: 20_000 }),
+				months: fc.array(fc.array(event, { maxLength: 6 }), {
+					minLength: 2,
+					maxLength: 3,
+				}),
+			});
+			const monthStart = (month: number) => new Date(Date.UTC(2026, month, 1));
+			await fc.assert(
+				fc.asyncProperty(
+					scenario,
+					async ({
+						currency,
+						unitAmount,
+						divideBy,
+						round,
+						credits,
+						months,
+					}) => {
+						const product = await seedProduct();
+						const meter = await seedMeter();
+						const price = await kit.internalAdapter.createPrice(
+							priceCreateSchema.parse({
+								...packageBody(product.id, meter.id),
+								currency,
+								unit_amount: unitAmount,
+								transform_quantity: { divide_by: divideBy, round },
+							}),
+						);
+						const customer = await seedCustomer();
+						const subscription = await subscribe(customer.id, [
+							{ price_id: price.id, quantity: 1 },
+						]);
+						await setPeriod(subscription.id, monthStart(0), monthStart(1));
+						if (credits > 0) {
+							await kit.internalAdapter.insertCustomerMeterCredit({
+								customer_id: customer.id,
+								meter_id: meter.id,
+								amount: credits,
+							});
+						}
+						let remaining = credits;
+						const size = BigInt(divideBy);
+						const bias = { UP: size - 1n, DOWN: 0n, NEAREST: size / 2n }[round];
+						for (const [month, events] of months.entries()) {
+							const period = {
+								start: monthStart(month),
+								end: monthStart(month + 1),
+							};
+							let usage = 0;
+							for (const [index, { quantity, replay }] of events.entries()) {
+								const timestamp = new Date(
+									period.start.getTime() + index * DAY_MS,
+								);
+								const send = () =>
+									recordEvent(
+										customer.external_id!,
+										meter.event_name,
+										quantity,
+										timestamp,
+										`usage-${month}-${index}`,
+									);
+								const stored = await send();
+								if (replay) expect((await send()).id).toBe(stored.id);
+								usage += quantity;
+							}
+							const used = Math.min(remaining, usage);
+							remaining -= used;
+							const quantity = Number((BigInt(usage - used) + bias) / size);
+							const total = quantity * unitAmount;
+							const { invoice, lines } = await closePeriod(
+								subscription.id,
+								period,
+								monthStart(month + 2),
+							);
+							expect(invoice).toMatchObject({
+								currency,
+								subtotal: total,
+								total,
+							});
+							expect(lines).toMatchObject([
+								{ currency, quantity, amount: total },
+							]);
+							expect(await availableCredits(customer.id, meter.id)).toBe(
+								remaining,
+							);
+						}
+					},
+				),
+				{ seed: billingFuzzSeed(75623), numRuns: 48 },
+			);
+		}, 120_000);
 	});
 
 	describe("meter updates", () => {

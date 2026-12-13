@@ -146,6 +146,7 @@
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/senly/tests",
+    "test:fuzz:billing": "bun --cwd=../.. test ./packages/senly/tests/metering/package-billing.property.test.ts ./packages/senly/tests/invoices/invoice-pricing.property.test.ts ./packages/senly/tests/ledger/tax-allocation.test.ts ./packages/senly/tests/subscriptions/proration-ratio.property.test.ts ./packages/senly/tests/api/routes/meters/metering-billing.integration.test.ts ./packages/senly/tests/credit-notes/credit-room-random-sequences.integration.test.ts",
     "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
