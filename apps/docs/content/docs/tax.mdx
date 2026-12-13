@@ -147,15 +147,19 @@ When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the 
 `invoices.seller` prints the business details at the top of every invoice and receipt PDF. The default is `{ name: appName }`.
 
 ```ts title="src/billing.ts"
-invoices: {
-	seller: {
-		name: "Acme Ltd",
-		address: ["410 Market Street", "Austin"],
-		taxPin: "P051234567X",
-		email: "billing@acme.example",
-		phone: "+254700000000",
+const config: Partial<import("@senly/core").SenlyOptions> = {
+	// ---cut---
+	invoices: {
+		seller: {
+			name: "Acme Ltd",
+			address: ["410 Market Street", "Austin"],
+			taxPin: "P051234567X",
+			email: "billing@acme.example",
+			phone: "+254700000000",
+		},
 	},
-},
+	// ---cut-after---
+};
 ```
 
 | Field     | Type       | Printed as                             |

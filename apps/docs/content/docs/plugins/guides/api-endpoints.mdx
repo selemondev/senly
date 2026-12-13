@@ -68,27 +68,6 @@ Throwing a plain `Error` instead collapses into `500` **`INTERNAL_SERVER_ERROR`*
 The plugin below exposes a server-SDK status method (`rpc`), a signed public webhook receiver (`http` + `public: true` + `cloneRequest: true` + `ctx.rateLimit`), and an internal lookup helper (`server`) for sibling plugins:
 
 ```ts title="src/plugins/erp-endpoints.ts"
-// @filename: zod.d.ts
-declare module "zod" {
-	export interface ZodType<Output> {
-		readonly "~standard": {
-			readonly version: 1;
-			readonly vendor: string;
-			readonly validate: (value: unknown) => { readonly value: Output };
-			readonly types?: {
-				readonly input: Output;
-				readonly output: Output;
-			};
-		};
-		parse(value: unknown): Output;
-	}
-	export function object<T extends Record<string, ZodType<unknown>>>(
-		shape: T,
-	): ZodType<{ [K in keyof T]: T[K] extends ZodType<infer O> ? O : never }>;
-	export function string(): ZodType<string>;
-}
-// @filename: erp-endpoints.ts
-// ---cut---
 import {
 	createSenlyEndpoint,
 	defineSenlyErrors,

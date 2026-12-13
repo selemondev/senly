@@ -12,7 +12,9 @@ import {
 	transformerTwoslash,
 	type TransformerTwoslashOptions,
 } from "fumadocs-twoslash";
-import type { ShikiTransformer } from "shiki";
+import type { BundledLanguage, ShikiTransformer } from "shiki";
+
+export const POPUP_LANGUAGES: BundledLanguage[] = ["js", "json", "bash"];
 
 const SNIPPETS_DIR = resolve("snippets").replaceAll("\\", "/");
 const UI_NODE_MODULES = resolve("../../packages/ui/node_modules").replaceAll(
@@ -25,6 +27,7 @@ const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
 	{ path: "auth.ts", module: "auth" },
 	{ path: "billing.ts", module: "billing" },
 	{ path: "db.ts", module: "db" },
+	{ path: "src/db.ts", module: "db" },
 	{ path: "webhook-redis.ts", module: "webhook-redis" },
 	{ path: "../billing.ts", module: "billing" },
 	{ path: "../lib/billing.ts", module: "billing" },
@@ -70,16 +73,18 @@ function snippetFiles(): ExtraFiles {
 	return files;
 }
 
-const ANY_TYPE = /(?<!["'])\bany\b(?!["'])/;
-const VUE_COMPONENT_TYPE = /\b(?:DefineComponent|FunctionalComponent)\b/;
+const UNTYPED_HOVER =
+	/^(?:[\w$ ().?]+: )?any(?:\n|$)|\(property\) unknown: any|\/\*unresolved\*\//;
+const AMBIENT_DECLARATION =
+	/^\s*(?:declare (?:global|module)\b|\/\/\/\s*<reference types=)/m;
 
 type TypesCache = NonNullable<TransformerTwoslashOptions["typesCache"]>;
 type CachedTwoslashResult = ReturnType<NonNullable<TypesCache["read"]>>;
 
 const TWOSLASH_CACHE_DIR = resolve("node_modules/.cache/senly-twoslash");
-const TWOSLASH_CACHE_VERSION = "v1";
+const TWOSLASH_CACHE_VERSION = "v4";
 
-function computeTypesFingerprint(): string {
+export function computeTypesFingerprint(): string {
 	const hash = createHash("sha256").update(TWOSLASH_CACHE_VERSION);
 	const probes = [
 		join(SNIPPETS_DIR, "billing.ts"),
@@ -87,6 +92,11 @@ function computeTypesFingerprint(): string {
 		join(SNIPPETS_DIR, "webhook-redis.ts"),
 		join(SNIPPETS_DIR, "auth.ts"),
 		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
+		join(PACKAGES_DIR, "email/dist/index.d.ts"),
+		join(PACKAGES_DIR, "mcp/dist/index.d.ts"),
+		join(PACKAGES_DIR, "sandbox/dist/index.d.ts"),
+		join(PACKAGES_DIR, "ingestion/dist/index.d.ts"),
+		join(PACKAGES_DIR, "redis/dist/index.d.ts"),
 		join(PACKAGES_DIR, "webhooks/dist/index.d.ts"),
 		join(PACKAGES_DIR, "schema/dist/index.d.ts"),
 		join(PACKAGES_DIR, "react/dist/index.d.ts"),
@@ -152,8 +162,10 @@ function createDiskTypesCache(): TypesCache {
 }
 
 export const twoslashOptions: TransformerTwoslashOptions = {
-	explicitTrigger: false,
-	langs: ["ts", "tsx"],
+	filter: (lang, code, options, context) =>
+		(lang === "ts" || lang === "tsx") &&
+		!/\bno-?twoslash\b/.test(options.meta?.__raw ?? "") &&
+		(context !== undefined || !AMBIENT_DECLARATION.test(code)),
 	throws: false,
 	typesCache: createDiskTypesCache(),
 	twoslashOptions: {
@@ -167,6 +179,7 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 				"@/lib/*": [`${SNIPPETS_DIR}/*`],
 				"~/*": [`${SNIPPETS_DIR}/*`],
 				"~/lib/*": [`${SNIPPETS_DIR}/*`],
+				"~/lib/billing.server": [`${SNIPPETS_DIR}/billing.ts`],
 				"$lib/server/*": [`${SNIPPETS_DIR}/*`],
 				"~~/server/utils/*": [`${SNIPPETS_DIR}/*`],
 				recharts: [`${UI_NODE_MODULES}/recharts/types/index.d.ts`],
@@ -178,13 +191,13 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 				"@senly/ui/vue/*": [`${PACKAGES_DIR}/ui/dist/vue/*.d.ts`],
 				"@senly/vue": [`${PACKAGES_DIR}/vue/dist/index.d.ts`],
 				"@senly/svelte": [`${PACKAGES_DIR}/svelte/dist/index.d.ts`],
+				"@senly/svelte/*": [`${PACKAGES_DIR}/svelte/dist/*.d.ts`],
+				"@senly/vue/*": [`${PACKAGES_DIR}/vue/dist/*.d.ts`],
 			},
 		},
 		extraFiles: snippetFiles(),
 		filterNode: (node) =>
-			node.type !== "hover" ||
-			!ANY_TYPE.test(node.text) ||
-			VUE_COMPONENT_TYPE.test(node.text),
+			node.type !== "hover" || !UNTYPED_HOVER.test(node.text),
 	},
 	rendererRich: {
 		processHoverInfo: (hover) =>
@@ -192,7 +205,9 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 	},
 };
 
-const SHARED_TWOSLASH_KEY = Symbol.for("senly.docs.sharedTwoslash");
+const SHARED_TWOSLASH_KEY = Symbol.for(
+	`senly.docs.sharedTwoslash.${TWOSLASH_CACHE_VERSION}`,
+);
 
 export function getSharedTwoslashTransformer(): ShikiTransformer {
 	// SAFETY: globalThis holds one shared Shiki Twoslash transformer so Vite RSC/SSR reloads reuse a single tsc daemon.
