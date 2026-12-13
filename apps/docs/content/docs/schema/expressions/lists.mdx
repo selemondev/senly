@@ -1,13 +1,13 @@
 ---
 title: "inArray and notInArray"
-description: "Check whether a column matches or excludes a fixed list of scalar values with inArray() and notInArray()."
+description: "Test whether a column matches or excludes a fixed list of scalar values with inArray() and notInArray()."
 ---
 
-`inArray()` and `notInArray()` emit SQL `IN (...)` and `NOT IN (...)` expressions. Both are exported from **`@senlys/schema`** and exposed as `.in(values)` and `.notIn(values)` on comparable `ColumnRef` objects.
+`inArray()` and `notInArray()` emit SQL `IN (...)` and `NOT IN (...)` expressions. `@senlys/schema` exports both functions. Comparable `ColumnRef` objects also expose `.in(values)` and `.notIn(values)` methods.
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type {
 	AnyColumnRef,
 	ExpressionIR,
@@ -61,11 +61,13 @@ export const payouts = defineTable(
 
 ## Validation rules
 
-- **At least one value:** Passing an empty array `[]` fails compilation with **`empty_membership_values`** because `IN ()` is invalid SQL.
-- **Compatible scalar domain:** Every element in `values` must be a finite SQL scalar compatible with the target column (**`incompatible_expression_operands`**, **`invalid_expression_value`**) and within the column's domain (**`invalid_expression_domain_value`**).
-- **No JSON columns:** JSON columns cannot be used as the target operand.
+| Rule                     | Behavior                                                                                                                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At least one value       | Passing an empty array `[]` fails compilation with `empty_membership_values`. SQL does not permit `IN ()`.                                                                                                                            |
+| Compatible scalar domain | Every item in `values` must be a finite SQL scalar compatible with the target column (`incompatible_expression_operands`, `invalid_expression_value`). Each item must also fit the column domain (`invalid_expression_domain_value`). |
+| No JSON columns          | You cannot use a `json` column as the target operand.                                                                                                                                                                                 |
 
 ## Next steps
 
 - [Comparison operators](/docs/schema/expressions/comparison) documents single-value `eq` and `ne`.
-- [Partial indexes](/docs/schema/tables/partial-indexes) shows using `inArray` and `notInArray` in `.where()`.
+- [Partial indexes](/docs/schema/tables/partial-indexes) shows how to use `inArray` and `notInArray` in `.where()`.

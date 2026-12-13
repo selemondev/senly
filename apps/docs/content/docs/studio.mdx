@@ -3,8 +3,6 @@ title: Studio
 description: Inspect customers, subscriptions, invoices, payments, webhooks, usage meters, and test clocks directly from your database in a local web UI.
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
 <DocsHero
 	eyebrow="Local workspace"
 	headline="Inspect every customer, invoice, webhook, and test clock, straight from your database"
@@ -44,8 +42,8 @@ NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
 
 <Callout type="warn">
-	Studio starts only in local development when **`NODE_ENV`** is `development`
-	or `dev`. Never expose Studio directly on the public internet.
+	Never expose Studio directly on the public internet. Studio starts only in
+	local development when `NODE_ENV` is `development` or `dev`.
 </Callout>
 
 ## What you can do in Studio
@@ -78,7 +76,7 @@ Studio loads your database connection from your billing file, starts a local con
 	<FeatureTile
 		icon="webhook"
 		title="Events, Logs & Webhooks"
-		description="Stream live application logs, inspect background job queues, verify webhook signing secrets, and replay failed deliveries."
+		description="Stream live application logs, inspect background job queues, inspect webhook signing secrets, and replay failed deliveries."
 		href="/docs/studio/webhooks"
 	/>
 	<FeatureTile
@@ -94,7 +92,7 @@ Studio loads your database connection from your billing file, starts a local con
 Studio pairs with the CLI during day-to-day development:
 
 <StepRail>
-	<StepItem number="01" title="Start your app">
+	<StepItem number="01" title="Start your application">
 		Start your dev server in Terminal 1:{" "}
 		<code>NODE_ENV=development npm run dev</code>.
 	</StepItem>
@@ -113,6 +111,6 @@ Studio pairs with the CLI during day-to-day development:
 
 - [Quickstart](/docs): Set up Senly and open Studio for the first time.
 - [Launch Studio](/docs/studio/launch): Flags, ports, and billing file discovery.
-- [Access tokens](/docs/studio/access): Pairing URLs, origin checks, and read-only mode.
+- [Access tokens](/docs/studio/access): Pairing URLs, origin rules, and read-only mode.
 - [Local workflow](/docs/studio/local-workflow): Keyboard shortcuts, SQL console, and jobs.
-- [CLI](/docs/cli): Trigger test events, apply migrations, and check your setup with `doctor`.
+- [CLI](/docs/cli): Trigger test events, apply migrations, and inspect your setup with `doctor`.

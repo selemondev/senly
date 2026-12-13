@@ -1,40 +1,42 @@
 ---
 title: "Refunds"
-description: "Create, process, verify, approve, and cancel full or partial refunds from payment intents and x402 payments in Studio."
+description: "Create, process, inspect, approve, and cancel full or partial refunds from payment intents and x402 payments in Studio."
 ---
 
-Studio displays refunds directly on each **`SUCCEEDED`** [Payment intent](/docs/studio/payments) or x402 payment, and gives every refund its own detail page (`/refunds/$id`) showing callbacks, transfer verification status, and activity history.
+Studio displays refunds on each `SUCCEEDED` [Payment intent](/docs/studio/payments) or x402 payment. Every refund also has a detail page (`/refunds/$id`) with callbacks, transfer status, and activity history.
 
 ## Create a refund
 
-Open a **`SUCCEEDED`** payment intent and click **Refund** in the header (or **Refund payment** on an eligible x402 payment):
+Open a `SUCCEEDED` payment intent and click Refund in the header, or click Refund payment on an eligible x402 payment:
 
-1. **Amount:** Enter a partial amount in the payment's currency or leave the full remaining refundable balance. Whole-unit currencies require multiples of `100` minor units for partial refunds.
-2. **Reason and description:** Pick the refund reason and add an optional note.
-3. **Mode-specific fields:** For payment methods that use merchant-sent transfers (`recorded` mode), enter your operator **Actor**, **Destination** address, and optional **Reference**.
+1. Enter a partial amount in the payment currency, or leave the full remaining refundable balance. Whole-unit currencies require multiples of `100` minor units for partial refunds.
+2. Pick the refund reason and add an optional note.
+3. For merchant-sent transfers (`recorded` mode), enter your operator Actor, Destination address, and optional Reference.
 
 Studio sends an idempotency key with every refund creation request so retries never create duplicate refunds.
 
 ## Process, verify, or cancel
 
-Refunds follow two explicit stages: creation (**`PENDING`**) and processing (**`PROCESSING`** to **`SUCCEEDED`** or **`FAILED`**):
+Refunds move through two stages: creation (`PENDING`) and processing (`PROCESSING` to `SUCCEEDED` or `FAILED`).
 
-- **Provider-initiated refunds:** Click **Resend** (or process) on a **`PENDING`** or **`FAILED`** refund to send the reversal to the payment provider.
-- **Merchant-sent transfers:** After sending the transfer externally, open the refund and attach the external transfer reference to start verification. Studio displays the transfer status (**`awaiting_approval`**, **`awaiting_transfer`**, **`checking`**, **`verified`**, **`rejected`**, **`missing`**) and destination screening result (**`clear`**, **`review`**, **`unavailable`**).
-- **Cancel refund:** Cancel **`PENDING`** or **`FAILED`** refunds before settlement when you no longer intend to send funds.
+| Action                     | Behavior                                                                                                                                                                                                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider-initiated refunds | Click Resend (or process) on a `PENDING` or `FAILED` refund to send the reversal to the payment provider.                                                                                                                                                                                                              |
+| Merchant-sent transfers    | After sending the transfer externally, open the refund and attach the external transfer reference to start inspection. Studio shows the transfer status (`awaiting_approval`, `awaiting_transfer`, `checking`, `verified`, `rejected`, `missing`) and destination screening result (`clear`, `review`, `unavailable`). |
+| Cancel refund              | Cancel `PENDING` or `FAILED` refunds before settlement when you no longer plan to send funds.                                                                                                                                                                                                                          |
 
 ## Approvals and error states
 
-| Status or error code                                             | What it means                                                                                                                                                  |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`operator_approval_pending`** / **`refund_awaiting_approval`** | High-value refunds, destination overrides, or flagged screening checks require a second operator approval (or self-approval after 24 hours) before processing. |
-| **`refund_outcome_unknown`** / **`OUTCOME_UNKNOWN`**             | The provider did not confirm whether the reversal started. Reconcile with the provider before taking action; Studio blocks duplicate sends.                    |
-| **`refund_duplicate_reference`**                                 | Another refund with the same reference already has an unknown start outcome.                                                                                   |
+| Status or error code                                     | Meaning                                                                                                                                                         |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `operator_approval_pending` / `refund_awaiting_approval` | High-value refunds, destination overrides, or flagged screening results require a second operator approval (or self-approval after 24 hours) before processing. |
+| `refund_outcome_unknown` / `OUTCOME_UNKNOWN`             | The provider did not report whether the reversal started. Reconcile with the provider before taking action. Studio blocks duplicate sends.                      |
+| `refund_duplicate_reference`                             | Another refund with the same reference already has an unknown start outcome.                                                                                    |
 
-If a settled external transfer later disappears on-chain, use the payment intent's external reversal action to record the loss with an actor and audit note.
+If a settled external transfer later disappears on-chain, use the payment intent external reversal action. Record the loss with an actor and audit note.
 
 ## Related
 
-- [Refunds](/docs/payments/refunds): Refund API, partial rules, and on-chain verification.
+- [Refunds](/docs/payments/refunds): Refund API, partial rules, and on-chain transfer inspection.
 - [Operator approvals](/docs/api/operator-approvals): Approve gated refunds and reversals.
 - [Payments](/docs/studio/payments): Inspect payment intents, callbacks, and receipts in Studio.

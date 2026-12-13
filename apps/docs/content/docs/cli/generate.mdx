@@ -3,7 +3,7 @@ title: "generate"
 description: "Write pending Senly database schema changes to a SQL migration file instead of applying them directly."
 ---
 
-The `generate` command plans the exact SQL statements `migrate` would execute and writes them to a timestamped `.sql` file. Use `generate` when your team applies database migrations through an external tool or SQL review workflow.
+The `generate` command plans the exact SQL statements that `migrate` applies and writes them to a timestamped `.sql` file. Use `generate` when your team applies database migrations through an external tool or SQL review workflow.
 
 ## Usage
 
@@ -49,38 +49,38 @@ bunx @senlys/cli@next generate --name add_invoices
 | ------------------ | ----- | ------- | ------------------------------------------------------------------------ |
 | `--output <PATH>`  | `-o`  | path    | Target directory or `.sql` file path (defaults to `senly/migrations`).   |
 | `--name <NAME>`    |       | string  | Suffix for the generated migration file, such as `add_invoices`.         |
-| `--yes`, `-y`      | `-y`  | boolean | Overwrite an existing `.sql` file without prompting.                     |
+| `--yes`, `-y`      | `-y`  | boolean | Overwrite an existing `.sql` file without prompts.                       |
 | `--rename <VALUE>` |       | string  | Declare table renames (`old=new,old2=new2`) instead of blocking on them. |
 
 ## Output files and naming
 
 When `--output` is a directory, `generate` writes a UTC-timestamped file so migrations sort chronologically:
 
-```txt
+```txt title="Generated file path"
 senly/migrations/20261006091500_add_invoices.sql
 ```
 
-When `--name` is omitted, `generate` derives the name from the planned changes (`create_<table>`, `update_<table>`, `create_tables`, or `update_schema`). Execute the generated SQL file from top to bottom on a single database connection so the session settings at the top apply to every statement below them.
+When you omit `--name`, `generate` derives the name from the planned changes (`create_<table>`, `update_<table>`, `create_tables`, or `update_schema`). Execute the generated SQL file from top to bottom on one database connection. That keeps the session settings at the top active for every statement below them.
 
-If `--output` points to a specific `.sql` file that already exists, `generate` shows a diff and prompts before replacing it. In non-interactive mode without `--yes`, it exits with code `2` (**`confirmation_required`**).
+If `--output` points to an existing `.sql` file, `generate` shows a diff and prompts before it replaces the file. In non-interactive mode without `--yes`, it exits with code `2` (`confirmation_required`).
 
 ## Duplicate detection, warnings, and refusals
 
-Before creating a new timestamped file in a directory, `generate` checks whether an existing `.sql` file in that folder already contains the exact same SQL. If one matches, `generate` skips writing a duplicate and prints the existing file path with outcome **`unchanged`**.
+Before creating a new timestamped file in a directory, `generate` inspects existing `.sql` files in that folder for identical SQL. If one matches, `generate` skips writing a duplicate and prints the existing file path with outcome `unchanged`.
 
-`generate` enforces the same refusal rules as [`migrate`](/docs/cli/migrate) for manual changes (**`migration_blocked`**, exit `1`), name collisions, unconfirmed table renames, invalid or unmatched `--rename` pairs (**`invalid_rename`** or **`rename_not_matched`**, exit `2`), and unreachable databases (**`database_unreachable`**, exit `1`). Changes that drop or rewrite data are still written to the SQL file, accompanied by a warning listing each affected table, column, and row count.
+`generate` enforces the same refusal rules as [`migrate`](/docs/cli/migrate). It blocks manual changes (`migration_blocked`, exit `1`), name collisions, undeclared table renames, and unreachable databases (`database_unreachable`, exit `1`). Invalid or unmatched `--rename` pairs exit with `invalid_rename` or `rename_not_matched` (exit `2`). Changes that drop or rewrite data still write to the SQL file, with a warning that lists each affected table, column, and row count.
 
-If pending data migration steps exist that must execute before diffing or cannot be expressed in static SQL, `generate` leaves them out of the SQL file, returns their IDs in `migration.steps`, and prints the `migrate` command in `next`. When Better Auth is configured, `generate` also prints Better Auth's schema generation command.
+Some pending data migration steps must execute before diffing or cannot live in static SQL. `generate` omits those steps from the SQL file, returns their IDs in `migration.steps`, and prints the `migrate` command in `next`. When Better Auth is configured, `generate` also prints the Better Auth schema generation command.
 
 ## Sample output and JSON
 
-```txt
+```txt title="Terminal output"
 ✓ Created  senly/migrations/20261006091500_add_invoices.sql
 ```
 
-With `--json`, `generate` outputs `migration` (`path`, `statements`, `steps`) and `outcome` (**`created`**, **`unchanged`**, or **`pending`**):
+With `--json`, `generate` outputs `migration` (`path`, `statements`, `steps`) and `outcome` (`created`, `unchanged`, or `pending`):
 
-```json
+```json title="JSON output"
 {
 	"migration": {
 		"path": "senly/migrations/20261006091500_add_invoices.sql",

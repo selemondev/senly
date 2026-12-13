@@ -3,18 +3,18 @@ title: Credit Notes
 description: Adjust finalized invoices to lower amount due, credit customer balance, or create a refund with VAT adjustments.
 ---
 
-A credit note (`cn_...`) is a numbered adjustment document issued against a finalized [invoice](/docs/invoices) without modifying its lines. For example, if a merchant overbilled an invoice of KES 2,000.00 (or 16.00 USDC) by KES 580.00 (or 4.64 USDC), issuing credit note `CN-000001` reduces the unpaid balance, credits the customer's balance, or creates a refund with proportional VAT adjustment.
+A credit note (`cn_...`) is a numbered adjustment document issued against a finalized [invoice](/docs/invoices) without modifying its lines. For example, suppose a merchant overbills a KES 2,000.00 (or 16.00 USDC) invoice by KES 580.00 (or 4.64 USDC). Issuing credit note `CN-000001` lowers the unpaid balance, credits the customer's balance, or creates a refund with proportional VAT adjustment.
 
 Finalized invoices keep immutable lines and sequential numbers for audit and VAT integrity. Credit notes tie adjustments directly to `amount_due`, [customer balance](/docs/customer-balance), [refunds](/docs/payments/refunds), and subscription restoration when a credit clears an open invoice.
 
-Every credit note amount and `tax` value is an integer in minor units in the invoice's **ISO 4217** currency, with no cross-currency conversion. Creating a credit note requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) and allocates an immutable sequential number starting with `CN-` (`CN-000001`).
+Every credit note amount and `tax` value is an integer in minor units in the invoice's ISO 4217 currency, with no cross-currency conversion. Creating a credit note requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) and allocates an immutable sequential number starting with `CN-` (`CN-000001`).
 
 ## Credit note lifecycle
 
-1. A credit note is created against an `OPEN` or `PAID` invoice and starts in `ISSUED` with a sequential `CN-` number and proportional `tax`.
+1. You create a credit note against an `OPEN` or `PAID` invoice. It starts in `ISSUED` with a sequential `CN-` number and proportional `tax`.
 2. On an `OPEN` invoice, `REDUCE_AMOUNT_DUE` lowers `amount_due` and settles the invoice to `PAID` if `amount_due` reaches `0`.
-3. On a `PAID` invoice, `CUSTOMER_BALANCE` credits the customer's balance, while `REFUND` creates a `PENDING` refund (`refund_id`) for `POST /refunds/:id/process`.
-4. Eligible `ISSUED` credit notes can move to `VOID` (a final state), reversing the adjustment while keeping the credit note number.
+3. On a `PAID` invoice, `CUSTOMER_BALANCE` credits the customer's balance. `REFUND` creates a `PENDING` refund (`refund_id`) for `POST /refunds/:id/process`.
+4. You can move eligible `ISSUED` credit notes to `VOID` (a final state). Voiding reverses the adjustment while keeping the credit note number.
 
 ## Issue a credit note
 
@@ -32,11 +32,11 @@ const creditNote = await billing.creditNotes.create(
 );
 ```
 
-| Invoice status | `outcome`           | Effect                                                                                                                                                                                  |
-| -------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPEN`         | `REDUCE_AMOUNT_DUE` | Increases `amount_credited` and lowers `amount_due`. Reaching `0` marks the invoice `PAID`, emits `invoice.paid`, and restores a `PAST_DUE` or `UNPAID` subscription.                   |
-| `PAID`         | `CUSTOMER_BALANCE`  | Credits the [customer balance](/docs/customer-balance) with a `CREDIT_NOTE` transaction.                                                                                                |
-| `PAID`         | `REFUND`            | Creates a `PENDING` [refund](/docs/payments/refunds) (`refund_id`) processed via `POST /refunds/:id/process`. Linked refunds cannot be canceled (`409` `REFUND_LINKED_TO_CREDIT_NOTE`). |
+| Invoice status | `outcome`           | Effect                                                                                                                                                                       |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN`         | `REDUCE_AMOUNT_DUE` | Increases `amount_credited` and lowers `amount_due`. Reaching `0` marks the invoice `PAID`, emits `invoice.paid`, and restores a `PAST_DUE` or `UNPAID` subscription.        |
+| `PAID`         | `CUSTOMER_BALANCE`  | Credits the [customer balance](/docs/customer-balance) with a `CREDIT_NOTE` transaction.                                                                                     |
+| `PAID`         | `REFUND`            | Creates a `PENDING` [refund](/docs/payments/refunds) (`refund_id`) for `POST /refunds/:id/process`. You cannot cancel linked refunds (`409` `REFUND_LINKED_TO_CREDIT_NOTE`). |
 
 - Credit notes share one sequence (`CN-000001`, `CN-000002`, and so on). Voided notes keep their number, and `invoices.numberPrefix` cannot be `CN-`.
 - `tax` mirrors the invoice's or line's VAT share automatically. `REDUCE_AMOUNT_DUE` caps future tax booked to `tax - tax_credited`, `CUSTOMER_BALANCE` applies immediately, and `REFUND` settles when the refund completes.
@@ -53,12 +53,12 @@ const creditNote = await billing.creditNotes.void({
 });
 ```
 
-- `REDUCE_AMOUNT_DUE` can be voided while the invoice stays `OPEN` (restores `amount_due`), and `CUSTOMER_BALANCE` can be voided while the balance still holds the full amount (writes a `CREDIT_NOTE_VOID` debit).
-- `REFUND` credit notes cannot be voided (`409` `CREDIT_NOTE_NOT_VOIDABLE`).
+- You can void `REDUCE_AMOUNT_DUE` while the invoice stays `OPEN`, which restores `amount_due`. You can void `CUSTOMER_BALANCE` while the balance still holds the full amount, which writes a `CREDIT_NOTE_VOID` debit.
+- You cannot void `REFUND` credit notes (`409` `CREDIT_NOTE_NOT_VOIDABLE`).
 
 ## Reference
 
-- Create fields: `invoice_id` (required), `amount` (integer up to `2,147,483,647`) or `lines` (1 to 100 items), `outcome` (required), `reason` (`DUPLICATE`, `FRAUDULENT`, `ORDER_CHANGE`, `PRODUCT_UNSATISFACTORY`, or `OTHER`, default `OTHER`), `memo` (max 5,000 characters), and `metadata`.
+- Create fields: `invoice_id` (required), `amount` (integer up to `2,147,483,647`) or `lines` (1 to 100 items), and `outcome` (required). Optional fields are `reason` (`DUPLICATE`, `FRAUDULENT`, `ORDER_CHANGE`, `PRODUCT_UNSATISFACTORY`, or `OTHER`, default `OTHER`), `memo` (max 5,000 characters), and `metadata`.
 - Routes: `POST /credit_notes`, `GET /credit_notes`, `GET /credit_notes/:id`, `GET /credit_notes/:id/pdf`, and `POST /credit_notes/:id/void`.
 - Invoice fields: `amount_credited`, `tax_credited`, and `amount_due` (`total - amount_paid - amount_credited`).
 - Webhooks: `credit_note.created` and `credit_note.voided`, plus `refund.created` for `REFUND` and `customer_balance_transaction.created` for `CUSTOMER_BALANCE`.

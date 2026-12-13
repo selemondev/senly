@@ -1,6 +1,6 @@
 ---
 title: MCP
-description: Zero-secret Model Context Protocol server for AI coding assistants and operational agents, with Varlock-compatible env auditing, per-currency spend caps, dynamic OpenAPI discovery, and Streamable HTTP support.
+description: Zero-secret Model Context Protocol server for AI coding assistants and operational agents with Varlock auditing, spend caps, OpenAPI discovery, and Streamable HTTP.
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -9,7 +9,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 <DocsHero
 	eyebrow="MCP"
 	headline="Connect AI agents to Senly without exposing a single secret"
-	summary="`@senlys/mcp` is a zero-secret Model Context Protocol server built on the official `@modelcontextprotocol/sdk`. Agents can audit Varlock `.env.schema` files, discover core and plugin OpenAPI routes, diagnose billing issues, verify double-entry ledgers, and execute read-only redacted SQL without ever seeing raw credentials."
+	summary="`@senlys/mcp` is a zero-secret Model Context Protocol server built on the official `@modelcontextprotocol/sdk`. Agents can audit Varlock `.env.schema` files, discover core and plugin OpenAPI routes, diagnose billing issues, audit double-entry ledgers, and execute read-only redacted SQL without seeing raw credentials."
 	ctaHref="/docs/mcp/installation"
 	ctaLabel="Installation"
 	secondaryHref="/docs/mcp/zero-secret-env"
@@ -18,18 +18,19 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## What is MCP?
 
-**MCP (Model Context Protocol)** is an open standard that lets AI coding editors and assistants (such as **Zed**, **Grok Build**, **Claude Code**, and **Codex**) connect directly to external tools, live APIs, and documentation through a structured interface. Instead of relying on outdated training data or pasting error logs into chat, the assistant calls verified tools on demand.
+MCP (Model Context Protocol) is an open standard for connecting AI coding editors and assistants to external tools, live APIs, and documentation. Supported clients include Zed, Grok Build, Claude Code, and Codex. Instead of relying on outdated training data or pasting error logs into chat, the assistant calls live tools on demand.
 
-**`@senlys/mcp`** is Senly's official MCP server. An AI assistant connected to **`@senlys/mcp`** can:
+`@senlys/mcp` is the official Senly MCP server. An AI assistant connected to `@senlys/mcp` can perform these tasks:
 
-- **Read the latest Senly documentation** and canonical error codes directly in context.
-- **Discover and inspect live OpenAPI routes**, including custom plugin routes.
-- **Audit environment variables and scan for secret leaks** without ever seeing raw credentials from `.env`.
-- **Diagnose billing state, verify double-entry ledgers, inspect webhooks and test clocks, execute read-only SQL, trigger test events, and preview schema diffs** with policy-gated safety, per-currency spend caps, and interactive human approvals.
+- Read the latest Senly documentation and canonical error codes directly in context.
+- Discover and inspect live OpenAPI routes and custom plugin routes.
+- Audit environment variables and scan for secret leaks without seeing raw credentials from `.env`.
+- Diagnose billing state, audit double-entry ledgers, inspect webhooks and test clocks, and execute read-only SQL.
+- Trigger test events and preview schema diffs with policy-gated safety, per-currency spend caps, and interactive human approvals.
 
 ## Quick start
 
-Start **`@senlys/mcp`** directly through a package manager in `read-only` mode:
+Start `@senlys/mcp` directly through a package manager in `read-only` mode:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/billing
@@ -54,14 +55,14 @@ bunx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/bill
 
 ### Audit environment variables without leaking secrets
 
-Call `senly_env_check` to validate every Senly variable against the Varlock `@env-spec` schema. Sensitive keys return `configured`, `missing`, or `invalid` status only, never their raw values.
+Call `senly_env_check` to inspect every Senly variable against the Varlock `@env-spec` schema. Sensitive keys return `configured`, `missing`, or `invalid` status only, never their raw values.
 
 </Step>
 <Step>
 
 ### Discover live core and plugin endpoints
 
-Call `senly_search_api` and `senly_describe_api` to inspect the live OpenAPI 3.x document, including custom plugin routes, without hardcoding static tool schemas.
+Call `senly_search_api` and `senly_describe_api` to inspect the live OpenAPI 3.x document and custom plugin routes without hardcoding static tool schemas.
 
 </Step>
 <Step>
@@ -73,13 +74,13 @@ Use `senly_diagnose`, `senly_ledger_audit`, `senly_webhooks`, and `senly_query_s
 </Step>
 </Steps>
 
-## Explore **`@senlys/mcp`**
+## Explore `@senlys/mcp`
 
 <Cards>
 	<Card
 		title="Installation & clients"
 		href="/docs/mcp/installation"
-		description="Copy-paste setup prompt and configs for Zed, Grok Build (prev. Cursor), Claude Code, and Codex."
+		description="Copy-paste setup prompt and configurations for Zed, Grok Build (prev. Cursor), Claude Code, and Codex."
 	/>
 	<Card
 		title="Zero-secret env & Varlock"

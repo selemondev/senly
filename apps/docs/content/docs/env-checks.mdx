@@ -3,25 +3,25 @@ title: Env file checks
 description: Reference of all 13 envFiles findings reported by senly doctor, with status and remediation steps.
 ---
 
-The `envFiles` check in [`senly doctor`](/docs/cli) inspects every `.env*` file in the project root. Findings report file paths and variable names only, never secret values.
+The `envFiles` inspector in [`senly doctor`](/docs/cli) scans every `.env*` file in the project root. Findings report file paths and variable names only, never secret values.
 
 ## Finding codes
 
-| Code                            | Status | Next step                                                                                      |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| **`plaintext_secret_tracked`**  | fail   | `git rm --cached <file>`, then rotate every secret in the file.                                |
-| **`env_keys_exposed`**          | fail   | `git rm --cached <file>` when tracked, then rotate the key.                                    |
-| **`private_key_in_env_file`**   | fail   | Move the key to `.env.keys` or the platform. See [Encrypted env files](/docs/encrypted-env).   |
-| **`no_key_source`**             | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
-| **`decryption_failed`**         | fail   | Check the private key. See [Encrypted env files](/docs/encrypted-env).                         |
-| **`ciphertext_in_process_env`** | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
-| **`plaintext_tracked`**         | warn   | Untrack the file or move the values. See [Secrets](/docs/secrets).                             |
-| **`env_keys_in_workspace`**     | warn   | `dotenvx native up`. See [Encrypted env files](/docs/encrypted-env).                           |
-| **`public_key_missing`**        | warn   | Add the **`DOTENV_PUBLIC_KEY`** line. See [Encrypted env files](/docs/encrypted-env).          |
-| **`unexpanded_reference`**      | warn   | Write the literal value. See [Environments](/docs/concepts/environments).                      |
-| **`dockerignore_missing_keys`** | warn   | Add `.env.keys*` to `.dockerignore`. See [Deploy secrets](/docs/deploy-secrets).               |
-| **`encrypted_env_tracked`**     | warn   | Treat history as readable by any key holder. Rotate the key if it leaked.                      |
-| **`agent_deny_rules_missing`**  | warn   | `senly init --agent claude` or `--agent cursor`. See [Coding agents](/docs/cli/coding-agents). |
+| Code                        | Status | Next step                                                                                      |
+| --------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| `plaintext_secret_tracked`  | fail   | `git rm --cached <file>`, then rotate every secret in the file.                                |
+| `env_keys_exposed`          | fail   | `git rm --cached <file>` when tracked, then rotate the key.                                    |
+| `private_key_in_env_file`   | fail   | Move the key to `.env.keys` or the platform. See [Encrypted env files](/docs/encrypted-env).   |
+| `no_key_source`             | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
+| `decryption_failed`         | fail   | Inspect the private key. See [Encrypted env files](/docs/encrypted-env).                       |
+| `ciphertext_in_process_env` | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
+| `plaintext_tracked`         | warn   | Untrack the file or move the values. See [Secrets](/docs/secrets).                             |
+| `env_keys_in_workspace`     | warn   | `dotenvx native up`. See [Encrypted env files](/docs/encrypted-env).                           |
+| `public_key_missing`        | warn   | Add the `DOTENV_PUBLIC_KEY` line. See [Encrypted env files](/docs/encrypted-env).              |
+| `unexpanded_reference`      | warn   | Write the literal value. See [Environments](/docs/concepts/environments).                      |
+| `dockerignore_missing_keys` | warn   | Add `.env.keys*` to `.dockerignore`. See [Deploy secrets](/docs/deploy-secrets).               |
+| `encrypted_env_tracked`     | warn   | Treat history as readable by any key holder. If the key leaked, rotate it.                     |
+| `agent_deny_rules_missing`  | warn   | `senly init --agent claude` or `--agent cursor`. See [Coding agents](/docs/cli/coding-agents). |
 
 ## JSON output
 

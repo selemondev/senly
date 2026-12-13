@@ -1,11 +1,11 @@
 ---
 title: "primaryKey"
-description: "Mark one or more columns as a table's primary key with portable key-width checks."
+description: "Mark one or more columns as a table primary key with portable key-width rules."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`.primaryKey()` marks a column as part of the table's primary key and forces `nullable: false`.
+`.primaryKey()` marks a column as part of the table primary key and forces `nullable: false`.
 
 ## Single-column primary key
 
@@ -38,15 +38,17 @@ export const projectMembers = defineTable("project_members", {
 
 ## Portability limits
 
-`buildSchema` validates primary keys against MySQL InnoDB limits so DDL succeeds on both PostgreSQL and MySQL:
+`buildSchema` inspects primary keys against MySQL InnoDB limits so DDL succeeds on both PostgreSQL and MySQL:
 
-- **No unbounded types:** `text` and `json` columns cannot be primary-key members (**`unportable_primary_key_width`**).
-- **Key width ceiling:** Total estimated MySQL key bytes must fit within the 2,600-byte shared B-tree ceiling (**`unportable_btree_index_width`**) and InnoDB's 3,072-byte limit (**`unportable_primary_key_width`**).
-- **Never nullable:** Calling `.nullable()` alongside `.primaryKey()` fails with **`nullable_primary_key`**.
+| Limit              | Behavior                                                                                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No unbounded types | `text` and `json` columns cannot be primary-key members (`unportable_primary_key_width`).                                                                                               |
+| Key width ceiling  | Total estimated MySQL key bytes must fit within the 2,600-byte shared B-tree ceiling (`unportable_btree_index_width`) and the 3,072-byte InnoDB limit (`unportable_primary_key_width`). |
+| Never nullable     | Calling `.nullable()` alongside `.primaryKey()` fails with `nullable_primary_key`.                                                                                                      |
 
 <Callout type="info">
 	If a natural key uses long strings or exceeds the shared key budget, use
-	`column.id()` or `column.uuid("id").runtimeDefaultUuidV7().primaryKey()` as
-	the primary key and move uniqueness checks to a narrowed
-	[`unique`](/docs/schema/tables/unique) constraint.
+	`column.id()` or `column.uuid("id").runtimeDefaultUuidV7().primaryKey()`. Move
+	uniqueness enforcement to a narrowed [`unique`](/docs/schema/tables/unique)
+	constraint.
 </Callout>

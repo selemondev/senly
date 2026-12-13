@@ -11,7 +11,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 <DocsHero
 	eyebrow="Quickstart"
 	headline="Self-hosted billing working locally in minutes"
-	summary="Scaffold your billing config and database tables with the CLI, mount /api/billing in your framework, simulate a full checkout and invoice cycle, and inspect every record in Studio. No payment provider account required locally."
+	summary="Scaffold your billing configuration and database tables with the CLI, mount /api/billing in your framework, simulate a full checkout and invoice cycle, and inspect every record in Studio. You need no payment provider account locally."
 	ctaHref="/docs/manual-setup"
 	ctaLabel="Manual setup"
 	secondaryHref="/docs/basic-usage"
@@ -20,11 +20,13 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## Requirements
 
-Before you start, make sure you have:
+Before you start, install these dependencies:
 
-- **Runtime:** Node.js 24+ or Bun
-- **Database:** PostgreSQL or MySQL
-- **Redis:** Local Redis or Upstash
+| Requirement | Supported options      |
+| ----------- | ---------------------- |
+| Runtime     | Node.js 24+ or Bun     |
+| Database    | PostgreSQL or MySQL    |
+| Redis       | Local Redis or Upstash |
 
 ## Pick your framework
 
@@ -41,7 +43,7 @@ Every `createSenly` call requires an [API version](/docs/configuration#app). The
 
 ### Scaffold Senly in your project
 
-Run `init` from your project root (or an empty folder):
+Run `init` from your project root or an empty folder:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next init
@@ -59,16 +61,16 @@ yarn dlx @senlys/cli@next init
 bunx @senlys/cli@next init
 ```
 
-`init` detects your framework, package manager, database, and Redis client, previews every file before writing, and sets up:
+`init` detects your framework, package manager, database, and Redis client. It previews every file before writing and sets up four items:
 
 - `src/billing.ts` with [Test Clocks](/docs/test-clocks) active only in development
-- Your framework route mounting `/api/billing`
-- `.env` with a generated **`SENLY_SECRET`** and **`SENLY_URL`**
-- Database tables via [`migrate`](/docs/cli/migrate)
+- Your framework route that mounts `/api/billing`
+- `.env` with a generated `SENLY_SECRET` and `SENLY_URL`
+- Database tables through [`migrate`](/docs/cli/migrate)
 
 <Callout type="info">
-	Leave payment provider prompts blank during local setup. Senly's built-in
-	simulator processes checkout, payment confirmation, invoicing, and webhooks
+	Leave payment provider prompts blank during local setup. The built-in
+	simulator processes checkout, payment settlement, invoicing, and webhooks
 	without live provider credentials.
 </Callout>
 
@@ -118,12 +120,12 @@ NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid
 NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid
 ```
 
-`trigger` creates a test clock, customer, product, price, and subscription, pays the first invoice, advances past renewal, and emits `invoice.paid` through your billing routes and webhooks.
+`trigger` creates a test clock, customer, product, price, and subscription. It pays the first invoice, advances past renewal, and emits `invoice.paid` through your billing routes and webhooks.
 
 <Accordions>
 <Accordion title="Sample trigger output">
 
-```txt
+```txt title="Sample trigger output"
 ◇  Created test clock clock_01a22507-50d1-7c1a-9a11-0c4a9f7e1b20
 ◇  Created customer cus_01a22507-50e0-7b4c-8f02-6a1e2c9d3f41
 ◇  Created product prod_01a22507-50ea-71d3-a5c4-3b7e8d0f2a62
@@ -156,7 +158,7 @@ Call `billing.checkout.sessions.create()` from your server code and redirect the
 
 ### Check health and open Studio
 
-Run `doctor` to verify your database, Redis, secrets, schema, and routes, then launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
+Run `doctor` to inspect your database, Redis, secrets, schema, and routes. Launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next doctor && NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
@@ -177,7 +179,7 @@ bunx @senlys/cli@next doctor && NODE_ENV=development bunx @senlys/studio@next ./
 <Accordions>
 <Accordion title="Sample doctor output">
 
-```txt
+```txt title="Sample doctor output"
 ┌  Senly doctor
 │
 ◆  Runtime: Node 26.8.1
@@ -218,7 +220,7 @@ bunx @senlys/cli@next doctor && NODE_ENV=development bunx @senlys/studio@next ./
 	/>
 	<Card
 		title="Webhooks"
-		description="Verify Standard Webhooks signatures and react to billing lifecycle events."
+		description="Inspect Standard Webhooks signatures and react to billing lifecycle events."
 		href="/docs/webhooks"
 	/>
 	<Card
@@ -233,7 +235,7 @@ bunx @senlys/cli@next doctor && NODE_ENV=development bunx @senlys/studio@next ./
 	/>
 	<Card
 		title="Go-Live Checklist"
-		description="Secrets, CSP headers, proxy trust, and production readiness checks."
+		description="Review secrets, CSP headers, proxy trust, and production readiness."
 		href="/docs/go-live"
 	/>
 </Cards>

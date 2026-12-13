@@ -3,38 +3,42 @@ title: "Events"
 description: "Inspect billing events, trace webhook deliveries and skipped endpoints, stream live logs, and manage background job queues in Studio."
 ---
 
-Studio gives you three live views under **API** and **System** to trace what your billing instance is doing: **Events** (`G` then `E`), **Logs** (`G` then `L`), and **Jobs** (`G` then `J`).
+Studio provides three live views under API and System: Events (`G` then `E`), Logs (`G` then `L`), and Jobs (`G` then `J`). Use them to trace activity on your billing instance.
 
 ## Billing events
 
-The **Events** list (`/events`) records every domain event (`customer.created`, `invoice.paid`, `subscription.updated`, `payment_intent.succeeded`, and custom plugin events) with:
+The Events list (`/events`) records every domain event (`customer.created`, `invoice.paid`, `subscription.updated`, `payment_intent.succeeded`, and custom plugin events):
 
-- **Object link:** Jumps directly to the customer, subscription, invoice, payment intent, or refund (`cus_...`, `sub_...`, `inv_...`, `pi_...`).
-- **Caused by:** Shows whether the event came from an API request (method and route) or a background job.
-- **Deliveries:** Displays how many subscribed webhook endpoints received the event (`successful/total`).
-- **Live tailing:** Toggle live updates to watch new events arrive without refreshing.
+| Column or control | Purpose                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Object link       | Opens the linked customer, subscription, invoice, payment intent, or refund (`cus_...`, `sub_...`, `inv_...`, `pi_...`). |
+| Caused by         | Shows whether the event came from an API request (method and route) or a background job.                                 |
+| Deliveries        | Displays how many subscribed webhook endpoints received the event (`successful/total`).                                  |
+| Live tailing      | Toggles live updates so new events appear without a page refresh.                                                        |
 
-Open any event to inspect its JSON payload, delivery attempts, activity timeline, and the **Endpoints without a delivery** table, which explains why a registered endpoint was skipped (`not_subscribed`, `disabled`, or `created_after`).
+Open any event to inspect its JSON payload, delivery attempts, and activity timeline. The Endpoints without a delivery table explains why Senly skipped a registered endpoint (`not_subscribed`, `disabled`, or `created_after`).
 
 ## Live application logs
 
-Open **Logs** (`G` then `L`) to stream structured log records in real time over **Server-Sent Events** (**SSE**) from **`@senlys/logger/stream`**:
+Open Logs (`G` then `L`) to stream structured log records in real time over Server-Sent Events (SSE) from `@senlys/logger/stream`:
 
-- Filter by log **level**, **domain**, or **outcome**.
+- Filter records by log level, domain, or outcome.
 - Pause or resume live streaming and pin scroll to the newest lines.
 - Expand any log row to inspect its route, duration, status code, and JSON payload.
 
 ## Background jobs and queues
 
-Open **Jobs** (`G` then `J`) to inspect and manage Redis-backed queues across five tabs:
+Open Jobs (`G` then `J`) to inspect and manage Redis-backed queues across five tabs:
 
-- **Overview:** Queue depths (`active`, `waiting`, `delayed`, `paused`, `failed`, `completed`) and hourly activity charts.
-- **Runs:** Filter individual jobs by queue and state, inspect job payloads and timelines, retry failed jobs, promote delayed jobs, or remove jobs.
-- **Errors:** Grouped failure reasons and stack traces across queues.
-- **Metrics:** Hourly completed and failed counts alongside average and p95 durations.
-- **Schedulers:** Registered recurring schedulers with a **Run now** trigger.
+| Tab          | Purpose                                                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Overview`   | Shows queue depths (`active`, `waiting`, `delayed`, `paused`, `failed`, `completed`) and hourly activity charts.                   |
+| `Runs`       | Filters jobs by queue and state. Lets you inspect payloads and timelines, retry failed jobs, promote delayed jobs, or remove jobs. |
+| `Errors`     | Groups failure reasons and stack traces across queues.                                                                             |
+| `Metrics`    | Displays hourly completed and failed counts alongside average and p95 durations.                                                   |
+| `Schedulers` | Lists registered recurring schedulers with a Run now trigger.                                                                      |
 
-You can also click **Enqueue job** from the header to dispatch a test job manually (disabled in `--read-only`). If Redis is not configured on the instance, the Jobs view reports **`jobs_unavailable`**.
+Click Enqueue job in the header to dispatch a test job manually. Studio disables this button when launched with `--read-only`. If Redis is not available on the instance, the Jobs view reports `jobs_unavailable`.
 
 ## Related
 

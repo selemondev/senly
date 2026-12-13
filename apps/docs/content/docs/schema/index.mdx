@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Schema"
 	headline="One TypeScript schema for PostgreSQL and MySQL"
-	summary="Define tables, constraints, expressions, and mutation guards in TypeScript. Senly Schema validates cross-dialect portability at compile time, emits equivalent PostgreSQL and MySQL DDL, and plans safe migrations against live databases."
+	summary="Define tables, constraints, expressions, and mutation guards in TypeScript. Senly Schema enforces cross-dialect portability at compile time, emits equivalent PostgreSQL and MySQL DDL, and plans safe migrations against live databases."
 	ctaHref="/docs/schema/quickstart"
 	ctaLabel="Quickstart"
 	secondaryHref="/schema"
@@ -18,12 +18,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Packages
 
-| Import                      | Exports                                                                                                     |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **`@senlys/schema`**        | Table, column, constraint, expression, and plugin builders, plus `InferSelect` and `InferInsert` row types  |
-| **`@senlys/schema/engine`** | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL` |
-| **`@senlys/core/schemas`**  | Zod schemas and TypeScript types for every API request, response, and webhook event                         |
-| **`@senlys/core/openapi`**  | `buildOpenApiDocument` and `listApiVersions`                                                                |
+| Import                  | Exports                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `@senlys/schema`        | Table, column, constraint, expression, and plugin builders, plus `InferSelect` and `InferInsert` row types  |
+| `@senlys/schema/engine` | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL` |
+| `@senlys/core/schemas`  | Zod schemas and TypeScript types for every API request, response, and webhook event                         |
+| `@senlys/core/openapi`  | `buildOpenApiDocument` and `listApiVersions`                                                                |
 
 ## Install
 
@@ -79,13 +79,15 @@ export type Subscription = InferSelect<typeof subscriptions>;
 export type NewSubscription = InferInsert<typeof subscriptions>;
 ```
 
-- **Column builders:** `id`, `uuid`, `string`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, `json`, `decimal`, `enum`, and `enumOf`.
-- **Constraints & guards:** `index`, `unique`, `foreignKey`, `check`, `positive`, `nonNegative`, `requiredWhen`, `atLeastOne`, `immutable`, `undeletable`, and `freezeWhen`.
-- **Plugin extensions:** `definePlugin` adds new tables and appends columns or constraints onto existing tables without collisions.
+| Feature                | Exports                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Column builders        | `id`, `uuid`, `string`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, `json`, `decimal`, `enum`, and `enumOf`     |
+| Constraints and guards | `index`, `unique`, `foreignKey`, `check`, `positive`, `nonNegative`, `requiredWhen`, `atLeastOne`, `immutable`, `undeletable`, and `freezeWhen` |
+| Plugin extensions      | `definePlugin` adds new tables and appends columns or constraints onto existing tables without collisions                                       |
 
 ## Compile and emit SQL
 
-`buildSchema` validates tables, foreign keys, identifier limits, and plugin extensions once, returning an immutable `SchemaIR`. `generateSQL` emits ordered DDL for PostgreSQL or MySQL, and `generateTriggers` emits the guard triggers backing `immutable`, `undeletable`, and `freezeWhen`.
+`buildSchema` inspects tables, foreign keys, identifier limits, and plugin extensions once and returns an immutable `SchemaIR`. `generateSQL` emits ordered DDL for PostgreSQL or MySQL. `generateTriggers` emits the guard triggers backing `immutable`, `undeletable`, and `freezeWhen`.
 
 ```ts title="scripts/sql.ts"
 // @filename: src/schema.ts
@@ -163,15 +165,17 @@ Destructive changes (such as dropping a column or narrowing a column type) produ
 
 ## Request, webhook, and OpenAPI schemas
 
-- **`@senlys/core/schemas`:** Exports Zod schemas and TypeScript types for every API request, response, and webhook payload (`customerCreateSchema`, `SenlyWebhookEvent<"invoice.paid">`). Works in both server and browser bundles.
-- **`@senlys/core/openapi`:** Exports `buildOpenApiDocument` to generate the **OpenAPI** spec for your configured Senly instance, including plugin routes.
+| Package                | Purpose                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@senlys/core/schemas` | Exports Zod schemas and TypeScript types for every API request, response, and webhook payload (`customerCreateSchema`, `SenlyWebhookEvent<"invoice.paid">`). Works in server and browser bundles. |
+| `@senlys/core/openapi` | Exports `buildOpenApiDocument` to generate the OpenAPI specification for your configured Senly instance with plugin routes.                                                                       |
 
 ## Explore the Schema docs
 
 <Cards>
 	<Card
 		title="Why Senly Schema"
-		description="Cross-dialect portability guarantees and how compile-time validation prevents production surprises."
+		description="Cross-dialect portability guarantees and compile-time rules that prevent production surprises."
 		href="/docs/schema/why"
 	/>
 	<Card

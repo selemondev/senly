@@ -133,9 +133,9 @@ Senly queries its own billing tables and does not require them in your applicati
 
 ## MySQL restriction
 
-Passing a Kysely instance or dialect backed by MySQL stops startup with:
+Passing a Kysely instance or dialect backed by MySQL stops startup with this error:
 
-```txt
+```txt title="Startup error"
 Senly does not support the Kysely adapter on MySQL. Pass the mysql2 pool itself as the database option to run on MySQL, or use Kysely with PostgreSQL.
 ```
 
@@ -143,7 +143,7 @@ On MySQL, pass the `mysql2` pool to `createSenly()` as shown in [MySQL](/docs/da
 
 ## Startup checks
 
-With Kysely, Senly verifies the stored schema version and decimal parsing at startup as it does with a `pg` pool. See [PostgreSQL](/docs/database/postgresql#startup-checks).
+With Kysely, Senly tests the stored schema version and decimal parsing at startup, the same way it does with a `pg` pool. See [PostgreSQL](/docs/database/postgresql#startup-checks).
 
 ## Next steps
 

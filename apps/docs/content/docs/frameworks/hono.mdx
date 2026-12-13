@@ -1,13 +1,13 @@
 ---
 title: "Hono"
-description: "Mount Senly in a Hono app, configure client IP detection, and create checkout sessions from route handlers."
+description: "Mount Senly in a Hono application, configure client IP detection, and create checkout sessions from route handlers."
 ---
 
-Senly mounts in a Hono app as a single wildcard route. Other Hono routes import and call the same `billing` instance directly.
+Senly mounts in a Hono application as a single wildcard route. Other Hono routes import and call the same `billing` instance directly.
 
 ## Install the packages
 
-Run the CLI to install dependencies, generate the billing config and route entry, and populate `.env`. Pass `--framework hono` to skip framework detection.
+Run the CLI to install dependencies, generate the billing configuration and route entry, and populate `.env`. To skip framework detection, pass `--framework hono`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next init --framework hono
@@ -25,7 +25,7 @@ yarn dlx @senlys/cli@next init --framework hono
 bunx @senlys/cli@next init --framework hono
 ```
 
-To install manually instead, add the packages imported by the billing config:
+To install manually instead, add the packages that the billing configuration imports:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
@@ -47,11 +47,11 @@ bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg iored
 bun add -d @types/pg
 ```
 
-By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli/init) for all flags).
+By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
 
 ## Create the billing instance
 
-Create `src/billing.ts` to export the shared Senly instance used across your Hono routes.
+Create `src/billing.ts` to export the shared Senly instance for your Hono routes.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -72,7 +72,7 @@ export const billing = createSenly({
 });
 ```
 
-The CLI sets `appName` from the `name` field in `package.json` and places files in `src/` when that folder exists. `trustSocketAddress: true` loads the client IP from `c.env` (either the Bun server or the `{ incoming }` socket from `@hono/node-server`). Behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders` (such as `["x-real-ip"]`).
+The CLI sets `appName` from the `name` field in `package.json` and places files in `src/` when that folder exists. `trustSocketAddress: true` loads the client IP from `c.env` (the Bun server or the `{ incoming }` socket from `@hono/node-server`). If you deploy behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders`, such as `["x-real-ip"]`.
 
 ## Mount the handler
 
@@ -89,15 +89,15 @@ app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
 export default app;
 ```
 
-If `src/index.ts` already creates a `new Hono()` app, `init` adds the import and `app.all(...)` line to it automatically.
+If `src/index.ts` already creates a `new Hono()` instance, `init` adds the import and `app.all(...)` line to it automatically.
 
-`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
+`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
 
-The CLI does not generate a checkout page for Hono. Serve `/checkout/<token>` in your frontend app using the `Checkout` component from [Senly UI](/docs/ui#checkout), and set `checkout.base_url` so `session.url` points to that origin.
+The CLI does not generate a checkout page for Hono. Serve `/checkout/<token>` in your frontend application with the `Checkout` component from [Senly UI](/docs/ui#checkout). Set `checkout.base_url` so `session.url` points to that origin.
 
 ## Set the environment
 
-`init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`.
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
@@ -106,21 +106,21 @@ SENLY_SECRET=
 SENLY_URL=http://localhost:3000
 ```
 
-With `--redis upstash`, `.env` also includes **`UPSTASH_REDIS_REST_URL`** and **`UPSTASH_REDIS_REST_TOKEN`** (see [Redis](/docs/redis)).
+With `--redis upstash`, `.env` also includes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. See [Redis](/docs/redis) for details.
 
-Unlike full-stack frameworks, Hono does not set **`NODE_ENV`** automatically, so pass `NODE_ENV=development` in your dev script. Startup checks depend on **`NODE_ENV`**:
+Unlike full-stack frameworks, Hono does not set `NODE_ENV` automatically. Pass `NODE_ENV=development` in your dev script. Startup behavior depends on `NODE_ENV`:
 
-| **`NODE_ENV`**            | Behavior                                                                                                                                                  |
+| `NODE_ENV`                | Behavior                                                                                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`             | Turns on test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
-| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
-| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
+| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
 
-Once environment variables are set, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
+After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
 
 ## Call Senly from server code
 
-Add a `POST /checkout` route on the Hono app to create a checkout session and return its URL.
+Add a `POST /checkout` route on the Hono instance to create a checkout session and return its URL.
 
 ```ts title="src/index.ts"
 import { Hono } from "hono";
@@ -144,7 +144,7 @@ app.post("/checkout", async (c) => {
 });
 ```
 
-In production, load `customerId` from the authenticated user session rather than accepting it from the request body. Pass a unique `attemptId` per checkout attempt so retries with the same `idempotencyKey` return the same session, then redirect the buyer to `session.url`.
+In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
 
 ## Next steps
 

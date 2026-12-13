@@ -1,13 +1,13 @@
 ---
 title: "Overview"
-description: "Build portable SQL predicates for checks and partial unique indexes using structured expression helpers."
+description: "Build portable SQL predicates for CHECK constraints and partial unique indexes using structured expression helpers."
 ---
 
-Expressions in Senly Schema construct `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. `buildSchema()` validates column references, operand types, and cross-dialect semantics before SQL is generated, since every node is structured rather than raw SQL.
+Expressions in Senly Schema build `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. Every node is a structured object instead of raw SQL. `buildSchema()` inspects column references, operand types, and cross-dialect rules before it emits SQL.
 
 ## Two ways to write expressions
 
-Inside a `defineTable()` extras callback, each `table.<column>` reference exposes chainable methods (`eq`, `ne`, `isNotNull`, `in`, `like`, `matches`, and ordering methods on numeric/temporal columns). Standalone functions (`eq`, `and`, `or`, `not`, `isNull`, `inArray`, and others) are exported from **`@senlys/schema`** and work identically.
+Inside a `defineTable()` extras callback, each `table.<column>` reference provides chainable methods such as `eq`, `ne`, `isNotNull`, `in`, `like`, and `matches`. Numeric and temporal columns also provide ordering methods. `@senlys/schema` exports standalone functions (`eq`, `and`, `or`, `not`, `isNull`, `inArray`, and others) with identical behavior.
 
 ```ts title="src/schema.ts"
 import {
@@ -44,23 +44,25 @@ export const invoices = defineTable(
 
 ## Available helpers
 
-| Category       | Helpers                              | Guide                                                        |
-| -------------- | ------------------------------------ | ------------------------------------------------------------ |
-| Comparison     | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | [Comparison operators](/docs/schema/expressions/comparison)  |
-| Logical        | `and`, `or`, `not`                   | [`and`, `or` and `not`](/docs/schema/expressions/logical)    |
-| Null checks    | `isNull`, `isNotNull`                | [`isNull` and `isNotNull`](/docs/schema/expressions/null)    |
-| Patterns       | `like`, `matches`                    | [`like` and `matches`](/docs/schema/expressions/patterns)    |
-| Lists          | `inArray`, `notInArray`              | [`inArray` and `notInArray`](/docs/schema/expressions/lists) |
-| Explicit nodes | `col`, `val`                         | [`col` and `val`](/docs/schema/expressions/col-val)          |
+| Category        | Helpers                              | Guide                                                        |
+| --------------- | ------------------------------------ | ------------------------------------------------------------ |
+| Comparison      | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | [Comparison operators](/docs/schema/expressions/comparison)  |
+| Logical         | `and`, `or`, `not`                   | [`and`, `or` and `not`](/docs/schema/expressions/logical)    |
+| Null predicates | `isNull`, `isNotNull`                | [`isNull` and `isNotNull`](/docs/schema/expressions/null)    |
+| Patterns        | `like`, `matches`                    | [`like` and `matches`](/docs/schema/expressions/patterns)    |
+| Lists           | `inArray`, `notInArray`              | [`inArray` and `notInArray`](/docs/schema/expressions/lists) |
+| Explicit nodes  | `col`, `val`                         | [`col` and `val`](/docs/schema/expressions/col-val)          |
 
 ## Portability restrictions
 
-- **No raw SQL:** Raw expression nodes fail with **`unsupported_raw_expression`**.
-- **No SQL arithmetic:** Operators `+`, `-`, `*`, and `/` fail with **`unportable_arithmetic_expression`** because PostgreSQL and MySQL differ on overflow and division rules.
-- **Own-table columns only:** Check and index predicates cannot reference columns from another table (**`cross_table_expression_reference`**) or nonexistent columns (**`unknown_expression_column`**).
-- **Depth limit:** Expression trees deeper than 64 nodes or containing cycles fail with **`invalid_expression_graph`**.
+| Restriction            | Behavior                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No raw SQL             | Raw expression nodes fail with `unsupported_raw_expression`.                                                                                                                |
+| No SQL arithmetic      | Operators `+`, `-`, `*`, and `/` fail with `unportable_arithmetic_expression`. PostgreSQL and MySQL differ on overflow and division rules.                                  |
+| Own-table columns only | `CHECK` constraints and index predicates cannot reference columns from another table (`cross_table_expression_reference`) or missing columns (`unknown_expression_column`). |
+| Depth limit            | Expression trees deeper than 64 nodes or with cycles fail with `invalid_expression_graph`.                                                                                  |
 
 ## Next steps
 
-- [Checks](/docs/schema/tables/checks) documents adding `check()` constraints to tables.
+- [Table `check()` constraints](/docs/schema/tables/checks) documents adding `check()` constraints to tables.
 - [Partial indexes](/docs/schema/tables/partial-indexes) documents predicates on `unique().where(...)`.

@@ -3,18 +3,18 @@ title: Payment Links
 description: Create reusable payment URLs that open a fresh checkout session for every buyer.
 ---
 
-A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities that opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, a merchant can share one link for a KES 1,500.00 (or 12.00 USDC) monthly plan or a KES 3,000.00 (or 24.00 USDT) workshop ticket on a landing page or newsletter without writing custom session endpoints.
+A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities. It opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, share one link for a KES 1,500.00 (12.00 USDC) monthly plan or a KES 3,000.00 (24.00 USDT) workshop ticket on a landing page.
 
-Public buyers can pay through mobile money or stablecoins without creating an account first, while each visit gets an isolated checkout session and customer record. For signed-in users who already have a `customer_id`, creating a [Checkout Session](/docs/checkout) on the server instead binds the purchase to that customer, applies their [customer balance](/docs/customer-balance), and enforces customer-restricted promotion codes.
+Public buyers can pay through mobile money or stablecoins without creating an account first. Each visit receives an isolated checkout session and customer record. For signed-in users who already have a `customer_id`, create a [Checkout Session](/docs/checkout) on the server instead. That binds the purchase to that customer, applies their [customer balance](/docs/customer-balance), and enforces customer-restricted promotion codes.
 
-Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option), so retried requests return the original link and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) using integer minor units, with no conversion across currencies (`400` `CURRENCY_MISMATCH`).
+Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option). Retried requests return the original link, and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) using integer minor units. Senly refuses mixed currencies (`400` `CURRENCY_MISMATCH`).
 
 ## Checkout flow
 
-1. The server creates an active payment link (`active: true`) from one or more active [prices](/docs/catalog); Senly derives `mode` as `PAYMENT` for one-time prices or `SUBSCRIPTION` for recurring and metered prices.
-2. A visitor opens `link.url`, and the storefront loads the link's prices and total via `GET /payment_links/public/{token}`.
-3. The visitor submits an email address and optional name to `POST /payment_links/public/{token}/sessions`, which creates a new customer and an `OPEN` checkout session.
-4. The checkout session transitions to `COMPLETE` when payment settles (or starts with nothing due) or to `EXPIRED` when its expiry passes, deleting the temporary customer if no payment or other session exists.
+1. The server creates an active payment link (`active: true`) from one or more active [prices](/docs/catalog). Senly sets `mode` to `PAYMENT` for one-time prices or `SUBSCRIPTION` for recurring and metered prices.
+2. A visitor opens `link.url`. The storefront loads the link prices and total through `GET /payment_links/public/{token}`.
+3. The visitor submits an email address and optional name to `POST /payment_links/public/{token}/sessions`. Senly creates a new customer and an `OPEN` checkout session.
+4. The checkout session moves to `COMPLETE` when payment settles or starts with nothing due. When its expiry passes, it moves to `EXPIRED` and deletes the temporary customer if no payment or other session exists.
 
 ## Link creation
 
@@ -38,9 +38,9 @@ const link = await billing.paymentLinks.create(
 // Share link.url with buyers
 ```
 
-- `line_items` must contain either one-time prices or recurring and metered prices, never both (`400` `PAYMENT_LINK_PRICE_MIX`). Recurring prices on one link must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`), and `trial_period_days` applies only to `SUBSCRIPTION` links (`400` `PAYMENT_LINK_TRIAL_NOT_ALLOWED`).
+- `line_items` must contain either one-time prices or recurring and metered prices, never both (`400` `PAYMENT_LINK_PRICE_MIX`). Recurring prices on one link must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). `trial_period_days` applies only to `SUBSCRIPTION` links (`400` `PAYMENT_LINK_TRIAL_NOT_ALLOWED`).
 - `link.url` joins `checkout.base_url`, `checkout.link_path` (default `"/buy"`), and the link's `plink_pub_...` token. Opened checkout sessions use `checkout.path` (default `"/checkout"`).
-- `purchase_limit` caps total `COMPLETE` and unexpired `OPEN` sessions on the link, and `ends_at` sets a future Unix timestamp after which new sessions are refused.
+- `purchase_limit` caps total `COMPLETE` and unexpired `OPEN` sessions on the link. `ends_at` sets a future Unix timestamp after which Senly refuses new sessions.
 
 ## Link management
 
@@ -53,13 +53,13 @@ await billing.paymentLinks.update({
 });
 ```
 
-- List links with `GET /payment_links`, inspect one with `GET /payment_links/{id}`, or update `active`, `allow_promotion_codes`, and `metadata` via `POST /payment_links/{id}`.
+- List links with `GET /payment_links`, inspect one with `GET /payment_links/{id}`, or update `active`, `allow_promotion_codes`, and `metadata` through `POST /payment_links/{id}`.
 - Inactive, ended, or sold-out links refuse new sessions with `409` `PAYMENT_LINK_INACTIVE`, `409` `PAYMENT_LINK_ENDED`, or `409` `PAYMENT_LINK_SOLD_OUT`. Existing `OPEN` sessions remain payable until they expire.
 - Links referencing inactive prices or products return `400` `PRICE_NOT_ACTIVE` or `400` `PRODUCT_NOT_ACTIVE`. Unknown IDs or tokens return `404` `PAYMENT_LINK_NOT_FOUND`.
 
 ## Buyer session creation
 
-The public page at `link.url` loads the link via `GET /payment_links/public/{token}`, collects the buyer's email and optional name, and opens a checkout session:
+The public page at `link.url` loads the link through `GET /payment_links/public/{token}`, collects the buyer's email and optional name, and opens a checkout session:
 
 ```ts title="checkout-page.ts"
 import type { CheckoutSessionResponse } from "@senlys/core/schemas";
@@ -79,7 +79,7 @@ const session: CheckoutSessionResponse = await response.json();
 ```
 
 - Returns `201` with a new `OPEN` checkout session (`id`, `public_token`, `url`, `payment_link_id`) and creates a new customer record for that visit.
-- Redirecting the buyer to `session.url` (or passing `session.public_token` to `POST /checkout/sessions/public/{token}/pay`) completes payment.
+- Redirect the buyer to `session.url` (or pass `session.public_token` to `POST /checkout/sessions/public/{token}/pay`) to complete payment.
 
 ## Fields and events
 

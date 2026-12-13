@@ -5,11 +5,11 @@ description: "Declare fixed string enumerations enforced on both PostgreSQL and 
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Schema provides `column.enum()` for inline string tuples and `column.enumOf()` for existing TypeScript enums or constant maps. PostgreSQL emits a named `CREATE TYPE ... AS ENUM`, while MySQL emits an inline `enum(...)` column paired with a `CHECK` constraint so bad values fail even if a session relaxes strict mode.
+Senly Schema provides `column.enum()` for inline string tuples and `column.enumOf()` for existing TypeScript enums or constant maps. PostgreSQL emits a named `CREATE TYPE ... AS ENUM` statement. MySQL emits an inline `enum(...)` column with a `CHECK` constraint so invalid values fail even if a session relaxes strict mode.
 
 ## Signatures
 
-```ts
+```ts title="Signatures"
 import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function enumColumn(
@@ -53,7 +53,7 @@ export type Order = InferSelect<typeof orders>;
 
 ## Usage with `enumOf`
 
-Use `column.enumOf()` when you already have a string-backed TypeScript `enum` or constant object and want the inferred row type to stay typed as that enum.
+Use `column.enumOf()` when you already have a string-backed TypeScript `enum` or constant object. The inferred row type keeps that enum type.
 
 ```ts title="src/schema.ts"
 import { column, defineTable, type InferSelect } from "@senlys/schema";
@@ -77,14 +77,16 @@ export type Payout = InferSelect<typeof payouts>;
 
 ## Validation rules
 
-- **Non-empty unique values:** Every enum must list between `1` and `65,535` unique, non-empty, trimmed strings without NUL bytes (**`invalid_enum_values`**).
-- **63-byte label cap:** PostgreSQL limits enum labels to 63 UTF-8 bytes (`NAMEDATALEN`). Longer labels fail compilation with **`invalid_enum_value_length`**.
-- **Shared enum consistency:** If two columns share the same `enumName`, they must declare the exact same values in the same order (**`conflicting_enum_type`**).
-- **Name collisions:** `enumName` cannot match any table name in the schema (**`enum_name_collides_with_table`**), use the `senly_` prefix (**`reserved_identifier_prefix`**), or be invalid (**`invalid_enum_name`**).
+| Rule                    | Requirement                                                                                   | Error code                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Non-empty unique values | List between `1` and `65,535` unique, non-empty, trimmed strings without NUL bytes.           | `invalid_enum_values`                                                              |
+| 63-byte label cap       | Keep every label within PostgreSQL's 63-byte `NAMEDATALEN` UTF-8 limit.                       | `invalid_enum_value_length`                                                        |
+| Shared enum consistency | When two columns share one `enumName`, declare the exact same values in the exact same order. | `conflicting_enum_type`                                                            |
+| Name collisions         | Do not match any table name, start with the `senly_` prefix, or use an invalid identifier.    | `enum_name_collides_with_table`, `reserved_identifier_prefix`, `invalid_enum_name` |
 
 <Callout type="info">
 	`diffSchema` can append or insert new PostgreSQL enum labels automatically.
-	Removing or reordering enum labels is refused and requires a hand-written
+	`diffSchema` refuses label removal or reordering, which requires a manual
 	migration.
 </Callout>
 

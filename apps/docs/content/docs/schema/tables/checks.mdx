@@ -7,7 +7,7 @@ Use `check` inside `defineTable` to enforce row invariants in both PostgreSQL an
 
 ## Three calling forms
 
-`check` supports passing an expression directly, chaining `.expr(...)`, or passing a factory callback:
+`check` accepts a direct expression, a chained `.expr(...)` call, or a factory callback:
 
 ```ts title="src/schema.ts"
 import { and, check, column, defineTable, gt } from "@senlys/schema";
@@ -38,18 +38,20 @@ export const coupons = defineTable(
 
 ## Rules enforced by `buildSchema`
 
-- **Structured expressions only:** Raw SQL strings or `{ kind: "raw" }` nodes fail with **`unsupported_raw_expression`**. Build predicates with [expressions](/docs/schema/expressions) or [check helpers](/docs/schema/tables/check-helpers).
-- **Same-table columns only:** A check constraint can reference only columns of its own table (**`cross_table_expression_reference`**).
-- **Boolean result required:** The top-level expression must evaluate to a boolean predicate.
-- **No duplicate checks:** Two check constraints on the same table with identical expressions fail with **`duplicate_check_constraint`**.
-- **Null values:** Like SQL `CHECK`, a check passes when its expression evaluates to `NULL` (SQL three-valued logic). Add `.notNull()` or `.isNotNull()` when `NULL` should fail.
+| Rule                        | Requirement                                                                                                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Structured expressions only | Raw SQL strings or `{ kind: "raw" }` nodes fail with `unsupported_raw_expression`. Build predicates with [expressions](/docs/schema/expressions) or [constraint helpers](/docs/schema/tables/check-helpers). |
+| Same-table columns only     | A CHECK constraint can reference only columns of its own table (`cross_table_expression_reference`).                                                                                                         |
+| Boolean result required     | The top-level expression must evaluate to a boolean predicate.                                                                                                                                               |
+| No duplicate constraints    | Two CHECK constraints on the same table with identical expressions fail with `duplicate_check_constraint`.                                                                                                   |
+| Null values                 | Like SQL `CHECK`, a CHECK constraint passes when its expression evaluates to `NULL` (SQL three-valued logic). Add `.notNull()` or `.isNotNull()` when `NULL` must fail.                                      |
 
 ## Automatic domain checks
 
-Alongside your authored checks, `generateSQL` emits portable domain `CHECK` constraints (`senly_domain_...`) where PostgreSQL and MySQL types differ:
+Alongside your authored CHECK constraints, `generateSQL` emits portable domain CHECK constraints (`senly_domain_...`) where PostgreSQL and MySQL types differ:
 
 - Lowercase canonical UUID format on MySQL `uuid` (`varchar(36)`).
 - Strict `0`/`1` (`false`/`true`) values on MySQL `boolean` (`tinyint(1)`).
 - No NUL bytes on MySQL `string` and `text`.
 - Finite dates between `1000-01-01` and `9999-12-31` (`23:59:59.499999` for timestamps) on both PostgreSQL and MySQL.
-- Enum value checks (`senly_enum_...`) on MySQL so non-strict SQL modes cannot write invalid labels.
+- Enum value CHECK constraints (`senly_enum_...`) on MySQL so non-strict SQL modes cannot write invalid labels.

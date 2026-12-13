@@ -21,11 +21,9 @@ export const apiKeys = defineTable("api_keys", {
 
 ## Supported column types
 
-`.unique()` and `.index()` are available on fixed-width scalar columns:
+`.unique()` and `.index()` are available on fixed-width scalar columns: `uuid`, `string`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, `decimal`, and `enum`.
 
-- `uuid`, `string`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, `decimal`, `enum`
-
-They are omitted from `text`, `json`, and `id` (`column.id()` is already a primary key).
+Senly Schema omits them from `text`, `json`, and `id` because `column.id()` is already a primary key.
 
 ## Generated names and SQL
 
@@ -34,17 +32,20 @@ They are omitted from `text`, `json`, and `id` (`column.id()` is already a prima
 | `.unique()` | Inline `unique` (constraint `<table>_<column>_key`)              | Inline `unique` (index `<column>`)                                 |
 | `.index()`  | `create index "<table>_<column>_idx" on "<table>" ("<column>");` | ``create index `<table>_<column>_idx` on `<table>` (`<column>`);`` |
 
-For `.index()`, the derived name `<table>_<column>_idx` must fit within 63 bytes on PostgreSQL and 64 characters on MySQL, or `buildSchema` fails with **`derived_identifier_too_long`**.
+For `.index()`, the derived name `<table>_<column>_idx` must fit within 63 bytes on PostgreSQL and 64 characters on MySQL. Otherwise, `buildSchema` fails with `derived_identifier_too_long`.
 
 ## Key width limits
 
-MySQL InnoDB cannot index arbitrary-length `utf8mb4` strings as exact unique keys. `buildSchema` checks key widths at compile time:
+MySQL InnoDB cannot index arbitrary-length `utf8mb4` strings as exact unique keys. `buildSchema` inspects key widths at compile time:
 
-- `.unique()` columns exceeding 3,072 bytes fail with **`unportable_inline_unique`**.
-- `.unique()` and `.index()` entries exceeding the shared 2,600-byte B-tree budget fail with **`unportable_btree_index_width`**.
+| Modifier                   | Compile-time rule                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `.unique()`                | Columns exceeding 3,072 bytes fail with `unportable_inline_unique`.                             |
+| `.unique()` and `.index()` | Entries exceeding the shared 2,600-byte B-tree budget fail with `unportable_btree_index_width`. |
 
 <Callout type="info">
-	Need a multi-column key, an explicit constraint name, or a conditional `WHERE`
-	predicate? Use table-level [`unique()`](/docs/schema/tables/unique) or
-	[`index()`](/docs/schema/tables/indexes) in the extras callback.
+	If you need a multi-column key or an explicit constraint name, use table-level
+	[`unique()`](/docs/schema/tables/unique) or
+	[`index()`](/docs/schema/tables/indexes) in the extras callback. Table-level
+	builders also support conditional `WHERE` predicates.
 </Callout>

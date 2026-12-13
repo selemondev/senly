@@ -1,9 +1,9 @@
 ---
 title: "trigger"
-description: Generate test billing API events or initiate test payments against a local dev server.
+description: "Generate test billing API events or initiate test payments against a local dev server."
 ---
 
-The `trigger` command creates test billing objects in a local dev server and waits until the resulting event is recorded, or initiates a test payment through the configured payment provider and dev tunnel.
+The `trigger` command creates test billing objects in a local dev server and waits for the resulting event. You can also initiate a test payment through your payment provider and dev tunnel.
 
 ## Usage
 
@@ -23,17 +23,17 @@ yarn dlx @senlys/cli@next trigger invoice.paid
 bunx @senlys/cli@next trigger invoice.paid
 ```
 
-Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another terminal to deliver generated events straight to a local webhook handler. `trigger` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another terminal to deliver generated events straight to a local webhook handler. The `trigger` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## Flags
 
-| Flag                    | Value   | Description                                                                                                                  |
-| ----------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `--network <NETWORK>`   | slug    | Payment network to target instead of the first active or simulated option.                                                   |
-| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `USD` or `KES`).                                                                         |
-| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payment methods.                                               |
-| `--url <URL>`           | URL     | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`** and framework-prefixed equivalents). |
-| `--allow-remote`        | boolean | Allow sending test records to a non-local application host.                                                                  |
+| Flag                    | Value   | Description                                                                                                             |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `--network <NETWORK>`   | slug    | Payment network to target instead of the first active or simulated option.                                              |
+| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `USD` or `KES`).                                                                    |
+| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payment methods.                                          |
+| `--url <URL>`           | URL     | Active application URL. Defaults to `baseURL` in the billing file, then `SENLY_URL` and framework-prefixed equivalents. |
+| `--allow-remote`        | boolean | Allow sending test records to a non-local application host.                                                             |
 
 ## API fixture events
 
@@ -43,16 +43,16 @@ Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another
 | `product.created`, `price.created`                                               | Creates a product and a one-time price of `100` minor units in the selected currency.           |
 | `payment_method.created`                                                         | Creates a customer and a payment method for the selected network.                               |
 | `payment_intent.created`, `payment_intent.canceled`                              | Creates a payment intent for a test customer, then cancels it.                                  |
-| `payment_intent.succeeded`, `payment_intent.failed`                              | Confirms a payment on a new test clock using simulated payment outcomes.                        |
+| `payment_intent.succeeded`, `payment_intent.failed`                              | Submits a payment on a new test clock using simulated payment outcomes.                         |
 | `subscription.created`, `subscription.updated`, `subscription.canceled`          | Creates a daily subscription on a new test clock, then updates metadata or cancels immediately. |
 | `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed` | Creates a daily subscription on a new test clock and advances past its first renewal.           |
-| `refund.created`, `refund.succeeded`                                             | Confirms a payment on a new test clock, waits for settlement, and creates a refund.             |
+| `refund.created`, `refund.succeeded`                                             | Submits a payment on a new test clock, waits for settlement, and creates a refund.              |
 
-Fixtures that use test clocks require `testClocks: true` in `createSenly`. Each invocation creates a clock named `trigger <event>`. Inspect or remove that clock later with [`senly clocks delete`](/docs/cli/clock) (`clock` is a shorthand alias). `trigger` waits up to 60 seconds for the event and exits `1` with **`timeout`** if it does not arrive.
+Fixtures that use test clocks require `testClocks: true` in `createSenly`. Each invocation creates a clock named `trigger <event>`. Inspect or remove that clock later with [`senly clocks delete`](/docs/cli/clock) (`clock` is a shorthand alias). The `trigger` command waits up to 60 seconds for the event and exits `1` (`timeout`) if it does not arrive.
 
-With `--json`, `trigger` prints the recorded event summary and **`accepted`** outcome:
+With `--json`, `trigger` prints the recorded event summary and `accepted` outcome:
 
-```json
+```json title="JSON output"
 {
 	"event": {
 		"type": "invoice.paid",
@@ -69,7 +69,7 @@ With `--json`, `trigger` prints the recorded event summary and **`accepted`** ou
 
 ## Live payment events
 
-`payment.succeeded`, `payment.failed`, and `payment.cancelled` execute a test payment of `100` minor units in the selected currency through the configured payment provider and dev tunnel:
+The `payment.succeeded`, `payment.failed`, and `payment.cancelled` events execute a `100` minor-unit test payment in your selected currency through the payment provider and dev tunnel:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
@@ -87,15 +87,19 @@ yarn dlx @senlys/cli@next trigger payment.cancelled --currency USD --network bas
 bunx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
-- **`payment.succeeded`**: Sends a payment prompt or prepares transfer instructions; complete the prompt or transfer to finish settlement.
-- **`payment.failed`**: Sends a payment prompt; cancel or reject it to record a failure.
-- **`payment.cancelled`**: Creates a payment intent and cancels it immediately without prompting.
+| Event               | Behavior                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `payment.succeeded` | Sends a payment prompt or prepares transfer instructions. Complete the prompt or transfer to finish settlement. |
+| `payment.failed`    | Sends a payment prompt. Cancel or reject it to record a failure.                                                |
+| `payment.cancelled` | Creates a payment intent and cancels it immediately without prompting.                                          |
 
-Push-prompt payment methods require `--phone` for `payment.succeeded`, `payment.failed`, `payment_method.created`, and push-prompt subscription or invoice fixtures (otherwise `trigger` exits `2` with **`missing_phone`**). See [Test payments on a phone](/docs/cli/phone-payments).
+Push-prompt payment methods require `--phone` for `payment.succeeded`, `payment.failed`, `payment_method.created`, and push-prompt subscription or invoice fixtures. When you omit `--phone`, `trigger` exits `2` (`missing_phone`). See [Test payments on a phone](/docs/cli/phone-payments).
 
 ## Safety guards and errors
 
-- **Environment**: **`NODE_ENV`** must be `development`, `dev`, or `test`, or `trigger` exits `1` with **`production_app`**.
-- **Secret**: **`SENLY_SECRET`** must be set in `.env`, or `trigger` exits `2` with **`app_secret_missing`**.
-- **Local host**: `trigger` refuses non-local hosts with exit `1` (**`app_not_local`**) unless `--allow-remote` is passed.
-- **Invalid inputs**: Unknown event names exit `2` (**`unknown_event`**), malformed currencies or phone numbers exit `2` (**`invalid_currency`**, **`invalid_phone`**), and unmatched networks exit `2` (**`no_network_option`**).
+| Guard          | Requirement and error                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment    | `NODE_ENV` must be `development`, `dev`, or `test`, or `trigger` exits `1` (`production_app`).                                                                               |
+| Secret         | `SENLY_SECRET` must be set in `.env`, or `trigger` exits `2` (`app_secret_missing`).                                                                                         |
+| Local host     | `trigger` refuses non-local hosts with exit `1` (`app_not_local`) unless you pass `--allow-remote`.                                                                          |
+| Invalid inputs | Unknown events exit `2` (`unknown_event`). Malformed currencies or phones exit `2` (`invalid_currency`, `invalid_phone`). Unmatched networks exit `2` (`no_network_option`). |

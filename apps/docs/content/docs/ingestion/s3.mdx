@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Storage metering"
 	headline="Track S3 uploads at the SDK middleware layer"
-	summary="`S3Strategy` clones your AWS SDK v3 `S3Client` with deserialize middleware and emits a meter event with the uploaded `bytes` for every successful `PutObject` and `UploadPart` request."
+	summary="`S3Strategy` clones your AWS SDK v3 `S3Client` with deserialize middleware and emits uploaded `bytes` for every successful `PutObject` and `UploadPart` request."
 />
 
 ## Install
@@ -37,11 +37,13 @@ bun add @senlys/ingestion@next @aws-sdk/client-s3
 
 ### How it works
 
-- **Isolated clone:** `.client({ externalCustomerId })` clones the `S3Client` and its middleware stack, leaving the original `s3Client` untracked.
-- **Upload commands only:** Only successful `PutObjectCommand` and `UploadPartCommand` requests emit events. Reads (`GetObject`), deletes, and failed uploads send nothing.
-- **Multipart uploads:** Multipart uploads (including `@aws-sdk/lib-storage` `Upload`) record the exact byte count of every completed part, because `UploadPartCommand` is metered.
-- **Large objects:** Uploads exceeding Senly's `2,147,483,647` integer property cap are split across multiple idempotent events.
-- **Request metadata:** `bucket`, `key`, and `content_type` are attached to `properties` whenever present on the command input.
+| Feature              | Behavior                                                                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Isolated clone       | `.client({ externalCustomerId })` clones the `S3Client` and its middleware stack. Your original `s3Client` stays untracked.                                      |
+| Upload commands only | Only successful `PutObjectCommand` and `UploadPartCommand` requests emit events. Reads (`GetObject`), deletes, and failed uploads send nothing.                  |
+| Multipart uploads    | Multipart uploads, such as `@aws-sdk/lib-storage` `Upload`, record the exact byte count of every completed part because the strategy meters `UploadPartCommand`. |
+| Large objects        | Uploads above Senly's `2,147,483,647` integer property cap split across multiple idempotent events.                                                              |
+| Request metadata     | The strategy attaches `bucket`, `key`, and `content_type` to `properties` whenever they appear on the command input.                                             |
 
 ## Event payload
 
@@ -62,9 +64,11 @@ bun add @senlys/ingestion@next @aws-sdk/client-s3
 
 ## Recommended meter setups
 
-- **Bill by volume (bytes):** Create a meter with `event_name: "s3.upload"`, `aggregation: "SUM"`, and `aggregation_property: "bytes"`.
-- **Bill per upload request:** Create a meter with `event_name: "s3.upload"` and `aggregation: "COUNT"`.
-- **Bucket or media-specific pricing:** Add a meter `filter` such as `{ "bucket": "exports" }` or `{ "content_type": "video/mp4" }`.
+| Setup                            | Meter configuration                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Bill by volume (bytes)           | Create a meter with `event_name: "s3.upload"`, `aggregation: "SUM"`, and `aggregation_property: "bytes"`. |
+| Bill per upload request          | Create a meter with `event_name: "s3.upload"` and `aggregation: "COUNT"`.                                 |
+| Bucket or media-specific pricing | Add a meter `filter` such as `{ "bucket": "exports" }` or `{ "content_type": "video/mp4" }`.              |
 
 ## Next steps
 

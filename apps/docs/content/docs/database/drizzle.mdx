@@ -3,7 +3,7 @@ title: "Drizzle"
 description: "Use Senly alongside Drizzle ORM by sharing a PostgreSQL or MySQL connection pool."
 ---
 
-An application using Drizzle ORM can share its PostgreSQL or MySQL pool with Senly. Your app queries its own tables through Drizzle while Senly queries its billing tables through the same underlying pool.
+An application that uses Drizzle ORM can share its PostgreSQL or MySQL pool with Senly. Your application queries its own tables through Drizzle, and Senly queries its billing tables through the same pool.
 
 `createSenly()` does not accept a Drizzle `db` instance. Pass the `pg` or `mysql2` pool that Drizzle wraps.
 
@@ -85,16 +85,16 @@ yarn dlx @senlys/cli@next migrate
 bunx @senlys/cli@next migrate
 ```
 
-If you apply every schema change through a single migration pipeline, run `senly generate` to export Senly's changes as a SQL file. See [Migrations](/docs/database/migrations).
+If you use a single migration pipeline, run `senly generate` to export Senly's SQL changes. See [Migrations](/docs/database/migrations).
 
 ## Startup checks
 
-Sharing the pool keeps every startup check active: the schema version check, the decimal check, and MySQL session verification. See [PostgreSQL](/docs/database/postgresql#startup-checks) and [MySQL](/docs/database/mysql#session-settings).
+Sharing the pool keeps every startup inspection active: the schema version test, the decimal test, and the MySQL session test. See [PostgreSQL](/docs/database/postgresql#startup-checks) and [MySQL](/docs/database/mysql#session-settings).
 
 On MySQL, pools configured with `resetOnRelease` or `decimalNumbers` stop Senly at startup, even if Drizzle itself works without errors.
 
 ## Next steps
 
-- [PostgreSQL](/docs/database/postgresql): Configure PostgreSQL pool options and startup checks.
+- [PostgreSQL](/docs/database/postgresql): Configure PostgreSQL pool options and startup tests.
 - [MySQL](/docs/database/mysql): Review MySQL session settings and limits.
 - [Migrations](/docs/database/migrations): Keep Senly's schema aligned across releases.

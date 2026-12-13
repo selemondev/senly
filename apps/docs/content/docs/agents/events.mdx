@@ -3,8 +3,6 @@ title: "Events"
 description: "Stored events and webhook payloads emitted for agent identities, policies, quotes, orders, and x402 payments."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Agent events"
 	headline="React to agent order and x402 lifecycle webhooks"
@@ -28,15 +26,17 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## When events fire
 
-- **Order creation**: Creating an order emits `agent_order.created` and `agent_quote.updated` (`status` becomes `ACCEPTED`).
-- **Order approval**: Recording a human approval emits `agent_order.updated` with the new `approval` attestation in `data.approval`.
-- **Checkout and settlement**: Opening a checkout session emits `checkout_session.created`, `payment_intent.created`, and `agent_order.updated` (`status` becomes `CHECKOUT_CREATED`). When payment settles, Senly emits `checkout_session.completed` and `agent_order.updated` (`status` becomes `COMPLETED`).
-- **Undelivered or dropped x402 payments**: Delivered x402 requests emit no `x402_payment.*` event. Capturing a transfer without delivery emits `x402_payment.undelivered`; losing a delivered transfer before finality emits `x402_payment.delivery_lost`.
-- **Voided x402 payments**: Voiding an expired, unsettled x402 payment emits `payment_intent.canceled` when no other attempt is live on the payment intent.
+| Action                               | Emitted events                                                                                                                                                                                                                     |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order creation                       | Creating an order emits `agent_order.created` and `agent_quote.updated` with `status` set to `ACCEPTED`.                                                                                                                           |
+| Order approval                       | Recording a human approval emits `agent_order.updated` with the new `approval` record in `data.approval`.                                                                                                                          |
+| Checkout and settlement              | Opening a checkout session emits `checkout_session.created`, `payment_intent.created`, and `agent_order.updated` (`CHECKOUT_CREATED`). Settled payment emits `checkout_session.completed` and `agent_order.updated` (`COMPLETED`). |
+| Undelivered or dropped x402 payments | Delivered x402 requests emit no `x402_payment.*` event. Capturing a transfer without delivery emits `x402_payment.undelivered`. Losing a delivered transfer before finality emits `x402_payment.delivery_lost`.                    |
+| Voided x402 payments                 | Voiding an expired, unsettled x402 payment emits `payment_intent.canceled` when no other attempt is live on the payment intent.                                                                                                    |
 
 ## Process agent events in TypeScript
 
-Use `InferWebhookEvents` from **`@senlys/core`** to narrow incoming webhook payloads by `event.type`:
+Use `InferWebhookEvents` from `@senlys/core` to narrow incoming webhook payloads by `event.type`:
 
 ```ts title="src/agent-webhooks.ts"
 import type { InferWebhookEvents } from "@senlys/core";
@@ -67,7 +67,7 @@ export async function handleAgentEvent(event: AgentEvent) {
 <Cards>
 	<Card
 		title="Webhooks"
-		description="Verify webhook signatures and manage endpoint delivery retries."
+		description="Inspect webhook signatures and manage endpoint delivery retries."
 		href="/docs/webhooks"
 	/>
 	<Card

@@ -3,12 +3,12 @@ title: "paybill"
 description: "Register M-PESA paybill validation and confirmation URLs from the Senly CLI."
 ---
 
-The `paybill register-urls` command registers M-PESA C2B validation and confirmation callback URLs for the business short code configured in the billing file and environment.
+The `paybill register-urls` command registers M-PESA C2B validation and confirmation callback URLs for the business short code set in your billing file and environment.
 
 ## Prerequisites
 
 - A billing file with M-PESA Daraja configured (`DARAJA_*` environment variables set and valid).
-- A public `https://` address set in `baseURL` inside `createSenly(...)` or **`SENLY_URL`** in `.env` (for example `SENLY_URL=https://shop.example.com`). M-PESA rejects `http://`, `localhost`, and `127.0.0.1` addresses.
+- A public `https://` address in `baseURL` inside `createSenly(...)` or `SENLY_URL` in `.env` (for example `SENLY_URL=https://shop.example.com`). M-PESA rejects `http://`, `localhost`, and `127.0.0.1` addresses.
 
 ## Usage
 
@@ -48,7 +48,7 @@ yarn dlx @senlys/cli@next paybill register-urls --response-type cancelled
 bunx @senlys/cli@next paybill register-urls --response-type cancelled
 ```
 
-`paybill register-urls` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
+The `paybill register-urls` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
 
 ## Flags
 
@@ -59,19 +59,19 @@ bunx @senlys/cli@next paybill register-urls --response-type cancelled
 
 ## How registration works
 
-1. Loads the billing file and builds the callback URLs from `baseURL` (or **`SENLY_URL`**) and `basePath` (`/api/billing` by default).
-2. Calls the M-PESA C2B URL registration endpoint for the configured business short code.
-3. Saves the registration record to `audit_logs` (`object_type: "paybill_url_registration"`). [`doctor`](/docs/cli/doctor) reads that record and warns when the application's public URL changes afterward.
+1. Loads the billing file and builds callback URLs from `baseURL` (or `SENLY_URL`) and `basePath` (`/api/billing` by default).
+2. Calls the M-PESA C2B URL registration endpoint for your configured business short code.
+3. Saves the registration record to `audit_logs` (`object_type: "paybill_url_registration"`). [`doctor`](/docs/cli/doctor) reads that record and warns when your public URL changes later.
 
-M-PESA keeps one registration per short code. Invoking `paybill register-urls` a second time for an already registered short code succeeds and reports `status: "already_registered"`.
+M-PESA keeps one registration per short code. When you invoke `paybill register-urls` again for a registered short code, it succeeds and reports `status: "already_registered"`.
 
-If writing the registration entry to `audit_logs` fails, the command prints a warning on stderr while keeping the M-PESA registration response.
+If writing the registration entry to `audit_logs` fails, the command prints a warning on stderr and keeps the M-PESA registration response.
 
 ## JSON output
 
 With `--json`, `paybill register-urls` returns the registration payload under `registration`:
 
-```json
+```json title="JSON output"
 {
 	"registration": {
 		"status": "registered",
@@ -86,14 +86,14 @@ With `--json`, `paybill register-urls` returns the registration payload under `r
 }
 ```
 
-When M-PESA reports that URLs are already registered for the short code, `status` is `"already_registered"`, and `response_code` and `response_description` are `null`.
+When M-PESA reports that URLs are already registered for the short code, `status` is `"already_registered"`. In that case, `response_code` and `response_description` are `null`.
 
 ## Common errors
 
-| Code                              | Exit | Cause                                                                                                 |
-| --------------------------------- | ---- | ----------------------------------------------------------------------------------------------------- |
-| **`invalid_arguments`**           | `2`  | `--response-type` is not `completed` or `cancelled`.                                                  |
-| **`paybill_url_invalid`**         | `1`  | Neither `baseURL` nor **`SENLY_URL`** is set, or the resolved address is not a public `https://` URL. |
-| **`paybill_registration_failed`** | `1`  | M-PESA rejected the registration request, or Daraja credentials failed activation checks.             |
-| **`config_not_found`**            | `1`  | No billing file matched default paths and `--config` was omitted.                                     |
-| **`invalid_config`**              | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.                      |
+| Code                          | Exit | Cause                                                                                             |
+| ----------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| `invalid_arguments`           | `2`  | `--response-type` is not `completed` or `cancelled`.                                              |
+| `paybill_url_invalid`         | `1`  | Neither `baseURL` nor `SENLY_URL` is set, or the resolved address is not a public `https://` URL. |
+| `paybill_registration_failed` | `1`  | M-PESA rejected the registration request, or Daraja credentials failed activation.                |
+| `config_not_found`            | `1`  | No billing file matched default paths and you omitted `--config`.                                 |
+| `invalid_config`              | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.                  |

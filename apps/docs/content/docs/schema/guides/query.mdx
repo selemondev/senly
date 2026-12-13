@@ -3,7 +3,7 @@ title: "Query your tables with Kysely or Drizzle"
 description: "Use @senlys/schema physical and property row types to query tables with Kysely or Drizzle ORM."
 ---
 
-Senly Schema defines your schema and generates DDL, without bundling an ORM or query runtime. Instead, it exports `InferPhysicalSelect`, `InferPhysicalInsert`, `InferSelect`, and `InferInsert` so you can type queries in Kysely, Drizzle, or raw `pg`/`mysql2` drivers directly.
+Senly Schema defines your schema and generates DDL without bundling an ORM or query runtime. It exports `InferPhysicalSelect`, `InferPhysicalInsert`, `InferSelect`, and `InferInsert` so you can type queries in Kysely, Drizzle, `pg`, or `mysql2` directly.
 
 ## Kysely (physical column names)
 
@@ -52,7 +52,7 @@ export type NewInvoiceRow = NewPhysicalInvoice;
 
 ## Raw pg or mysql2 queries
 
-With `pg` or `mysql2/promise`, `InferPhysicalSelect` types returned SQL rows (`SELECT *`), and `InferPhysicalInsert` types insert payloads. Remember that `uuid` columns with `.runtimeDefaultUuidV7()` have no database `DEFAULT`, so raw SQL inserts must supply an `id` value explicitly.
+With `pg` or `mysql2/promise`, `InferPhysicalSelect` types returned SQL rows (`SELECT *`), and `InferPhysicalInsert` types insert payloads. `uuid` columns with `.runtimeDefaultUuidV7()` have no database `DEFAULT`, so raw SQL inserts must supply an `id` value explicitly.
 
 ```ts title="src/db/queries.ts"
 import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";
@@ -76,7 +76,7 @@ export async function findCustomerByEmail(pool: Pool, email: string) {
 
 ## Sharing a pool with Drizzle
 
-If your application queries its own tables with Drizzle ORM and uses Senly Schema for Senly or plugin tables, share one `pg` or `mysql2` pool between Drizzle and Senly. See [Drizzle database setup](/docs/database/drizzle) for sharing pools.
+Your application can query its own tables with Drizzle ORM while Senly Schema manages Senly or plugin tables. In that setup, share one `pg` or `mysql2` pool between Drizzle and Senly. See [Drizzle database setup](/docs/database/drizzle) for sharing pools.
 
 ## Next steps
 

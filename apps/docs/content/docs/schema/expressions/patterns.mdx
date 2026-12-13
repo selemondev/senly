@@ -3,11 +3,11 @@ title: "like and matches"
 description: "Match string patterns across PostgreSQL and MySQL with like() and the portable subset of matches()."
 ---
 
-Senly Schema provides `like()` for SQL `LIKE` patterns and `matches()` for a strict subset of regular expressions that compiles on both PostgreSQL and MySQL. Both are available as standalone functions and as methods on `string` and `text` column references.
+Senly Schema provides `like()` for SQL `LIKE` patterns and `matches()` for a strict subset of regular expressions that compiles on both PostgreSQL and MySQL. You can call both as standalone functions or as methods on `string` and `text` column references.
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type {
 	AnyColumnRef,
 	ExpressionIR,
@@ -47,18 +47,22 @@ export const currencies = defineTable(
 
 PostgreSQL and MySQL use different regex engines, so `buildSchema()` accepts only two portable pattern shapes in `matches()`:
 
-1. **Literal substring with optional start anchor:** Patterns such as `"senly"` or `"^cus_"` lower to `LIKE` with `!` escaping on both databases (`col like 'cus!_%' escape '!'`).
-2. **Fully anchored ASCII character class sequence:** Patterns matching `^([A-Za-z0-9-]+{min,max})+$` with `1 <= min <= max <= 255` (such as `"^[A-Z]{3}$"` or `"^[a-z0-9]{4,16}$"`) render as `col ~ pattern` on PostgreSQL and `regexp_like(col, '...(?! (?s:.))', 'c')` on MySQL.
+| Pattern shape                                 | Compilation behavior                                                                                                                                                                                                                                 |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Literal substring with optional start anchor  | Patterns such as `"senly"` or `"^cus_"` compile to `LIKE` with `!` escaping on both databases (`col like 'cus!_%' escape '!'`).                                                                                                                      |
+| Fully anchored ASCII character class sequence | Patterns matching `^([A-Za-z0-9-]+{min,max})+$` with `1 <= min <= max <= 255` render as `col ~ pattern` on PostgreSQL. On MySQL, they render as `regexp_like(col, '...(?! (?s:.))', 'c')`. Examples include `"^[A-Z]{3}$"` and `"^[a-z0-9]{4,16}$"`. |
 
-Any regex outside this subset (such as alternation `|`, open repetition `*` or `+`, negated classes `[^...]`, or lookarounds) is rejected with **`unportable_regex_pattern`**.
+`buildSchema()` rejects any regex outside this subset with `unportable_regex_pattern`. Rejected features include alternation `|`, open repetition `*` or `+`, negated classes `[^...]`, and lookarounds.
 
 ## Rules and restrictions
 
-- **Character columns only:** Applying `like()` or `matches()` to non-character columns fails with **`incompatible_expression_operands`**.
-- **Valid SQL text:** Patterns containing NUL characters or unpaired UTF-16 surrogates fail with **`invalid_expression_value`**.
-- **Case sensitivity:** Both PostgreSQL (`pg_catalog.ucs_basic` / `~`) and MySQL (`utf8mb4_0900_bin` / `regexp_like(..., 'c')`) perform case-sensitive matching.
+| Rule                   | Behavior                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Character columns only | Calling `like()` or `matches()` on non-character columns fails with `incompatible_expression_operands`.                                      |
+| Valid SQL text         | Patterns containing NUL characters or unpaired UTF-16 surrogates fail with `invalid_expression_value`.                                       |
+| Case sensitivity       | Both PostgreSQL (`pg_catalog.ucs_basic` and `~`) and MySQL (`utf8mb4_0900_bin` and `regexp_like(..., 'c')`) perform case-sensitive matching. |
 
 ## Next steps
 
 - [`string` and `text`](/docs/schema/columns/string) explains binary collation rules.
-- [`SchemaError`](/docs/schema/engine/errors) lists pattern and text validation codes.
+- [`SchemaError`](/docs/schema/engine/errors) lists pattern and text error codes.

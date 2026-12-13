@@ -1,13 +1,13 @@
 ---
 title: "buildSchema"
-description: "Compile tables and plugins into a validated, immutable SchemaIR with buildSchema()."
+description: "Compile tables and plugins into a frozen, immutable SchemaIR with buildSchema()."
 ---
 
-`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, checks structure and cross-dialect portability, and returns a frozen `SchemaIR`. If any error-level issue is found, `buildSchema()` throws [**`SchemaError`**](/docs/schema/engine/errors).
+`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, inspects structure and cross-dialect portability, and returns a frozen `SchemaIR`. When `buildSchema()` finds any error-level issue, it throws [`SchemaError`](/docs/schema/engine/errors).
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type {
 	ComposePlugins,
 	SchemaIR,
@@ -71,19 +71,19 @@ export const schema = buildSchema({
 
 ## Compilation order
 
-1. **Validate inputs and plugin metadata:** Checks that plugin names are valid identifiers without duplicates (**`invalid_plugin_name`**, **`duplicate_plugin_name`**) and registers application tables with owner `"app"`.
-2. **Order plugins:** Topologically sorts `plugins` using `dependsOn`, rejecting missing dependencies (**`missing_plugin_dependency`**) and cycles (**`cyclic_plugin_dependency`**).
-3. **Collect plugin tables and extensions:** Calls each plugin's `tables` callback, then applies `extend` callbacks in dependency order without allowing column overrides (**`unsafe_column_override`**) or external mutation guards (**`plugin_mutation_guard_unsupported`**).
-4. **Resolve foreign keys:** Evaluates `.references((schema) => ...)` resolvers against the complete schema graph and verifies column compatibility.
-5. **Validate and freeze:** Checks identifiers, domains, expressions, and MySQL/PostgreSQL portability, filters versioned refusals against `schemaVersion`, throws **`SchemaError`** if errors remain, and freezes the returned `SchemaIR`.
+1. Inspect inputs and plugin metadata. `buildSchema()` rejects invalid or duplicate plugin names (`invalid_plugin_name`, `duplicate_plugin_name`) and registers application tables with owner `"app"`.
+2. Order plugins. `buildSchema()` sorts `plugins` topologically by `dependsOn` and rejects missing dependencies (`missing_plugin_dependency`) and cycles (`cyclic_plugin_dependency`).
+3. Collect plugin tables and extensions. `buildSchema()` calls each plugin's `tables` callback and applies `extend` callbacks in dependency order. It rejects column overrides (`unsafe_column_override`) and external mutation guards (`plugin_mutation_guard_unsupported`).
+4. Resolve foreign keys. `buildSchema()` evaluates `.references((schema) => ...)` resolvers against the complete schema graph and inspects column compatibility.
+5. Inspect portability and freeze the result. `buildSchema()` tests identifiers, domains, expressions, and dialect rules, then filters versioned refusals against `schemaVersion`. If errors remain, it throws `SchemaError`. Otherwise it freezes and returns `SchemaIR`.
 
 ## Versioned refusals with `schemaVersion`
 
-Passing an ISO date such as `"2026-08-27"` to `schemaVersion` skips versioned portability refusals introduced after that date while still enforcing all baseline structural checks. Any string that is not a valid `YYYY-MM-DD` date or predates `"2026-08-27"` fails with **`invalid_schema_version`**.
+Passing an ISO date such as `"2026-08-27"` to `schemaVersion` skips versioned portability refusals introduced after that date while enforcing all baseline structural rules. Any string that is not a valid `YYYY-MM-DD` date or predates `"2026-08-27"` fails with `invalid_schema_version`.
 
 ## Performance and reuse
 
-Call `buildSchema()` once at startup or build time and export the resulting `SchemaIR`. Passing that exact reference to `generateSQL`, `generateTriggers`, or `diffSchema` reuses the validated snapshot without repeating validation.
+Call `buildSchema()` once at startup or build time and export the resulting `SchemaIR`. Passing that exact reference to `generateSQL`, `generateTriggers`, or `diffSchema` reuses the compiled snapshot without repeating compilation.
 
 ## Next steps
 

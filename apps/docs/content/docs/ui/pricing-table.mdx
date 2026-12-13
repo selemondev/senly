@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Pricing UI"
 	headline="Compare monthly and yearly plans in a responsive grid"
-	summary="`PricingTable` renders 1 to 4 plan columns with a monthly/yearly toggle, optional savings badge, recommended plan highlight, and current-plan state."
+	summary="`PricingTable` renders 1 to 4 plan columns with a monthly or yearly toggle, optional savings badge, recommended plan highlight, and current-plan state."
 />
 
 ## Quick start
 
-Pass an array of `PricingPlan` objects and respond to selection via `onSelect` (React and Svelte) or `@select` (Vue):
+Pass an array of `PricingPlan` objects and respond to selection with `onSelect` (React and Svelte) or `@select` (Vue):
 
 <include meta='tab="react" tab-group="senly-fw" title="src/pricing-page.tsx"'>
 	../../../snippets/ui/react/pricing-table.tsx
@@ -31,22 +31,22 @@ Pass an array of `PricingPlan` objects and respond to selection via `onSelect` (
 
 Each entry in `plans` uses the `PricingPlan` type:
 
-| Field         | Type                                                   | Description                                                                               |
-| ------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `id`          | `string`                                               | Plan identifier returned to `onSelect`. Required.                                         |
-| `name`        | `string`                                               | Plan heading. Required.                                                                   |
-| `description` | `string`                                               | Short subtitle below the plan name.                                                       |
-| `price`       | `{ monthly: Node \| number; yearly?: Node \| number }` | Numeric values roll between intervals with `/ month` or `/ year`; nodes render as passed. |
-| `features`    | `string[]`                                             | Bullet list rendered inside the card. Required.                                           |
-| `badge`       | `string`                                               | Optional pill badge next to the plan name (such as `"Most popular"`).                     |
-| `highlighted` | `boolean`                                              | Visually emphasizes the recommended plan card.                                            |
-| `ctaLabel`    | `string`                                               | Per-plan button label overriding `ctaLabel`.                                              |
+| Field         | Type                                                   | Description                                                                                      |
+| ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `id`          | `string`                                               | Plan identifier returned to `onSelect`. Required.                                                |
+| `name`        | `string`                                               | Plan heading. Required.                                                                          |
+| `description` | `string`                                               | Short subtitle below the plan name.                                                              |
+| `price`       | `{ monthly: Node \| number; yearly?: Node \| number }` | Numeric values roll between intervals with `/ month` or `/ year`. Custom nodes render as passed. |
+| `features`    | `string[]`                                             | Bullet list rendered inside the card. Required.                                                  |
+| `badge`       | `string`                                               | Optional pill badge next to the plan name (such as `"Most popular"`).                            |
+| `highlighted` | `boolean`                                              | Visually emphasizes the recommended plan card.                                                   |
+| `ctaLabel`    | `string`                                               | Per-plan button label overriding `ctaLabel`.                                                     |
 
-If no plan defines `price.yearly`, `PricingTable` hides the monthly/yearly toggle.
+If no plan defines `price.yearly`, `PricingTable` hides the monthly and yearly toggle.
 
 ## Controlled and uncontrolled interval
 
-Use `defaultInterval` (`"monthly"` or `"yearly"`) when the component manages the toggle internally. To synchronize the interval with URL search parameters or external state, bind the `interval` prop:
+When the component manages the toggle internally, pass `defaultInterval` (`"monthly"` or `"yearly"`). To synchronize the interval with URL search parameters or external state, bind the `interval` prop:
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -128,7 +128,7 @@ const interval = ref<PricingInterval>("yearly");
 
 ## Formatting and multi-currency plans
 
-Pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `locales` to format numeric plan prices. Keep all plans in one ISO currency per table, or swap the `plans` array and `format` currency together when a user switches currency. Senly never converts prices across currencies.
+To format numeric plan prices, pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `locales`. Keep all plans in one ISO currency per table, or swap `plans` and the `format` currency together when a user switches currency. Senly never converts prices across currencies.
 
 ## All props
 

@@ -3,11 +3,11 @@ title: "diffSchema"
 description: "Compare a compiled schema against a LiveSchema to plan ordered DDL statements and safe migration refusals with diffSchema()."
 ---
 
-`diffSchema()` compares your compiled `SchemaIR` against a `LiveSchema` returned by [`introspect()`](/docs/schema/engine/introspect). It produces a `MigrationPlan` containing ordered statements, session settings, and any refusals that block unsafe or ambiguous changes.
+`diffSchema()` compares your compiled `SchemaIR` against a `LiveSchema` returned by [`introspect()`](/docs/schema/engine/introspect). It produces a `MigrationPlan` with ordered statements, session settings, and refusals that block unsafe or ambiguous changes.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type {
 	LiveSchema,
 	MigrationPlan,
@@ -25,12 +25,12 @@ declare function diffSchema(input: {
 }): MigrationPlan;
 ```
 
-| Field        | Description                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `statements` | Ordered `{ sql, table, kind }` statements (`kind`: `"create"`, `"add-column"`, `"add-index"`, `"alter"`, `"drop"`, or `"registry"`). |
-| `refusals`   | Blocked changes, each with `{ table, column?, reason }`.                                                                             |
-| `session`    | Required session SQL statements to execute before `statements` on the same connection. Empty when no statements are planned.         |
-| `upToDate`   | `true` when both `statements` and `refusals` are empty.                                                                              |
+| Field        | Description                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `statements` | Ordered `{ sql, table, kind }` statements (`kind` is `"create"`, `"add-column"`, `"add-index"`, `"alter"`, `"drop"`, or `"registry"`). |
+| `refusals`   | Blocked changes, each with `{ table, column?, reason }`.                                                                               |
+| `session`    | Required session SQL statements to execute before `statements` on the same connection. Empty when the plan has no statements.          |
+| `upToDate`   | `true` when both `statements` and `refusals` are empty.                                                                                |
 
 ## Usage
 
@@ -87,13 +87,15 @@ for (const statement of plan.statements) await pool.query(statement.sql);
 | Foreign key referencing a table created empty in the same migration  | No                               |
 | PostgreSQL enum labels removed or reordered                          | No                               |
 
-Columns starting with `senly_` (MySQL emulation columns) are managed by the planner and dropped automatically when no longer needed.
+The planner manages columns starting with `senly_` (MySQL emulation columns) and drops them automatically when they are no longer needed.
 
 ## Table renames and retiring objects
 
-- **`renames`:** Pass `{ from, to }` pairs to rename tables explicitly when a table rename would otherwise be refused. If a pair does not match a table rename that the plan would refuse, `diffSchema()` throws **`RenameError`**.
-- **`retiring`:** Lists undeclared live tables scheduled to be dropped after this plan so they are not misidentified as renames.
-- **`retiringColumns`:** Lists `{ table, column }` pairs that a multi-step deploy still uses before dropping, keeping them in place without emitting a drop or refusal.
+| Option            | Behavior                                                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renames`         | Pass `{ from, to }` pairs to rename tables explicitly when a rename triggers a refusal. If a pair does not match a refused table rename, `diffSchema()` throws `RenameError`. |
+| `retiring`        | List undeclared live tables scheduled for removal after this plan so `diffSchema()` does not treat them as renames.                                                           |
+| `retiringColumns` | List `{ table, column }` pairs that a multi-step deploy still uses before removal. The planner leaves those columns in place without emitting a drop or refusal.              |
 
 ## Next steps
 

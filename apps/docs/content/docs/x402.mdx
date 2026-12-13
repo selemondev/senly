@@ -3,8 +3,6 @@ title: x402 paid routes
 description: Charge an agent per request on your own HTTP route with x402 version 2 and USDC on Base.
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="x402"
 	headline="Charge agents per HTTP request with USDC on Base"
@@ -35,11 +33,11 @@ declare function quote(
 ): Promise<{ price: string; currency: string }>;
 // ---cut---
 export const GET = senly.x402.protect({
-	price: "price_01J8...",
+	price: "price_01923f3a-7c2e-7000-8000-000000000020",
 	identify: async (request) => ({
-		customer_id: "cus_01J8...",
-		agent_identity_id: "agi_01J8...",
-		authorization_policy_id: "agp_01J8...",
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000070",
+		authorization_policy_id: "agp_01923f3a-7c2e-7000-8000-000000000071",
 	}),
 	handler: async (request, { signal, payment }) =>
 		Response.json(await quote(request, { signal })),
@@ -58,16 +56,16 @@ The policy must include `EVM` in `allowed_providers` and a `USD` limit that fits
 ## Request lifecycle
 
 1. With no `PAYMENT-SIGNATURE` header, the route answers `402` `X402_PAYMENT_REQUIRED` with a `PAYMENT-REQUIRED` header and writes nothing.
-2. Senly validates the payment against the price. A new payment must be valid now, with `validBefore` more than 5 seconds and at most 120 seconds away.
+2. Senly inspects the payment against the price. A new payment must be valid now, with `validBefore` more than 5 seconds and at most 120 seconds away.
 3. Senly enforces the agent's policy and rate limits: 300 requests per minute per IP on each route, and 60 paid requests per minute per payer.
-4. The facilitator's `/verify` endpoint checks the signature. Senly then records a payment intent, a payment attempt, and the x402 payment in one transaction.
-5. The handler executes. Responses with status `400` or above return unchanged, and the payment is not settled.
-6. Senly calls the facilitator's `/settle` endpoint once, then checks for the transfer on its own RPC at 0, 1, 2, and 4 seconds.
+4. The facilitator's `/verify` endpoint inspects the signature. Senly then records a payment intent, a payment attempt, and the x402 payment in one transaction.
+5. The handler executes. Responses with status `400` or above return unchanged, and the payment does not settle.
+6. Senly calls the facilitator's `/settle` endpoint once, then polls for the transfer on its own RPC at 0, 1, 2, and 4 seconds.
 7. The response returns with a `PAYMENT-RESPONSE` header only when that transaction moves the exact USDC amount to your address and carries the payment nonce.
 
-If the transfer is not detected in time, the route answers `503` `X402_SETTLEMENT_UNCONFIRMED`. The agent retries the same request with the same payment, and Senly never charges a payment twice.
+If Senly does not detect the transfer in time, the route answers `503` `X402_SETTLEMENT_UNCONFIRMED`. The agent retries the same request with the same payment, and Senly never charges a payment twice.
 
-Retries for a recorded payment skip the expiry window check, even after `validBefore`. When `/settle` was already called, Senly checks the transaction first and keeps answering `503` until the transfer lands, so the handler never executes for an unconfirmed payment. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
+Retries for a recorded payment skip the expiry window test, even after `validBefore`. When `/settle` was already called, Senly inspects the transaction first and keeps answering `503` until the transfer lands. The handler never executes for an unsettled payment. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
 
 ## Payment identifier
 

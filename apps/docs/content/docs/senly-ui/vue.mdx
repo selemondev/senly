@@ -1,13 +1,13 @@
 ---
 title: "Vue"
-description: "Set up and use Senly UI components in Vue 3.5+ and Nuxt apps."
+description: "Set up and use Senly UI components in Vue 3.5+ and Nuxt applications."
 ---
 
-Senly UI ships 54 Vue components built on `reka-ui`. They share the same CSS stylesheets and **`--senly-*`** tokens as the React and Svelte builds.
+Senly UI ships 54 Vue components built on `reka-ui`. They share the same CSS stylesheets and `--senly-*` tokens as the React and Svelte builds.
 
 ## Install
 
-Requires **Vue `>= 3.5.0`** and **`reka-ui` `^2.11.0`**:
+Requires Vue `>= 3.5.0` and `reka-ui` `^2.11.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ui@next reka-ui
@@ -27,7 +27,7 @@ bun add @senlys/ui@next reka-ui
 
 ## Load tokens once
 
-Import **`@senlys/ui/tokens.css`** once at your app entry point (`src/main.ts` in Vite, or `app.vue` / `nuxt.config.ts` in Nuxt):
+Import `@senlys/ui/tokens.css` once at your application entry point (`src/main.ts` in Vite, or `app.vue` or `nuxt.config.ts` in Nuxt):
 
 ```ts title="src/main.ts"
 import "@senlys/ui/tokens.css";
@@ -80,13 +80,15 @@ const open = ref(false);
 
 ## Vue conventions
 
-- **Composition with `as` and `as-child`:** Primitives follow `reka-ui` conventions. Pass `as="a"` to change the rendered tag, or `as-child` on triggers and close buttons to merge attributes onto the child element.
-- **Two-way state with `v-model`:** Interactive components bind state with standard Vue models such as `v-model`, `v-model:open`, or `v-model:value`.
-- **Class merging:** Import `cn` from **`@senlys/ui/vue`** when building custom wrappers.
-- **Optional component peers:** Install `@internationalized/date` for calendars and date pickers, and `embla-carousel` plus `embla-carousel-vue` for `Carousel`.
+| Convention                           | Details                                                                                                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Composition with `as` and `as-child` | Primitives follow `reka-ui` conventions. Pass `as="a"` to change the rendered tag. Pass `as-child` on triggers and close buttons to merge attributes onto the child element. |
+| Two-way state with `v-model`         | Interactive components bind state with standard Vue models such as `v-model`, `v-model:open`, or `v-model:value`.                                                            |
+| Class merging                        | Import `cn` from `@senlys/ui/vue` when building custom wrappers.                                                                                                             |
+| Optional component peers             | Install `@internationalized/date` for calendars and date pickers, and `embla-carousel` plus `embla-carousel-vue` for `Carousel`.                                             |
 
 ## Next steps
 
 - [Theming](/docs/senly-ui/theming): Dark mode and token overrides.
-- [Tokens](/docs/senly-ui/tokens): All **`--senly-*`** CSS variables.
+- [Tokens](/docs/senly-ui/tokens): All `--senly-*` CSS variables.
 - [Button](/docs/senly-ui/components/button): First component reference.

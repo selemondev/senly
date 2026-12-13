@@ -3,7 +3,7 @@ title: Sidebar
 description: Collapsible application navigation rail with groups, tooltips, and inset main content.
 ---
 
-`Sidebar` structures app navigation with a collapsible `<aside>` rail, grouped menu items, optional icon-only collapse mode with hover tooltips, and a `SidebarInset` container for the main page view.
+`Sidebar` structures application navigation with a collapsible `<aside>` rail and grouped menu items. It supports an icon-only collapse mode with hover tooltips and a `SidebarInset` container for the main page view.
 
 <ComponentPreview name="sidebar" flush />
 
@@ -190,8 +190,8 @@ import {
 | `SidebarProvider`   | Context root managing `open`, `setOpen`, and `toggle`.               |
 | `Sidebar`           | Collapsible `<aside>` container supporting `side` and `collapsible`. |
 | `SidebarHeader`     | Sticky top region for a workspace switcher or brand mark.            |
-| `SidebarContent`    | Scrollable navigation area; supports `density="compact"`.            |
-| `SidebarGroup`      | Logical section of navigation items; supports `pinned`.              |
+| `SidebarContent`    | Scrollable navigation area. Supports `density="compact"`.            |
+| `SidebarGroup`      | Logical section of navigation items. Supports `pinned`.              |
 | `SidebarGroupLabel` | Heading label for a `SidebarGroup`.                                  |
 | `SidebarMenu`       | Unordered list of navigation entries.                                |
 | `SidebarMenuItem`   | List item wrapping a `SidebarMenuButton`.                            |
@@ -210,7 +210,7 @@ import {
 | -------------- | ------------------------- | ----------- | ----------------------------------------- |
 | `defaultOpen`  | `boolean`                 | `true`      | Initial expanded state when uncontrolled. |
 | `open`         | `boolean`                 | `undefined` | Controlled expanded state.                |
-| `onOpenChange` | `(open: boolean) => void` | `undefined` | Called when the sidebar toggles (React).  |
+| `onOpenChange` | `(open: boolean) => void` | `undefined` | Fires when the sidebar toggles (React).   |
 
 ### Sidebar
 
@@ -228,5 +228,5 @@ import {
 
 ## Accessibility
 
-- `Sidebar` renders an `<aside>` landmark; `SidebarTrigger` toggles `aria-expanded` automatically.
-- Set `tooltip` on every `SidebarMenuButton` when using `collapsible="icon"` so icon-only buttons remain understandable.
+- `Sidebar` renders an `<aside>` landmark. `SidebarTrigger` toggles `aria-expanded` automatically.
+- When you use `collapsible="icon"`, set `tooltip` on every `SidebarMenuButton` so icon-only buttons stay clear.

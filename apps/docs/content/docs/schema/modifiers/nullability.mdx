@@ -9,7 +9,7 @@ Every column builder except `column.id()` starts nullable (`nullable: true`). Ca
 
 ## Signature
 
-```ts
+```ts title="src/schema.ts"
 import {
 	column,
 	defineTable,
@@ -42,11 +42,11 @@ Call `.nullable()` when you want to document intent explicitly or reverse a `.no
 
 ## Primary keys cannot be nullable
 
-`.primaryKey()` sets `nullable: false` automatically. Calling `.nullable()` on a primary-key column throws **`nullable_primary_key`** at runtime and fails `buildSchema` validation with **`nullable_primary_key`**.
+`.primaryKey()` sets `nullable: false` automatically. Calling `.nullable()` on a primary-key column throws `nullable_primary_key` at runtime and fails `buildSchema` with `nullable_primary_key`.
 
 <Callout type="warn">
-	When adding a `.notNull()` column without a default to an existing table that
-	already has rows, `diffSchema` refuses the migration because existing rows
-	have no value for the new column. Add a `.default(...)` or backfill before
-	marking the column `notNull()`.
+	Do not add a `.notNull()` column without a default to an existing table that
+	contains rows. `diffSchema` refuses that migration because existing rows have
+	no value for the new column. Add a `.default(...)` or backfill rows before you
+	mark the column `notNull()`.
 </Callout>

@@ -5,11 +5,11 @@ description: "Organize table definitions, plugins, compiled schemas, and migrati
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Keep schema authoring (**`@senlys/schema`**) separate from compilation and SQL generation (**`@senlys/schema/engine`**).
+Keep schema authoring (`@senlys/schema`) separate from compilation and SQL generation (`@senlys/schema/engine`).
 
 ## Recommended layout
 
-```yaml
+```yaml title="Project layout"
 src/
   db/
     tables/
@@ -25,7 +25,7 @@ scripts/
 
 ### Keep authoring files free of engine imports
 
-Files in `src/db/tables/` and `src/db/plugins/` only import from **`@senlys/schema`**. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
+Files in `src/db/tables/` and `src/db/plugins/` import only from `@senlys/schema`. Modules that need `InferSelect`, `InferInsert`, or `InferPhysicalSelect` import those files without bundling the compiler or migration planner.
 
 ### Compile once in a central module
 
@@ -60,7 +60,7 @@ export const schema = buildSchema({
 });
 ```
 
-`buildSchema` validates, clones, freezes, and registers the compiled `SchemaIR` in a weak trust cache. Passing that exact object to `generateSQL`, `generateTriggers`, or `diffSchema` skips redundant validation passes.
+`buildSchema` compiles, clones, freezes, and registers the `SchemaIR` in a weak trust cache. Passing that exact object to `generateSQL`, `generateTriggers`, or `diffSchema` skips redundant compilation passes.
 
 <Callout type="warn">
 	Do not call `buildSchema` inside HTTP request handlers or per-query functions.
@@ -69,8 +69,8 @@ export const schema = buildSchema({
 
 ## Naming keys vs. physical table names
 
-The object passed to `tables` maps a TypeScript **schema key** (`customers` or `ledgerEntries`) to a table whose **physical SQL name** is passed to `defineTable("ledger_entries", ...)`:
+The `tables` object maps each TypeScript schema key (`customers`, `ledgerEntries`) to a table with a physical SQL name in `defineTable("ledger_entries", ...)`:
 
-- Foreign key resolvers and `SchemaContextOf` use the **schema key** (`schema.ledgerEntries!.id!`).
-- Generated SQL, `introspect`, `senly_tables`, and `InferPhysicalSelect` use the **physical SQL name** (`ledger_entries`).
-- Plugin `extendTable("ledger_entries", ...)` targets the **physical SQL name**.
+- Foreign key resolvers and `SchemaContextOf` use the schema key (`schema.ledgerEntries!.id!`).
+- Generated SQL, `introspect`, `senly_tables`, and `InferPhysicalSelect` use the physical SQL name (`ledger_entries`).
+- Plugin `extendTable("ledger_entries", ...)` targets the physical SQL name.

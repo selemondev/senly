@@ -3,7 +3,7 @@ title: Kbd
 description: Displays a keyboard key or shortcut badge inside buttons, menus, and tooltips.
 ---
 
-`Kbd` styles a native `<kbd>` element as a subtle keycap using **`--senly-muted`**, **`--senly-border`**, and **`--senly-font-mono`**.
+`Kbd` styles a native `<kbd>` element as a subtle keycap with `--senly-muted`, `--senly-border`, and `--senly-font-mono`.
 
 <ComponentPreview name="kbd" />
 
@@ -88,8 +88,8 @@ import { Kbd } from "@senlys/ui/svelte/kbd";
 
 ## Props
 
-`Kbd` accepts all standard HTML `<kbd>` attributes, including `className` (React) or `class` (Vue and Svelte).
+`Kbd` accepts all standard HTML `<kbd>` attributes. Pass `className` in React or `class` in Vue and Svelte.
 
 ## Accessibility
 
-- Wrap each physical key in its own `Kbd` element rather than combining a whole chord into a single tag so screen readers announce the sequence accurately.
+- Wrap each physical key in its own `Kbd` element instead of combining a chord into one tag. Screen readers then announce the sequence accurately.

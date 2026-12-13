@@ -3,22 +3,22 @@ title: Free Trials & Reminders
 description: Offer free trials with or without a payment method, change trial end dates, and send renewal reminders.
 ---
 
-A free trial keeps a [subscription](/docs/subscriptions) in `TRIALING` without invoicing until `trial_end`, such as a 14-day trial before the first KES 1,500.00 (or 12.00 USDC) monthly charge. Trial and renewal reminders emit webhooks and customer emails ahead of a trial conversion or an automatic renewal charge.
+A free trial keeps a [subscription](/docs/subscriptions) in `TRIALING` without invoicing until `trial_end`. For example, you can offer a 14-day trial before the first KES 1,500.00 (or 12.00 USDC) monthly charge. Trial and renewal reminders emit webhooks and customer emails ahead of a trial conversion or an automatic renewal charge.
 
-Advance notice reduces surprise prompts and declined renewals, since automatic mobile money charges send a phone prompt for the buyer to approve. Senly supports starting `CHARGE_AUTOMATICALLY` trials without a payment method upfront, sends `subscription.trial_will_end` before trial conversion, and sends `invoice.upcoming` before automatic renewals.
+Automatic mobile money charges send a phone prompt for the buyer to approve, so advance notice reduces surprise prompts and declined renewals. Senly lets you start `CHARGE_AUTOMATICALLY` trials without a payment method upfront. Senly sends `subscription.trial_will_end` before trial conversion and `invoice.upcoming` before automatic renewals.
 
-Trial end timestamps use Unix seconds (up to `730` days ahead), and customer reminder emails render dates in the subscription's **IANA** [billing time zone](/docs/subscriptions/billing-periods). Each reminder is claimed once per subscription and period end, preventing duplicate sends.
+Trial end timestamps use Unix seconds up to `730` days ahead. Customer reminder emails render dates in the IANA [billing time zone](/docs/subscriptions/billing-periods) of the subscription. Senly claims each reminder once per subscription and period end to prevent duplicate sends.
 
 ## Trial and reminder flow
 
-1. A subscription created with `trial_period_days` or `trial_end` (or inheriting `trial_period_days` from its item prices) starts in `TRIALING` with no invoice created.
-2. When time remaining reaches `trialWillEndDays` (default `3` days), Senly emits `subscription.trial_will_end` and queues a trial-ending email.
-3. At `trial_end` (or immediately when updated with `trial_end: "now"`), the subscription moves to `ACTIVE` and finalizes its first paid period invoice, moves to `PAST_DUE` if the automatic trial-end charge fails, or moves to `CANCELED` when no payment method exists and `missing_payment_method` is `CANCEL`.
-4. On subsequent cycles of an `ACTIVE`, `CHARGE_AUTOMATICALLY` subscription not set to cancel, Senly emits `invoice.upcoming` and queues a renewal email `upcomingRenewalDays` (default `3` days) before `current_period_end`.
+1. A subscription with `trial_period_days`, `trial_end`, or item prices that set `trial_period_days` starts in `TRIALING` with no invoice.
+2. When remaining time reaches `trialWillEndDays` (default `3` days), Senly emits `subscription.trial_will_end` and queues a trial-ending email.
+3. At `trial_end` (or immediately when updated with `trial_end: "now"`), the subscription moves to `ACTIVE` and finalizes its first paid invoice. If the automatic trial-end charge fails, the subscription moves to `PAST_DUE`. If no payment method exists and `missing_payment_method` is `CANCEL`, the subscription moves to `CANCELED`.
+4. On later cycles of an `ACTIVE`, `CHARGE_AUTOMATICALLY` subscription not set to cancel, Senly emits `invoice.upcoming`. Senly also queues a renewal email `upcomingRenewalDays` (default `3` days) before `current_period_end`.
 
 ## Reminder lead times
 
-Configure how many days ahead reminders fire in `createSenly()` (defaults shown below):
+Set how many days ahead reminders fire in `createSenly()`:
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -64,26 +64,26 @@ await billing.subscriptions.update({
 });
 ```
 
-- **At creation:** Pass either `trial_period_days` (`0` to `730`) or a future Unix timestamp `trial_end` (at most `730` days ahead) on `POST /subscriptions`, never both. A past timestamp returns `400` `TRIAL_END_IN_PAST`.
-- **On a `TRIALING` subscription:** Update `trial_end` via `POST /subscriptions/:id` (`billing.subscriptions.update()`) to extend or shorten the trial, or pass `trial_end: "now"` to end the trial immediately before the response returns with the post-trial status and first invoice. Non-trialing subscriptions return `409` `SUBSCRIPTION_NOT_TRIALING`.
-- Trial time is never invoiced. The first paid period starts at the updated `trial_end`, scheduled period-end cancellations move to the new `trial_end`, and the trial reminder re-schedules automatically.
+- At creation, send `trial_period_days` (`0` to `730`) or a future Unix timestamp `trial_end` on `POST /subscriptions`. The `trial_end` value can be at most `730` days ahead. Never send both fields. A past timestamp returns `400` `TRIAL_END_IN_PAST`.
+- On a `TRIALING` subscription, update `trial_end` with `POST /subscriptions/:id` (`billing.subscriptions.update()`) to extend or shorten the trial. Pass `trial_end: "now"` to end the trial immediately and receive the post-trial status and first invoice in the response. Non-trialing subscriptions return `409` `SUBSCRIPTION_NOT_TRIALING`.
+- Senly never invoices trial time. The first paid period starts at the updated `trial_end`, scheduled period-end cancellations move to the new `trial_end`, and the trial reminder reschedules automatically.
 
 ## Trials without a payment method
 
-A `CHARGE_AUTOMATICALLY` subscription can start a trial without a payment method. `trial_settings.end_behavior.missing_payment_method` controls what happens if no payment method is attached when the trial ends:
+A `CHARGE_AUTOMATICALLY` subscription can start a trial without a payment method. The `trial_settings.end_behavior.missing_payment_method` field controls what happens if no payment method exists when the trial ends:
 
-| Value                      | Behavior at trial end                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
-| `CREATE_INVOICE` (default) | Finalizes the first invoice; [dunning](/docs/subscriptions/dunning) emails a payment link. |
-| `CANCEL`                   | Moves the subscription to `CANCELED` and emits `subscription.canceled`.                    |
+| Value                      | Behavior at trial end                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `CREATE_INVOICE` (default) | Finalizes the first invoice, and [dunning](/docs/subscriptions/dunning) emails a payment link. |
+| `CANCEL`                   | Moves the subscription to `CANCELED` and emits `subscription.canceled`.                        |
 
 ## Webhook events and emails
 
-| Event                         | Fires when                                                                   | `data` payload                                                                                                       |
-| ----------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `subscription.trial_will_end` | Once per `trial_end` on a `TRIALING` subscription.                           | `{ subscription, cancels_at_trial_end, amount_due, currency, renews_at }`                                            |
-| `invoice.upcoming`            | Once per period on a renewing `ACTIVE`, `CHARGE_AUTOMATICALLY` subscription. | `{ subscription, amount_due, currency, renews_at }` (licensed amount after discount and tax; excludes metered usage) |
+| Event                         | Fires when                                                                   | `data` payload                                                                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `subscription.trial_will_end` | Once per `trial_end` on a `TRIALING` subscription.                           | `{ subscription, cancels_at_trial_end, amount_due, currency, renews_at }`                                             |
+| `invoice.upcoming`            | Once per period on a renewing `ACTIVE`, `CHARGE_AUTOMATICALLY` subscription. | `{ subscription, amount_due, currency, renews_at }` (licensed amount after discount and tax, excluding metered usage) |
 
-- The reminder sweep executes every 15 minutes; periods shorter than the lead time send their reminder on the next sweep. Trials ended early or subscriptions set to cancel at or before period end send no renewal reminder.
-- Customer emails send whenever the customer has an email address, formatting dates in the subscription's [billing time zone](/docs/subscriptions/billing-periods).
+- The reminder sweep executes every 15 minutes. Periods shorter than the lead time send their reminder on the next sweep. Trials ended early or subscriptions set to cancel at or before period end send no renewal reminder.
+- Senly sends customer emails when the customer has an email address. Dates use the [billing time zone](/docs/subscriptions/billing-periods) of the subscription.
 - On a [Test Clock](/docs/test-clocks), advancing time triggers each reminder in chronological order alongside renewals.

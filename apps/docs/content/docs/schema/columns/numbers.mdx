@@ -9,7 +9,7 @@ Senly Schema provides three numeric column builders: `column.integer()`, `column
 
 ## Signatures
 
-```ts
+```ts title="Signatures"
 import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function integer(
@@ -36,7 +36,7 @@ declare function decimal(
 
 ## Money and minor units
 
-Senly records money as integer minor units paired with an ISO currency code and never converts between currencies. Use `column.bigint()` (or `column.integer()` when bounded) for amounts and `column.string("currency", { length: 3 })` for the currency code, keeping totals and caps separate per currency.
+Senly records money as integer minor units paired with an ISO currency code and never converts between currencies. Use `column.bigint()` (or `column.integer()` when bounded) for amounts and `column.string("currency", { length: 3 })` for the currency code. Keep totals and caps separate per currency.
 
 ```ts title="src/schema.ts"
 import { column, defineTable, nonNegative } from "@senlys/schema";
@@ -59,28 +59,28 @@ export const invoiceLines = defineTable(
 );
 ```
 
-Here `unitAmount` stores whole minor units (such as `150000n` for KES 1,500.00 or `2500n` for USD 25.00, covering 25.00 USDC or 25.00 USDT at 1:1), while `taxRate` uses `column.decimal()` for a fractional percentage.
+Here `unitAmount` stores whole minor units, such as `150000n` for KES 1,500.00 or `2500n` for USD 25.00. At 1:1, USD amounts also cover USDC and USDT. `taxRate` uses `column.decimal()` for a fractional percentage.
 
 ## Decimals as strings
 
-Both PostgreSQL and MySQL drivers return `decimal` values as strings so exact digits are never lost to IEEE-754 floating-point rounding. Pass string literals (such as `"0.0000"` or `"12.50"`) to `.default()`, not JavaScript numbers.
+Both PostgreSQL and MySQL drivers return `decimal` values as strings so IEEE-754 floating-point rounding never loses exact digits. Pass string literals (such as `"0.0000"` or `"12.50"`) to `.default()`, not JavaScript numbers.
 
 <Callout type="warn">
 	Do not install a custom `pg` type parser for `NUMERIC` (OID `1700`) or set
-	`decimalNumbers: true` on `mysql2`. Senly checks decimal round-tripping at
-	startup and refuses to boot with `LossyDecimalError` if decimals arrive as
-	JavaScript numbers.
+	`decimalNumbers: true` on `mysql2`. If decimals arrive as JavaScript numbers,
+	Senly tests decimal round-tripping at startup and refuses to boot with
+	`LossyDecimalError`.
 </Callout>
 
 ## Validation rules
 
-- `column.integer()` literal defaults must be safe integers within the 32-bit signed range (**`invalid_default_value`**).
-- `column.bigint()` literal defaults must be `bigint` values within the 64-bit signed range (**`invalid_default_value`**).
-- `column.decimal()` rejects precision outside `1..65` (**`invalid_decimal_precision`**), scale outside `0..30`, or `scale > precision` (**`invalid_decimal_scale`**). Default strings must fit within the declared `precision - scale` integer digits and `scale` fractional digits.
-- Foreign keys connecting `integer` and `bigint` columns across tables fail with **`unportable_foreign_key_width`** because MySQL requires identical integer widths.
+- `column.integer()` literal defaults must be safe integers within the 32-bit signed range (`invalid_default_value`).
+- `column.bigint()` literal defaults must be `bigint` values within the 64-bit signed range (`invalid_default_value`).
+- `column.decimal()` rejects precision outside `1..65` (`invalid_decimal_precision`), scale outside `0..30`, or `scale > precision` (`invalid_decimal_scale`). Default strings must fit within `precision - scale` integer digits and `scale` fractional digits.
+- Foreign keys that connect `integer` and `bigint` columns across tables fail with `unportable_foreign_key_width` because MySQL requires identical integer widths.
 
 ## Next steps
 
 - [`autoIncrement`](/docs/schema/modifiers/auto-increment) documents sequence-backed `integer` and `bigint` columns.
-- [Check helpers](/docs/schema/tables/check-helpers) documents `positive()` and `nonNegative()`.
+- [`CHECK` helpers](/docs/schema/tables/check-helpers) documents `positive()` and `nonNegative()`.
 - [PostgreSQL guide](/docs/schema/guides/postgresql) and [MySQL guide](/docs/schema/guides/mysql) explain driver decimal settings.

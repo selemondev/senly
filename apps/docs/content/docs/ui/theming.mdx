@@ -13,7 +13,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Light and dark mode
 
-The base token stylesheet sets light mode on `:root` and `[data-senly-theme="light"]`, and switches to dark mode on `.dark` or `[data-senly-theme="dark"]`:
+The base token stylesheet sets light mode on `:root` and `[data-senly-theme="light"]`. It switches to dark mode on `.dark` or `[data-senly-theme="dark"]`:
 
 | Selector                     | Theme                                |
 | ---------------------------- | ------------------------------------ |
@@ -22,7 +22,7 @@ The base token stylesheet sets light mode on `:root` and `[data-senly-theme="lig
 | `.dark`                      | Dark (matches Tailwind and Fumadocs) |
 | `[data-senly-theme="dark"]`  | Dark (explicit attribute)            |
 
-Set the attribute or class on `<html>` to switch the full page:
+To switch the full page, set the attribute or class on `<html>`:
 
 ```html title="index.html"
 <html data-senly-theme="dark"></html>
@@ -30,7 +30,7 @@ Set the attribute or class on `<html>` to switch the full page:
 
 ## Scope themes to a container
 
-Apply `data-senly-theme="light"` or `data-senly-theme="dark"` to any wrapper element to style one billing widget differently from the surrounding page:
+To style one billing widget differently from the surrounding page, apply `data-senly-theme="light"` or `data-senly-theme="dark"` to a wrapper element:
 
 ```tsx title="src/checkout-modal.tsx"
 import { Checkout, type CheckoutClient } from "@senlys/react";
@@ -44,11 +44,11 @@ export function CheckoutModal({ client }: { client: CheckoutClient }) {
 }
 ```
 
-Popovers, selects, and menus inherit the theme of the DOM node they mount into. Apply `data-senly-theme` or `.dark` to that portal root (or `<html>`) so dropdowns match their trigger.
+Popovers, selects, and menus inherit the theme of the DOM node they mount into. Apply `data-senly-theme` or `.dark` to that portal root or `<html>` so dropdowns match their trigger.
 
 ## Override brand tokens
 
-Import the package stylesheet first, then override `--senly-*` custom properties in your own CSS file for each theme:
+Import the package stylesheet first, then override `--senly-*` custom properties in your CSS file for each theme:
 
 ```css title="src/theme.css"
 @import "@senlys/react/styles.css";
@@ -75,14 +75,16 @@ Import the package stylesheet first, then override `--senly-*` custom properties
 
 Commonly customized tokens:
 
-- **Brand and primary actions:** `--senly-color-brand`, `--senly-color-brand-emphasis`, `--senly-color-primary`, `--senly-color-primary-foreground`, `--senly-color-primary-hover`, `--senly-color-ring`.
-- **Surfaces and text:** `--senly-color-background`, `--senly-color-foreground`, `--senly-color-card`, `--senly-color-popover`, `--senly-color-muted`, `--senly-color-border`.
-- **Corner radii:** `--senly-radius-small`, `--senly-radius-control`, `--senly-radius-large`, `--senly-radius-surface`.
-- **Typography:** `--senly-font-sans`, `--senly-font-mono`, `--senly-font-features`.
+| Category                  | Tokens                                                                                                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Brand and primary actions | `--senly-color-brand`, `--senly-color-brand-emphasis`, `--senly-color-primary`, `--senly-color-primary-foreground`, `--senly-color-primary-hover`, `--senly-color-ring` |
+| Backgrounds and text      | `--senly-color-background`, `--senly-color-foreground`, `--senly-color-card`, `--senly-color-popover`, `--senly-color-muted`, `--senly-color-border`                    |
+| Corner radii              | `--senly-radius-small`, `--senly-radius-control`, `--senly-radius-large`, `--senly-radius-surface`                                                                      |
+| Typography                | `--senly-font-sans`, `--senly-font-mono`, `--senly-font-features`                                                                                                       |
 
 ## Component class overrides
 
-Base component rules sit inside `:where(...)`. Pass CSS or Tailwind utility classes via `className` (React) or `class` (Vue and Svelte) to adjust spacing or layout without `!important`:
+Base component rules sit inside `:where(...)`. To adjust spacing or layout without `!important`, pass utility classes through `className` (React) or `class` (Vue and Svelte):
 
 ```tsx title="src/pricing-section.tsx"
 import { PricingTable, type PricingPlan } from "@senlys/react";

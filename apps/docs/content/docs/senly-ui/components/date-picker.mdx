@@ -106,14 +106,14 @@ let dueDate = $state<Date | undefined>();
 
 ## Props
 
-| Prop           | Type                                | Default         | Description                                                            |
-| -------------- | ----------------------------------- | --------------- | ---------------------------------------------------------------------- |
-| `value`        | `Date \| undefined`                 | `undefined`     | Controlled selected date.                                              |
-| `defaultValue` | `Date \| undefined`                 | `undefined`     | Initial date when uncontrolled.                                        |
-| `onChange`     | `(date: Date \| undefined) => void` | `undefined`     | Called when the selected date changes (React).                         |
-| `minDate`      | `Date`                              | `undefined`     | Earliest selectable date; earlier days are disabled.                   |
-| `placeholder`  | `string`                            | `"Pick a date"` | Text shown on the trigger when no date is selected.                    |
-| `locale`       | `string`                            | `undefined`     | BCP 47 locale tag used by `Intl.DateTimeFormat` for the trigger label. |
+| Prop           | Type                                | Default         | Description                                                              |
+| -------------- | ----------------------------------- | --------------- | ------------------------------------------------------------------------ |
+| `value`        | `Date \| undefined`                 | `undefined`     | Controlled selected date.                                                |
+| `defaultValue` | `Date \| undefined`                 | `undefined`     | Initial date when uncontrolled.                                          |
+| `onChange`     | `(date: Date \| undefined) => void` | `undefined`     | Fires when the selected date changes (React).                            |
+| `minDate`      | `Date`                              | `undefined`     | Earliest selectable date. Earlier days are disabled.                     |
+| `placeholder`  | `string`                            | `"Pick a date"` | Text on the trigger when no date is selected.                            |
+| `locale`       | `string`                            | `undefined`     | BCP 47 locale tag that `Intl.DateTimeFormat` uses for the trigger label. |
 
 ## Accessibility
 

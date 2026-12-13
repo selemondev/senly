@@ -3,11 +3,11 @@ title: "default and defaultNow"
 description: "Set database-level literal, JSON, and current-timestamp defaults on columns."
 ---
 
-Use `.default(value)` for literal or JSON defaults, and `.defaultNow()` for `timestamp` and `timestamptz` columns. Any column with a database default becomes optional in [`InferInsert`](/docs/schema/types/infer).
+Use `.default(value)` for literal or JSON defaults, and use `.defaultNow()` for `timestamp` and `timestamptz` columns. Any column with a database default becomes optional in [`InferInsert`](/docs/schema/types/infer).
 
 ## Literal and JSON defaults with `.default()`
 
-`.default(value)` is available on `string`, `uuid`, `integer`, `bigint`, `decimal`, `boolean`, `enum`, and `json` columns. TypeScript checks `value` against the column's value type.
+`.default(value)` is available on `string`, `uuid`, `integer`, `bigint`, `decimal`, `boolean`, `enum`, and `json` columns. TypeScript compares `value` against the column value type.
 
 ```ts title="src/schema.ts"
 import { column, defineTable, type InferInsert } from "@senlys/schema";
@@ -30,10 +30,12 @@ export type NewProduct = InferInsert<typeof products>;
 
 ### Validation rules for `.default()`
 
-- **String lengths:** A `string` default must fit within the column's `{ length }` and contain no NUL bytes (**`invalid_default_value`**).
-- **Decimal precision and scale:** A `decimal` default must be a plain decimal string (such as `"0.00"`) that fits the column's `precision` and `scale`.
-- **Enum values:** An `enum` default must match one of the column's declared labels.
-- **JSON values:** A `json` default must contain only finite numbers, strings, booleans, `null`, dense arrays, and plain non-cyclic objects (**`invalid_json_default_value`**).
+| Rule                        | Behavior                                                                                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| String lengths              | A `string` default must fit within the column `{ length }` and contain no NUL bytes (`invalid_default_value`).                                           |
+| Decimal precision and scale | A `decimal` default must be a plain decimal string (such as `"0.00"`) that fits the column `precision` and `scale`.                                      |
+| Enum values                 | An `enum` default must match one of the declared column labels.                                                                                          |
+| JSON values                 | A `json` default must contain only finite numbers, strings, booleans, `null`, dense arrays, and plain non-cyclic objects (`invalid_json_default_value`). |
 
 On PostgreSQL, a `json` default renders as `'...'::jsonb`. On MySQL, it renders as an expression default `default ('...')`.
 
@@ -55,4 +57,4 @@ export const invoices = defineTable("invoices", {
 | PostgreSQL | `default timezone('UTC', statement_timestamp())` | `default statement_timestamp()` |
 | MySQL      | `default CURRENT_TIMESTAMP(6)`                   | `default CURRENT_TIMESTAMP(6)`  |
 
-Passing a `{ kind: "now" }` default to any other column type fails `buildSchema` with **`invalid_default_now_column`**.
+If you pass a `{ kind: "now" }` default to any other column type, `buildSchema` fails with `invalid_default_now_column`.

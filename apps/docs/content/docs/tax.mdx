@@ -7,12 +7,12 @@ Senly adds VAT to each invoice line from the product's tax rate and the price's 
 
 ## Line tax
 
-A product's `tax` field sets its VAT rate in percent, from `0` to `100` with at most two decimals (such as `16` or `7.5`). A price's `tax_behavior` controls how that rate applies and cannot change after the price is created.
+A product's `tax` field sets its VAT rate in percent, from `0` to `100` with at most two decimals (such as `16` or `7.5`). A price's `tax_behavior` controls how that rate applies and cannot change after creation.
 
-| `tax_behavior`        | Line amount                   | Tax                                                               |
-| --------------------- | ----------------------------- | ----------------------------------------------------------------- |
-| `exclusive` (default) | The price amount              | Added on top of the price amount                                  |
-| `inclusive`           | The price amount less its tax | Taken out of the price amount; the customer pays the price amount |
+| `tax_behavior`        | Line amount                   | Tax                                                                |
+| --------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `exclusive` (default) | The price amount              | Added on top of the price amount.                                  |
+| `inclusive`           | The price amount less its tax | Taken out of the price amount. The customer pays the price amount. |
 
 ```ts title="scripts/catalog.ts"
 const product = await billing.products.create({ name: "Pro plan", tax: 16 });
@@ -31,27 +31,27 @@ await billing.prices.create({
 });
 ```
 
-Tax is always a whole number of minor units in the invoice currency. To replace the built-in rule, a [plugin](/docs/plugins) provides one synchronous `calculateLineTax` function; see [Tax plugins](#tax-plugins).
+Tax is always a whole number of minor units in the invoice currency. To replace the built-in rule, register one synchronous `calculateLineTax` function in a [plugin](/docs/plugins). See [Tax plugins](#tax-plugins).
 
 Senly holds no country tax rates. Each product carries its own `tax` rate, and rates for each country come from the merchant or a tax plugin. Rates change, differ by source, and belong to the merchant's tax registration, so core Senly never ships or updates them.
 
 ## Tax plugins
 
-A plugin's `calculateLineTax` receives each line's `amount`, `taxRate`, `taxBehavior`, `productId`, `priceId`, `customerId`, and `currency`, and returns `{ amount, taxAmount }`. The plugin owns the rate; Senly owns putting the answer on the line and into the invoice total. Senly keeps an answer only when it adds up:
+A plugin's `calculateLineTax` receives each line's `amount`, `taxRate`, `taxBehavior`, `productId`, `priceId`, `customerId`, and `currency`, and returns `{ amount, taxAmount }`. The plugin owns the rate, and Senly writes the answer onto the line and into the invoice total. Senly keeps an answer only when it meets these rules:
 
-| Rule          | Kept answer                                                                           |
-| ------------- | ------------------------------------------------------------------------------------- |
-| Whole numbers | `amount` and `taxAmount` are integers in minor units                                  |
-| Tax on top    | `amount` equals the line amount; the customer pays `amount + taxAmount`               |
-| Tax included  | `amount + taxAmount` equals the line amount; the customer pays the line amount        |
-| Sign          | `taxAmount` has the sign of the line amount (credit and proration lines are negative) |
-| Size          | `taxAmount` is at most the line amount                                                |
+| Rule          | Kept answer                                                                            |
+| ------------- | -------------------------------------------------------------------------------------- |
+| Whole numbers | `amount` and `taxAmount` are integers in minor units.                                  |
+| Tax on top    | `amount` equals the line amount. The customer pays `amount + taxAmount`.               |
+| Tax included  | `amount + taxAmount` equals the line amount. The customer pays the line amount.        |
+| Sign          | `taxAmount` has the sign of the line amount (credit and proration lines are negative). |
+| Size          | `taxAmount` is at most the line amount.                                                |
 
-Any other answer fails the request with `500` **`INVALID_LINE_TAX`** before the line is written. An answer that drops part of the line, such as `{ amount: 0, taxAmount: 0 }` for a `1000` line, never reaches an invoice.
+Any other answer fails the request with `500` `INVALID_LINE_TAX` before Senly writes the line. An answer that drops part of the line, such as `{ amount: 0, taxAmount: 0 }` for a `1000` line, never reaches an invoice.
 
 ### One tax plugin per app
 
-Only one plugin may provide `calculateLineTax`; a second one stops `createSenly` at startup. Two plugins splitting the same tax-inclusive price would each take a different net amount out of it, so one plugin combines every tax:
+Only one plugin can provide `calculateLineTax`. A second one stops `createSenly` at startup. Two plugins splitting the same tax-inclusive price each compute a different net amount, so combine every tax in one plugin:
 
 ```ts title="src/plugins/kenya-tax.ts"
 import { defineSenlyPlugin } from "@senlys/core";
@@ -82,7 +82,7 @@ export const kenyaTax = defineSenlyPlugin({
 
 ### Rates from a tax service
 
-`calculateLineTax` executes inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the app starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down, with the last copied rates.
+`calculateLineTax` executes inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the application starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down with the last copied rates.
 
 ```ts title="src/plugins/tax-service.ts"
 import { defineSenlyPlugin } from "@senlys/core";
@@ -139,9 +139,9 @@ export const billing = createSenly({
 | `cash`    | When the customer pays        |
 | `accrual` | When the invoice is finalized |
 
-Each invoice keeps the basis in effect when it was finalized, so changing `tax.vatBasis` affects only invoices finalized later.
+Each invoice keeps the basis in effect when it finalized, so changing `tax.vatBasis` affects only invoices finalized later.
 
-When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the cash basis, and `accrual` on a fresh database. Set the value explicitly to match your tax registration; [`doctor`](/docs/cli/doctor) reports the active basis and warns when open invoices mix both.
+When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the cash basis, and `accrual` on a fresh database. Set the value explicitly to match your tax registration. [`doctor`](/docs/cli/doctor) reports the active basis and warns when open invoices mix both.
 
 ## Seller details
 
@@ -163,37 +163,39 @@ const config: Partial<import("@senlys/core").SenlyOptions> = {
 };
 ```
 
-| Field     | Type       | Printed as                             |
-| --------- | ---------- | -------------------------------------- |
-| `name`    | `string`   | Business name (required)               |
-| `address` | `string[]` | One address line per entry             |
-| `taxPin`  | `string`   | Tax identification PIN, labelled "PIN" |
-| `email`   | `string`   | Contact email                          |
-| `phone`   | `string`   | Contact phone                          |
+| Field     | Type       | Printed as                            |
+| --------- | ---------- | ------------------------------------- |
+| `name`    | `string`   | Business name (required)              |
+| `address` | `string[]` | One address line per entry            |
+| `taxPin`  | `string`   | Tax identification PIN, labeled "PIN" |
+| `email`   | `string`   | Contact email                         |
+| `phone`   | `string`   | Contact phone                         |
 
 ## VAT bad-debt relief
 
-An `accrual` invoice that will never be paid still owes its VAT. `billing.invoices.vatBadDebtRelief` records relief for the unpaid VAT share once per invoice:
+An `accrual` invoice that will never settle still owes its VAT. `billing.invoices.vatBadDebtRelief` records relief for the unpaid VAT share once per invoice:
 
 ```ts title="scripts/relief.ts"
 const relief = await billing.invoices.vatBadDebtRelief(
 	{
-		id: "in_…",
+		id: "in_01923f3a-7c2e-7000-8000-000000000040",
 		actor: "finance@acme.example",
 		note: "Customer closed the business.",
 	},
-	{ idempotencyKey: "relief-in_…" },
+	{ idempotencyKey: "relief-in-01923f3a" },
 );
 ```
 
-- **Requirements:** The invoice has the `accrual` basis and status **`UNCOLLECTIBLE`**. Call `billing.invoices.markUncollectible({ id })` first.
-- **Input:** `actor` (1 to 255 characters) and `note` (1 to 2,000 characters), plus a required idempotency key.
-- **Result:** A `vat_bad_debt_relief` object (`vbdr_…`) with `amount`, `currency`, `actor`, `note`, and `recorded_at`, emitting `invoice.vat_relief_recorded`.
-- **Later payments:** A payment arriving after relief books its VAT share again, up to the relieved amount.
+| Aspect         | Details                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requirements   | The invoice uses the `accrual` basis and status `UNCOLLECTIBLE`. Call `billing.invoices.markUncollectible({ id })` first.                                   |
+| Input          | `actor` (1 to 255 characters) and `note` (1 to 2,000 characters), plus a required idempotency key.                                                          |
+| Result         | Returns a `vat_bad_debt_relief` object (`vbdr_...`) with `amount`, `currency`, `actor`, `note`, and `recorded_at`, and emits `invoice.vat_relief_recorded`. |
+| Later payments | A payment arriving after relief books its VAT share again, up to the relieved amount.                                                                       |
 
-`400` **`VAT_RELIEF_NOT_AVAILABLE`** is returned when the invoice uses `cash` basis, is not **`UNCOLLECTIBLE`**, is already relieved, or has no unpaid VAT.
+Senly returns `400` `VAT_RELIEF_NOT_AVAILABLE` when the invoice uses `cash` basis, is not `UNCOLLECTIBLE`, is already relieved, or has no unpaid VAT.
 
-Relief is available for the `accrual` basis only. On the `cash` basis, VAT is owed only when the customer pays, so an invoice that is never paid owes no VAT and has nothing to relieve.
+Relief is available for the `accrual` basis only. On the `cash` basis, VAT is owed only when the customer pays. An unpaid invoice owes no VAT and has nothing to relieve.
 
 ## Reporting values
 
@@ -201,7 +203,7 @@ A reporting value stores an amount in a second currency for accounting filings, 
 
 ```ts title="scripts/reporting.ts"
 await billing.invoices.reporting.set({
-	id: "in_…",
+	id: "in_01923f3a-7c2e-7000-8000-000000000040",
 	currency: "USD",
 	amount: 1000,
 	rate: "0.0077",
@@ -212,11 +214,11 @@ await billing.invoices.reporting.set({
 
 | Field      | Rule                                          |
 | ---------- | --------------------------------------------- |
-| `currency` | **ISO 4217** code                             |
+| `currency` | ISO 4217 code                                 |
 | `amount`   | Integer in that currency's minor unit         |
 | `rate`     | Positive decimal string, up to 64 characters  |
 | `source`   | Where the rate came from, 1 to 255 characters |
-| `date`     | **ISO 8601** date or timestamp                |
+| `date`     | ISO 8601 date or timestamp                    |
 
 The same `reporting.set` and `reporting.delete` methods exist on `invoices`, `creditNotes`, `paymentIntents`, `refunds`, and `payouts`. Each object returns its value in `reporting`, or `null`.
 

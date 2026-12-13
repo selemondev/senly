@@ -3,7 +3,7 @@ title: "rehash"
 description: "Recompute stored payment method payer hashes after rotating your instance secret."
 ---
 
-Every saved payment method stores a one-way hash of its payer identifier keyed by **`SENLY_SECRET`**. When you rotate **`SENLY_SECRET`**, run `rehash` once all application servers are using the new secret.
+Every saved payment method stores a one-way hash of its payer identifier keyed by `SENLY_SECRET`. After you rotate `SENLY_SECRET`, wait until all application servers use the new secret, then run `rehash`.
 
 ## Usage
 
@@ -23,28 +23,28 @@ yarn dlx @senlys/cli@next rehash
 bunx @senlys/cli@next rehash
 ```
 
-`rehash` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+The `rehash` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## How `rehash` works
 
-1. Loads your billing file and verifies that **`SENLY_SECRET`** is set.
+1. Loads your billing file and makes sure that `SENLY_SECRET` is set.
 2. Acquires the same database migration lock used by [`migrate`](/docs/cli/migrate) so schema changes and rehashing never overlap.
 3. Scans `payment_methods` in batches of 1,000 rows under `READ COMMITTED` isolation.
-4. Rewrites only rows whose stored hash differs from the hash computed with the active **`SENLY_SECRET`**.
+4. Rewrites only rows whose stored hash differs from the hash computed with the active `SENLY_SECRET`.
 
-Each batch saves progress as it goes, so interrupting `rehash` and invoking it again resumes from the remaining rows.
+Each batch saves progress as it goes. If you interrupt `rehash`, invoke it again to resume from the remaining rows.
 
 ## Output and errors
 
 On completion, `rehash` prints the count of updated rows:
 
-```txt
+```txt title="Terminal output"
 ✓ Rewrote the payer hash of 12 payment methods.
 ```
 
-With `--json`, the count is returned in `rehash.rehashed`:
+With `--json`, `rehash` returns the count in `rehash.rehashed`:
 
-```json
+```json title="JSON output"
 {
 	"rehash": {
 		"rehashed": 12
@@ -54,9 +54,12 @@ With `--json`, the count is returned in `rehash.rehashed`:
 
 Common failure codes:
 
-- Exit `2` (**`missing_secret`**): **`SENLY_SECRET`** is not set in `.env` or the process environment.
-- Exit `1` (**`migration_running`**): Another `migrate` or `rehash` process owns the migration lock.
-- Exit `1` (**`migration_failed`**): A database error interrupted the batch loop; completed batches stay saved.
-- Exit `1` (**`config_not_found`** or **`database_unreachable`**): The billing file could not be loaded or the database is unreachable.
+| Code                   | Exit | Cause                                                                  |
+| ---------------------- | ---- | ---------------------------------------------------------------------- |
+| `missing_secret`       | `2`  | `SENLY_SECRET` is not set in `.env` or the process environment.        |
+| `migration_running`    | `1`  | Another `migrate` or `rehash` process owns the migration lock.         |
+| `migration_failed`     | `1`  | A database error stopped the batch loop. Completed batches stay saved. |
+| `config_not_found`     | `1`  | The CLI did not find a billing file and you omitted `--config`.        |
+| `database_unreachable` | `1`  | The CLI cannot reach the database configured in the billing file.      |
 
-Run [`doctor`](/docs/cli/doctor) after secret rotation to verify whether any webhook endpoint secrets need rotation.
+Run [`doctor`](/docs/cli/doctor) after secret rotation to inspect whether any webhook endpoint secrets need rotation.

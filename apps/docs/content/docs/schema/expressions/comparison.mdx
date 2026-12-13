@@ -7,7 +7,7 @@ Senly Schema provides six binary comparison operators: `eq` (`=`), `ne` (`!=`), 
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type {
 	AnyColumnRef,
 	ExpressionIR,
@@ -50,12 +50,14 @@ export const discounts = defineTable(
 
 ## Type and domain rules
 
-- **Ordering on numeric and temporal types only:** TypeScript limits `.gt()`, `.gte()`, `.lt()`, and `.lte()` on `ColumnRef` to `id`, `integer`, `bigint`, `decimal`, `timestamp`, `timestamptz`, and `date`.
-- **No character ordering:** Using `gt`, `gte`, `lt`, or `lte` on `string` or `text` columns fails compilation with **`unportable_character_ordering`** because PostgreSQL `pg_catalog.ucs_basic` and MySQL `utf8mb4_0900_bin` do not guarantee identical Unicode sort order.
-- **No JSON comparisons:** Comparing `json` columns fails with **`incompatible_expression_operands`**.
-- **Domain checks on literals:** Literal operands must fit the column's declared domain (for example, a valid lowercase UUID for `uuid` columns, or an enum member for `enum` columns), or compilation throws **`invalid_expression_domain_value`**.
+| Rule                                        | Behavior                                                                                                                                                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordering on numeric and temporal types only | TypeScript limits `.gt()`, `.gte()`, `.lt()`, and `.lte()` on `ColumnRef` to `id`, `integer`, `bigint`, `decimal`, `timestamp`, `timestamptz`, and `date`.                                                              |
+| No character ordering                       | Calling `gt`, `gte`, `lt`, or `lte` on `string` or `text` columns fails with `unportable_character_ordering`. PostgreSQL `pg_catalog.ucs_basic` and MySQL `utf8mb4_0900_bin` do not share identical Unicode sort order. |
+| No JSON comparisons                         | Comparing `json` columns fails with `incompatible_expression_operands`.                                                                                                                                                 |
+| Domain rules on literals                    | Literal operands must fit the declared domain of the column, such as a lowercase UUID for `uuid` or a member for `enum`. Invalid literals throw `invalid_expression_domain_value`.                                      |
 
 ## Next steps
 
 - [Logical operators](/docs/schema/expressions/logical) combines comparisons with `and`, `or`, and `not`.
-- [Check helpers](/docs/schema/tables/check-helpers) provides `positive()`, `nonNegative()`, and `dateRange()` shortcuts.
+- [`check()` helpers](/docs/schema/tables/check-helpers) provides `positive()`, `nonNegative()`, and `dateRange()` shortcuts.

@@ -3,7 +3,7 @@ title: "Button"
 description: "Triggers an action or form submission with six visual variants, eight sizes, and a focus-preserving pending state."
 ---
 
-Button triggers an action or submits a form. It supports six visual variants, eight sizes (including square icon buttons), and a `pending` state that displays a spinner while keeping keyboard focus on the control.
+Button triggers an action or submits a form. It supports six visual variants and eight sizes with square icon button options. The `pending` state displays a spinner and keeps keyboard focus on the control.
 
 <ComponentPlayground name="button" />
 
@@ -94,7 +94,7 @@ export function ButtonVariants() {
 
 ## Pending state
 
-Set `pending` while an async request is in flight. The button shows a spinner, sets `aria-busy="true"` and `aria-disabled="true"`, and blocks repeat clicks without removing keyboard focus.
+While an async request is in flight, set `pending`. The button shows a spinner, sets `aria-busy="true"` and `aria-disabled="true"`, and blocks repeat clicks while keeping keyboard focus.
 
 ```tsx title="src/pending-button.tsx"
 import { Button } from "@senlys/ui/react/button";
@@ -127,4 +127,4 @@ export function PayButton({ submitting }: { submitting: boolean }) {
 ## Accessibility
 
 - Uses native `<button type="button">` by default so buttons inside forms do not submit accidentally.
-- When `pending` or `focusableWhenDisabled` is `true`, keyboard focus stays on the button and `Tab` navigation still works while `Enter` and `Space` are blocked.
+- When `pending` or `focusableWhenDisabled` is `true`, keyboard focus stays on the button. `Tab` navigation still works, and the button blocks `Enter` and `Space`.

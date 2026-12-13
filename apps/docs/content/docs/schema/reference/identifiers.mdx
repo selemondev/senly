@@ -3,27 +3,31 @@ title: "Identifier rules"
 description: "Naming limits, character constraints, reserved keywords, and derived identifier budgets across PostgreSQL and MySQL."
 ---
 
-Every table, column, constraint, index, enum type, and plugin name in Senly Schema must satisfy shared rules so generated DDL executes on both PostgreSQL and MySQL.
+Every table, column, constraint, index, enum type, and plugin name in Senly Schema must follow shared naming rules. These rules keep generated DDL valid on both PostgreSQL and MySQL.
 
 ## Allowed characters and length
 
-- **Pattern:** ASCII letters, digits, and underscores only, starting with a letter (`/^[A-Za-z][A-Za-z0-9_]*$/`). Spaces, hyphens, quotes, dots, NUL bytes, and semicolons are rejected.
-- **Length limit (`IDENTIFIER_MAX_LENGTH`):** **63 characters** maximum (**`identifier_too_long`**). PostgreSQL silently truncates identifiers past 63 bytes, while MySQL errors past 64 characters.
-- **Case collisions:** Two tables in the same schema or two columns on the same table cannot differ only in letter case (**`identifier_case_collision`**), because MySQL column names are case-insensitive and table-name case sensitivity depends on host OS settings (`lower_case_table_names`).
+| Rule                                   | Details                                                                                                                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pattern                                | Identifiers must start with an ASCII letter and use only ASCII letters, digits, and underscores (`/^[A-Za-z][A-Za-z0-9_]*$/`). The compiler rejects spaces, hyphens, quotes, dots, NUL bytes, and semicolons.                  |
+| Length limit (`IDENTIFIER_MAX_LENGTH`) | Identifiers can have at most 63 characters (`identifier_too_long`). PostgreSQL silently truncates identifiers past 63 bytes, and MySQL returns an error past 64 characters.                                                    |
+| Case collisions                        | Two tables in one schema or two columns on one table cannot differ only in letter case (`identifier_case_collision`). MySQL column names are case-insensitive, and table case sensitivity depends on `lower_case_table_names`. |
 
 ## Reserved words, keys, and prefixes
 
-- **Reserved prefix:** Names starting with `senly_` are reserved for generated triggers, domain checks, and MySQL emulation columns (**`reserved_identifier_prefix`**).
-- **Dangerous object keys:** `__proto__`, `constructor`, and `prototype` are rejected as table or column keys (**`unsafe_column_property`**, **`unsafe_table_property`**).
-- **Reserved SQL keywords:** The following keywords (case-insensitive) cannot be used as identifiers: `select`, `insert`, `update`, `delete`, `drop`, `table`, `from`, `where`, `index`, `constraint`, `primary`, `foreign`, `references`, `order`, `group`, `user`.
+| Restriction           | Details                                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reserved prefix       | Senly Schema reserves names that start with `senly_` for generated triggers, domain CHECK constraints, and MySQL emulation columns (`reserved_identifier_prefix`).                                            |
+| Dangerous object keys | The compiler rejects `__proto__`, `constructor`, and `prototype` as table or column keys (`unsafe_column_property`, `unsafe_table_property`).                                                                 |
+| Reserved SQL keywords | These case-insensitive keywords are forbidden: `select`, `insert`, `update`, `delete`, `drop`, `table`, `from`, `where`, `index`, `constraint`, `primary`, `foreign`, `references`, `order`, `group`, `user`. |
 
 ## Global uniqueness per namespace
 
-Constraint, index, and foreign key names must be unique across every table in the schema (**`duplicate_schema_object_name`**), because PostgreSQL shares one namespace per schema for relations and indexes while MySQL shares one namespace per database for foreign keys and `CHECK` constraints.
+Constraint, index, and foreign key names must be unique across every table in the schema (`duplicate_schema_object_name`). PostgreSQL shares one namespace per schema for relations and indexes. MySQL shares one namespace per database for foreign keys and CHECK constraints.
 
 ## Derived identifier budgets
 
-Senly Schema derives names for triggers, functions, domain checks, and MySQL emulation objects. All derived names must fit within 63 bytes on PostgreSQL and 64 characters on MySQL (**`derived_identifier_too_long`**), and must not collide after truncation (**`duplicate_derived_identifier`**):
+Senly Schema derives names for triggers, functions, domain CHECK constraints, and MySQL emulation objects. All derived names must fit within 63 bytes on PostgreSQL and 64 characters on MySQL (`derived_identifier_too_long`). Derived names also cannot collide after truncation (`duplicate_derived_identifier`):
 
 | Derived object                             | Naming formula                                    | Source length budget          |
 | ------------------------------------------ | ------------------------------------------------- | ----------------------------- |
@@ -33,11 +37,11 @@ Senly Schema derives names for triggers, functions, domain checks, and MySQL emu
 | Column `.index()`                          | `<table>_<column>_idx`                            | Combined length `<= 63` chars |
 | MySQL partial-unique column                | `senly_<indexName>`                               | `indexName <= 58` chars       |
 | MySQL FK emulation trigger                 | `senly_fk_<table>_<fk>_<op>` (hashed when > 64)   | Auto-hashed when needed       |
-| Portable domain / enum checks              | `senly_domain_<hash>` / `senly_enum_...`          | Auto-hashed when needed       |
+| Portable domain and enum CHECK constraints | `senly_domain_<hash>` / `senly_enum_...`          | Auto-hashed when needed       |
 
 ## Exported identifier helpers
 
-**`@senlys/schema/engine`** exports these utilities for custom tooling:
+`@senlys/schema/engine` exports these utilities for custom tooling:
 
 - `IDENTIFIER_MAX_LENGTH` (`63`)
 - `isValidIdentifier(value)`

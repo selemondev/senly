@@ -3,7 +3,7 @@ title: "Check helpers"
 description: "Built-in constraint helpers for positive numbers, date ranges, and conditional field rules."
 ---
 
-Senly Schema exports eight check helpers that compile to standard portable `CheckIR` constraints inside `defineTable`.
+Senly Schema exports eight constraint helpers that compile to standard portable `CheckIR` constraints inside `defineTable`.
 
 ## Numeric helpers
 
@@ -41,7 +41,7 @@ export const lineItems = defineTable(
 
 ## Date range helper
 
-`dateRange(name, { start, end, nullable? })` enforces `start < end`. By default (`nullable` omitted or `true`), rows where either `start` or `end` is `NULL` pass; set `nullable: false` to emit `start < end` directly (which still relies on SQL `NOT NULL` if both columns must be present):
+`dateRange(name, { start, end, nullable? })` enforces `start < end`. By default (when `nullable` is omitted or `true`), rows pass if either `start` or `end` is `NULL`. Set `nullable: false` to emit `start < end` directly. Add SQL `NOT NULL` if both columns must be present:
 
 ```ts title="src/schema.ts"
 import { column, dateRange, defineTable } from "@senlys/schema";
@@ -108,4 +108,4 @@ export const payouts = defineTable(
 );
 ```
 
-Passing an empty array to `atLeastOne` or omitting both `require` and `forbid` in `exclusiveFields` fails validation (**`empty_expression`**).
+Passing an empty array to `atLeastOne` or omitting both `require` and `forbid` in `exclusiveFields` fails compilation with `empty_expression`.

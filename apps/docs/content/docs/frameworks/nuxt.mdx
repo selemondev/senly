@@ -3,11 +3,11 @@ title: "Nuxt"
 description: "Mount Senly in Nuxt server routes, scaffold the Vue checkout page, and create sessions from API handlers."
 ---
 
-Senly mounts in a Nuxt app as a single catch-all server route. Other server routes import and call the same `billing` instance directly.
+Senly mounts in a Nuxt application as a single catch-all server route. Other server routes import and call the same `billing` instance directly.
 
 ## Install the packages
 
-Run the CLI to install dependencies, generate the billing config, server route, and Vue checkout page, and populate `.env`. Pass `--framework nuxt` to skip framework detection.
+Run the CLI to install dependencies, generate the billing configuration, server route, and Vue checkout page, and populate `.env`. To skip framework detection, pass `--framework nuxt`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next init --framework nuxt
@@ -25,7 +25,7 @@ yarn dlx @senlys/cli@next init --framework nuxt
 bunx @senlys/cli@next init --framework nuxt
 ```
 
-To install manually instead, add the packages imported by the billing config and checkout page:
+To install manually instead, add the packages that the billing configuration and checkout page import:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/vue@next
@@ -47,11 +47,11 @@ bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg iored
 bun add -d @types/pg
 ```
 
-By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli/init) for all flags).
+By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
 
 ## Create the billing instance
 
-Create `server/utils/billing.ts` to export the shared Senly instance used across your Nuxt server routes.
+Create `server/utils/billing.ts` to export the shared Senly instance for your Nuxt server routes.
 
 ```ts title="server/utils/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -72,7 +72,7 @@ export const billing = createSenly({
 });
 ```
 
-The CLI sets `appName` from the `name` field in `package.json`. `trustSocketAddress: true` loads the client IP from `getRequestIP(event)` passed in the server route below. Behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders` (such as `["x-real-ip"]`).
+The CLI sets `appName` from the `name` field in `package.json`. `trustSocketAddress: true` loads the client IP from `getRequestIP(event)` in the server route below. If you deploy behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders`, such as `["x-real-ip"]`.
 
 ## Mount the handler
 
@@ -91,13 +91,13 @@ export default defineEventHandler((event) =>
 );
 ```
 
-`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
+`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also generates `pages/checkout/[token].vue` (or `app/pages/checkout/[token].vue` when an `app/` folder exists) rendering `Checkout` from **`@senlys/vue`** for `session.url`. If `app.vue` still contains `<NuxtWelcome />`, the CLI replaces it with `<NuxtPage />` so the route renders.
+The CLI also generates `pages/checkout/[token].vue` (or `app/pages/checkout/[token].vue` when an `app/` folder exists). That page renders `Checkout` from `@senlys/vue` for `session.url`. If `app.vue` still contains `<NuxtWelcome />`, the CLI replaces it with `<NuxtPage />` so the route renders.
 
 ## Set the environment
 
-`init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`. Nuxt also supports **`NUXT_PUBLIC_SENLY_URL`** in place of **`SENLY_URL`**.
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`. Nuxt also supports `NUXT_PUBLIC_SENLY_URL` in place of `SENLY_URL`.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
@@ -106,17 +106,17 @@ SENLY_SECRET=
 SENLY_URL=http://localhost:3000
 ```
 
-With `--redis upstash`, `.env` also includes **`UPSTASH_REDIS_REST_URL`** and **`UPSTASH_REDIS_REST_TOKEN`** (see [Redis](/docs/redis)).
+With `--redis upstash`, `.env` also includes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. See [Redis](/docs/redis) for details.
 
-The Nuxt dev server sets `NODE_ENV=development` automatically. Startup checks depend on **`NODE_ENV`**:
+The Nuxt dev server sets `NODE_ENV=development` automatically. Startup behavior depends on `NODE_ENV`:
 
-| **`NODE_ENV`**            | Behavior                                                                                                                                                  |
+| `NODE_ENV`                | Behavior                                                                                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`             | Turns on test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
-| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
-| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
+| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
 
-Once environment variables are set, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
+After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
 
 ## Call Senly from server code
 
@@ -147,7 +147,7 @@ export default defineEventHandler(async (event) => {
 });
 ```
 
-In production, load `customerId` from the authenticated user session rather than accepting it from the request body. Pass a unique `attemptId` per checkout attempt so retries with the same `idempotencyKey` return the same session, then redirect the buyer to `session.url`.
+In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
 
 ## Next steps
 

@@ -17,17 +17,17 @@ npm install @senlys/core@next @senlys/redis@next pg ioredis better-auth
 npm install -D @senlys/schema@next @senlys/studio@next
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/core@next @senlys/redis@next pg ioredis better-auth
 pnpm add -D @senlys/schema@next @senlys/studio@next
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/core@next @senlys/redis@next pg ioredis better-auth
 yarn add -D @senlys/schema@next @senlys/studio@next
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/core@next @senlys/redis@next pg ioredis better-auth
 bun add -d @senlys/schema@next @senlys/studio@next
 ```
@@ -36,23 +36,23 @@ No `@senlys/*` package defines a `preinstall`, `install`, or `postinstall` scrip
 
 Set up billing manually by choosing from the 15 public Senly packages. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
 
-| Package                 | Contents                                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| **`@senlys/core`**      | Billing server, API routes, schema tools, and webhooks                                   |
-| **`@senlys/cli`**       | Setup, migrations, checks, and debugging from the terminal                               |
-| **`@senlys/mcp`**       | Zero-secret Model Context Protocol server for AI editors and operational agents          |
-| **`@senlys/sandbox`**   | Simulate local payment flows across Daraja, EVM, Solana and Tron with the Senly sandbox. |
-| **`@senlys/studio`**    | Local Studio dashboard and its connector                                                 |
-| **`@senlys/ingestion`** | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams    |
-| **`@senlys/react`**     | React billing components                                                                 |
-| **`@senlys/vue`**       | Vue billing components                                                                   |
-| **`@senlys/svelte`**    | Svelte 5 billing components                                                              |
-| **`@senlys/ui`**        | Provides billing UI components for React, Vue and Svelte.                                |
-| **`@senlys/redis`**     | Redis adapters for ioredis and Upstash                                                   |
-| **`@senlys/schema`**    | Database schemas and DDL for PostgreSQL and MySQL                                        |
-| **`@senlys/email`**     | Email contracts and provider adapters                                                    |
-| **`@senlys/webhooks`**  | Webhook signing, verification, and delivery headers                                      |
-| **`@senlys/logger`**    | Structured logging with redaction and sampling                                           |
+| Package             | Contents                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| `@senlys/core`      | Billing server, API routes, schema tools, and webhooks.                                |
+| `@senlys/cli`       | Setup, migrations, diagnostics, and debugging from the terminal.                       |
+| `@senlys/mcp`       | Zero-secret Model Context Protocol server for AI editors and operational agents.       |
+| `@senlys/sandbox`   | Local payment simulator across Daraja, EVM, Solana, and Tron.                          |
+| `@senlys/studio`    | Local Studio dashboard and its connector.                                              |
+| `@senlys/ingestion` | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams. |
+| `@senlys/react`     | React billing components.                                                              |
+| `@senlys/vue`       | Vue billing components.                                                                |
+| `@senlys/svelte`    | Svelte 5 billing components.                                                           |
+| `@senlys/ui`        | Shared billing UI primitives and styles for React, Vue, and Svelte.                    |
+| `@senlys/redis`     | Redis adapters for ioredis and Upstash.                                                |
+| `@senlys/schema`    | Database schemas and DDL for PostgreSQL and MySQL.                                     |
+| `@senlys/email`     | Email contracts and provider adapters.                                                 |
+| `@senlys/webhooks`  | Webhook signing, signature inspection, and delivery headers.                           |
+| `@senlys/logger`    | Structured logging with redaction and sampling.                                        |
 
 Add these variables to `.env`. Generate the instance secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
 
@@ -64,9 +64,9 @@ SENLY_SECRET=
 
 <SecretGenerator />
 
-**`SENLY_SECRET`** is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or **base64url** (with or without `whsec_`); `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with **`INVALID_INSTANCE_SECRET`**.
+`SENLY_SECRET` is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or base64url (with or without `whsec_`). `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with `INVALID_INSTANCE_SECRET`.
 
-Changing **`SENLY_SECRET`** requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli/doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli/rehash) to rewrite payer hashes on stored payment methods.
+Changing `SENLY_SECRET` requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli/doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli/rehash) to rewrite payer hashes on stored payment methods.
 
 </Step>
 <Step>
@@ -97,7 +97,7 @@ The `betterAuth` plugin links each signed-in user to a billing customer.
 	../../snippets/billing.ts
 </include>
 
-`billingTimeZone` sets the default **IANA** time zone for billing periods; `Africa/Nairobi` applies when unset.
+`billingTimeZone` sets the default IANA time zone for billing periods. `Africa/Nairobi` applies when unset.
 
 Apply the Senly and Better Auth migrations once:
 
@@ -122,15 +122,15 @@ process.exit(0);
 npx tsx src/migrate.ts
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx tsx src/migrate.ts
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx tsx src/migrate.ts
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun src/migrate.ts
 ```
 
@@ -167,7 +167,7 @@ app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
 export default app;
 ```
 
-The handler serves browser, payment provider callback, and software routes, each protected by a URL token, source verification, or a license key:
+The handler serves browser, payment provider callback, and software routes. Each route uses a URL token, source inspection, or a license key:
 
 | Group                  | Routes                                                                                                                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -178,11 +178,11 @@ The handler serves browser, payment provider callback, and software routes, each
 | Benefits portal        | `GET /benefits/portal/:token`, `GET /benefits/portal/:token/files/:fileId`                                                                                                        |
 | License key validation | `POST /license_keys/validate`                                                                                                                                                     |
 | Readiness probe        | `GET /ready`                                                                                                                                                                      |
-| Provider callbacks     | `POST /payment_intents/callback` and configured provider confirmation routes                                                                                                      |
+| Provider callbacks     | `POST /payment_intents/callback` and configured provider callback routes                                                                                                          |
 | Plugin routes          | Better Auth, GitHub, Discord, and tunnel plugin routes                                                                                                                            |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
 
-All other operations execute from server code (such as `billing.refunds.create(...)`) and return **`404`** over HTTP. In development, `senly trigger` and Studio's API reference call those operations over HTTP using a token derived from **`SENLY_SECRET`**.
+All other operations execute from server code (such as `billing.refunds.create(...)`) and return `404` over HTTP. In development, `senly trigger` and Studio's API reference call those operations over HTTP using a token derived from `SENLY_SECRET`.
 
 </Step>
 <Step>
@@ -200,21 +200,21 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 
 ### Open Studio
 
-Studio starts only when **`NODE_ENV`** is `development` or `dev`:
+Studio starts only when `NODE_ENV` is `development` or `dev`:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 ```
 
@@ -225,7 +225,7 @@ Studio opens in your browser with customers, subscriptions, and checkouts loaded
 
 ## Client IP
 
-Rate limits count requests per client IP: 500 `read`, 200 `create`, 200 `update`, and 100 `delete` requests per minute for each client. Requests without a client IP share one bucket, allowing a single caller to exhaust the limit for all buyers.
+Rate limits count requests per client IP: 500 `read`, 200 `create`, 200 `update`, and 100 `delete` requests per minute for each client. Requests without a client IP share one bucket. One caller can then exhaust the limit for all buyers.
 
 In production, `createSenly` refuses to start without a client IP source unless `rateLimit.enabled` is `false`. Configure one of these sources:
 
@@ -258,17 +258,17 @@ Bun.serve({
 billing.handler(request, { remoteAddress: "203.0.113.7" });
 ```
 
-A proxy must overwrite every header listed in `trustedIpHeaders` on each request. Any header other than `x-forwarded-for` is trusted as written, so direct access bypassing the proxy lets callers spoof their IP on incoming callbacks.
+A proxy must overwrite every header listed in `trustedIpHeaders` on each request. Senly trusts any header other than `x-forwarded-for` as written, so direct access bypassing the proxy lets callers spoof their IP on incoming callbacks.
 
 The second argument accepts a Bun server, the `{ incoming }` object from `@hono/node-server`, or `{ remoteAddress }`. Next.js route handlers do not expose a socket connection, so they must use `trustedIpHeaders`.
 
 ## Mobile money variables
 
-Payment providers stay dormant until their required environment variables are set. A missing or invalid variable leaves the provider inactive while the server starts, logging one `Payment providers:` line that names the variable and fix.
+Payment providers stay dormant until you set their required environment variables. A missing or invalid variable leaves the provider inactive while the server starts. Senly logs one `Payment providers:` line that names the variable and fix.
 
 Provider network variables use the upper-case network slug, as in `SENLY_<SLUG>_ASSETS`. Reserved suffixes include `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT`, and `FX`.
 
-With `NODE_ENV=production`, the callback base URL must use `https://` via `baseURL` or **`SENLY_URL`**. Run `npx @senlys/cli@next doctor` to validate every configured provider variable before taking live traffic.
+With `NODE_ENV=production`, the callback base URL must use `https://` through `baseURL` or `SENLY_URL`. Run `npx @senlys/cli@next doctor` to inspect every configured provider variable before taking live traffic.
 
 ## Local EVM (`evm_local`)
 
@@ -279,90 +279,92 @@ SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 ```
 
-- **Inactive on live instances:** `evm_local` has `testnet: true` and `local: true`, so live instances block it with **`mode_blocked`**.
-- **No latest-block stall test:** `anvil` mines blocks only on transactions, so an idle local chain stops advancing timestamps. Networks with `local: true` skip the **`PAYMENT_NETWORK_STALLED`** age check so `evm_local` remains selectable at checkout after five idle minutes; non-local networks keep full stall detection.
-- **Cursor reset warning:** Restarting with `senly dev --reset` resets the local chain height to genesis. Run `senly doctor` to catch stale `provider_watch_cursors` rows via the **`localChains`** warning.
+| Behavior                   | Details                                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inactive on live instances | `evm_local` sets `testnet: true` and `local: true`. Live instances block it with `mode_blocked`.                                                                                 |
+| No latest-block stall test | `anvil` mines blocks only on transactions, so an idle local chain stops advancing timestamps. Networks with `local: true` skip the `PAYMENT_NETWORK_STALLED` age test.           |
+| Cursor reset warning       | Restarting with `senly dev --reset` resets the local chain height to genesis. Run `senly doctor` to catch stale `provider_watch_cursors` rows through the `localChains` warning. |
 
 See [EVM](/docs/payments/evm) for public EVM networks.
 
 ## Solana variables
 
-Solana mainnet (`solana`) activates when **`SENLY_SOLANA_ADDRESS`** and **`SENLY_SOLANA_RPC_URLS`** are set and `@solana/kit` and `@solana-program/token` are installed. Solana devnet (`solana_devnet`) uses `_DEVNET_` in the same variable names.
+Solana mainnet (`solana`) activates when you set `SENLY_SOLANA_ADDRESS` and `SENLY_SOLANA_RPC_URLS` and install `@solana/kit` and `@solana-program/token`. Solana devnet (`solana_devnet`) uses `_DEVNET_` in the same variable names.
 
-| Variable                           | Secret | Meaning                                                                           |
-| ---------------------------------- | ------ | --------------------------------------------------------------------------------- |
-| **`SENLY_SOLANA_ADDRESS`**         | No     | Wallet address that receives payments (not a token account).                      |
-| **`SENLY_SOLANA_RPC_URLS`**        | Yes    | Comma-separated RPC URLs. Public hosts like `api.mainnet.solana.com` are refused. |
-| **`SENLY_SOLANA_ASSETS`**          | No     | `USDC`, `USDT`, or both. Must be non-empty if set.                                |
-| **`SENLY_SOLANA_DEVNET_ADDRESS`**  | No     | Devnet wallet address.                                                            |
-| **`SENLY_SOLANA_DEVNET_RPC_URLS`** | Yes    | Comma-separated devnet RPC URLs.                                                  |
-| **`SENLY_SOLANA_DEVNET_ASSETS`**   | No     | `USDC`. Must be non-empty if set.                                                 |
+| Variable                       | Secret | Meaning                                                                           |
+| ------------------------------ | ------ | --------------------------------------------------------------------------------- |
+| `SENLY_SOLANA_ADDRESS`         | No     | Wallet address that receives payments (not a token account).                      |
+| `SENLY_SOLANA_RPC_URLS`        | Yes    | Comma-separated RPC URLs. Public hosts like `api.mainnet.solana.com` are refused. |
+| `SENLY_SOLANA_ASSETS`          | No     | `USDC`, `USDT`, or both. Must be non-empty if set.                                |
+| `SENLY_SOLANA_DEVNET_ADDRESS`  | No     | Devnet wallet address.                                                            |
+| `SENLY_SOLANA_DEVNET_RPC_URLS` | Yes    | Comma-separated devnet RPC URLs.                                                  |
+| `SENLY_SOLANA_DEVNET_ASSETS`   | No     | `USDC`. Must be non-empty if set.                                                 |
 
-`solana_devnet` is blocked on live instances with **`test_network_on_live_instance`**. See [Solana](/docs/payments/solana) for setup details.
+Live instances block `solana_devnet` with `test_network_on_live_instance`. See [Solana](/docs/payments/solana) for setup details.
 
 ## Tron variables
 
-Tron mainnet (`tron`) activates when **`SENLY_TRON_ADDRESS`** and **`SENLY_TRON_API_KEY`** are set, with no extra packages needed. Tron Nile (`tron_nile`) uses `_NILE_` in the same variable names and accepts `USDT` only.
+Tron mainnet (`tron`) activates when you set `SENLY_TRON_ADDRESS` and `SENLY_TRON_API_KEY`, with no extra packages needed. Tron Nile (`tron_nile`) uses `_NILE_` in the same variable names and accepts `USDT` only.
 
-| Variable                         | Secret | Meaning                                                                                                                                                       |
-| -------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`SENLY_TRON_ADDRESS`**         | No     | Base58 receiving address (starts with `T`).                                                                                                                   |
-| **`SENLY_TRON_API_KEY`**         | Yes    | TronGrid API key sent as `TRON-PRO-API-KEY`.                                                                                                                  |
-| **`SENLY_TRON_API_URL`**         | Yes    | Optional HTTP API base URL (defaults to `https://api.trongrid.io`).                                                                                           |
-| **`SENLY_TRON_VERIFY_URL`**      | Yes    | Optional secondary HTTP API base URL for confirmation. Must differ from the API URL and serve TronGrid `/v1` routes such as `/v1/contracts/{address}/events`. |
-| **`SENLY_TRON_ASSETS`**          | No     | `USDT`. Must be non-empty if set (`USDC` is refused since it is not issued on Tron).                                                                          |
-| **`SENLY_TRON_NILE_ADDRESS`**    | No     | Nile wallet address.                                                                                                                                          |
-| **`SENLY_TRON_NILE_API_KEY`**    | Yes    | TronGrid API key for Nile.                                                                                                                                    |
-| **`SENLY_TRON_NILE_API_URL`**    | Yes    | Optional Nile HTTP API base URL (defaults to `https://nile.trongrid.io`).                                                                                     |
-| **`SENLY_TRON_NILE_VERIFY_URL`** | Yes    | Optional secondary Nile HTTP API base URL.                                                                                                                    |
-| **`SENLY_TRON_NILE_ASSETS`**     | No     | `USDT`. Must be non-empty if set.                                                                                                                             |
+| Variable                     | Secret | Meaning                                                                                                                   |
+| ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `SENLY_TRON_ADDRESS`         | No     | Base58 receiving address (starts with `T`).                                                                               |
+| `SENLY_TRON_API_KEY`         | Yes    | TronGrid API key sent as `TRON-PRO-API-KEY`.                                                                              |
+| `SENLY_TRON_API_URL`         | Yes    | Optional HTTP API base URL (defaults to `https://api.trongrid.io`).                                                       |
+| `SENLY_TRON_VERIFY_URL`      | Yes    | Optional secondary HTTP API base URL for settlement lookup. Must differ from the API URL and serve TronGrid `/v1` routes. |
+| `SENLY_TRON_ASSETS`          | No     | `USDT`. Must be non-empty if set (`USDC` is refused because it is not issued on Tron).                                    |
+| `SENLY_TRON_NILE_ADDRESS`    | No     | Nile wallet address.                                                                                                      |
+| `SENLY_TRON_NILE_API_KEY`    | Yes    | TronGrid API key for Nile.                                                                                                |
+| `SENLY_TRON_NILE_API_URL`    | Yes    | Optional Nile HTTP API base URL (defaults to `https://nile.trongrid.io`).                                                 |
+| `SENLY_TRON_NILE_VERIFY_URL` | Yes    | Optional secondary Nile HTTP API base URL.                                                                                |
+| `SENLY_TRON_NILE_ASSETS`     | No     | `USDT`. Must be non-empty if set.                                                                                         |
 
-Nile `USDT` is a test token not issued by Tether, and `tron_nile` is blocked on live instances with **`test_network_on_live_instance`**. See [Tron](/docs/payments/tron) for setup details.
+Nile `USDT` is a test token not issued by Tether. Live instances block `tron_nile` with `test_network_on_live_instance`. See [Tron](/docs/payments/tron) for setup details.
 
 ## Encrypted values
 
-`createSenly` stops at startup with `SenlyEnvEncryptedError` (code **`SENLY_ENV_ENCRYPTED`**) if an environment variable still contains dotenvx ciphertext or an unresolved secret reference. The error names the variable without printing its value.
+If an environment variable still contains dotenvx ciphertext or an unresolved secret reference, `createSenly` stops at startup with `SenlyEnvEncryptedError` (`SENLY_ENV_ENCRYPTED`). The error names the variable without printing its value.
 
-| Value or name | `reason`               | Fix                                                                                                               |
-| ------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `encrypted:…` | **`encrypted`**        | Start the server under `dotenvx run`, or call `config()` from `@dotenvx/dotenvx` before Senly loads with the key. |
-| `op://…`      | **`secret_reference`** | Start the server under 1Password's `op run`.                                                                      |
-| `bw://…`      | **`secret_reference`** | Start the server under Bitwarden Secrets Manager's `bws run`.                                                     |
+| Value or name | `reason`           | Fix                                                                                                               |
+| ------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `encrypted:…` | `encrypted`        | Start the server under `dotenvx run`, or call `config()` from `@dotenvx/dotenvx` before Senly loads with the key. |
+| `op://…`      | `secret_reference` | Start the server under 1Password's `op run`.                                                                      |
+| `bw://…`      | `secret_reference` | Start the server under Bitwarden Secrets Manager's `bws run`.                                                     |
 
-Senly never loads any `DOTENV_PRIVATE_KEY*` variable. Calling `getEnvVar` for one throws the same error with reason **`private_key`**.
+Senly never loads any `DOTENV_PRIVATE_KEY*` variable. Calling `getEnvVar` for one throws the same error with reason `private_key`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @dotenvx/dotenvx run -- npx tsx src/server.ts
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @dotenvx/dotenvx run -- pnpm dlx tsx src/server.ts
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @dotenvx/dotenvx run -- yarn dlx tsx src/server.ts
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @dotenvx/dotenvx run -- bun src/server.ts
 ```
 
 ## Reference payments
 
-A reference payment includes an invoice identifier in its account reference. With provider validation on, the payment provider rejects payments that do not match an **`OPEN`** invoice's exact amount due.
+A reference payment includes an invoice identifier in its account reference. When provider validation is on, the payment provider rejects payments that do not match an `OPEN` invoice amount due.
 
-With validation off, payments differing from an **`OPEN`** or **`UNCOLLECTIBLE`** invoice's amount due are credited to the customer's balance and then applied to that invoice, leaving any surplus as balance. Payments referencing a **`PAID`** or **`VOID`** invoice are refunded automatically, and unmatched references emit `payment_receipt.unmatched`. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
+When validation is off, Senly credits payments that differ from an `OPEN` or `UNCOLLECTIBLE` invoice amount due to the customer balance. It then applies that balance to the invoice and leaves any surplus on the balance. Senly refunds payments referencing a `PAID` or `VOID` invoice automatically, and unmatched references emit `payment_receipt.unmatched`. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
 
 ## Readiness probe
 
-Point your orchestrator, load balancer, or platform readiness check at `GET /api/billing/ready` (or `<basePath>/ready` when `basePath` is customized). Require this route to pass before routing traffic to a new instance.
+Point your orchestrator, load balancer, or platform readiness probe at `GET /api/billing/ready` (or `<basePath>/ready` when you customize `basePath`). Require this route to pass before routing traffic to a new instance.
 
-| Status    | Response body                                 | Meaning                                                                                                                                                                                                                        |
-| --------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **`200`** | `{"status":"ready"}` or `{"status":"intake"}` | Ready to serve traffic, or accepting provider callbacks in **`intake`** mode during migration.                                                                                                                                 |
-| **`503`** | `{"status":"not_ready","reasons":[...]}`      | Not ready. Blocked by **`schema_version_mismatch`**, **`migrating`**, **`mode_guard`**, **`account_guard`**, **`inactive_provider`** (a provider with attempts in the last 7 days is inactive), or **`database_unavailable`**. |
+| Status | Response body                                 | Meaning                                                                                                                                                                                                |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `200`  | `{"status":"ready"}` or `{"status":"intake"}` | Ready to serve traffic, or accepting provider callbacks in `intake` mode during migration.                                                                                                             |
+| `503`  | `{"status":"not_ready","reasons":[...]}`      | Not ready. Blocked by `schema_version_mismatch`, `migrating`, `mode_guard`, `account_guard`, `inactive_provider` (a provider with attempts in the last 7 days is inactive), or `database_unavailable`. |
 
-The response sets `Cache-Control: no-store` and returns only status and reason codes, never configuration values, URLs, receiving addresses, or secrets.
+The response sets `Cache-Control: no-store`. It returns only status and reason codes, never configuration values, URLs, receiving addresses, or secrets.
 
 ## Shut down
 

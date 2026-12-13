@@ -3,7 +3,7 @@ title: "Nodemailer"
 description: "Send Senly billing, invoice, dunning, and benefit emails over SMTP using Nodemailer."
 ---
 
-Use **`@senlys/email/nodemailer-adapter`** to send customer billing emails over any SMTP server with [Nodemailer](https://nodemailer.com).
+Use `@senlys/email/nodemailer-adapter` to send customer billing emails over any SMTP server with [Nodemailer](https://nodemailer.com).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next nodemailer
 
 ## Configure
 
-Set **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, and **`SMTP_PASS`** in your environment:
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` in your environment:
 
 ```bash title=".env"
 SMTP_HOST=smtp.example.com
@@ -64,15 +64,15 @@ export const billing = createSenly({
 
 ## Options
 
-| Option    | Required | Meaning                                                                  |
-| --------- | -------- | ------------------------------------------------------------------------ |
-| `host`    | Yes      | SMTP server hostname.                                                    |
-| `port`    | No       | SMTP port (typically `465` for implicit TLS or `587` for STARTTLS).      |
-| `secure`  | No       | Turns on implicit TLS (`true` for port `465`).                           |
-| `auth`    | No       | `{ user, pass }` SMTP credentials.                                       |
-| `from`    | Yes      | Sender address.                                                          |
-| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.             |
-| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails. |
+| Option    | Required | Meaning                                                                         |
+| --------- | -------- | ------------------------------------------------------------------------------- |
+| `host`    | Yes      | SMTP server hostname.                                                           |
+| `port`    | No       | SMTP port (typically `465` for implicit TLS or `587` for STARTTLS).             |
+| `secure`  | No       | Turns on implicit TLS (`true` for port `465`).                                  |
+| `auth`    | No       | `{ user, pass }` SMTP credentials.                                              |
+| `from`    | Yes      | Sender address.                                                                 |
+| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
 ## Next steps
 

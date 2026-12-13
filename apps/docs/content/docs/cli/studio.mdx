@@ -5,11 +5,11 @@ description: "Launch @senlys/studio against the project billing file from the Se
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The `studio` command discovers the project billing file, resolves the project's **`@senlys/studio`** installation, and launches Studio in the application's configured JavaScript runtime (`node` or `bun`).
+The `studio` command discovers your billing file, resolves the project `@senlys/studio` package, and launches Studio in your JavaScript runtime (`node` or `bun`).
 
 ## Prerequisites
 
-Install **`@senlys/studio`** in the project before invoking `senly studio`:
+Install `@senlys/studio` in your project before invoking `senly studio`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -D @senlys/studio@next
@@ -28,8 +28,8 @@ bun add -D @senlys/studio@next
 ```
 
 <Callout type="warn">
-	Studio starts only when **`NODE_ENV`** is set to `development` or `dev`. Any
-	other value, or an unset **`NODE_ENV`**, stops Studio at startup.
+	Set `NODE_ENV` to `development` or `dev` before starting Studio. Any other
+	value, or an unset `NODE_ENV`, stops Studio at startup.
 </Callout>
 
 ## Usage
@@ -68,24 +68,24 @@ NODE_ENV=development yarn dlx @senlys/cli@next studio --read-only --port 4985 --
 NODE_ENV=development bunx @senlys/cli@next studio --read-only --port 4985 --no-open
 ```
 
-`studio` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
+The `studio` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
 
 ## Flags
 
-| Flag                    | Default         | Description                                                                                      |
-| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
-| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                       |
-| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senlys/studio` binds within `4983`–`4993`). |
-| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.        |
-| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                          |
+| Flag                    | Default         | Description                                                                                         |
+| ----------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
+| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                          |
+| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senlys/studio` binds within `4983` to `4993`). |
+| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.           |
+| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                             |
 
 ## Lifecycle and output
 
-Studio stays active until stopped with `Ctrl-C`. All Studio logs write to `stderr` so `stdout` stays reserved for `--json`.
+Studio stays active until you stop it with `Ctrl-C`. All Studio logs write to `stderr` so `stdout` stays reserved for `--json`.
 
-With `--json`, the command returns the resolved billing file path, the Studio process exit code, and `outcome` (`"stopped"` when `exitCode` is `0`, or `"failed"` otherwise):
+With `--json`, the command returns the resolved billing file path, the Studio exit code, and `outcome`. The `outcome` value is `"stopped"` when `exitCode` is `0`, or `"failed"` otherwise:
 
-```json
+```json title="JSON output"
 {
 	"studio": {
 		"path": "/workspace/project/src/billing.ts",
@@ -99,17 +99,17 @@ When Studio exits with a non-zero code, `senly studio` exits with code `1`.
 
 ## Common errors
 
-| Code                    | Exit | Cause                                                                                     |
-| ----------------------- | ---- | ----------------------------------------------------------------------------------------- |
-| **`command_not_found`** | `1`  | **`@senlys/studio`** is not installed in the project.                                     |
-| **`production_app`**    | `1`  | **`NODE_ENV`** is not `development` or `dev`. Studio refuses startup outside development. |
-| **`invalid_arguments`** | `2`  | `--port` is not a whole number from `1` to `65535`.                                       |
-| **`config_not_found`**  | `1`  | No billing file matched default paths and `--config` was omitted.                         |
-| **`invalid_config`**    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.          |
-| **`spawn_failed`**      | `1`  | The runtime failed to spawn the **`@senlys/studio`** binary.                              |
+| Code                | Exit | Cause                                                                                 |
+| ------------------- | ---- | ------------------------------------------------------------------------------------- |
+| `command_not_found` | `1`  | `@senlys/studio` is not installed in the project.                                     |
+| `production_app`    | `1`  | `NODE_ENV` is not `development` or `dev`. Studio refuses startup outside development. |
+| `invalid_arguments` | `2`  | `--port` is not a whole number from `1` to `65535`.                                   |
+| `config_not_found`  | `1`  | No billing file matched default paths and you omitted `--config`.                     |
+| `invalid_config`    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.      |
+| `spawn_failed`      | `1`  | The runtime failed to spawn the `@senlys/studio` binary.                              |
 
 ## Related
 
 - [Launch Studio](/docs/studio/launch): Connector port range, pairing URLs, host binding, and direct `@senlys/studio` flags.
-- [Access tokens](/docs/studio/access): Pairing tokens, origin checks, and read-only enforcement.
+- [Access tokens](/docs/studio/access): Pairing tokens, origin rules, and read-only enforcement.
 - [Local workflow](/docs/studio/local-workflow): Using Studio alongside CLI commands.

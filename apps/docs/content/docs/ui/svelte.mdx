@@ -1,6 +1,6 @@
 ---
 title: "Svelte"
-description: "Install and configure @senlys/svelte billing components in Svelte 5 and SvelteKit apps."
+description: "Install and configure @senlys/svelte billing components in Svelte 5 and SvelteKit applications."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Svelte"
 	headline="Use Senly billing components in Svelte 5 and SvelteKit"
-	summary="`@senlys/svelte` exports all 17 billing components written with Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue."
+	summary="`@senlys/svelte` exports all 17 billing components built with Svelte 5 runes on top of `bits-ui` and `xstate`. They match the markup and styling of the React and Vue packages."
 />
 
 ## Install and load styles
 
-Requires Svelte `>= 5.57.0`:
+`@senlys/svelte` requires Svelte `>= 5.57.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/svelte@next
@@ -39,7 +39,7 @@ import "@senlys/svelte/styles.css";
 
 ## Checkout client lifecycle
 
-Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect` cleanup that calls `active.destroy()` whenever the token changes or the component unmounts:
+Derive the `CheckoutClient` from `token` with `$derived`. Register a `$effect` cleanup that calls `active.destroy()` when the token changes or the component unmounts:
 
 <include meta='title="src/lib/Checkout.svelte"'>
 	../../../snippets/ui/svelte/Checkout.svelte
@@ -47,18 +47,22 @@ Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect
 
 ## Svelte 5 conventions
 
-- **Bindable state:** Controlled props such as `interval` on `PricingTable`, `section` and `checkoutPlanId` on `CustomerPortal`, and field values on `Checkout` support `bind:` syntax (`bind:interval`, `bind:section`).
-- **Callback props:** Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls render only when their callback prop is provided.
-- **Class overrides:** Pass classes through the `class` prop. Base styles are wrapped in `:where(...)` so utility classes override them.
-- **Vite SSR:** Add **`@senlys/svelte`** and **`@senlys/ui`** to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+| Convention      | Usage                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Bindable state  | Controlled props support `bind:` syntax. Examples include `bind:interval` on `PricingTable`, `bind:section` and `bind:checkoutPlanId` on `CustomerPortal`, and field values on `Checkout`. |
+| Callback props  | Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls render only when you pass their callback prop. |
+| Class overrides | Pass classes through the `class` prop. Base styles sit inside `:where(...)` so utility classes override them.                                                                              |
+| Vite SSR        | When needed for SSR CSS imports, add `@senlys/svelte` and `@senlys/ui` to `ssr.noExternal` in `vite.config.ts`. See [Server rendering](/docs/ui/server-rendering).                         |
 
 ## Package exports
 
-- **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `DEFAULT_NETWORKS`, `createCheckoutClient`, `createHttpCheckoutTransport`.
-- **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
-- **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
-- **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
-- **Wallet subpaths:** **`@senlys/svelte/wallets/evm`**, **`@senlys/svelte/wallets/solana`**, **`@senlys/svelte/wallets/tron`**, and **`@senlys/svelte/wallets/walletconnect`**.
+| Category            | Exports                                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout and plans  | `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `DEFAULT_NETWORKS`, `createCheckoutClient`, `createHttpCheckoutTransport` |
+| Portal and invoices | `CustomerPortal`, `InvoiceList`, `InvoiceDetail`                                                                                                                |
+| Usage               | `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`                                                                     |
+| Building blocks     | `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`                                                                                                             |
+| Wallet subpaths     | `@senlys/svelte/wallets/evm`, `@senlys/svelte/wallets/solana`, `@senlys/svelte/wallets/tron`, `@senlys/svelte/wallets/walletconnect`                            |
 
 ## Next steps
 

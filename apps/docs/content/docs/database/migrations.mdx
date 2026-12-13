@@ -3,7 +3,7 @@ title: "Migrations"
 description: "Create and apply Senly schema updates with senly migrate or senly generate."
 ---
 
-Senly's tables evolve with each release. Run `senly migrate` to align your database with the installed build before starting the server, as Senly refuses requests when the stored schema version mismatches.
+Senly's tables evolve with each release. Before you start the server, run `senly migrate` to align your database with the installed build. If the stored schema version does not match, Senly refuses requests.
 
 ## Apply migrations
 
@@ -23,7 +23,7 @@ yarn dlx @senlys/cli@next migrate
 bunx @senlys/cli@next migrate
 ```
 
-`migrate` loads the database from your billing file, diffs the live tables against the installed build, lists each modified table and its change count, and prompts for confirmation. If no changes are needed, it prints `Already up to date`.
+`migrate` loads the database from your billing file and compares the live tables with the installed build. It lists each modified table with its change count and asks you to approve the changes. If no changes are needed, it prints `Already up to date`.
 
 | Flag                 | Effect                                                          |
 | -------------------- | --------------------------------------------------------------- |
@@ -34,11 +34,11 @@ bunx @senlys/cli@next migrate
 | `--json`             | Prints the migration plan and SQL statements as JSON.           |
 | `--config <path>`    | Points to a billing file outside standard locations.            |
 
-`migrate` exits with code `3` on changes that risk data loss, require manual steps, conflict with existing tables, or rename tables (only data-loss checks accept `--accept-data-loss`). Starting a second `migrate` concurrently fails with `Can't migrate. Another migration is running.` See [CLI](/docs/cli/migrate) for every refusal rule.
+`migrate` exits with code `3` when changes risk data loss, require manual steps, conflict with existing tables, or rename tables. Only data-loss guards accept `--accept-data-loss`. If you start a second `migrate` concurrently, it fails with `Can't migrate. Another migration is running.` See [CLI](/docs/cli/migrate) for every refusal rule.
 
 ## Generate SQL files
 
-Teams that apply database changes through an external migration tool can export SQL instead:
+If you apply database changes through an external migration tool, export SQL instead:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next generate --name add_invoices
@@ -56,21 +56,21 @@ yarn dlx @senlys/cli@next generate --name add_invoices
 bunx @senlys/cli@next generate --name add_invoices
 ```
 
-The generated file lands in `senly/migrations/<timestamp>_<name>.sql`; use `--out` to choose another directory or file path. Execute the file top to bottom on a single connection.
+The command writes the generated file to `senly/migrations/<timestamp>_<name>.sql`. Use `--out` to choose another directory or file path. Execute the file from top to bottom on a single connection.
 
 ## Schema version check
 
-Each Senly build requires a matching schema version. **`SENLY_SCHEMA_VERSION`** from **`@senlys/core`** defines this version, and `senly migrate` records it in the `senly_migrations` table.
+Each Senly build requires a matching schema version. `SENLY_SCHEMA_VERSION` from `@senlys/core` defines this version, and `senly migrate` records it in the `senly_migrations` table.
 
-| Database state                                               | Server behavior                                    |
-| ------------------------------------------------------------ | -------------------------------------------------- |
-| Stored version matches the build                             | Serves requests normally.                          |
-| Missing version, version mismatch, or missing tables/columns | Responds with `503` **`SCHEMA_VERSION_MISMATCH`**. |
-| A migration is still in progress                             | Responds with `503` **`SCHEMA_MIGRATING`**.        |
+| Database state                                                  | Server behavior                                |
+| --------------------------------------------------------------- | ---------------------------------------------- |
+| Stored version matches the build                                | Serves requests normally.                      |
+| Missing version, version mismatch, or missing tables or columns | Responds with `503` `SCHEMA_VERSION_MISMATCH`. |
+| A migration is in progress                                      | Responds with `503` `SCHEMA_MIGRATING`.        |
 
-An active server rechecks the stored version every 20 seconds. If the database moves to another version, the server stops serving requests and logs the mismatch. `GET /api/billing/ready` returns `503` with `{"status":"not_ready","reasons":["schema_version_mismatch"]}` or `["migrating"]` so load balancers can drain traffic.
+An active server reads the stored version every 20 seconds. If the database moves to another version, the server stops serving requests and logs the mismatch. `GET /api/billing/ready` returns `503` with `{"status":"not_ready","reasons":["schema_version_mismatch"]}` or `["migrating"]` so load balancers can drain traffic.
 
-The schema version check requires a `pg` pool, a `mysql2` pool, or a Kysely configuration as `database`. Adapter factory functions start without it.
+The schema version test requires a `pg` pool, a `mysql2` pool, or a Kysely configuration as `database`. Adapter factory functions start without it.
 
 ## Deploy workflow
 
@@ -79,22 +79,22 @@ The schema version check requires a `pg` pool, a `mysql2` pool, or a Kysely conf
 3. Start the new release instances.
 4. Drain and stop the old release instances.
 
-Old instances return `503` **`SCHEMA_VERSION_MISMATCH`** within 20 seconds of the migration. Point your readiness probe at `/api/billing/ready` so traffic routes only to servers on the matching build.
+Old instances return `503` `SCHEMA_VERSION_MISMATCH` within 20 seconds of the migration. Point your readiness probe at `/api/billing/ready` so traffic routes only to servers on the matching build.
 
-When a release drops a column, ship in three steps so inbound payment provider callbacks are preserved during the change:
+When a release drops a column, ship in three steps to keep inbound payment provider callbacks during the change:
 
 1. Restart all active instances on the current build with `SENLY_INTAKE=1`.
 2. Run `migrate`.
-3. Start the new build without **`SENLY_INTAKE`**.
+3. Start the new build without `SENLY_INTAKE`.
 
-With `SENLY_INTAKE=1`, the server queues incoming provider callbacks and answers all other routes with `503` **`SERVICE_UNAVAILABLE`**. See [CLI](/docs/cli/migrate#migrate-while-provider-callbacks-arrive) for the exact commands.
+With `SENLY_INTAKE=1`, the server queues incoming provider callbacks and answers all other routes with `503` `SERVICE_UNAVAILABLE`. See [CLI](/docs/cli/migrate#migrate-while-provider-callbacks-arrive) for the exact commands.
 
 ## Better Auth tables
 
-When using the Better Auth plugin, Better Auth manages its own database tables. `migrate` and `generate` print the Better Auth command (such as `npx auth@latest migrate`) after completing Senly's changes.
+When you use the Better Auth plugin, Better Auth manages its own database tables. After `migrate` or `generate` finishes Senly's changes, the CLI prints the Better Auth command (such as `npx auth@latest migrate`).
 
 ## Next steps
 
-- [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql): Configure database connections and pool checks.
+- [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql): Configure database connections and pool tests.
 - [CLI](/docs/cli/migrate): Review all migration flags and refusal codes.
-- [Go-live checklist](/docs/go-live): Verify the full production deployment sequence.
+- [Go-live checklist](/docs/go-live): Review the full production deployment sequence.

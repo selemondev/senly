@@ -85,16 +85,16 @@ let selected = $state<Date | undefined>(new Date());
 
 ## Props
 
-| Prop             | Type                                       | Default     | Description                                                                                                        |
-| ---------------- | ------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------ |
-| `mode`           | `"single" \| "multiple" \| "range"`        | `"single"`  | Controls how many dates can be selected at once.                                                                   |
-| `selected`       | `Date \| Date[] \| DateRange \| undefined` | `undefined` | Currently selected date value.                                                                                     |
-| `onSelect`       | `(value) => void`                          | `undefined` | Called when the user selects or clears a date (React). Use `v-model:selected` in Vue or `bind:selected` in Svelte. |
-| `disabled`       | `Matcher \| Matcher[]`                     | `undefined` | Dates, ranges, or predicate functions that cannot be selected.                                                     |
-| `numberOfMonths` | `number`                                   | `1`         | Number of consecutive months shown side by side.                                                                   |
+| Prop             | Type                                       | Default     | Description                                                                                                       |
+| ---------------- | ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `mode`           | `"single" \| "multiple" \| "range"`        | `"single"`  | Controls how many dates users can select at once.                                                                 |
+| `selected`       | `Date \| Date[] \| DateRange \| undefined` | `undefined` | Currently selected date value.                                                                                    |
+| `onSelect`       | `(value) => void`                          | `undefined` | Fires when the user selects or clears a date (React). Use `v-model:selected` in Vue or `bind:selected` in Svelte. |
+| `disabled`       | `Matcher \| Matcher[]`                     | `undefined` | Dates, ranges, or predicate functions that users cannot select.                                                   |
+| `numberOfMonths` | `number`                                   | `1`         | Number of consecutive months displayed side by side.                                                              |
 
 ## Accessibility
 
 - Arrow keys move focus day by day across the grid.
-- `PageUp` and `PageDown` step through months; `Shift + PageUp` and `Shift + PageDown` step through years.
+- `PageUp` and `PageDown` step through months. `Shift + PageUp` and `Shift + PageDown` step through years.
 - `Home` and `End` jump to the start and end of the current week.

@@ -1,20 +1,20 @@
 ---
 title: Grant access with benefits
-description: Deliver and revoke external access on onBenefitGranted and onBenefitRevoked, and validate benefit properties with validateBenefit.
+description: Deliver and revoke external access on onBenefitGranted and onBenefitRevoked, and test benefit properties with validateBenefit.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A benefit plugin connects Senly's grant lifecycle to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit, and calls `validateBenefit` before saving a benefit create or properties update.
+A benefit plugin connects the grant lifecycle of Senly to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit. It also calls `validateBenefit` before saving a benefit create or properties update.
 
 The built-in [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord), and [Slack](/docs/benefits/slack) plugins follow this pattern.
 
 ## Hook lifecycle and delivery guarantees
 
-| Hook               | When Senly calls it                                                                                                                                             | Payload                                                                   |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `onBenefitGranted` | Immediately after a benefit grant commits as **`GRANTED`**, and when the fulfillment sweep dispatches stale `PENDING` or retriable `FAILED` fulfillments again. | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
-| `onBenefitRevoked` | Immediately after a benefit grant commits as **`REVOKED`**.                                                                                                     | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+| Hook               | When Senly calls it                                                                                                                                   | Payload                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `onBenefitGranted` | Immediately after a benefit grant commits as `GRANTED`, and when the fulfillment sweep dispatches stale `PENDING` or retriable `FAILED` fulfillments. | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+| `onBenefitRevoked` | Immediately after a benefit grant commits as `REVOKED`.                                                                                               | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
 
 - Both hooks use direct dispatch rather than `plugin_hook_deliveries`, time out after `pluginHookTimeoutMs` (default `30000` ms), and are not retried inline.
 - Every hook must guard on `event.benefitType` so unrelated benefit types return immediately.
@@ -22,7 +22,7 @@ The built-in [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord),
 
 ## Deliver and revoke access in background jobs
 
-Like the built-in `github`, `discord`, and `slack` plugins, keep `onBenefitGranted` and `onBenefitRevoked` fast by enqueuing `deliver` and `revoke` jobs, and reload the benefit, grant, and customer inside each job handler before calling the external API:
+Follow the pattern from the built-in `github`, `discord`, and `slack` plugins. Keep `onBenefitGranted` and `onBenefitRevoked` fast by enqueuing `deliver` and `revoke` jobs. Reload the benefit, grant, and customer inside each job handler before calling the external API:
 
 ```ts title="src/plugins/workspace-access.ts"
 // @filename: workspace-client.ts
@@ -140,9 +140,9 @@ export const workspaceAccess = defineSenlyPlugin({
 });
 ```
 
-- **Check grant status inside `deliver`:** A delayed retry can execute after a grant has already been revoked. Exiting when `grant?.status !== "GRANTED"` prevents provisioning revoked access.
-- **Deduplicate with `jobId`:** Keying delivery jobs on `benefitGrantId` prevents duplicate jobs if `onBenefitGranted` fires again during a sweep or reconnect flow.
-- **Keep `CUSTOM` routing keys out of `properties`:** Core enforces strict schemas on each benefit type's `properties` (for `CUSTOM`, only optional `note`). Store custom routing keys such as `workspace_id` in `benefit.metadata` or in a plugin-owned table.
+- Inspect grant status inside `deliver`. A delayed retry can execute after a grant became revoked. Exit when `grant?.status !== "GRANTED"` to prevent provisioning revoked access.
+- Deduplicate with `jobId`. Key delivery jobs on `benefitGrantId` to prevent duplicate jobs if `onBenefitGranted` fires again during a sweep or reconnect flow.
+- Keep `CUSTOM` routing keys out of `properties`. Core enforces strict schemas on each benefit type `properties` object (for `CUSTOM`, only optional `note`). Store custom routing keys such as `workspace_id` in `benefit.metadata` or in a plugin-owned table.
 
 <Callout title="Fulfillment sweep">
 	For built-in providers (`GITHUB_REPOSITORY`, `DISCORD`, `SLACK_CONNECT`), a
@@ -154,12 +154,12 @@ export const workspaceAccess = defineSenlyPlugin({
 
 ## Validate benefit properties with `validateBenefit`
 
-Before creating a benefit (`POST /benefits`) or updating a benefit with `properties` (`PATCH /benefits/:id`), Senly validates `properties` against the benefit type's schema and then calls each plugin's `validateBenefit({ type, properties }, ctx)` in plugin registration order. Throwing aborts the write before anything is committed.
+Before creating a benefit (`POST /benefits`) or updating a benefit with `properties` (`PATCH /benefits/:id`), Senly tests `properties` against the benefit type schema. Senly then calls each plugin `validateBenefit({ type, properties }, ctx)` hook in plugin registration order. Throwing aborts the write before anything commits.
 
-- **Return early for other benefit types:** Check `input.type` first and return immediately when it does not match.
-- **Stay read-only:** Do not write database records inside `validateBenefit`; a later plugin can still reject the request.
-- **Set an explicit timeout on external API calls:** Senly awaits `validateBenefit` with no built-in timeout, so pass an `AbortSignal.timeout(...)` on any HTTP request.
-- **Throw `SenlyPluginError` with a `4xx` status:** Use `defineSenlyErrors()` so callers receive a `422` `plugin_error` instead of `500` **`INTERNAL_SERVER_ERROR`**.
+- Return early for other benefit types. Inspect `input.type` first and return immediately when it does not match.
+- Stay read-only. Do not write database records inside `validateBenefit` because a later plugin can still reject the request.
+- Set an explicit timeout on external API calls. Senly awaits `validateBenefit` with no built-in timeout, so pass an `AbortSignal.timeout(...)` on any HTTP request.
+- Throw `SenlyPluginError` with a `4xx` status. Use `defineSenlyErrors()` so callers receive a `422` `plugin_error` instead of `500` `INTERNAL_SERVER_ERROR`.
 
 ```ts title="src/plugins/validate-slack-channel.ts"
 // @filename: slack-admin.ts
