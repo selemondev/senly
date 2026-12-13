@@ -31,6 +31,7 @@ import {
 	webhookEndpointCreateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { JsonValue } from "@/core/utils/metadata";
@@ -67,6 +68,7 @@ const BASE = "https://api.acme.test/api/billing";
 const skipReason = pgUnavailableReason() ?? redisUnavailableReason();
 
 describe("AC 1: options.version startup validation", () => {
+	const unusedAdapter = partialFake<DBAdapter>({});
 	const legacyOptions = (): SenlyOptions =>
 		partialFake<SenlyOptions>({
 			// SAFETY: tests intentionally pass the retired 2026-08-27 version to assert startup rejection.
@@ -87,15 +89,22 @@ describe("AC 1: options.version startup validation", () => {
 	});
 
 	it("rejects 2026-08-27 in createPaymentContext as well", async () => {
-		// SAFETY: version validation throws before touching the database adapter argument.
-		const unusedAdapter = {} as never;
 		await expect(
 			createPaymentContext(unusedAdapter, legacyOptions()),
 		).rejects.toThrow(/2026-11-26[\s\S]*upgrade/i);
 	});
 
-	it("accepts undefined and 2026-11-26", () => {
-		expect(assertSupportedApiVersion(undefined)).toBe("2026-11-26");
+	it("rejects a missing API version before startup and names the supported pin", async () => {
+		const options = partialFake<SenlyOptions>({});
+		const required = /API version is required.*version: "2026-11-26"/;
+		expect(createSenly).toThrow(required);
+		expect(() => createSenly(options)).toThrow(required);
+		await expect(createPaymentContext(unusedAdapter, options)).rejects.toThrow(
+			required,
+		);
+	});
+
+	it("accepts the explicit 2026-11-26 version", () => {
 		expect(assertSupportedApiVersion("2026-11-26")).toBe("2026-11-26");
 	});
 });

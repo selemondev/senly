@@ -59,7 +59,7 @@ Each event includes the shared fields below plus event-specific properties.
 | `database`                   | `postgres`, `mysql`, or `null`                                                                                              |
 | `databaseDriver`             | `pg`, `mysql2`, `kysely`, `drizzle`, or `other`                                                                             |
 | `redis`                      | `ioredis`, `upstash`, or `other`                                                                                            |
-| `apiVersion`                 | The `version` option, or the default API version                                                                            |
+| `apiVersion`                 | The API version set in `createSenly`                                                                                        |
 | `providers`                  | Active payment provider identifiers                                                                                         |
 | `plugins`                    | Built-in plugin IDs (`better-auth`, `github`, `discord`, `slack`, `tunnel`). Custom plugins report as `custom`.             |
 | `features.testClocks`        | `true` when `testClocks` is on                                                                                              |

@@ -196,6 +196,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			clients.push(client);
 			// SAFETY: ioredis' overloads don't fit the adapter's structural client type.
 			const senly = createSenly({
+				version: "2026-11-26",
 				appName: "inactive-callbacks",
 				baseURL: BASE_URL,
 				database: () => h.db.adapter,
@@ -367,6 +368,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			expect(await replay(job)).toEqual({ status: 200 });
 			await settleHeldCallbacks(active.context, id);
+			await callbacksDrained(active.context, id);
 			const settled = await h.intentRow(id);
 			expect(await replay(job)).toEqual({ status: 200 });
 			await callbacksDrained(active.context, id);

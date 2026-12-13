@@ -28,6 +28,7 @@ const STK_CALLBACK = {
 
 const startSenly = () => {
 	const baseOptions = {
+		version: "2026-11-26" as const,
 		database: {},
 		redis: {},
 		trustedIpHeaders: [],

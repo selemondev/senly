@@ -11,7 +11,10 @@ type DunningInput = NonNullable<SenlyOptions["dunning"]>;
 const neverInit = () => new Promise<never>(() => {});
 
 const startWith = (dunning?: DunningInput) =>
-	initSenly(partialFake<SenlyOptions>({ dunning }), neverInit);
+	initSenly(
+		partialFake<SenlyOptions>({ version: "2026-11-26", dunning }),
+		neverInit,
+	);
 
 const range = (count: number, from: number): number[] =>
 	Array.from({ length: count }, (_, index) => from + index);

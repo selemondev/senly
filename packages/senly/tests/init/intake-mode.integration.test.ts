@@ -156,6 +156,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			clients.push(client);
 			// SAFETY: ioredis' overloads don't fit the adapter's structural client type.
 			const senly = createSenly({
+				version: "2026-11-26",
 				appName: "intake-mode",
 				baseURL: BASE_URL,
 				database,

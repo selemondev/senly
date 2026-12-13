@@ -95,6 +95,7 @@ describe.skipIf(skip !== null)(
 			client = new Redis({ host: cache.host, port: cache.port });
 			// SAFETY: the test only reads $context, $api.invoices.create and $queues, which createSenly returns with these shapes.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-list-search-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,

@@ -29,13 +29,13 @@
 
 ## Serve billing requests
 
-Pass `SenlyOptions` to `createSenly` and serve incoming requests with its handler.
+Every `createSenly` call requires an explicit API version. Senly rejects missing or unsupported versions at startup.
 
 ```ts
 import { createSenly, type SenlyOptions } from "@senlys/core";
 
-export function billingHandler(options: SenlyOptions) {
-	const billing = createSenly(options);
+export function billingHandler(options: Omit<SenlyOptions, "version">) {
+	const billing = createSenly({ ...options, version: "2026-11-26" });
 	return billing.handler;
 }
 ```

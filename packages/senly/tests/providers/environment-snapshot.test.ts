@@ -79,6 +79,7 @@ describe("callback URLs after SENLY_URL and NODE_ENV change at runtime", () => {
 		const ctx = await createPaymentContext(
 			partialFake<DBAdapter<SenlyOptions>>({}),
 			partialFake<SenlyOptions>({
+				version: "2026-11-26",
 				database: partialFake<SenlyOptions["database"]>({}),
 				redis: partialFake<SenlyOptions["redis"]>({}),
 				trustedIpHeaders: ["x-real-ip"],

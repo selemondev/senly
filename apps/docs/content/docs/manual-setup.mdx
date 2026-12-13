@@ -89,7 +89,9 @@ Load the database and Redis URLs from your environment:
 
 ### Create billing
 
-The `betterAuth` plugin links each signed-in user to a billing customer:
+Set `version: "2026-11-26"` in every `createSenly` call. Senly rejects a missing or unsupported [API version](/docs/configuration#app) at startup.
+
+The `betterAuth` plugin links each signed-in user to a billing customer.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/billing.ts
@@ -234,6 +236,7 @@ In production, `createSenly` refuses to start without a client IP source unless 
 
 ```ts tab="Behind a proxy" title="src/billing.ts"
 export const billing = createSenly({
+	version: "2026-11-26",
 	trustedIpHeaders: ["x-real-ip"],
 });
 ```

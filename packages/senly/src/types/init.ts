@@ -42,7 +42,7 @@ export type SenlyOptions = {
 	 */
 	rateLimit?: RateLimitOptions | undefined;
 
-	version?: ApiVersion;
+	version: ApiVersion;
 
 	/** Logger options, including a `drain` that receives redacted records. */
 	logger?: LoggerOptions | undefined;

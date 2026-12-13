@@ -266,7 +266,7 @@ const refusesSecondCommand = async (
 const unguardedDriver = (): StudioDatabaseError =>
 	new StudioDatabaseError(
 		"console_unavailable",
-		"this app's database driver sent a two-command statement through as one text instead of refusing it, so the console would trust its own statement splitter alone. Nothing was sent. Pass a `pg` Pool to `createSenly({ database })` to use the console.",
+		"this app's database driver sent a two-command statement through as one text instead of refusing it, so the console would trust its own statement splitter alone. Nothing was sent. Pass a `pg` Pool to the `database` option in `createSenly` to use the console.",
 	);
 
 const executorOver = (
@@ -395,7 +395,7 @@ export const resolveSqlExecutor = (
 	if (database instanceof Function) {
 		throw new StudioDatabaseError(
 			"no_sql_access",
-			"this app passed an adapter factory to `createSenly({ database })` (e.g. `drizzleAdapter(db)`), which keeps no driver on `senly.options.database` — Studio has nothing to read tables through. Pass a `pg` Pool or a Kysely dialect instead to use the database explorer.",
+			"this app passed an adapter factory to the `database` option in `createSenly` (e.g. `drizzleAdapter(db)`), which keeps no driver on `senly.options.database` — Studio has nothing to read tables through. Pass a `pg` Pool or a Kysely dialect instead to use the database explorer.",
 		);
 	}
 

@@ -3,7 +3,7 @@ title: "createSenly Options"
 description: "Reference every createSenly configuration option, type, default value, and related guide."
 ---
 
-`createSenly` accepts one options object where only `database` and `redis` are required. Passing an unknown option, or an option containing a secret such as an API key or password URL, stops `createSenly` at startup; load secrets from environment variables as shown in [Secrets](/docs/secrets).
+`createSenly` requires `version`, `database` and `redis`. Set `version` to `"2026-11-26"` in every instance. A missing or unsupported API version stops startup. Load secrets from environment variables as shown in [Secrets](/docs/secrets). Senly rejects unknown options and secrets in the options object.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -12,6 +12,7 @@ import { Pool } from "pg";
 import Redis from "ioredis";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: new Pool({ connectionString: process.env.DATABASE_URL }),
 	redis: ioRedisAdapter({ client: new Redis(process.env.REDIS_URL!) }),
@@ -22,12 +23,12 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 
 ## App
 
-| Option     | Type     | Default              | Meaning                                                                                                                                                          |
-| ---------- | -------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appName`  | `string` | `"Senly"`            | Name shown in emails and invoice PDFs.                                                                                                                           |
-| `baseURL`  | `string` | From the environment | Application origin. Loaded from **`SENLY_URL`**, **`NEXT_PUBLIC_SENLY_URL`**, **`PUBLIC_SENLY_URL`**, **`NUXT_PUBLIC_SENLY_URL`**, or **`BASE_URL`** when unset. |
-| `basePath` | `string` | `"/api/billing"`     | Path where the HTTP handler is mounted.                                                                                                                          |
-| `version`  | `string` | Latest API version   | API version for request and response shapes. See [API reference](/docs/api).                                                                                     |
+| Option     | Type           | Default              | Meaning                                                                                                                                                          |
+| ---------- | -------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appName`  | `string`       | `"Senly"`            | Name shown in emails and invoice PDFs.                                                                                                                           |
+| `baseURL`  | `string`       | From the environment | Application origin. Loaded from **`SENLY_URL`**, **`NEXT_PUBLIC_SENLY_URL`**, **`PUBLIC_SENLY_URL`**, **`NUXT_PUBLIC_SENLY_URL`**, or **`BASE_URL`** when unset. |
+| `basePath` | `string`       | `"/api/billing"`     | Path where the HTTP handler is mounted.                                                                                                                          |
+| `version`  | `"2026-11-26"` | Required             | API version for request and response shapes. See [API reference](/docs/api).                                                                                     |
 
 ## Database and services
 

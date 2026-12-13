@@ -322,7 +322,7 @@ const startSenly = async <Options extends SenlyOptions>(
 			"Background queues require a BullMQ-compatible Redis connection. " +
 				"The configured Redis adapter cannot supply one (a REST-only adapter " +
 				"such as Upstash has no ioredis-compatible connection). Provide an " +
-				"explicit `queueConnection` via createSenly({ queueConnection }), or " +
+				"explicit `queueConnection` in the createSenly options, or " +
 				"use the ioRedis adapter so its connection is reused.",
 		);
 	}

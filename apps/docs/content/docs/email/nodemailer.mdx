@@ -41,6 +41,7 @@ import { createSenly } from "@senlys/core";
 import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email: nodemailerAdapter({

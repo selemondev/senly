@@ -276,6 +276,50 @@ describe("upgrade", () => {
 		expect(createUpgrade.name).toBe("upgrade");
 	});
 
+	it("pins unversioned calls and reports dynamic options for review", async () => {
+		const dir = await app("1.0.0", {
+			"src/unrelated.ts": [
+				'import { DEFAULT_VERSION } from "@senly/core";',
+				'import { createSenly } from "./local";',
+				"export const custom = createSenly({ label: DEFAULT_VERSION });",
+			].join("\n"),
+			"src/billing.ts": [
+				'import { createSenly } from "@senlys/core";',
+				"export const billing = createSenly({ database, redis });",
+				"export const configured = createSenly({ version, database, redis });",
+				"export const shared = createSenly({ ...options, redis });",
+				"export const computed = createSenly({ [key]: value, database, redis });",
+			].join("\r\n"),
+		});
+		const run = await runMain([
+			"upgrade",
+			"--cwd",
+			dir,
+			"--to",
+			"2.0.0",
+			"--yes",
+			"--json",
+		]);
+		expect(run.code).toBe(0);
+		const { upgrade } = JSON.parse(run.stdout);
+		expect(upgrade.files).toEqual([
+			{ path: "src/billing.ts", codemods: ["pin-api-version"] },
+		]);
+		expect(upgrade.notices).toMatchObject([
+			{ codemod: "pin-api-version", line: 4 },
+			{ codemod: "pin-api-version", line: 5 },
+		]);
+		expect(await read(dir)).toBe(
+			[
+				'import { createSenly } from "@senlys/core";',
+				'export const billing = createSenly({ version: "2026-11-26", database, redis });',
+				"export const configured = createSenly({ version, database, redis });",
+				"export const shared = createSenly({ ...options, redis });",
+				"export const computed = createSenly({ [key]: value, database, redis });",
+			].join("\r\n"),
+		);
+	});
+
 	it("removes options.secret without printing its value and flags pinned 2026-08-27 on a fixture billing setup", async () => {
 		const leakedSecret = "whsec_never_print_this_secret_value_88421";
 		const fixture = [
@@ -351,7 +395,7 @@ describe("upgrade", () => {
 			"src/b.ts": [
 				'import { createSenly } from "@senly/core";',
 				"export const b = createSenly({",
-				'\t// TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26" or remove version to use the current version.',
+				'\t// TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26".',
 				'\tversion: "2026-08-27",',
 				"\tdatabase: pool,",
 				"\tredis,",

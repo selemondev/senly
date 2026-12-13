@@ -26,6 +26,7 @@ The `payouts` option in `createSenly()` sets the fee, per-currency limits, and a
 import { createSenly } from "@senlys/core";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	payouts: {
 		fee: (amount) => (amount.amount <= 150_000 ? 1_500 : 2_200),
 		maxAmount: [{ amount: 5_000_000, currency: "KES" }],

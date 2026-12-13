@@ -54,6 +54,7 @@ describe("instance request handler", () => {
 			async (ctx) => ({ requestId: ctx.context.requestId }),
 		);
 		const options = partialFake<SenlyOptions>({
+			version: "2026-11-26",
 			database: {},
 			redis: {},
 		});

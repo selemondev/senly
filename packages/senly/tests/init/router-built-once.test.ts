@@ -64,6 +64,7 @@ describe("router construction", () => {
 
 	it("builds endpoints and rate limiters once, not on every request", async () => {
 		const options = partialFake<SenlyOptions>({
+			version: DEFAULT_VERSION,
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
@@ -124,6 +125,7 @@ describe("router construction", () => {
 
 	it("gives each concurrent request its own context", async () => {
 		const options = partialFake<SenlyOptions>({
+			version: DEFAULT_VERSION,
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
@@ -187,6 +189,7 @@ describe("router construction", () => {
 
 	it("shows context changes made after the first request to later requests", async () => {
 		const options = partialFake<SenlyOptions>({
+			version: DEFAULT_VERSION,
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],

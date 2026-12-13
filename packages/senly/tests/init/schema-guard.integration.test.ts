@@ -171,6 +171,7 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			// SAFETY: ioredis Redis satisfies ioRedisAdapter's IORedisClient contract at runtime.
 			const redis = ioRedisAdapter({ client: client as never });
 			const options: SenlyOptions = {
+				version: "2026-11-26",
 				appName: "schema-guard",
 				baseURL: "http://127.0.0.1:3000",
 				// SAFETY: createSenly accepts both pg.Pool and mysql2 Pool at runtime.

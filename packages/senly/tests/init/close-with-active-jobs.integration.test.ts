@@ -93,6 +93,7 @@ describeRedis("Senly close() with jobs running", () => {
 		clients.push(client);
 		// SAFETY: the stub adapter answers reads with empty results, and ioredis' overloads don't fit the adapter's structural client type.
 		const senly = createSenly({
+			version: "2026-11-26",
 			appName: "close-active-jobs-test",
 			baseURL: "http://127.0.0.1:0",
 			database: emptyAdapterFactory,

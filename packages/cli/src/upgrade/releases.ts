@@ -1,4 +1,8 @@
-import { FLAG_PINNED_API_VERSION, REMOVE_OPTIONS_SECRET } from "./codemods";
+import {
+	FLAG_PINNED_API_VERSION,
+	PIN_API_VERSION,
+	REMOVE_OPTIONS_SECRET,
+} from "./codemods";
 import { compareVersions, parseVersion } from "./version";
 
 export interface CodemodNotice {
@@ -26,7 +30,7 @@ export interface Release {
 export const RELEASES: readonly Release[] = [
 	{
 		version: "2.0.0",
-		codemods: [REMOVE_OPTIONS_SECRET, FLAG_PINNED_API_VERSION],
+		codemods: [REMOVE_OPTIONS_SECRET, PIN_API_VERSION, FLAG_PINNED_API_VERSION],
 	},
 ];
 

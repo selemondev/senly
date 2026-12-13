@@ -15,6 +15,7 @@ const neverInit = () => new Promise<never>(() => {});
 const startWithLogger = (logger: LoggerOptions) =>
 	initSenly(
 		partialFake<SenlyOptions>({
+			version: "2026-11-26",
 			database: {},
 			redis: {},
 			baseURL: "http://localhost:3000",

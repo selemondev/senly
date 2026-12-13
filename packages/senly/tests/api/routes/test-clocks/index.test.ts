@@ -184,7 +184,10 @@ describe("createSenly with testClocks", () => {
 		process.env.NODE_ENV = savedNodeEnv;
 	});
 
-	const options = partialFake<SenlyOptions>({ testClocks: true });
+	const options = partialFake<SenlyOptions>({
+		version: "2026-11-26",
+		testClocks: true,
+	});
 	const neverInit = () => new Promise<never>(() => {});
 
 	test.each(["production", "test", "staging", undefined])(

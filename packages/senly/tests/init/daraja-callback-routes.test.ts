@@ -80,6 +80,7 @@ const startSenly = (
 ) => {
 	const options: SenlyOptions = Object.assign(
 		partialFake<SenlyOptions>({
+			version: "2026-11-26",
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
