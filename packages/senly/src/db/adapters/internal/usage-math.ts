@@ -1,3 +1,5 @@
+import { packageQuantity } from "@senly/shared";
+
 import { type MeteredCoverage } from "@/core/db/adapters/internal/billing-thresholds";
 import type {
 	DbPrice,
@@ -23,19 +25,33 @@ const roundedMean = (values: readonly number[]): number => {
 	return Number((2n * sum + count) / (2n * count));
 };
 
-const transformedUsageQuantity = (price: DbPrice, quantity: number): number => {
-	const divideBy = price.transform_quantity_divide_by;
-	if (!divideBy) return quantity;
-	const divided = quantity / divideBy;
-	return price.transform_quantity_round === "DOWN"
-		? Math.floor(divided)
-		: Math.ceil(divided);
-};
-
 export type MeteredLineAmount = {
 	quantity: number;
 	unitAmount: number;
 	amount: number;
+};
+
+export const unitLineAmount = (
+	price: DbPrice,
+	rawQuantity: number,
+	unitAmount: number,
+): MeteredLineAmount => {
+	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
+		throw new Error(`PACKAGE price ${price.id} has no package size`);
+	}
+	const quantity = packageQuantity(
+		rawQuantity,
+		price.transform_quantity_divide_by,
+		price.transform_quantity_round,
+	);
+	return {
+		quantity,
+		unitAmount,
+		amount: exactUsageAmount(
+			unitAmount * quantity,
+			`Price ${price.id} line amount`,
+		),
+	};
 };
 
 export const meteredLineAmount = (
@@ -43,30 +59,21 @@ export const meteredLineAmount = (
 	rawQuantity: number,
 	tiers: DbPriceTier[],
 ): MeteredLineAmount => {
-	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
-		throw new Error(`PACKAGE price ${price.id} has no package size`);
-	}
-	const quantity = transformedUsageQuantity(
-		price,
-		exactUsageAmount(rawQuantity, "Usage quantity"),
-	);
 	const unitAmount = exactUsageAmount(price.unit_amount ?? 0, "Unit amount");
+	if (price.model === "PER_UNIT" || price.model === "PACKAGE") {
+		return unitLineAmount(price, rawQuantity, unitAmount);
+	}
+	const quantity = packageQuantity(
+		rawQuantity,
+		price.transform_quantity_divide_by,
+		price.transform_quantity_round,
+	);
 	if (quantity === 0 && price.model !== "TIERED" && price.model !== "VOLUME") {
 		return { quantity: 0, unitAmount, amount: 0 };
 	}
 
 	if (price.model === "FLAT") {
 		return { quantity: 1, unitAmount, amount: unitAmount };
-	}
-	if (price.model === "PER_UNIT" || price.model === "PACKAGE") {
-		return {
-			quantity,
-			unitAmount,
-			amount: exactUsageAmount(
-				unitAmount * quantity,
-				`Price ${price.id} line amount`,
-			),
-		};
 	}
 
 	const ordered = [...tiers].sort(

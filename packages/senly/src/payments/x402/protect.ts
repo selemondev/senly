@@ -314,7 +314,8 @@ const resolveOffers = async (
 	if (
 		price.model === Model.TIERED ||
 		price.model === Model.VOLUME ||
-		price.model === Model.PACKAGE
+		price.model === Model.PACKAGE ||
+		price.transform_quantity?.divide_by != null
 	) {
 		throw priceNotSupported(priceId, "tiered");
 	}

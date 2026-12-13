@@ -84,7 +84,11 @@ describe.skipIf(unavailable !== null)(
 			});
 		};
 
-		const subscribed = async (customerId: string, unitAmount: number) => {
+		const subscribed = async (
+			customerId: string,
+			unitAmount: number,
+			pack?: { size: number; quantity: number },
+		) => {
 			const product = await created<{ id: string }>("/products", {
 				name: `Portal routes plan ${crypto.randomUUID().slice(0, 8)}`,
 				type: Product.SERVICE,
@@ -92,6 +96,10 @@ describe.skipIf(unavailable !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: unitAmount,
+				...(pack && {
+					pricing_model: "PACKAGE",
+					transform_quantity: { divide_by: pack.size, round: "NEAREST" },
+				}),
 				currency: Currency.KES,
 				type: Price.RECURRING,
 				billing_interval: BillingInterval.MONTH,
@@ -99,7 +107,7 @@ describe.skipIf(unavailable !== null)(
 			});
 			return created<{ id: string }>("/subscriptions", {
 				customer_id: customerId,
-				items: [{ price_id: price.id, quantity: 1 }],
+				items: [{ price_id: price.id, quantity: pack?.quantity ?? 1 }],
 				collection_method: "SEND_INVOICE",
 				days_until_due: 30,
 			});
@@ -110,6 +118,30 @@ describe.skipIf(unavailable !== null)(
 				customer_id: customerId,
 				expires_in: expiresIn,
 			});
+
+		it("returns ordered units separately from billable packages", async () => {
+			const buyer = await customer();
+			await subscribed(buyer.id, 10000, { size: 100, quantity: 120 });
+			const portal = await portalFor(buyer.id);
+			const subscriptions = await app.request(
+				"GET",
+				`/customer_portal/${portal.token}/subscriptions`,
+			);
+			expect(subscriptions.json).toMatchObject({
+				data: [
+					{
+						items: [
+							{
+								currency: "KES",
+								quantity: 120,
+								billable_quantity: 1,
+								unit_amount: 10000,
+							},
+						],
+					},
+				],
+			});
+		});
 
 		it("the summary, invoice list and subscription list hold only the token's customer's data, with the phone number masked", async () => {
 			const a = await customer();

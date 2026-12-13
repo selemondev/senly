@@ -1,4 +1,4 @@
-import { DEFAULT_CURRENCY } from "@senly/shared";
+import { DEFAULT_CURRENCY, packageQuantity } from "@senly/shared";
 
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { runWithTransaction } from "@/core/context";
@@ -479,15 +479,18 @@ export const allocatePaymentSplits = async (
 						lineGross = Math.max(0, pricedLine.amount + pricedLine.tax_amount);
 					} else {
 						const price = await findCachedPrice(lineItem.price_id);
-						const currencyOptionUnitAmount =
-							price?.currency_options?.[paymentIntent.currency]?.unit_amount;
 						const unitAmount =
-							currencyOptionUnitAmount !== undefined &&
-							currencyOptionUnitAmount !== null
-								? currencyOptionUnitAmount
-								: (price?.unit_amount ?? null);
+							price?.currency === paymentIntent.currency
+								? price.unit_amount
+								: (price?.currency_options?.[paymentIntent.currency]
+										?.unit_amount ?? null);
 						if (unitAmount !== null && lineItem.quantity > 0) {
-							linePreTax = Math.max(0, unitAmount * lineItem.quantity);
+							const quantity = packageQuantity(
+								lineItem.quantity,
+								price?.transform_quantity?.divide_by ?? null,
+								price?.transform_quantity?.round ?? null,
+							);
+							linePreTax = Math.max(0, unitAmount * quantity);
 							lineGross = linePreTax;
 						}
 					}

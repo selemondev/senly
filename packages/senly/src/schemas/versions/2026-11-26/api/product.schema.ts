@@ -3,7 +3,6 @@ import {
 	Model,
 	Price,
 	Product,
-	TransformQuantityRound,
 	UsageAggregation,
 } from "@senly/shared";
 import * as z from "zod";
@@ -17,6 +16,7 @@ import { dunningOverrideSchema } from "./dunning-override.schema";
 import {
 	billingThresholdsSchema,
 	priceCurrencyOptionsSchema,
+	priceModelCreateSchema,
 	priceResponseSchema,
 	taxBehaviorSchema,
 } from "./price.schema";
@@ -29,10 +29,6 @@ const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyMeterIdSchema = publicIdSchema("mtr");
 // SAFETY: Price is a non-empty string enum.
 const PriceTypeSchema = z.enum(Object.values(Price) as [string, ...string[]]);
-// SAFETY: Model is a non-empty string enum.
-const PricingModelSchema = z.enum(
-	Object.values(Model) as [string, ...string[]],
-);
 // SAFETY: BillingInterval is a non-empty string enum.
 const BillingIntervalSchema = z.enum(
 	Object.values(BillingInterval) as [string, ...string[]],
@@ -45,14 +41,6 @@ const UsageAggregationSchema = z.enum(
 const ProductTypeSchema = z.enum(
 	Object.values(Product) as [string, ...string[]],
 );
-// SAFETY: TransformQuantityRound is a non-empty string enum.
-const TransformQuantityRoundSchema = z
-	.enum(Object.values(TransformQuantityRound) as [string, ...string[]])
-	.default(TransformQuantityRound.UP);
-const TransformQuantitySchema = z.object({
-	divide_by: ColumnIntegerSchema.positive(),
-	round: TransformQuantityRoundSchema,
-});
 const MarketingFeatureSchema = z.object({ name: z.string() });
 const PackageDimensionsSchema = z.object({
 	height: z.number().positive(),
@@ -67,19 +55,17 @@ const PackageDimensionsResponseSchema = z.object({
 	width: z.number(),
 });
 
-export const defaultPriceDataSchema = z
-	.object({
+export const defaultPriceDataSchema = priceModelCreateSchema
+	.safeExtend({
 		unit_amount: z.number().int().min(0),
 		currency: publishedCurrencySchema,
 		currency_options: priceCurrencyOptionsSchema.optional(),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
-		pricing_model: PricingModelSchema.default(Model.FLAT),
 		meter_id: SenlyMeterIdSchema.optional(),
 		billing_interval: BillingIntervalSchema.optional(),
 		billing_interval_count: ColumnIntegerSchema.positive().optional(),
 		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
-		transform_quantity: TransformQuantitySchema.optional(),
 		billing_thresholds: billingThresholdsSchema
 			.optional()
 			.describe(

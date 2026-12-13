@@ -200,6 +200,7 @@ const CustomerPortalSubscriptionSchema = z.object({
 			billing_interval: z.string().nullable(),
 			billing_interval_count: z.number().int().nullable(),
 			quantity: z.number(),
+			billable_quantity: z.number().int().nonnegative().optional(),
 		}),
 	),
 	current_period_start: TimestampSchema,
