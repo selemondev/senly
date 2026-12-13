@@ -34,6 +34,12 @@ export interface WorkspacePackage {
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../..");
 
+export const publicScope = (text: string) =>
+	text.replace(/@senly(?=\\*\/)/g, "@senlys");
+
+export const archiveName = (name: string, version: string) =>
+	`${name.slice(1).replace("/", "-")}-${version}.tgz`;
+
 export const workspacePackages = (root = REPO_ROOT): WorkspacePackage[] => {
 	const dirs = new Set<string>(["."]);
 	// SAFETY: bun install rejects a workspace whose package.json is not a manifest object.
