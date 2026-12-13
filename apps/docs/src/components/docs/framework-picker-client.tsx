@@ -1,5 +1,6 @@
 "use client";
 
+import * as Twoslash from "fumadocs-twoslash/ui";
 import { useEffect, useState } from "react";
 
 import { EcosystemTileGrid } from "../landing/ecosystem-tile";
@@ -68,7 +69,7 @@ export function FrameworkPickerClient({
 		if (selected.files.every((f) => f.node !== undefined)) return;
 		if (loadedFiles[selected.id]) return;
 		let cancelled = false;
-		void loadFrameworkFiles("light", selected.id).then((files) => {
+		void loadFrameworkFiles("light", selected.id, Twoslash).then((files) => {
 			if (!cancelled && files.length > 0) {
 				setLoadedFiles((prev) => ({ ...prev, [selected.id]: files }));
 			}
@@ -99,9 +100,11 @@ export function FrameworkPickerClient({
 										data-palette={item.palette}
 										aria-pressed={active}
 										onPointerEnter={() =>
-											prefetchFrameworkFiles("light", item.id)
+											prefetchFrameworkFiles("light", item.id, Twoslash)
 										}
-										onFocus={() => prefetchFrameworkFiles("light", item.id)}
+										onFocus={() =>
+											prefetchFrameworkFiles("light", item.id, Twoslash)
+										}
 										onClick={() => setSelectedId(item.id)}
 										className={cn(
 											"group relative flex h-24 w-full cursor-pointer flex-col items-center justify-center gap-2 px-2 text-center text-fd-foreground outline-none transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:h-28",

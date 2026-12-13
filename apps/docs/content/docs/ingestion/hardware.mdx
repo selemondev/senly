@@ -25,6 +25,12 @@ Physical hardware reports usage in one of three ways. Pick the strategy that mat
 Every hardware strategy returns a `ReadingClient` with a single method:
 
 ```ts
+import type { ReadingClient, RecordOptions } from "@senly/ingestion";
+declare const client: ReadingClient;
+declare const value: number;
+declare const at: RecordOptions["at"];
+declare const id: RecordOptions["id"];
+// ---cut---
 await client.record(value, { at, id });
 ```
 

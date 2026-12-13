@@ -1,12 +1,18 @@
 "use client";
 
-import { createElement, type CSSProperties, type ReactNode } from "react";
+import {
+	createElement,
+	type ComponentType,
+	type CSSProperties,
+	type ReactNode,
+} from "react";
 
 import type { HighlightedFile } from "./code-window-view";
 
 type ScalarProp = string | number | boolean;
 type CompactProps = Record<string, ScalarProp> | null;
 type CompactNode = string | [string, CompactProps, CompactNode[]];
+type SnippetComponents = Record<string, ComponentType<{ children: ReactNode }>>;
 
 interface SnippetBundle {
 	files: { name: string; tree: CompactNode }[];
@@ -52,13 +58,20 @@ function toReactProps(raw: CompactProps, key: number): ElementProps {
 	return props;
 }
 
-function renderCompactNode(node: CompactNode, key: number): ReactNode {
+function renderCompactNode(
+	node: CompactNode,
+	key: number,
+	components?: SnippetComponents,
+): ReactNode {
 	if (!Array.isArray(node)) return node;
 	const [tag, rawProps, children] = node;
 	const renderedChildren = children.map((child, idx) =>
-		renderCompactNode(child, idx),
+		renderCompactNode(child, idx, components),
 	);
 	const props = toReactProps(rawProps, key);
+	const Component = components?.[tag];
+	if (Component)
+		return createElement(Component, { ...props, children: renderedChildren });
 	return createElement(tag, props, ...renderedChildren);
 }
 
@@ -89,6 +102,7 @@ const bundleCache = new Map<string, Promise<HighlightedFile[]>>();
 export function loadFrameworkFiles(
 	theme: "dark" | "light",
 	id: string,
+	components?: SnippetComponents,
 ): Promise<HighlightedFile[]> {
 	const cacheKey = `${theme}:${id}`;
 	const existing = bundleCache.get(cacheKey);
@@ -102,7 +116,7 @@ export function loadFrameworkFiles(
 			if (!data.files.length) throw new Error("Empty snippet bundle");
 			return data.files.map((file) => ({
 				name: file.name,
-				node: renderCompactNode(file.tree, 0),
+				node: renderCompactNode(file.tree, 0, components),
 			}));
 		})
 		.catch(() => {
@@ -126,7 +140,8 @@ export function loadFrameworkFiles(
 export function prefetchFrameworkFiles(
 	theme: "dark" | "light",
 	id: string,
+	components?: SnippetComponents,
 ): void {
 	if (id === "nextjs") return;
-	void loadFrameworkFiles(theme, id);
+	void loadFrameworkFiles(theme, id, components);
 }

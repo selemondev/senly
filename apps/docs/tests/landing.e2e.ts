@@ -36,6 +36,24 @@ test("Configure email opens the email overview and its provider guides", async (
 	).toBeVisible();
 });
 
+test("Twoslash shows SDK methods and API request types", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/docs/catalog");
+	const popup = browser.locator(".fd-twoslash-popover[data-open]");
+	await screen.getByRole("button", "products", { exact: true }).tap();
+	await expect(popup).toContainText("readonly create:");
+	await screen.getByRole("button", "create", { exact: true }).first().tap();
+	await expect(popup).toContainText("(property) create: (data: FieldInput");
+
+	await app.open("/docs/api");
+	await screen.getByRole("tab", "TypeScript").tap();
+	await screen.getByRole("button", "fetch", { exact: true }).tap();
+	await expect(popup).toContainText("Promise<Response>");
+});
+
 test("the Studio list opens the row a visitor picks", async ({
 	app,
 	agent,
@@ -93,6 +111,8 @@ for (const path of ["/", "/docs"]) {
 			browser.locator(card + " .code-window__indicator"),
 		).toBeVisible({ timeout: 20000 });
 		await expect(code).toContainText("@/lib/billing");
+		if (!landing)
+			await expect(code.getByRole("button", "handler").first()).toBeVisible();
 		for (const [name, fragment] of examples) {
 			await picker
 				.getByRole(landing ? "radio" : "button", name, { exact: true })
@@ -105,6 +125,10 @@ for (const path of ["/", "/docs"]) {
 			if ((await tabs.getByRole("tab").count()) === 3) {
 				await tabs.getByRole("tab").nth(2).tap();
 				await expect(code).toContainText("billing.checkout.sessions.create");
+				if (!landing)
+					await expect(
+						code.getByRole("button", "sessions", { exact: true }),
+					).toBeVisible();
 			}
 			await tabs.getByRole("tab").first().tap();
 			await expect(code).toContainText(fragment);
