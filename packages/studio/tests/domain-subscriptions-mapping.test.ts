@@ -124,6 +124,34 @@ const priced = (
 describe("planOf", () => {
 	const names = new Map([["prod_growth", "Growth"]]);
 
+	it("totals packages in the subscription currency and preserves the raw quantity", () => {
+		const packagePrice = {
+			pricing_model: "PACKAGE",
+			unit_amount: 10_000,
+			transform_quantity: { divide_by: 100, round: "NEAREST" },
+			currency_options: { USD: { unit_amount: 800 } },
+		};
+		const summary = toSubscriptionSummary(
+			{
+				...subscription,
+				currency: "USD",
+				items: [
+					priced("si_a", packagePrice, 120),
+					priced("si_b", packagePrice, 150),
+				],
+			},
+			null,
+			names,
+		);
+		expect(summary.plan).toMatchObject({
+			quantity: 120,
+			billedQuantity: 1,
+			unitAmount: 800,
+			currency: "USD",
+			amount: 2_400,
+		});
+	});
+
 	it("charges quantity × unit amount for one item", () => {
 		expect(
 			planOf([priced("si_a", { unit_amount: 1_200_000 }, 3)], names),

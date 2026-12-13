@@ -325,11 +325,21 @@ export const jobSchedulersSchema = z.object({
 });
 export type JobSchedulers = z.infer<typeof jobSchedulersSchema>;
 
+export const validJobDelay = (delayMs: number): boolean =>
+	Number.isSafeInteger(delayMs) &&
+	delayMs >= 0 &&
+	Number.isFinite(new Date(Date.now() + delayMs).valueOf());
+
 export const enqueueInputSchema = z.object({
-	queue: z.string().min(1),
+	queue: z.string().trim().min(1),
 	name: z.string().trim().min(1).max(200),
 	data: z.record(z.string(), z.unknown()),
-	delayMs: z.number().int().min(0).optional(),
+	delayMs: z
+		.number()
+		.int()
+		.min(0)
+		.refine(validJobDelay, "Enter a shorter delay.")
+		.optional(),
 	priority: z.number().int().min(1).max(2_097_152).optional(),
 	attempts: z.number().int().min(1).max(50).optional(),
 });

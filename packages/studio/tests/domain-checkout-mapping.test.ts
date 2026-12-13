@@ -7,6 +7,7 @@ import {
 import {
 	readCheckoutSessionDetail,
 	readCheckoutSessions,
+	readPaymentLinks,
 	toCheckoutSessionSummary,
 } from "../src/lanes/domain/read";
 import type {
@@ -198,7 +199,7 @@ describe("readCheckoutSessionDetail", () => {
 									id: PRICE_B.slice(6),
 									product_id: "0199a0a0-0000-7000-8000-00000000000c",
 									unit_amount: 4_000,
-									currency: "USD",
+									currency: "KES",
 								},
 							]
 						: [{ id: "0199a0a0-0000-7000-8000-00000000000c", name: "Setup" }],
@@ -295,6 +296,7 @@ describe("readCheckoutSessionDetail", () => {
 					id: `in_${invoiceId}`,
 					number: "INV-0001",
 					status: "PAID",
+					currency: "KES",
 					subtotal: 3_000,
 					discount: 300,
 					tax: 0,
@@ -390,6 +392,74 @@ describe("readCheckoutSessionDetail", () => {
 		expect(detail.cancelUrl).toBe(null);
 		expect(detail.testClock).toBe(null);
 		expect(detail.raw).toBe(null);
+	});
+});
+
+it("uses the selected package price on checkout and payment links while keeping the entered quantity", async () => {
+	const productId = "0199a0a0-0000-7000-8000-00000000000c";
+	const priceId = PRICE_A.slice(6);
+	const line = { id: 1, price_id: PRICE_A, quantity: 120, created_at: CREATED };
+	const checkout = { ...session, currency: "USD", line_items: [line] };
+	// SAFETY: only the rows used by checkout and payment link reads are supplied.
+	const ctx: DomainContext = {
+		adapter: {
+			findMany: async ({ model }: { model: string }) => {
+				switch (model) {
+					case "products":
+						return [{ id: productId, name: "Storage" }];
+					case "prices":
+						return [
+							{
+								id: priceId,
+								product_id: productId,
+								unit_amount: 10_000,
+								currency: "KES",
+								transform_quantity_divide_by: 100,
+								transform_quantity_round: "NEAREST",
+							},
+						];
+					case "price_currency_options":
+						return [{ price_id: priceId, currency: "USD", unit_amount: 800 }];
+					case "payment_links":
+						return [
+							{
+								...checkout,
+								created_at: NOW,
+								line_items: [{ price_id: priceId, quantity: 150 }],
+							},
+						];
+					default:
+						return [];
+				}
+			},
+		},
+		internalAdapter: {
+			findCheckoutSessionById: async () => checkout,
+			findCheckoutSessionLineItemsBySession: async () => ({
+				data: [line],
+				has_more: false,
+			}),
+			findCustomersByIds: async () => [],
+			listEvents: async () => ({ data: [], has_more: false }),
+		},
+	} as never;
+	const detail = await readCheckoutSessionDetail(ctx, session.id, NOW);
+	expect(detail.session).toMatchObject({ currency: "USD", amount: 800 });
+	expect(detail.lineItems[0]).toMatchObject({
+		quantity: 120,
+		amount: 800,
+		currency: "USD",
+	});
+	expect(detail.totals).toMatchObject({
+		subtotal: 800,
+		total: 800,
+		currency: "USD",
+	});
+	const page = await readPaymentLinks(ctx, { limit: 10 });
+	expect(page.data[0]).toMatchObject({
+		amount: 1_600,
+		currency: "USD",
+		lineItems: [{ quantity: 150 }],
 	});
 });
 
