@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,14 +16,15 @@ const OUT_DIR = fileURLToPath(
 );
 
 const SQL = `SELECT c.first_name || ' ' || coalesce(c.last_name, '') AS customer,
+       i.currency,
        count(*) AS invoices,
        round(sum(i.amount_paid) / 100.0, 2) AS paid,
        round(coalesce(sum(i.amount_due) FILTER (WHERE i.status = 'OPEN'), 0) / 100.0, 2) AS open_balance,
        to_char(max(i.created_at), 'YYYY-MM-DD') AS last_invoice
 FROM customers c
 JOIN invoices i ON i.customer_id = c.id
-GROUP BY c.id, c.first_name, c.last_name
-ORDER BY paid DESC, open_balance DESC;`;
+GROUP BY c.id, c.first_name, c.last_name, i.currency
+ORDER BY i.currency, paid DESC, open_balance DESC, c.id;`;
 
 interface ShotPlan {
 	path: string;
@@ -269,6 +271,20 @@ async function main(): Promise<void> {
 		await context.close();
 		await rm(profile, { recursive: true, force: true });
 	}
+
+	// A partial capture must keep the cache keys for the other previews intact.
+	const versions: Record<string, string> = {};
+	for (const name of Object.keys(PLANS)) {
+		const bytes = await readFile(join(OUT_DIR, `${name}.webp`));
+		versions[name] = createHash("sha256")
+			.update(bytes)
+			.digest("hex")
+			.slice(0, 12);
+	}
+	await writeFile(
+		new URL("../src/components/studio/shot-versions.json", import.meta.url),
+		JSON.stringify(versions, null, 2) + "\n",
+	);
 }
 
 await main();
