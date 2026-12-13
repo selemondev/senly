@@ -17,7 +17,7 @@ export const readAppCoreVersion = async (
 		try {
 			const manifest: { version?: unknown } = JSON.parse(
 				await readFile(
-					join(dir, "node_modules", "@senly", "core", "package.json"),
+					join(dir, "node_modules", "@senly/core", "package.json"),
 					"utf8",
 				),
 			);
