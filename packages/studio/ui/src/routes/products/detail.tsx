@@ -1,18 +1,18 @@
 import { Button } from "@senly/ui/react/button";
 import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@senly/ui/react/dialog";
+import {
 	Field as FormField,
 	FieldError,
 	FieldLabel,
 } from "@senly/ui/react/field";
-import {
-	Sheet,
-	SheetClose,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from "@senly/ui/react/sheet";
 import { toast } from "@senly/ui/react/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -55,6 +55,7 @@ import { SheetError } from "../../components/sheet-error";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
 import { formatMoney, shortId } from "../../lib/domain-format";
@@ -294,17 +295,15 @@ const ProductBenefitAttachSheet = ({
 		clearForm: () => setBenefitId(null),
 	});
 	const { errors: error, setErrors: setError, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const submit = (): void => {
 		if (pending) return;
 		if (benefitId === null) {
 			setError(PICK_BENEFIT);
-			body.current?.querySelector<HTMLElement>('[name="benefit"]')?.focus();
 			return;
 		}
 		setError(undefined);
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		attach.mutate(
 			{ benefitId, productId: product.id },
 			{
@@ -321,47 +320,49 @@ const ProductBenefitAttachSheet = ({
 	};
 
 	return (
-		<Sheet {...dialog.sheet}>
-			<SheetContent side="right" className="customer-sheet">
-				<SheetHeader>
-					<SheetTitle>Attach benefit</SheetTitle>
-					<SheetDescription>
+		<Dialog {...dialog.sheet}>
+			<DialogContent className="domain-write">
+				<DialogHeader>
+					<DialogTitle>Attach benefit</DialogTitle>
+					<DialogDescription>
 						{`Adds the chosen benefit to ${product.name}.`}
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<FormField name="benefit" invalid={error !== undefined}>
-							<FieldLabel>Benefit</FieldLabel>
-							<BenefitPicker
-								name="benefit"
-								label="Benefit"
-								placeholder="Search benefits by name or slug"
-								value={benefitId}
-								invalid={error !== undefined}
-								disabled={pending}
-								exclude={attached}
-								onValueChange={(id) => {
-									setBenefitId(id);
-									if (id !== null) setError(undefined);
-								}}
-							/>
-							<FieldError match={error !== undefined}>{error}</FieldError>
-						</FormField>
+					</DialogDescription>
+				</DialogHeader>
+				<WriteForm submit={submit}>
+					<div className="domain-write__body">
+						<div className="customer-sheet__section">
+							<FormField name="benefit" invalid={error !== undefined}>
+								<FieldLabel>Benefit</FieldLabel>
+								<BenefitPicker
+									name="benefit"
+									label="Benefit"
+									placeholder="Search benefits by name or slug"
+									value={benefitId}
+									invalid={error !== undefined}
+									disabled={pending}
+									exclude={attached}
+									onValueChange={(id) => {
+										setBenefitId(id);
+										if (id !== null) setError(undefined);
+									}}
+								/>
+								<FieldError match={error !== undefined}>{error}</FieldError>
+							</FormField>
+						</div>
+						<SheetError error={attach.error} />
 					</div>
-					<SheetError error={attach.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Attach benefit
-					</Button>
-				</SheetFooter>
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</DialogClose>
+						<Button size="sm" pending={pending} type="submit">
+							Attach benefit
+						</Button>
+					</DialogFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
-			</SheetContent>
-		</Sheet>
+			</DialogContent>
+		</Dialog>
 	);
 };
 
@@ -787,16 +788,15 @@ export const ProductDetailPage = (): ReactElement => {
 					actions={
 						<DetailActions
 							menuLabel="More product actions"
-							secondary={[
-								{
-									id: "edit",
-									label: "Edit",
-									name: "Edit product",
-									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-									disabledReason: readOnly,
-									onSelect: () => setEditing(true),
-								},
-							]}
+							primary={{
+								id: "edit",
+								tone: "info",
+								label: "Edit",
+								name: "Edit product",
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+								disabledReason: readOnly,
+								onSelect: () => setEditing(true),
+							}}
 							menu={[
 								...(product.active
 									? []

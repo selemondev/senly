@@ -1,29 +1,30 @@
 import { Button } from "@senly/ui/react/button";
 import { DateTimePicker } from "@senly/ui/react/date-time-picker";
 import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@senly/ui/react/dialog";
+import {
 	Field,
 	FieldControl,
 	FieldError,
 	FieldLabel,
 } from "@senly/ui/react/field";
-import {
-	Sheet,
-	SheetClose,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from "@senly/ui/react/sheet";
 import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import type { ChangeEvent, FormEvent, ReactElement } from "react";
+import type { ChangeEvent, ReactElement } from "react";
 
 import type { TestClockSummary } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { useCreateTestClock, useDeleteTestClock } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { ConfirmDeleteDialog, DiscardGuard } from "../customers/write";
@@ -71,7 +72,7 @@ export const TestClockCreateSheet = ({
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const create = useCreateTestClock(client, open ? "inline" : "toast");
-	const formId = useId();
+
 	const startId = useId();
 	const startErrorId = useId();
 	const [form, setForm] = useState(blankCreateForm);
@@ -83,19 +84,19 @@ export const TestClockCreateSheet = ({
 		check: (next) => verdictErrors(validateCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
+		seed: () => setForm(blankCreateForm()),
 		clearForm: () => setForm(blankCreateForm()),
 	});
 	const { errors, setErrors, pending } = dialog;
 
-	const submit = (event: FormEvent<HTMLFormElement>): void => {
-		event.preventDefault();
+	const submit = (): void => {
 		const verdict = validateCreate(form);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (clock) => {
 				toast.success({
@@ -111,69 +112,70 @@ export const TestClockCreateSheet = ({
 	};
 
 	return (
-		<Sheet {...dialog.sheet}>
-			<SheetContent side="right" className="customer-sheet">
-				<SheetHeader>
-					<SheetTitle>Create test clock</SheetTitle>
-					<SheetDescription>
-						Customers created on this clock bill at its time, which moves only
-						when the clock advances.
-					</SheetDescription>
-				</SheetHeader>
-				<form id={formId} className="customer-sheet__body" onSubmit={submit}>
-					<Field name="name" invalid={errors.name !== undefined} required>
-						<FieldLabel>Name</FieldLabel>
-						<FieldControl
-							value={form.name}
-							disabled={pending}
-							autoComplete="off"
-							onChange={(event: ChangeEvent<HTMLInputElement>) => {
-								const name = event.target.value;
-								setForm((current) => ({ ...current, name }));
-							}}
-						/>
-						<FieldError match={errors.name !== undefined}>
-							{errors.name}
-						</FieldError>
-					</Field>
-					<Field
-						name="frozen_time"
-						invalid={errors.frozenTime !== undefined}
-						required
-					>
-						<FieldLabel htmlFor={startId}>Start time</FieldLabel>
-						<DateTimePicker
-							id={startId}
-							value={form.start}
-							disabled={pending}
+		<Dialog {...dialog.sheet}>
+			<DialogContent className="domain-write">
+				<DialogHeader>
+					<DialogTitle>Create test clock</DialogTitle>
+					<DialogDescription>
+						Billing for customers on this clock moves only when you advance it.
+					</DialogDescription>
+				</DialogHeader>
+				<WriteForm submit={submit}>
+					<div className="domain-write__body">
+						<Field name="name" invalid={errors.name !== undefined} required>
+							<FieldLabel>Name</FieldLabel>
+							<FieldControl
+								value={form.name}
+								disabled={pending}
+								autoComplete="off"
+								onChange={(event: ChangeEvent<HTMLInputElement>) => {
+									const name = event.target.value;
+									setForm((current) => ({ ...current, name }));
+								}}
+							/>
+							<FieldError match={errors.name !== undefined}>
+								{errors.name}
+							</FieldError>
+						</Field>
+						<Field
+							name="frozen_time"
 							invalid={errors.frozenTime !== undefined}
-							aria-describedby={
-								errors.frozenTime === undefined ? undefined : startErrorId
-							}
-							onValueChange={(start) =>
-								setForm((current) => ({ ...current, start }))
-							}
-						/>
-						<FieldError
-							id={startErrorId}
-							match={errors.frozenTime !== undefined}
+							required
 						>
-							{errors.frozenTime}
-						</FieldError>
-					</Field>
-					<SheetError error={create.error} />
-				</form>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button type="submit" form={formId} size="sm" pending={pending}>
-						Create test clock
-					</Button>
-				</SheetFooter>
+							<FieldLabel htmlFor={startId}>Start time</FieldLabel>
+							<DateTimePicker
+								id={startId}
+								value={form.start}
+								disabled={pending}
+								invalid={errors.frozenTime !== undefined}
+								aria-describedby={
+									errors.frozenTime === undefined ? undefined : startErrorId
+								}
+								onValueChange={(start) =>
+									setForm((current) => ({ ...current, start }))
+								}
+							/>
+							<FieldError
+								id={startErrorId}
+								match={errors.frozenTime !== undefined}
+							>
+								{errors.frozenTime}
+							</FieldError>
+						</Field>
+						<SheetError error={create.error} />
+					</div>
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</DialogClose>
+						<Button type="submit" size="sm" pending={pending}>
+							Create test clock
+						</Button>
+					</DialogFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
-			</SheetContent>
-		</Sheet>
+			</DialogContent>
+		</Dialog>
 	);
 };
 

@@ -37,7 +37,7 @@ export type WriteDialog<TErrors> = {
 	};
 	edited: () => void;
 	dismissFailure: () => void;
-	submitted: () => void;
+	submitted: () => boolean;
 	succeeded: (shown?: () => void) => void;
 	failed: (failure?: { freshKey?: boolean; shown?: () => void }) => void;
 };
@@ -104,7 +104,11 @@ export const useWriteDialog = <TValues, TErrors extends FieldErrorTree>(
 		discard: (): void => actor.send({ type: "DISCARD" }),
 		edited: (): void => actor.send({ type: "EDIT" }),
 		dismissFailure: (): void => actor.send({ type: "DISMISS_FAILURE" }),
-		submitted: (): void => actor.send({ type: "SUBMIT" }),
+		submitted: (): boolean => {
+			if (!actor.getSnapshot().matches("form")) return false;
+			actor.send({ type: "SUBMIT" });
+			return true;
+		},
 		succeeded: (shown?: () => void): void =>
 			actor.send({ type: "SUCCEED", shown }),
 		failed: (failure?: { freshKey?: boolean; shown?: () => void }): void =>

@@ -32,7 +32,11 @@ import { formatMoney } from "../../lib/domain-format";
 import { usePaymentIntent, useX402Payment } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";
+import {
+	RefundCreateSheet,
+	refundDisabledReason,
+	RefundTransferSheet,
+} from "../refunds/write";
 import {
 	initialX402PaymentsSearch,
 	X402_PAYMENT_STATUS_LABELS,
@@ -117,7 +121,7 @@ const RefundableActions = ({
 				? `The payment intent didn't load. ${explainDomainError(intent.error).body}`
 				: intent.data === undefined
 					? "Loading the payment intent…"
-					: null,
+					: refundDisabledReason(intent.data.refundTarget),
 		onSelect: onRefund,
 	};
 	return (

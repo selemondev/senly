@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
@@ -25,34 +24,38 @@ export type SortState = {
 	onChange: (value: SortOrder) => void;
 };
 
+export const SortOptions = ({ value, onChange }: SortState): ReactElement => (
+	<DropdownMenuRadioGroup
+		aria-label="Sort by date"
+		value={value}
+		onValueChange={(next: string) => {
+			if (isSortOrder(next)) onChange(next);
+		}}
+	>
+		{SORT_ORDERS.map((order) => (
+			<DropdownMenuRadioItem key={order} value={order} closeOnClick>
+				{SORT_ORDER_LABELS[order]}
+			</DropdownMenuRadioItem>
+		))}
+	</DropdownMenuRadioGroup>
+);
+
 export const SortMenu = ({ value, onChange }: SortState): ReactElement => (
 	<DropdownMenu>
 		<DropdownMenuTrigger
-			render={<Button variant="outline" />}
+			render={
+				<Button
+					variant="outline"
+					data-selected={value !== SORT_ORDER_DEFAULT}
+				/>
+			}
 			aria-label={`Sort: ${SORT_ORDER_LABELS[value]}`}
 		>
 			<ArrowUpDown aria-hidden="true" data-icon="inline-start" />
-			Sort
-			{value === SORT_ORDER_DEFAULT ? null : (
-				<Badge variant="secondary" className="data-table__count">
-					1
-				</Badge>
-			)}
+			{SORT_ORDER_LABELS[value]}
 		</DropdownMenuTrigger>
 		<DropdownMenuContent align="end">
-			<DropdownMenuRadioGroup
-				aria-label="Sort by creation"
-				value={value}
-				onValueChange={(next: string) => {
-					if (isSortOrder(next)) onChange(next);
-				}}
-			>
-				{SORT_ORDERS.map((order) => (
-					<DropdownMenuRadioItem key={order} value={order} closeOnClick>
-						{SORT_ORDER_LABELS[order]}
-					</DropdownMenuRadioItem>
-				))}
-			</DropdownMenuRadioGroup>
+			<SortOptions value={value} onChange={onChange} />
 		</DropdownMenuContent>
 	</DropdownMenu>
 );

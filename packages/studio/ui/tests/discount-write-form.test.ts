@@ -168,6 +168,83 @@ describe("validateDiscountCreate", () => {
 		});
 	});
 
+	it("keeps thresholds in each currency and only sends fixed amounts on fixed discounts", () => {
+		const row = {
+			id: "0",
+			currency: "USD",
+			amountOff: "4.25",
+			minimumAmount: "25",
+			maximumDiscountAmount: "10",
+		};
+		const discount = coded({ currency: "KES", currencyOptions: [row] });
+		const percent = validateDiscountCreate(discount);
+		expect(percent).toMatchObject({
+			state: "ready",
+			input: {
+				currency_options: {
+					USD: { minimum_amount: 2500, maximum_discount_amount: 1000 },
+				},
+			},
+		});
+		expect(percent).not.toHaveProperty("input.currency_options.USD.amount_off");
+		expect(
+			validateDiscountCreate({ ...discount, type: "FIXED_AMOUNT" }),
+		).toMatchObject({
+			state: "ready",
+			input: {
+				currency: "KES",
+				amount_off: 2000,
+				currency_options: { USD: { amount_off: 425 } },
+			},
+		});
+	});
+
+	it("returns errors on missing amounts, duplicate currencies and unsupported codes", () => {
+		const row = {
+			id: "0",
+			currency: "USD",
+			amountOff: "",
+			minimumAmount: "",
+			maximumDiscountAmount: "",
+		};
+		const errors = errorsOf(
+			coded({
+				currency: "KES",
+				type: "FIXED_AMOUNT",
+				currencyOptions: [
+					row,
+					{ ...row, id: "1", currency: "KES", amountOff: "1" },
+					{ ...row, id: "2", currency: "usd", amountOff: "1" },
+					{ ...row, id: "3", currency: "XYZ", amountOff: "1" },
+				],
+			}),
+		);
+		expect(errors.currencyOptions).toEqual({
+			"0": { amountOff: "Enter an amount" },
+			"1": { currency: "Choose a different currency" },
+			"2": { currency: "Choose a different currency" },
+			"3": { currency: "Choose a currency" },
+		});
+	});
+
+	it("shows the limit on each count that exceeds the stored range", () => {
+		const value = "2147483648";
+		expect(
+			errorsOf(
+				coded({
+					maxUses: value,
+					maxUsesPerCustomer: value,
+					duration: "REPEATING",
+					durationInMonths: value,
+				}),
+			),
+		).toEqual({
+			maxUses: "Enter a number up to 2,147,483,647",
+			maxUsesPerCustomer: "Enter a number up to 2,147,483,647",
+			durationInMonths: "Enter a number up to 2,147,483,647",
+		});
+	});
+
 	it("takes use limits as whole numbers of 1 or more", () => {
 		expect(
 			validateDiscountCreate(
@@ -428,6 +505,8 @@ describe("discountUpdatePatch", () => {
 describe("createFormDirty", () => {
 	it("is clean for an untouched form and for stray whitespace", () => {
 		expect(createFormDirty(emptyDiscountForm())).toBe(false);
+		expect(createFormDirty(emptyDiscountForm("KES"), "KES")).toBe(false);
+		expect(createFormDirty(emptyDiscountForm("USD"), "KES")).toBe(true);
 		expect(
 			createFormDirty({
 				...emptyDiscountForm(),

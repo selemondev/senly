@@ -63,7 +63,10 @@ export const FilterPopover = ({
 }: FilterProps): ReactElement => {
 	const [open, setOpen] = useState(false);
 	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
-	const column = chosenColumn ?? columns?.[0]?.name ?? "";
+	const column =
+		columns?.find((item) => item.name === chosenColumn)?.name ??
+		columns?.[0]?.name ??
+		"";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
 	const [attempted, setAttempted] = useState(false);
@@ -73,11 +76,18 @@ export const FilterPopover = ({
 	const missingValue = !unary && value === "";
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (!next) setAttempted(false);
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<Button
-						variant={filters.length === 0 ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={filters.length > 0}
 						size="sm"
 					/>
 				}
@@ -96,6 +106,13 @@ export const FilterPopover = ({
 						event.preventDefault();
 						if (missingColumn || missingValue) {
 							setAttempted(true);
+							event.currentTarget
+								.querySelector<HTMLElement>(
+									missingColumn
+										? '[role="combobox"]'
+										: 'input:not([type="hidden"])',
+								)
+								?.focus();
 							return;
 						}
 						onChange([
@@ -108,16 +125,12 @@ export const FilterPopover = ({
 					}}
 				>
 					<Field
+						required
 						className="db-filters__field"
 						invalid={attempted && missingColumn}
 					>
 						<FieldLabel>Column</FieldLabel>
-						<Select
-							value={column}
-							onValueChange={(next: string | null) =>
-								setChosenColumn(String(next))
-							}
-						>
+						<Select value={column} onValueChange={setChosenColumn}>
 							<SelectTrigger
 								className="db-filters__control"
 								translate="no"
@@ -169,6 +182,7 @@ export const FilterPopover = ({
 
 					{unary ? null : (
 						<Field
+							required
 							className="db-filters__field"
 							invalid={attempted && missingValue}
 						>

@@ -54,16 +54,16 @@ describe("activityFilterOptions", () => {
 		).toEqual([]);
 	});
 
-	it("lists All plus each present kind with its count in kind order", () => {
+	it("lists All plus each present kind in kind order", () => {
 		const entries = mergeActivity([
 			row({ id: "a", kind: "delivery" }),
 			row({ id: "b", kind: "timeline" }),
 			row({ id: "c", kind: "timeline" }),
 		]);
 		expect(activityFilterOptions(entries)).toEqual([
-			{ value: "all", label: "All", count: 3 },
-			{ value: "timeline", label: "Timeline", count: 2 },
-			{ value: "delivery", label: "Webhook deliveries", count: 1 },
+			{ value: "all", label: "All" },
+			{ value: "timeline", label: "Timeline" },
+			{ value: "delivery", label: "Webhook deliveries" },
 		]);
 	});
 });

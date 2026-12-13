@@ -32,8 +32,7 @@ import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { REFUND_STATUS_TONES, shortId, toneOf } from "../../lib/domain-format";
-import { sentenceCase } from "../../lib/domain-labels";
+import { shortId } from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
@@ -46,6 +45,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { RefundStatusBadge } from "../refunds/state";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
@@ -66,6 +66,7 @@ const OUTCOME_OPTIONS = creditNoteOutcomeSchema.options.map((outcome) => ({
 const STATUS_OPTIONS = creditNoteStatusSchema.options.map((status) => ({
 	value: status,
 	label: CREDIT_NOTE_STATUS_LABELS[status],
+	tone: CREDIT_NOTE_STATUS_TONES[status],
 }));
 
 const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
@@ -127,9 +128,7 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 			note.refund === null ? (
 				<EmptyCell />
 			) : (
-				<StatusBadge tone={toneOf(REFUND_STATUS_TONES, note.refund.status)}>
-					{sentenceCase(note.refund.status)}
-				</StatusBadge>
+				<RefundStatusBadge refund={note.refund} />
 			),
 	},
 	{

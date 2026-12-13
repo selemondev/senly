@@ -156,6 +156,7 @@ export const GithubRepositoryPicker = ({
 			<div className="price-sheet__notice" role="status">
 				<span>{repositoriesFailure(repositories.error)}</span>
 				<Button
+					data-action-tone="info"
 					variant="outline"
 					size="sm"
 					onClick={() => {

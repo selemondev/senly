@@ -389,14 +389,14 @@ describe("RelatedTableView", () => {
 		expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
 	});
 
-	it("renders the rows, the total badge and the range", async () => {
+	it("keeps the total in pagination and the heading free of counts", async () => {
 		const container = await mount(
 			baseProps({ page: pageOf(rows(10), 10_432) }),
 		);
 		expect(container.querySelectorAll("tbody tr")).toHaveLength(10);
-		expect(
-			container.querySelector(".domain-card__title")?.textContent,
-		).toContain("10,432");
+		expect(container.querySelector(".domain-card__title")?.textContent).toBe(
+			"Events",
+		);
 		expect(container.textContent).toContain("Showing 1–10 of 10,432");
 	});
 
@@ -484,6 +484,22 @@ describe("RelatedTableView", () => {
 			(cell) => cell.textContent,
 		);
 		expect(headers).toEqual(["Name"]);
+		const view = button(container, "View: 1 of 3 columns visible");
+		expect(view.querySelector('[data-slot="badge"]')?.textContent).toBe("1/3");
+	});
+
+	it("announces the default visible count without flagging it as a custom view", async () => {
+		const container = await mount(
+			baseProps({
+				page: pageOf(rows(3), 3),
+				columns: COLUMNS.map((column) => ({
+					...column,
+					hiddenByDefault: column.id === "note",
+				})),
+			}),
+		);
+		const view = button(container, "View: 2 of 3 columns visible");
+		expect(view.querySelector('[data-slot="badge"]')).toBeNull();
 	});
 
 	it("shows the empty copy and no toolbar when nothing was ever recorded", async () => {

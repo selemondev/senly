@@ -9,6 +9,7 @@ import {
 	CUSTOMER_REQUIRED,
 	DESCRIPTION_LENGTH,
 	emptyPayoutForm,
+	payoutAccountNames,
 	payoutFormDirty,
 	validatePayout,
 } from "../src/routes/payouts/form";
@@ -23,6 +24,23 @@ const form = (patch: Partial<PayoutFormValues>): PayoutFormValues => ({
 });
 
 describe("validatePayout", () => {
+	it("keeps only accounts matching the selected payout currency", () => {
+		const accounts = [
+			{ name: "Reserve", currency: "USD", available: 100 },
+			{ name: "Operating", currency: "KES", available: 100 },
+			{ name: "Reserve", currency: "USD", available: 200 },
+		];
+		expect(payoutAccountNames(accounts, "USD")).toEqual(["Reserve"]);
+		expect(payoutAccountNames(accounts, "KES")).toEqual(["Operating"]);
+	});
+
+	it("rejects unpublished currencies before submitting a payout", () => {
+		expect(validatePayout(form({ currency: "XYZ", amount: "15" }))).toEqual({
+			state: "invalid",
+			errors: { currency: CURRENCY_REQUIRED },
+		});
+	});
+
 	it("turns major units into minor units with currency", () => {
 		expect(validatePayout(form({ amount: "1,500" }))).toEqual({
 			state: "ready",
@@ -75,13 +93,15 @@ describe("validatePayout", () => {
 		});
 	});
 
-	it("refuses text, zero and amounts above the largest payout", () => {
+	it("refuses text, nonpositive amounts and amounts above the largest payout", () => {
 		expect(validatePayout(form({ amount: "lots" }))).toMatchObject({
 			errors: { amount: AMOUNT_FORMAT },
 		});
-		expect(validatePayout(form({ amount: "0" }))).toMatchObject({
-			errors: { amount: AMOUNT_ZERO },
-		});
+		for (const amount of ["0", "-15"]) {
+			expect(validatePayout(form({ amount }))).toMatchObject({
+				errors: { amount: AMOUNT_ZERO },
+			});
+		}
 		expect(validatePayout(form({ amount: "21,474,837" }))).toMatchObject({
 			errors: { amount: AMOUNT_TOO_LARGE },
 		});
@@ -105,6 +125,15 @@ describe("validatePayout", () => {
 });
 
 describe("payoutFormDirty", () => {
+	it("distinguishes account and currency changes from the defaults", () => {
+		const initial = emptyPayoutForm("KES");
+		expect(payoutFormDirty(initial, "KES")).toBe(false);
+		expect(payoutFormDirty(initial, "USD")).toBe(true);
+		expect(payoutFormDirty({ ...initial, account: "Reserve" }, "KES")).toBe(
+			true,
+		);
+	});
+
 	it("is clean until a customer, an amount or a description is set", () => {
 		expect(payoutFormDirty(emptyPayoutForm())).toBe(false);
 		expect(

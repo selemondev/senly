@@ -73,6 +73,7 @@ const route = getRouteApi("/payment-intents/");
 const STATUS_OPTIONS = paymentIntentStatusSchema.options.map((status) => ({
 	value: status,
 	label: PAYMENT_INTENT_STATUS_LABELS[status],
+	tone: PAYMENT_INTENT_STATUS_TONES[status],
 }));
 
 const SourceCell = ({
@@ -259,6 +260,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 	const searchInput = useRef<HTMLInputElement>(null);
 	const committed = (search.q ?? "").trim();
 	const [refunding, setRefunding] = useState<string | null>(null);
+	const [refundOpen, setRefundOpen] = useState(false);
 	const stopRefund = useCallback(() => setRefunding(null), []);
 
 	const rows = list.data?.data ?? [];
@@ -275,7 +277,10 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						id: "refund",
 						label: "Refund…",
 						disabledReason: handshake.readOnly ? READ_ONLY_REASON : null,
-						onSelect: () => setRefunding(intent.id),
+						onSelect: () => {
+							setRefunding(intent.id);
+							setRefundOpen(true);
+						},
 					},
 				]
 			: [];
@@ -375,7 +380,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 							}}
 						/>
 						<Button
-							variant={search.reconciliation === true ? "secondary" : "outline"}
+							variant="outline"
 							size="sm"
 							aria-pressed={search.reconciliation === true}
 							onClick={() =>
@@ -519,6 +524,8 @@ export const PaymentIntentsListPage = (): ReactElement => {
 				<RowRefund
 					key={refunding}
 					paymentIntentId={refunding}
+					open={refundOpen}
+					onOpenChange={setRefundOpen}
 					onDone={stopRefund}
 				/>
 			)}

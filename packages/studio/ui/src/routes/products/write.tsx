@@ -33,7 +33,6 @@ import {
 	Sheet,
 	SheetClose,
 	SheetContent,
-	SheetDescription,
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
@@ -43,7 +42,7 @@ import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import type {
 	ProductFull,
@@ -51,7 +50,9 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
+import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchiveProduct,
@@ -66,12 +67,11 @@ import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
-	useInvalidFocus,
 } from "../customers/write";
 import type { ForgetRowError } from "../customers/write";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
-import { PriceFormFields, priceFieldOrder } from "../prices/write";
+import { PriceFormFields } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import {
 	createFormDirty,
@@ -91,14 +91,6 @@ declare module "@tanstack/react-router" {
 		pricePartial?: PartialPrice;
 	}
 }
-
-const FIELD_ORDER: readonly string[] = [
-	"name",
-	"description",
-	...PACKAGE_DIMENSIONS.map((dimension) => `packageDimensions.${dimension}`),
-	"url",
-	"tax",
-];
 
 const DIMENSION_LABELS: Record<(typeof PACKAGE_DIMENSIONS)[number], string> = {
 	height: "Height",
@@ -213,60 +205,63 @@ const FeaturesEditor = ({
 	error: string | undefined;
 	disabled: boolean;
 	onChange: (features: string[]) => void;
-}): ReactElement => (
-	<div className="customer-sheet__meta">
-		{features.map((feature, index) => {
-			const named =
-				feature.trim() === "" ? `feature ${index + 1}` : feature.trim();
-			return (
-				<div key={index} className="product-sheet__feature-row">
-					<Field name={`marketingFeatures.${index}`}>
-						<FieldControl
-							value={feature}
-							aria-label={`Marketing feature ${index + 1}`}
+}): ReactElement => {
+	const lastFeature = useAddedRowFocus(features.length);
+	return (
+		<div className="customer-sheet__meta">
+			{features.map((feature, index) => {
+				const named =
+					feature.trim() === "" ? `feature ${index + 1}` : feature.trim();
+				return (
+					<div key={index} className="product-sheet__feature-row">
+						<Field name={`marketingFeatures.${index}`}>
+							<FieldControl
+								ref={index === features.length - 1 ? lastFeature : undefined}
+								value={feature}
+								aria-label={`Marketing feature ${index + 1}`}
+								disabled={disabled}
+								autoComplete="off"
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onChange(
+										features.map((current, at) =>
+											at === index ? event.target.value : current,
+										),
+									)
+								}
+							/>
+						</Field>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={`Remove marketing feature ${named}`}
 							disabled={disabled}
-							autoComplete="off"
-							onChange={(event: ChangeEvent<HTMLInputElement>) =>
-								onChange(
-									features.map((current, at) =>
-										at === index ? event.target.value : current,
-									),
-								)
-							}
-						/>
-					</Field>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={`Remove marketing feature ${named}`}
-						disabled={disabled}
-						onClick={() => onChange(features.filter((_, at) => at !== index))}
-					>
-						<X aria-hidden="true" />
-					</Button>
-				</div>
-			);
-		})}
-		<Button
-			variant="outline"
-			size="sm"
-			className="customer-sheet__meta-add"
-			disabled={disabled}
-			onClick={() => onChange([...features, ""])}
-		>
-			<Plus aria-hidden="true" data-icon="inline-start" />
-			Add feature
-		</Button>
-		{error === undefined ? null : (
-			<Field name="marketingFeatures" invalid>
-				<FieldError match>{error}</FieldError>
-			</Field>
-		)}
-	</div>
-);
+							onClick={() => onChange(features.filter((_, at) => at !== index))}
+						>
+							<X aria-hidden="true" />
+						</Button>
+					</div>
+				);
+			})}
+			<Button
+				variant="outline"
+				size="sm"
+				className="customer-sheet__meta-add"
+				disabled={disabled}
+				onClick={() => onChange([...features, ""])}
+			>
+				<Plus aria-hidden="true" data-icon="inline-start" />
+				Add feature
+			</Button>
+			{error === undefined ? null : (
+				<Field name="marketingFeatures" invalid>
+					<FieldError match>{error}</FieldError>
+				</Field>
+			)}
+		</div>
+	);
+};
 
 const ProductSheetBody = ({
-	bodyRef,
 	values,
 	errors,
 	failure,
@@ -274,10 +269,8 @@ const ProductSheetBody = ({
 	taxLocked,
 	pricing,
 	onChange,
-	onSubmit,
 	onErrors,
 }: {
-	bodyRef: RefObject<HTMLDivElement | null>;
 	values: ProductFormValues;
 	errors: ProductFormErrors;
 	failure: Error | null;
@@ -285,12 +278,14 @@ const ProductSheetBody = ({
 	taxLocked: boolean;
 	pricing?: ReactNode;
 	onChange: Patch;
-	onSubmit: () => void;
 	onErrors: ForgetRowError;
 }): ReactElement => {
 	const descriptionId = useId();
+	const hasDimensions = PACKAGE_DIMENSIONS.some(
+		(key) => values.packageDimensions[key].trim() !== "",
+	);
 	return (
-		<div className="customer-sheet__body" ref={bodyRef}>
+		<div className="customer-sheet__body">
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Product</h3>
 				<div className="customer-sheet__grid">
@@ -311,17 +306,20 @@ const ProductSheetBody = ({
 							rows={3}
 							value={values.description}
 							disabled={disabled}
+							aria-describedby={
+								errors.description !== undefined
+									? `${descriptionId}-error`
+									: undefined
+							}
 							aria-invalid={errors.description !== undefined}
 							onChange={(event) =>
 								onChange({ description: event.target.value })
 							}
-							onKeyDown={(event) => {
-								if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-									onSubmit();
-								}
-							}}
 						/>
-						<FieldError match={errors.description !== undefined}>
+						<FieldError
+							id={`${descriptionId}-error`}
+							match={errors.description !== undefined}
+						>
 							{errors.description}
 						</FieldError>
 					</Field>
@@ -369,6 +367,7 @@ const ProductSheetBody = ({
 								key={dimension}
 								name={`packageDimensions.${dimension}`}
 								label={DIMENSION_LABELS[dimension]}
+								required={hasDimensions}
 								inputMode="decimal"
 								value={values.packageDimensions[dimension]}
 								error={errors.packageDimensions?.[dimension]}
@@ -486,10 +485,6 @@ export const ProductCreateDialog = ({
 	});
 	const { setErrors, pending } = dialog;
 	const { product: errors, price: priceErrors } = dialog.errors;
-	const [body, focusInvalid] = useInvalidFocus([
-		...FIELD_ORDER,
-		...(price === null ? [] : priceFieldOrder(price.tiers)),
-	]);
 
 	const land = (product: ProductSummary, pricePartial?: PartialPrice): void =>
 		dialog.succeeded(() => {
@@ -510,11 +505,10 @@ export const ProductCreateDialog = ({
 		const plan = productCreatePlan(values, price ?? undefined);
 		if (plan.kind === "invalid") {
 			setErrors({ product: plan.errors, price: plan.priceErrors });
-			focusInvalid({ ...plan.priceErrors, ...plan.errors }, values.metadata);
 			return;
 		}
 		setErrors({ product: {}, price: {} });
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		if (plan.kind === "single") {
 			create.mutate(plan.input, {
 				onSuccess: landCreated,
@@ -590,38 +584,34 @@ export const ProductCreateDialog = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create product</SheetTitle>
-					<SheetDescription>
-						Creates a product on this instance, with its first price if you add
-						one.
-					</SheetDescription>
 				</SheetHeader>
-				<ProductSheetBody
-					bodyRef={body}
-					values={values}
-					errors={errors}
-					failure={create.error}
-					disabled={pending}
-					taxLocked={false}
-					pricing={pricing}
-					onChange={(patch) =>
-						setValues((current) => ({ ...current, ...patch }))
-					}
-					onSubmit={submit}
-					onErrors={(forget) =>
-						setErrors((current) => ({
-							...current,
-							product: forget(current.product),
-						}))
-					}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create product
-					</Button>
-				</SheetFooter>
+				<WriteForm submit={submit}>
+					<ProductSheetBody
+						values={values}
+						errors={errors}
+						failure={create.error}
+						disabled={pending}
+						taxLocked={false}
+						pricing={pricing}
+						onChange={(patch) =>
+							setValues((current) => ({ ...current, ...patch }))
+						}
+						onErrors={(forget) =>
+							setErrors((current) => ({
+								...current,
+								product: forget(current.product),
+							}))
+						}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create product
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -689,7 +679,6 @@ export const ProductEditDialog = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
 	const submit = (): void => {
 		if (pending) return;
@@ -705,11 +694,10 @@ export const ProductEditDialog = ({
 		}
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({ title: "Product updated", description: saved.name });
@@ -760,40 +748,37 @@ export const ProductEditDialog = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit product</SheetTitle>
-					<SheetDescription>
-						Only the fields you change are sent.
-					</SheetDescription>
 				</SheetHeader>
-				<ProductSheetBody
-					bodyRef={body}
-					values={form.values}
-					errors={errors}
-					failure={update.error}
-					disabled={pending}
-					taxLocked
-					pricing={pricing}
-					onChange={(patch) =>
-						setForm((current) => ({
-							...current,
-							values: { ...current.values, ...patch },
-						}))
-					}
-					onSubmit={submit}
-					onErrors={setErrors}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save product
-					</Button>
-				</SheetFooter>
+				<WriteForm submit={submit}>
+					<ProductSheetBody
+						values={form.values}
+						errors={errors}
+						failure={update.error}
+						disabled={pending}
+						taxLocked
+						pricing={pricing}
+						onChange={(patch) =>
+							setForm((current) => ({
+								...current,
+								values: { ...current.values, ...patch },
+							}))
+						}
+						onErrors={setErrors}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save product
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -827,10 +812,10 @@ export const ProductArchiveDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent className="domain-write">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Archive this product?</AlertDialogTitle>
+					<AlertDialogTitle>Archive product?</AlertDialogTitle>
 					<AlertDialogDescription>
 						{priceCount === 0
-							? "It has no active prices. Existing subscriptions keep renewing."
+							? "This product has no active prices. Existing subscriptions keep renewing."
 							: priceCount === 1
 								? "Its price stops selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing."
 								: `Its ${priceCount} prices stop selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing.`}
@@ -882,8 +867,8 @@ export const ProductDeleteDialog = ({
 		<ConfirmDeleteDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Delete this product?"
-			description={`Deleting ${product.name} marks it deleted on this instance and removes it from the product list.`}
+			title="Delete product?"
+			description={`Deleting ${product.name} marks it as deleted and removes it from the product list.`}
 			target={deleteConfirmationTarget(product)}
 			action="Delete product"
 			pending={remove.isPending}

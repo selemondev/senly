@@ -119,6 +119,7 @@ const ActionButton = ({
 	busy,
 	disabledReason,
 	destructive = false,
+	tone,
 	onClick,
 }: {
 	label: string;
@@ -129,12 +130,14 @@ const ActionButton = ({
 	busy: boolean;
 	disabledReason: string | null;
 	destructive?: boolean;
+	tone?: "info";
 	onClick: () => void;
 }): ReactElement => {
 	const text = count === total ? label : `${label} (${COUNT.format(count)})`;
 	return (
 		<Button
 			variant={destructive ? "destructive" : "outline"}
+			data-action-tone={tone}
 			size="sm"
 			pending={pending}
 			disabled={disabledReason !== null || busy}
@@ -216,6 +219,7 @@ export const JobsBulkBar = ({
 			</span>
 			<ActionButton
 				label="Retry"
+				tone="info"
 				count={targets.retry.length}
 				total={jobs.length}
 				icon={<RotateCcw aria-hidden="true" data-icon="inline-start" />}
@@ -277,8 +281,8 @@ export const JobsBulkBar = ({
 					<AlertDialogHeader>
 						<AlertDialogTitle>{`${removeLabel}?`}</AlertDialogTitle>
 						<AlertDialogDescription>
-							Removed jobs leave their queues with their payloads, results and
-							logs. This can’t be undone.
+							Deletes the selected jobs, including their payloads, results and
+							logs. This can't be undone.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

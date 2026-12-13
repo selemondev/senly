@@ -5,37 +5,37 @@ import type { ReactElement } from "react";
 import type { RefundFull } from "../../../../src/lanes/domain/contract";
 import { usePaymentIntent } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";
+import {
+	RefundCreateSheet,
+	refundDisabledReason,
+	RefundTransferSheet,
+} from "../refunds/write";
 
 export const RowRefund = ({
 	paymentIntentId,
+	open,
+	onOpenChange,
 	onDone,
 }: {
 	paymentIntentId: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	onDone: () => void;
 }): ReactElement | null => {
 	const client = useDomainClient();
 	const detail = usePaymentIntent(client, paymentIntentId);
-	const [open, setOpen] = useState(true);
 	const [recorded, setRecorded] = useState<RefundFull | null>(null);
 
 	const data = detail.data;
-	const blocked =
-		data === undefined || data.refundTarget === null
-			? null
-			: data.refundTarget.mode === "none"
-				? "This network does not take refunds."
-				: data.refundTarget.refundable === 0
-					? "This payment is fully refunded."
-					: null;
+	const blocked = open && data ? refundDisabledReason(data.refundTarget) : null;
 
 	useEffect(() => {
-		if (detail.error !== null) onDone();
-	}, [detail.error, onDone]);
+		if (open && detail.error !== null) onDone();
+	}, [open, detail.error, onDone]);
 
 	useEffect(() => {
 		if (blocked === null) return;
-		toast.error({ title: "Refund not available", description: blocked });
+		toast.error({ title: "Refund not available", description: `${blocked}.` });
 		onDone();
 	}, [blocked, onDone]);
 
@@ -58,7 +58,7 @@ export const RowRefund = ({
 				target={target}
 				existingRefunds={refunds}
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={onOpenChange}
 				onRecorded={setRecorded}
 			/>
 			{recorded === null ? null : (

@@ -295,7 +295,8 @@ export const DatabaseLayout = (): ReactElement => {
 					<PopoverTrigger
 						render={
 							<Button
-								variant={scope === "all" ? "ghost" : "secondary"}
+								variant="outline"
+								data-selected={scope !== "all"}
 								size="icon-sm"
 								title="Filter tables"
 								aria-label="Filter tables"
@@ -309,7 +310,8 @@ export const DatabaseLayout = (): ReactElement => {
 						{SCOPES.map((item) => (
 							<Button
 								key={item.value}
-								variant={scope === item.value ? "secondary" : "ghost"}
+								variant="outline"
+								aria-pressed={scope === item.value}
 								size="sm"
 								className="db-tables__scope"
 								onClick={() => setScope(item.value)}

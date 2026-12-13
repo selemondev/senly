@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Card } from "@senly/ui/react/card";
 import { Skeleton } from "@senly/ui/react/skeleton";
 import type { ReactElement } from "react";
@@ -89,10 +88,7 @@ export const MeterCustomerUsage = ({
 	return (
 		<Card className="domain-card">
 			<div className="domain-related__head">
-				<h2 className="domain-card__title">
-					Usage per customer
-					<Badge variant="secondary">{COUNT.format(rows.length)}</Badge>
-				</h2>
+				<h2 className="domain-card__title">Usage per customer</h2>
 			</div>
 			{complete && rows.length <= shown.length ? null : (
 				<p className="domain-related__summary">

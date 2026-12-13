@@ -36,7 +36,13 @@ export const ListSearch = ({
 			maxLength={maxLength}
 			onChange={(event) => box.change(event.target.value)}
 			onKeyDown={(event) => {
+				if (event.nativeEvent.isComposing) return;
 				if (event.key === "Enter") box.submit();
+				if (event.key === "Escape" && box.term !== "") {
+					event.preventDefault();
+					event.stopPropagation();
+					box.clear();
+				}
 			}}
 		/>
 		<InputGroupAddon>

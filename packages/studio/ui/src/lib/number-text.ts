@@ -1,36 +1,15 @@
-export const numberText = (typed: string): string => {
-	let kept = "";
-	let dotted = false;
-	for (const character of typed) {
-		if (character >= "0" && character <= "9") {
-			kept += character;
-		} else if (character === "." && !dotted) {
-			kept += character;
-			dotted = true;
-		}
-	}
-	return kept;
-};
+const groupedNumber = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/u;
+
+export const numberText = (typed: string): string =>
+	groupedNumber.test(typed) ? typed.replaceAll(",", "") : typed;
 
 export const keepNumberText = (input: HTMLInputElement): string => {
 	const typed = input.value;
-	const kept = numberText(typed);
-	if (kept === typed) return kept;
-	let source = typed;
-	let caret = input.selectionStart;
-	if (
-		caret !== null &&
-		caret > 0 &&
-		typed[caret - 1] === "." &&
-		typed.indexOf(".") !== typed.lastIndexOf(".")
-	) {
-		source = typed.slice(0, caret - 1) + typed.slice(caret);
-		caret -= 1;
-	}
-	const result = numberText(source);
-	const at =
-		caret === null ? result.length : numberText(source.slice(0, caret)).length;
-	input.value = result;
-	input.setSelectionRange(at, at);
-	return result;
+	const normalized = numberText(typed);
+	if (normalized === typed) return typed;
+	const caret = input.selectionStart ?? typed.length;
+	const position = typed.slice(0, caret).replaceAll(",", "").length;
+	input.value = normalized;
+	input.setSelectionRange(position, position);
+	return normalized;
 };

@@ -303,7 +303,7 @@ describe("validatePriceCreate", () => {
 		});
 	});
 
-	it.each(["1.5", "0", "-3"])(
+	it.each(["1.5", "0", "-3", "1e2", "+4", "0x10", "1,22"])(
 		"asks for a whole package size, refusing %j",
 		(packageSize) => {
 			expect(
@@ -505,7 +505,7 @@ describe("validatePriceCreate", () => {
 		});
 	});
 
-	it("caps the package size, repeat count and trial days at the same range", () => {
+	it("caps package size and repeat count at the stored limit and trials at 730 days", () => {
 		const tooMany = "3,000,000,000";
 		expect(
 			validatePriceCreate(
@@ -530,7 +530,7 @@ describe("validatePriceCreate", () => {
 			state: "invalid",
 			errors: {
 				intervalCount: "Enter a number up to 2,147,483,647",
-				trialDays: "Enter a number up to 2,147,483,647",
+				trialDays: "Enter a trial of 730 days or fewer",
 			},
 		});
 	});
@@ -633,6 +633,41 @@ describe("duplicatePriceForm", () => {
 				flat_amount: row.flatAmount,
 			})),
 		);
+	});
+
+	it("duplicates a metered package without losing nearest rounding", () => {
+		const source = {
+			...GRADUATED,
+			price: {
+				...GRADUATED.price,
+				type: "METERED" as const,
+				model: "PACKAGE" as const,
+				unitAmount: 50000,
+				meterId: METER_ID,
+				transformQuantity: { divideBy: 10, round: "NEAREST" },
+			},
+			tiers: [],
+		};
+		const values = duplicatePriceForm(source);
+		expect(values.rounding).toBe("NEAREST");
+		expect(validatePriceCreate(values, PRODUCT_ID)).toMatchObject({
+			state: "ready",
+			input: {
+				pricing_model: "PACKAGE",
+				transform_quantity: { divide_by: 10, round: "NEAREST" },
+			},
+		});
+		expect(
+			duplicatePriceForm({
+				...source,
+				price: { ...source.price, model: "PER_UNIT" },
+			}),
+		).toMatchObject({
+			model: "PACKAGE",
+			packageSize: "10",
+			rounding: "NEAREST",
+		});
+		expect(source.price.transformQuantity.round).toBe("NEAREST");
 	});
 
 	it("reproduces a package price's amount and grouping", () => {

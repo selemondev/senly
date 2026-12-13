@@ -28,6 +28,7 @@ export type DetailAction = {
 	id: string;
 	label: string;
 	name?: string;
+	tone?: "info" | "success" | "warning" | "pause";
 	icon?: ReactNode;
 	onSelect: () => void;
 	disabledReason?: string | null;
@@ -81,6 +82,7 @@ const ActionButton = ({
 	const button = (
 		<Button
 			variant={variant}
+			data-action-tone={action.tone}
 			size={size}
 			pending={action.pending === true}
 			disabled={reason !== null}

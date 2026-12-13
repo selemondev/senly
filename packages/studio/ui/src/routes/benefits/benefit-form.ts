@@ -240,7 +240,11 @@ const propertiesFrom = (values: BenefitFormValues): BenefitPropertyMap => {
 		if (text === "") continue;
 		entries.push([
 			BENEFIT_FIELDS[field].key,
-			NUMBERS[field] === undefined ? text : Number(text),
+			NUMBERS[field] === undefined
+				? text
+				: /^\d+$/u.test(text)
+					? Number(text)
+					: Number.NaN,
 		]);
 	}
 	return Object.fromEntries(entries);

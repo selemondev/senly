@@ -42,12 +42,6 @@ const isCapped = (count: RelatedCount): boolean =>
 		? count.total > count.shown
 		: count.limit !== undefined && count.shown >= count.limit;
 
-export const relatedCountLabel = (count: RelatedCount): string => {
-	if (hasTotal(count)) return COUNT.format(count.total);
-	const shown = COUNT.format(count.shown);
-	return isCapped(count) ? `${shown}+` : shown;
-};
-
 export const relatedCapNote = (count: RelatedCount): string | null => {
 	if (!isCapped(count)) return null;
 	const shown = COUNT.format(count.shown);

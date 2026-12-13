@@ -161,7 +161,10 @@ const issueErrors = (
 
 const numberFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
-	return trimmed === "" ? undefined : Number(trimmed);
+	if (trimmed === "") return undefined;
+	return /^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(trimmed)
+		? Number(trimmed)
+		: Number.NaN;
 };
 
 type DimensionsDraft =

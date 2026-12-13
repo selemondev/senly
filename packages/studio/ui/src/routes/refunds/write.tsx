@@ -55,8 +55,9 @@ import { verdictErrors } from "../../components/field-errors";
 import { databaseRowSearch } from "../../components/open-in-database";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { formatDateTime, formatMoney } from "../../lib/domain-format";
-import { REFUND_REASON_LABELS, sentenceCase } from "../../lib/domain-labels";
+import { REFUND_REASON_LABELS } from "../../lib/domain-labels";
 import {
 	useAttachRefundTransaction,
 	useCreateRefund,
@@ -65,6 +66,7 @@ import {
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import { majorText, toMinorUnits } from "../prices/price-form";
+import { RefundStatusBadge } from "./state";
 
 export const EXCHANGE_WARNING =
 	"This address may belong to an exchange. A refund sent to an exchange address may not reach the customer. The destination has to be confirmed with the customer.";
@@ -109,6 +111,7 @@ export type RefundFormErrors = {
 	destination?: string;
 	destinationOverride?: string;
 	repeatChecked?: string;
+	description?: string;
 };
 
 export type RefundFormContext = {
@@ -116,6 +119,14 @@ export type RefundFormContext = {
 	currency: string;
 	target: RefundTarget;
 	existingRefunds: ReadonlyArray<RefundSummary>;
+};
+
+export const refundDisabledReason = (
+	target: RefundTarget | null,
+): string | null => {
+	if (target?.mode === "none") return "This network does not take refunds";
+	if (target?.refundable === 0) return "This payment is fully refunded";
+	return null;
 };
 
 export const emptyRefundForm = (target: RefundTarget): RefundFormValues => ({
@@ -194,7 +205,11 @@ export const validateRefundForm = (
 	) {
 		errors.amount = `Enter a multiple of ${formatMoney(target.step, currency)}, or the full ${formatMoney(target.refundable, currency)}`;
 	}
+	if (values.description.trim().length > 500)
+		errors.description = "Use 500 characters or fewer.";
 	const reference = values.reference.trim();
+	if (values.mode === "provider" && reference.length > 100)
+		errors.reference = "Use 100 characters or fewer.";
 	if (
 		values.mode === "provider" &&
 		hasUnknownOutcomeReference(context.existingRefunds, reference)
@@ -203,6 +218,8 @@ export const validateRefundForm = (
 			"A refund with this reference has an unknown start outcome and cannot be started again.";
 	}
 	const providerReference = values.providerReference.trim();
+	if (values.mode === "external_reversal" && providerReference.length > 255)
+		errors.providerReference = "Use 255 characters or fewer.";
 	if (values.mode === "external_reversal" && providerReference === "") {
 		errors.providerReference =
 			"Enter the provider's transaction ID for the reversal.";
@@ -217,7 +234,9 @@ export const validateRefundForm = (
 		if (values.reason === "") {
 			errors.reason = "Choose why the payment is refunded.";
 		}
-		if (destination === "") {
+		if (destination.length > 255) {
+			errors.destination = "Use 255 characters or fewer.";
+		} else if (destination === "") {
 			errors.destination =
 				"Enter the address the customer confirmed for this refund.";
 		} else if (
@@ -303,6 +322,8 @@ export const RefundCreateSheet = ({
 	);
 	const initial = emptyRefundForm(target);
 	const dirty =
+		values.mode !== initial.mode ||
+		values.repeatChecked ||
 		values.amount !== initial.amount ||
 		values.reason !== "" ||
 		values.reference !== "" ||
@@ -323,6 +344,7 @@ export const RefundCreateSheet = ({
 		check,
 		noErrors: {},
 		resetRequests: create.reset,
+		seed: () => setValues(emptyRefundForm(target)),
 		clearForm: () => setValues(emptyRefundForm(target)),
 	});
 	const { errors, setErrors, pending } = dialog;
@@ -341,7 +363,15 @@ export const RefundCreateSheet = ({
 
 	const update = (patch: Partial<RefundFormValues>): void => {
 		dialog.dismissFailure();
-		setValues((current) => ({ ...current, ...patch }));
+		setValues((current) => {
+			const next = { ...current, ...patch };
+			const changedTarget =
+				next.mode !== current.mode || next.destination !== current.destination;
+			if (changedTarget) next.destinationOverride = false;
+			if (changedTarget || next.amount !== current.amount)
+				next.repeatChecked = false;
+			return next;
+		});
 		dialog.edited();
 	};
 
@@ -353,7 +383,7 @@ export const RefundCreateSheet = ({
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(
 			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
 			{
@@ -404,312 +434,357 @@ export const RefundCreateSheet = ({
 					</SheetTitle>
 					<SheetDescription>
 						{recorded
-							? `You send this refund on ${network}. Senly records it, then checks the transfer you attach in step 2.`
+							? `Record the refund first. In step 2, send it on ${network} and attach the transfer.`
 							: `Refund up to ${formatMoney(target.refundable, currency)} through ${network}.`}
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body">
-					<div className="customer-sheet__section">
-						{target.mode === "provider" ? (
-							<div className="domain-write__choice">
-								<span id={modeLabel} className="domain-write__choice-label">
-									Refund mode
-								</span>
-								<RadioGroup
-									aria-labelledby={modeLabel}
-									value={values.mode}
+				<WriteForm submit={submit} explicit>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							{target.mode === "provider" ? (
+								<div className="domain-write__choice">
+									<span id={modeLabel} className="domain-write__choice-label">
+										Refund mode
+									</span>
+									<RadioGroup
+										aria-labelledby={modeLabel}
+										value={values.mode}
+										disabled={pending}
+										onValueChange={(next) => {
+											if (isProviderMode(next)) update({ mode: next });
+										}}
+									>
+										<label className="price-sheet__check">
+											<RadioGroupItem value="provider" />
+											{`Send through ${network}`}
+										</label>
+										<label className="price-sheet__check">
+											<RadioGroupItem value="external_reversal" />
+											Record a reversal made outside Senly
+										</label>
+									</RadioGroup>
+								</div>
+							) : null}
+
+							<Field
+								name="amount"
+								invalid={errors.amount !== undefined}
+								required
+							>
+								<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
+								<InputGroup>
+									<FieldControl
+										render={<InputGroupInput />}
+										id={amountId}
+										inputMode="decimal"
+										value={values.amount}
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ amount: event.target.value })
+										}
+									/>
+									<InputGroupAddon>
+										<InputGroupText>{currency}</InputGroupText>
+									</InputGroupAddon>
+								</InputGroup>
+								<FieldDescription>
+									{target.step > 1 && values.mode !== "external_reversal"
+										? `${formatMoney(target.refundable, currency)} left to refund. A partial refund is a multiple of ${formatMoney(target.step, currency)}.`
+										: `${formatMoney(target.refundable, currency)} left to refund.`}
+								</FieldDescription>
+								<FieldError match={errors.amount !== undefined}>
+									{errors.amount}
+								</FieldError>
+							</Field>
+
+							<Field
+								name="reason"
+								invalid={errors.reason !== undefined}
+								required={recorded}
+							>
+								<FieldLabel id={reasonId}>
+									{recorded ? "Reason" : "Reason (optional)"}
+								</FieldLabel>
+								<Select
+									items={REASON_ITEMS}
+									value={values.reason === "" ? null : values.reason}
 									disabled={pending}
-									onValueChange={(next) => {
-										if (isProviderMode(next)) update({ mode: next });
+									onValueChange={(next: unknown) => {
+										const parsed = refundReasonInputSchema.safeParse(next);
+										if (parsed.success) update({ reason: parsed.data });
 									}}
 								>
-									<label className="price-sheet__check">
-										<RadioGroupItem value="provider" />
-										{`Send through ${network}`}
-									</label>
-									<label className="price-sheet__check">
-										<RadioGroupItem value="external_reversal" />
-										Record a reversal made outside Senly
-									</label>
-								</RadioGroup>
-							</div>
-						) : null}
-
-						<Field name="amount" invalid={errors.amount !== undefined} required>
-							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
-							<InputGroup>
-								<FieldControl
-									render={<InputGroupInput />}
-									id={amountId}
-									inputMode="decimal"
-									value={values.amount}
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ amount: event.target.value })
-									}
-								/>
-								<InputGroupAddon>
-									<InputGroupText>{currency}</InputGroupText>
-								</InputGroupAddon>
-							</InputGroup>
-							<FieldDescription>
-								{target.step > 1
-									? `${formatMoney(target.refundable, currency)} left to refund. A partial refund is a multiple of ${formatMoney(target.step, currency)}.`
-									: `${formatMoney(target.refundable, currency)} left to refund.`}
-							</FieldDescription>
-							<FieldError match={errors.amount !== undefined}>
-								{errors.amount}
-							</FieldError>
-						</Field>
-
-						<Field
-							name="reason"
-							invalid={errors.reason !== undefined}
-							required={recorded}
-						>
-							<FieldLabel id={reasonId}>
-								{recorded ? "Reason" : "Reason (optional)"}
-							</FieldLabel>
-							<Select
-								items={REASON_ITEMS}
-								value={values.reason === "" ? null : values.reason}
-								disabled={pending}
-								onValueChange={(next: unknown) => {
-									const parsed = refundReasonInputSchema.safeParse(next);
-									if (parsed.success) update({ reason: parsed.data });
-								}}
-							>
-								<SelectTrigger aria-labelledby={reasonId}>
-									<SelectValue placeholder="Choose a reason" />
-								</SelectTrigger>
-								<SelectContent>
-									{Object.entries(REASON_ITEMS).map(([value, label]) => (
-										<SelectItem key={value} value={value}>
-											{label}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<FieldError match={errors.reason !== undefined}>
-								{errors.reason}
-							</FieldError>
-						</Field>
-
-						{values.mode === "provider" ? (
-							<Field name="reference" invalid={errors.reference !== undefined}>
-								<FieldLabel htmlFor={referenceId}>
-									Reference (optional)
-								</FieldLabel>
-								<FieldControl
-									id={referenceId}
-									value={values.reference}
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ reference: event.target.value })
-									}
-								/>
-								<FieldDescription>
-									Reusing a reference whose start outcome is unknown is refused.
-								</FieldDescription>
-								<FieldError match={errors.reference !== undefined}>
-									{errors.reference}
+									<SelectTrigger aria-labelledby={reasonId}>
+										<SelectValue placeholder="Choose a reason" />
+									</SelectTrigger>
+									<SelectContent>
+										{Object.entries(REASON_ITEMS).map(([value, label]) => (
+											<SelectItem key={value} value={value}>
+												{label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<FieldError match={errors.reason !== undefined}>
+									{errors.reason}
 								</FieldError>
 							</Field>
-						) : null}
 
-						{values.mode === "external_reversal" ? (
-							<Field
-								name="providerReference"
-								invalid={errors.providerReference !== undefined}
-								required
-							>
-								<FieldLabel htmlFor={providerReferenceId}>
-									Reversal transaction ID
-								</FieldLabel>
-								<FieldControl
-									id={providerReferenceId}
-									value={values.providerReference}
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									translate="no"
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ providerReference: event.target.value })
-									}
-								/>
-								<FieldError match={errors.providerReference !== undefined}>
-									{errors.providerReference}
-								</FieldError>
-							</Field>
-						) : null}
-					</div>
-
-					{recorded ? (
-						<div className="customer-sheet__section">
-							<h3 className="customer-sheet__section-title">Destination</h3>
-							<div className="refund-sheet__payer">
-								<span className="domain-write__choice-label">Paid from</span>
-								<span className="refund-sheet__address" translate="no">
-									{target.payer ?? "No paying address is on record"}
-								</span>
-								<span>{EXCHANGE_WARNING}</span>
-							</div>
-							<Field
-								name="destination"
-								invalid={errors.destination !== undefined}
-								required
-							>
-								<FieldLabel htmlFor={destinationId}>
-									Destination address
-								</FieldLabel>
-								<FieldControl
-									id={destinationId}
-									value={values.destination}
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									translate="no"
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ destination: event.target.value })
-									}
-								/>
-								<FieldDescription>
-									Paste the address the customer confirmed. Senly never fills it
-									in.
-								</FieldDescription>
-								<FieldError match={errors.destination !== undefined}>
-									{errors.destination}
-								</FieldError>
-							</Field>
-							{needsOverride ? (
+							{values.mode === "provider" ? (
 								<Field
-									name="destinationOverride"
-									invalid={errors.destinationOverride !== undefined}
+									name="reference"
+									invalid={errors.reference !== undefined}
 								>
-									<label className="price-sheet__check">
-										<Checkbox
-											checked={values.destinationOverride}
-											disabled={pending}
-											onCheckedChange={(destinationOverride: boolean) =>
-												update({ destinationOverride })
-											}
-										/>
-										Send to an address other than the one that paid
-									</label>
+									<FieldLabel htmlFor={referenceId}>
+										Reference (optional)
+									</FieldLabel>
+									<FieldControl
+										id={referenceId}
+										value={values.reference}
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ reference: event.target.value })
+										}
+									/>
 									<FieldDescription>
-										A second operator then has to approve the refund.
+										Reusing a reference whose start outcome is unknown is
+										refused.
 									</FieldDescription>
-									<FieldError match={errors.destinationOverride !== undefined}>
-										{errors.destinationOverride}
+									<FieldError match={errors.reference !== undefined}>
+										{errors.reference}
+									</FieldError>
+								</Field>
+							) : null}
+
+							{values.mode === "external_reversal" ? (
+								<Field
+									name="providerReference"
+									invalid={errors.providerReference !== undefined}
+									required
+								>
+									<FieldLabel htmlFor={providerReferenceId}>
+										Reversal transaction ID
+									</FieldLabel>
+									<FieldControl
+										id={providerReferenceId}
+										value={values.providerReference}
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										translate="no"
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ providerReference: event.target.value })
+										}
+									/>
+									<FieldError match={errors.providerReference !== undefined}>
+										{errors.providerReference}
 									</FieldError>
 								</Field>
 							) : null}
 						</div>
-					) : null}
 
-					{lookAlikes.length > 0 ? (
-						<div className="customer-sheet__section">
-							<h3 className="customer-sheet__section-title">Possible repeat</h3>
-							<p className="refund-sheet__lead">
-								{lookAlikes.length === 1
-									? "This payment already has a refund with the same amount and destination."
-									: `This payment already has ${lookAlikes.length} refunds with the same amount and destination.`}
-							</p>
-							<ul
-								className="refund-sheet__matches"
-								aria-label="Refunds like this one"
-							>
-								{lookAlikes.map((refund) => (
-									<li key={refund.id}>
-										<Link
-											className="domain-field__link"
-											to="/refunds/$id"
-											params={{ id: refund.id }}
-										>
-											{formatMoney(refund.amount, refund.currency)}
-										</Link>
-										<span>{sentenceCase(refund.status)}</span>
-										<span>{formatDateTime(refund.createdAt)}</span>
-									</li>
-								))}
-							</ul>
-							<Field
-								name="repeatChecked"
-								invalid={errors.repeatChecked !== undefined}
-							>
-								<label className="price-sheet__check">
-									<Checkbox
-										checked={values.repeatChecked}
+						{recorded ? (
+							<div className="customer-sheet__section">
+								<h3 className="customer-sheet__section-title">Destination</h3>
+								<div className="refund-sheet__payer">
+									<span className="domain-write__choice-label">Paid from</span>
+									<span className="refund-sheet__address" translate="no">
+										{target.payer ?? "No paying address is on record"}
+									</span>
+									<span>{EXCHANGE_WARNING}</span>
+								</div>
+								<Field
+									name="destination"
+									invalid={errors.destination !== undefined}
+									required
+								>
+									<FieldLabel htmlFor={destinationId}>
+										Destination address
+									</FieldLabel>
+									<FieldControl
+										id={destinationId}
+										value={values.destination}
 										disabled={pending}
-										onCheckedChange={(repeatChecked: boolean) =>
-											update({ repeatChecked })
+										autoComplete="off"
+										spellCheck={false}
+										translate="no"
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ destination: event.target.value })
 										}
 									/>
-									I checked these refunds and this is a new refund
-								</label>
-								<FieldError match={errors.repeatChecked !== undefined}>
-									{errors.repeatChecked}
+									<FieldDescription>
+										Paste the address the customer confirmed. Senly never fills
+										it in.
+									</FieldDescription>
+									<FieldError match={errors.destination !== undefined}>
+										{errors.destination}
+									</FieldError>
+								</Field>
+								{needsOverride ? (
+									<Field
+										name="destinationOverride"
+										required
+										invalid={errors.destinationOverride !== undefined}
+									>
+										<FieldLabel className="price-sheet__check">
+											<Checkbox
+												checked={values.destinationOverride}
+												aria-required="true"
+												aria-invalid={
+													errors.destinationOverride !== undefined || undefined
+												}
+												disabled={pending}
+												onCheckedChange={(destinationOverride: boolean) =>
+													update({ destinationOverride })
+												}
+											/>
+											<span>
+												Send to an address other than the one that paid
+											</span>
+										</FieldLabel>
+										<FieldDescription>
+											A second operator then has to approve the refund.
+										</FieldDescription>
+										<FieldError
+											match={errors.destinationOverride !== undefined}
+										>
+											{errors.destinationOverride}
+										</FieldError>
+									</Field>
+								) : null}
+							</div>
+						) : null}
+
+						{lookAlikes.length > 0 ? (
+							<div className="customer-sheet__section">
+								<h3 className="customer-sheet__section-title">
+									Possible repeat
+								</h3>
+								<p className="refund-sheet__lead">
+									{lookAlikes.length === 1
+										? "This payment already has a refund with the same amount and destination."
+										: `This payment already has ${lookAlikes.length} refunds with the same amount and destination.`}
+								</p>
+								<ul
+									className="refund-sheet__matches"
+									aria-label="Refunds like this one"
+								>
+									{lookAlikes.map((refund) => (
+										<li key={refund.id}>
+											<Link
+												className="domain-field__link"
+												to="/refunds/$id"
+												params={{ id: refund.id }}
+											>
+												{formatMoney(refund.amount, refund.currency)}
+											</Link>
+											<RefundStatusBadge refund={refund} />
+											<span>{formatDateTime(refund.createdAt)}</span>
+										</li>
+									))}
+								</ul>
+								<Field
+									name="repeatChecked"
+									required
+									invalid={errors.repeatChecked !== undefined}
+								>
+									<FieldLabel className="price-sheet__check">
+										<Checkbox
+											checked={values.repeatChecked}
+											aria-required="true"
+											aria-invalid={
+												errors.repeatChecked !== undefined || undefined
+											}
+											disabled={pending}
+											onCheckedChange={(repeatChecked: boolean) =>
+												update({ repeatChecked })
+											}
+										/>
+										<span>
+											I checked these refunds and this is a new refund
+										</span>
+									</FieldLabel>
+									<FieldError match={errors.repeatChecked !== undefined}>
+										{errors.repeatChecked}
+									</FieldError>
+								</Field>
+							</div>
+						) : null}
+
+						<div className="customer-sheet__section">
+							{values.mode === "provider" ? null : (
+								<Field
+									name="actor"
+									invalid={errors.actor !== undefined}
+									required
+								>
+									<FieldLabel htmlFor={actorId}>Operator name</FieldLabel>
+									<FieldControl
+										id={actorId}
+										value={values.actor}
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ actor: event.target.value })
+										}
+									/>
+									<FieldDescription>
+										Saved in the audit log. A refund at or above the high-value
+										limit waits for a second operator.
+									</FieldDescription>
+									<FieldError match={errors.actor !== undefined}>
+										{errors.actor}
+									</FieldError>
+								</Field>
+							)}
+							<Field
+								name="description"
+								invalid={errors.description !== undefined}
+							>
+								<FieldLabel htmlFor={descriptionId}>
+									Description (optional)
+								</FieldLabel>
+								<Textarea
+									id={descriptionId}
+									aria-invalid={errors.description !== undefined || undefined}
+									aria-describedby={
+										errors.description ? `${descriptionId}-error` : undefined
+									}
+									rows={3}
+									value={values.description}
+									disabled={pending}
+									onChange={(event) =>
+										update({ description: event.target.value })
+									}
+								/>
+								<FieldError
+									id={`${descriptionId}-error`}
+									match={errors.description !== undefined}
+								>
+									{errors.description}
 								</FieldError>
 							</Field>
 						</div>
-					) : null}
-
-					<div className="customer-sheet__section">
-						{values.mode === "provider" ? null : (
-							<Field name="actor" invalid={errors.actor !== undefined} required>
-								<FieldLabel htmlFor={actorId}>Operator name</FieldLabel>
-								<FieldControl
-									id={actorId}
-									value={values.actor}
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ actor: event.target.value })
-									}
-								/>
-								<FieldDescription>
-									Saved in the audit log. A refund at or above the high-value
-									limit waits for a second operator.
-								</FieldDescription>
-								<FieldError match={errors.actor !== undefined}>
-									{errors.actor}
-								</FieldError>
-							</Field>
-						)}
-						<Field name="description">
-							<FieldLabel htmlFor={descriptionId}>
-								Description (optional)
-							</FieldLabel>
-							<Textarea
-								id={descriptionId}
-								rows={3}
-								value={values.description}
-								disabled={pending}
-								onChange={(event) =>
-									update({ description: event.target.value })
-								}
-							/>
-						</Field>
+						<SheetError error={create.error} />
 					</div>
-					<SheetError error={create.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						{values.mode === "provider"
-							? "Start refund"
-							: values.mode === "external_reversal"
-								? "Record reversal"
-								: "Create refund"}
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							{values.mode === "provider"
+								? "Start refund"
+								: values.mode === "external_reversal"
+									? "Record reversal"
+									: "Create refund"}
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -745,6 +820,20 @@ export const refundApprovalText = (
 	return `${why} Another operator approves it, or you approve it yourself after 24 hours. Attaching a transfer waits until then.`;
 };
 
+const transferErrors = (
+	reference: string,
+): Pick<RefundFormErrors, "reference"> => {
+	const trimmed = reference.trim();
+	if (trimmed.length > 255)
+		return { reference: "Use 255 characters or fewer." };
+	if (trimmed === "") {
+		return {
+			reference: "Enter the transaction reference of the transfer you sent.",
+		};
+	}
+	return {};
+};
+
 export const RefundTransferSheet = ({
 	refund,
 	open,
@@ -766,45 +855,56 @@ export const RefundTransferSheet = ({
 	const [reference, setReference] = useState("");
 	const [sourceOverride, setSourceOverride] = useState(false);
 	const [transferPredatesRefund, setTransferPredatesRefund] = useState(false);
-	const [error, setError] = useState<string | undefined>(undefined);
 	const inputId = useId();
 	const awaitingApproval = refund.transferStatus === "awaiting_approval";
 	const money = formatMoney(refund.amount, refund.currency);
 
+	const clearForm = (): void => {
+		setReference("");
+		setSourceOverride(false);
+		setTransferPredatesRefund(false);
+	};
+	const dialog = useWriteDialog({
+		open,
+		onOpenChange,
+		subject: refund.id,
+		dirty: reference !== "" || sourceOverride || transferPredatesRefund,
+		values: reference,
+		check: transferErrors,
+		noErrors: {},
+		resetRequests: attach.reset,
+		seed: clearForm,
+		clearForm,
+	});
+	const error = dialog.errors.reference;
+
 	const openRefund = (): void => {
-		onOpenChange(false);
 		void navigate({ to: "/refunds/$id", params: { id: refund.id } });
 	};
 
 	const submit = (): void => {
-		const trimmed = reference.trim();
-		if (trimmed === "") {
-			setError("Enter the transaction reference of the transfer you sent.");
-			return;
-		}
-		setError(undefined);
+		if (awaitingApproval || dialog.pending) return;
+		const errors = transferErrors(reference);
+		dialog.setErrors(errors);
+		if (errors.reference || !dialog.submitted()) return;
 		attach.mutate(
 			{
-				reference: trimmed,
+				reference: reference.trim(),
 				sourceOverride,
 				transferPredatesRefund,
 			},
 			{
 				onSuccess: () => {
 					toast.success({ title: "Transfer attached" });
-					setReference("");
-					if (step) {
-						openRefund();
-						return;
-					}
-					onOpenChange(false);
+					dialog.succeeded(step ? openRefund : undefined);
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>
@@ -812,92 +912,111 @@ export const RefundTransferSheet = ({
 					</SheetTitle>
 					<SheetDescription>
 						{awaitingApproval
-							? `This ${money} refund waits for approval before you send it.`
+							? `Wait for approval before sending ${money}.`
 							: `Send ${money} to the destination, then enter the transaction reference. Senly checks the transfer on chain.`}
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body">
-					<div className="customer-sheet__section">
-						<div className="refund-sheet__payer">
-							<span className="domain-write__choice-label">Destination</span>
-							<span className="refund-sheet__address" translate="no">
-								{refund.destination ?? "—"}
-							</span>
+				<WriteForm submit={submit} explicit>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<div className="refund-sheet__payer">
+								<span className="domain-write__choice-label">Destination</span>
+								<span className="refund-sheet__address" translate="no">
+									{refund.destination ?? "—"}
+								</span>
+							</div>
+							{awaitingApproval ? (
+								<Alert variant="warning" role="status">
+									<AlertTitle>
+										{REFUND_TRANSFER_STATUS_LABELS.awaiting_approval}
+									</AlertTitle>
+									<AlertDescription>
+										{refundApprovalText(refund)}
+									</AlertDescription>
+								</Alert>
+							) : (
+								<>
+									<Field
+										name="reference"
+										invalid={error !== undefined}
+										required
+									>
+										<FieldLabel htmlFor={inputId}>
+											Transaction reference
+										</FieldLabel>
+										<FieldControl
+											id={inputId}
+											value={reference}
+											placeholder="0x…"
+											disabled={dialog.pending}
+											autoComplete="off"
+											spellCheck={false}
+											translate="no"
+											onChange={(event: ChangeEvent<HTMLInputElement>) => {
+												dialog.dismissFailure();
+												setSourceOverride(false);
+												setTransferPredatesRefund(false);
+												setReference(event.target.value);
+											}}
+										/>
+										<FieldError match={error !== undefined}>{error}</FieldError>
+									</Field>
+									<label className="price-sheet__check">
+										<Checkbox
+											checked={sourceOverride}
+											disabled={dialog.pending}
+											onCheckedChange={(next: boolean) => {
+												dialog.dismissFailure();
+												setSourceOverride(next);
+											}}
+										/>
+										Sent from a listed refund source, not the receiving account
+									</label>
+									<label className="price-sheet__check">
+										<Checkbox
+											checked={transferPredatesRefund}
+											disabled={dialog.pending}
+											onCheckedChange={(next: boolean) => {
+												dialog.dismissFailure();
+												setTransferPredatesRefund(next);
+											}}
+										/>
+										Sent before this refund was created
+									</label>
+								</>
+							)}
 						</div>
+						<SheetError error={attach.error} />
+					</div>
+					<SheetFooter>
 						{awaitingApproval ? (
-							<Alert variant="warning" role="status">
-								<AlertTitle>
-									{REFUND_TRANSFER_STATUS_LABELS.awaiting_approval}
-								</AlertTitle>
-								<AlertDescription>
-									{refundApprovalText(refund)}
-								</AlertDescription>
-							</Alert>
+							<>
+								{refund.approvalId === null ? null : (
+									<RefundApprovalLink approvalId={refund.approvalId} />
+								)}
+								<Button
+									size="sm"
+									onClick={() => {
+										onOpenChange(false);
+										openRefund();
+									}}
+								>
+									Open refund
+								</Button>
+							</>
 						) : (
 							<>
-								<Field name="reference" invalid={error !== undefined} required>
-									<FieldLabel htmlFor={inputId}>
-										Transaction reference
-									</FieldLabel>
-									<FieldControl
-										id={inputId}
-										value={reference}
-										placeholder="0x…"
-										disabled={attach.isPending}
-										autoComplete="off"
-										spellCheck={false}
-										translate="no"
-										onChange={(event: ChangeEvent<HTMLInputElement>) => {
-											setError(undefined);
-											setReference(event.target.value);
-										}}
-									/>
-									<FieldError match={error !== undefined}>{error}</FieldError>
-								</Field>
-								<label className="price-sheet__check">
-									<Checkbox
-										checked={sourceOverride}
-										disabled={attach.isPending}
-										onCheckedChange={(next: boolean) => setSourceOverride(next)}
-									/>
-									Sent from a listed refund source, not the receiving account
-								</label>
-								<label className="price-sheet__check">
-									<Checkbox
-										checked={transferPredatesRefund}
-										disabled={attach.isPending}
-										onCheckedChange={(next: boolean) =>
-											setTransferPredatesRefund(next)
-										}
-									/>
-									Sent before this refund was created
-								</label>
+								<SheetClose render={<Button variant="outline" size="sm" />}>
+									{step ? "Attach later" : "Cancel"}
+								</SheetClose>
+								<Button size="sm" pending={dialog.pending} type="submit">
+									Attach transfer
+								</Button>
 							</>
 						)}
-					</div>
-					<SheetError error={attach.error} />
-				</div>
-				<SheetFooter>
-					{awaitingApproval ? (
-						<>
-							{refund.approvalId === null ? null : (
-								<RefundApprovalLink approvalId={refund.approvalId} />
-							)}
-							<Button size="sm" onClick={openRefund}>
-								Open refund
-							</Button>
-						</>
-					) : (
-						<>
-							<SheetClose render={<Button variant="outline" size="sm" />}>
-								{step ? "Attach later" : "Cancel"}
-							</SheetClose>
-							<Button size="sm" pending={attach.isPending} onClick={submit}>
-								Attach transfer
-							</Button>
-						</>
-					)}
-				</SheetFooter>
+					</SheetFooter>
+				</WriteForm>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

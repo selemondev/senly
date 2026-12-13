@@ -34,9 +34,10 @@ import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, Shuffle, X } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ChangeEvent, ReactElement, Ref } from "react";
 
+import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
 	DiscountDuration,
 	DiscountFull,
@@ -51,7 +52,9 @@ import {
 import type { CatalogPickerProps } from "../../components/catalog-pickers";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
+import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateDiscount,
@@ -64,11 +67,11 @@ import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
-	useInvalidFocus,
 } from "../customers/write";
 import type { ForgetRowError } from "../customers/write";
 import { nextRowId } from "../customers/write-form";
 import { StepperField } from "../invoices/write";
+import { INTEGER_MAX } from "../prices/price-form";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -81,30 +84,11 @@ import {
 	validateDiscountCreate,
 } from "./write-form";
 import type {
+	DiscountCurrencyOptionRow,
 	DiscountEditValues,
 	DiscountFormErrors,
 	DiscountFormValues,
 } from "./write-form";
-
-const CREATE_ORDER: readonly string[] = [
-	"code",
-	"name",
-	"description",
-	"currency",
-	"value",
-	"minimumAmount",
-	"maximumDiscountAmount",
-	"maxUses",
-	"maxUsesPerCustomer",
-	"durationInMonths",
-	"startsAt",
-	"expiresAt",
-	"productIds",
-	"priceIds",
-	"customerIds",
-];
-
-const EDIT_ORDER: readonly string[] = ["name", "description"];
 
 const TYPE_ITEMS: Record<DiscountType, string> = {
 	PERCENTAGE: "Percentage",
@@ -129,6 +113,7 @@ type TextFieldName = Exclude<
 
 const TextField = ({
 	name,
+	inputRef,
 	label,
 	value,
 	error,
@@ -138,7 +123,8 @@ const TextField = ({
 	required = false,
 	onChange,
 }: {
-	name: TextFieldName;
+	name: TextFieldName | `currencyOptions.${string}`;
+	inputRef?: Ref<HTMLInputElement>;
 	label: string;
 	value: string;
 	error: string | undefined;
@@ -151,6 +137,7 @@ const TextField = ({
 	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
+			ref={inputRef}
 			inputMode={inputMode}
 			value={value}
 			placeholder={placeholder}
@@ -257,13 +244,11 @@ const DescriptionField = ({
 	error,
 	disabled,
 	onChange,
-	onSubmit,
 }: {
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
 	onChange: (value: string) => void;
-	onSubmit: () => void;
 }): ReactElement => {
 	const id = useId();
 	return (
@@ -275,15 +260,13 @@ const DescriptionField = ({
 				rows={3}
 				value={value}
 				disabled={disabled}
+				aria-describedby={error !== undefined ? `${id}-error` : undefined}
 				aria-invalid={error !== undefined}
 				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-						onSubmit();
-					}
-				}}
 			/>
-			<FieldError match={error !== undefined}>{error}</FieldError>
+			<FieldError id={`${id}-error`} match={error !== undefined}>
+				{error}
+			</FieldError>
 		</Field>
 	);
 };
@@ -317,7 +300,7 @@ const TargetPicker = ({
 			{allLabel}
 		</label>
 		{all ? null : (
-			<Field name={name} invalid={error !== undefined}>
+			<Field name={name} invalid={error !== undefined} required>
 				<FieldLabel>{label}</FieldLabel>
 				<Picker
 					name={name}
@@ -338,7 +321,6 @@ const CreateFields = ({
 	currencies,
 	disabled,
 	onChange,
-	onSubmit,
 	onErrors,
 }: {
 	values: DiscountFormValues;
@@ -346,10 +328,25 @@ const CreateFields = ({
 	currencies: readonly string[];
 	disabled: boolean;
 	onChange: Patch;
-	onSubmit: () => void;
 	onErrors: ForgetRowError;
 }): ReactElement => {
 	const percentage = values.type === "PERCENTAGE";
+	const firstAmount = useAddedRowFocus(values.currencyOptions.length);
+	const available = publishedCurrencySchema.options.filter(
+		(code) =>
+			code !== values.currency &&
+			!values.currencyOptions.some((row) => row.currency === code),
+	);
+	const nextCurrency = values.currency === "" ? undefined : available[0];
+	const changeOption = (
+		id: string,
+		patch: Partial<DiscountCurrencyOptionRow>,
+	): void =>
+		onChange({
+			currencyOptions: values.currencyOptions.map((row) =>
+				row.id === id ? { ...row, ...patch } : row,
+			),
+		});
 	const currencySuffix =
 		values.currency.trim() === ""
 			? ""
@@ -381,7 +378,6 @@ const CreateFields = ({
 						error={errors.description}
 						disabled={disabled}
 						onChange={(description) => onChange({ description })}
-						onSubmit={onSubmit}
 					/>
 				</div>
 			</div>
@@ -411,41 +407,37 @@ const CreateFields = ({
 					<Field
 						name="currency"
 						invalid={errors.currency !== undefined}
-						required={!percentage}
+						required={
+							!percentage ||
+							Number(values.minimumAmount) > 0 ||
+							Number(values.maximumDiscountAmount) > 0
+						}
 					>
 						<FieldLabel>Currency</FieldLabel>
-						{currencies.length > 0 ? (
-							<Select
-								value={values.currency}
-								disabled={disabled}
-								onValueChange={(next) => {
-									if (next !== null) onChange({ currency: next });
-								}}
-							>
-								<SelectTrigger aria-label="Currency">
-									<SelectValue placeholder="Choose currency" />
-								</SelectTrigger>
-								<SelectContent>
-									{currencies.map((code) => (
-										<SelectItem key={code} value={code}>
-											{code}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						) : (
-							<FieldControl
-								name="currency"
-								value={values.currency}
-								placeholder="ISO currency code"
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onChange({ currency: event.target.value.toUpperCase() })
-								}
-							/>
-						)}
+						<Select
+							value={values.currency || null}
+							disabled={disabled}
+							onValueChange={(next) => {
+								if (next !== null) onChange({ currency: next });
+							}}
+						>
+							<SelectTrigger aria-label="Currency">
+								<SelectValue placeholder="Choose currency" />
+							</SelectTrigger>
+							<SelectContent>
+								{currencies.map((code) => (
+									<SelectItem
+										key={code}
+										value={code}
+										disabled={values.currencyOptions.some(
+											(row) => row.currency === code,
+										)}
+									>
+										{code}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 						<FieldError match={errors.currency !== undefined}>
 							{errors.currency}
 						</FieldError>
@@ -486,60 +478,109 @@ const CreateFields = ({
 						}
 					/>
 				</div>
-				<div className="customer-sheet__meta">
-					{values.currencyOptions.map((row) => (
-						<div key={row.id} className="customer-sheet__meta-row">
-							<FieldControl
-								value={row.currency}
-								aria-label="Additional currency code"
-								placeholder="Currency"
-								disabled={disabled}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onChange({
-										currencyOptions: values.currencyOptions.map((item) =>
-											item.id === row.id
-												? {
-														...item,
-														currency: event.target.value.toUpperCase(),
-													}
-												: item,
-										),
-									})
-								}
-							/>
-							<FieldControl
-								inputMode="decimal"
-								value={row.amountOff}
-								aria-label="Amount off"
-								placeholder="Amount off"
-								disabled={disabled}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onChange({
-										currencyOptions: values.currencyOptions.map((item) =>
-											item.id === row.id
-												? { ...item, amountOff: keepNumberText(event.target) }
-												: item,
-										),
-									})
-								}
-							/>
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label="Remove currency option"
-								disabled={disabled}
-								onClick={() =>
-									onChange({
-										currencyOptions: values.currencyOptions.filter(
-											(item) => item.id !== row.id,
-										),
-									})
-								}
+				{values.currencyOptions.map((row, index) => {
+					const rowErrors = errors.currencyOptions?.[row.id];
+					const focus =
+						index === values.currencyOptions.length - 1
+							? firstAmount
+							: undefined;
+					const suffix = ` (${row.currency})`;
+					return (
+						<div
+							key={row.id}
+							className="customer-sheet__grid"
+							role="group"
+							aria-label={`Currency option ${row.currency}`}
+						>
+							<Field
+								name={`currencyOptions.${row.id}.currency`}
+								required
+								invalid={rowErrors?.currency !== undefined}
 							>
-								<X aria-hidden="true" />
-							</Button>
+								<FieldLabel>Additional currency</FieldLabel>
+								<Select
+									value={row.currency}
+									disabled={disabled}
+									onValueChange={(currency) => {
+										if (currency !== null) changeOption(row.id, { currency });
+									}}
+								>
+									<SelectTrigger aria-label="Additional currency">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{[row.currency, ...available].map((code) => (
+											<SelectItem key={code} value={code}>
+												{code}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<FieldError match={rowErrors?.currency !== undefined}>
+									{rowErrors?.currency}
+								</FieldError>
+							</Field>
+							{!percentage && (
+								<TextField
+									name={`currencyOptions.${row.id}.amountOff`}
+									inputRef={focus}
+									label={`Amount off${suffix}`}
+									required
+									inputMode="decimal"
+									placeholder="0.00"
+									value={row.amountOff}
+									error={rowErrors?.amountOff}
+									disabled={disabled}
+									onChange={(amountOff) => changeOption(row.id, { amountOff })}
+								/>
+							)}
+							<TextField
+								name={`currencyOptions.${row.id}.minimumAmount`}
+								inputRef={percentage ? focus : undefined}
+								label={`Minimum spend${suffix}`}
+								inputMode="decimal"
+								placeholder="None"
+								value={row.minimumAmount}
+								error={rowErrors?.minimumAmount}
+								disabled={disabled}
+								onChange={(minimumAmount) =>
+									changeOption(row.id, { minimumAmount })
+								}
+							/>
+							<TextField
+								name={`currencyOptions.${row.id}.maximumDiscountAmount`}
+								label={`Maximum discount${suffix}`}
+								inputMode="decimal"
+								placeholder="No cap"
+								value={row.maximumDiscountAmount}
+								error={rowErrors?.maximumDiscountAmount}
+								disabled={disabled}
+								onChange={(maximumDiscountAmount) =>
+									changeOption(row.id, { maximumDiscountAmount })
+								}
+							/>
+							<div>
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label={`Remove currency option ${row.currency}`}
+									disabled={disabled}
+									onClick={() =>
+										onChange({
+											currencyOptions: values.currencyOptions.filter(
+												(item) => item.id !== row.id,
+											),
+										})
+									}
+								>
+									<X data-icon="inline-start" aria-hidden="true" />
+									Remove currency option
+								</Button>
+							</div>
 						</div>
-					))}
+					);
+				})}
+				{nextCurrency !== undefined && (
 					<Button
 						variant="outline"
 						size="sm"
@@ -551,7 +592,7 @@ const CreateFields = ({
 									...values.currencyOptions,
 									{
 										id: nextRowId(values.currencyOptions),
-										currency: "",
+										currency: nextCurrency,
 										amountOff: "",
 										minimumAmount: "",
 										maximumDiscountAmount: "",
@@ -563,11 +604,6 @@ const CreateFields = ({
 						<Plus aria-hidden="true" data-icon="inline-start" />
 						Add currency option
 					</Button>
-				</div>
-				{errors.currencyOptions === undefined ? null : (
-					<Field name="currencyOptions" invalid>
-						<FieldError match>{errors.currencyOptions}</FieldError>
-					</Field>
 				)}
 			</div>
 
@@ -578,6 +614,7 @@ const CreateFields = ({
 						name="maxUses"
 						label="Max uses"
 						min={1}
+						max={INTEGER_MAX}
 						placeholder="Unlimited"
 						value={values.maxUses}
 						error={errors.maxUses}
@@ -588,6 +625,7 @@ const CreateFields = ({
 						name="maxUsesPerCustomer"
 						label="Max uses per customer"
 						min={1}
+						max={INTEGER_MAX}
 						value={values.maxUsesPerCustomer}
 						error={errors.maxUsesPerCustomer}
 						disabled={disabled}
@@ -640,6 +678,7 @@ const CreateFields = ({
 								label="Months"
 								required
 								min={1}
+								max={INTEGER_MAX}
 								value={values.durationInMonths}
 								error={errors.durationInMonths}
 								disabled={disabled}
@@ -774,7 +813,7 @@ export const DiscountCreateSheet = ({
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
-		dirty: createFormDirty(values),
+		dirty: createFormDirty(effectiveValues, defaultCurrency),
 		values: effectiveValues,
 		check: (next) => verdictErrors(validateDiscountCreate(next), {}),
 		noErrors: {},
@@ -783,7 +822,7 @@ export const DiscountCreateSheet = ({
 		clearForm: () => setValues(emptyDiscountForm(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);
+	const body = useRef<HTMLDivElement>(null);
 	const codeRefusal = discountCodeRefusal(create.error);
 
 	useEffect(() => {
@@ -796,11 +835,10 @@ export const DiscountCreateSheet = ({
 		const verdict = validateDiscountCreate(effectiveValues);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (discount) => {
 				toast.success({
@@ -820,40 +858,42 @@ export const DiscountCreateSheet = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create discount</SheetTitle>
-					<SheetDescription>
-						Creates a discount code on this instance.
-					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<CreateFields
-						values={effectiveValues}
-						currencies={currencies}
-						errors={
-							codeRefusal === undefined
-								? errors
-								: { ...errors, code: errors.code ?? codeRefusal }
-						}
-						disabled={pending}
-						onChange={(patch) => {
-							if (codeRefusal !== undefined && patch.code !== undefined) {
-								dialog.dismissFailure();
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body" ref={body}>
+						<CreateFields
+							values={effectiveValues}
+							currencies={
+								currencies.length ? currencies : publishedCurrencySchema.options
 							}
-							setValues((current) => ({ ...current, ...patch }));
-						}}
-						onSubmit={submit}
-						onErrors={setErrors}
-					/>
-					<SheetError error={codeRefusal === undefined ? create.error : null} />
-				</div>
-				<p className="price-sheet__notice">{CREATE_NOTE}</p>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create discount
-					</Button>
-				</SheetFooter>
+							errors={
+								codeRefusal === undefined
+									? errors
+									: { ...errors, code: errors.code ?? codeRefusal }
+							}
+							disabled={pending}
+							onChange={(patch) => {
+								if (codeRefusal !== undefined && patch.code !== undefined) {
+									dialog.dismissFailure();
+								}
+								setValues((current) => ({ ...current, ...patch }));
+							}}
+							onErrors={setErrors}
+						/>
+						<SheetError
+							error={codeRefusal === undefined ? create.error : null}
+						/>
+					</div>
+					<p className="price-sheet__notice">{CREATE_NOTE}</p>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create discount
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -897,7 +937,6 @@ export const DiscountEditSheet = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(EDIT_ORDER);
 
 	const change = (patch: Partial<DiscountEditValues>): void =>
 		setForm((current) => ({
@@ -914,11 +953,10 @@ export const DiscountEditSheet = ({
 		}
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({ title: "Discount updated", description: saved.code });
@@ -935,63 +973,64 @@ export const DiscountEditSheet = ({
 					<SheetTitle>Edit discount</SheetTitle>
 					<SheetDescription>{CREATE_NOTE}</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Discount</h3>
-						<div className="customer-sheet__grid">
-							<TextField
-								name="name"
-								label="Name"
-								value={form.values.name}
-								error={errors.name}
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Discount</h3>
+							<div className="customer-sheet__grid">
+								<TextField
+									name="name"
+									label="Name"
+									value={form.values.name}
+									error={errors.name}
+									disabled={pending}
+									onChange={(name) => change({ name })}
+								/>
+								<DescriptionField
+									value={form.values.description}
+									error={errors.description}
+									disabled={pending}
+									onChange={(description) => change({ description })}
+								/>
+							</div>
+						</div>
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Availability</h3>
+							<label className="price-sheet__check">
+								<Switch
+									checked={form.values.active}
+									disabled={pending}
+									onCheckedChange={(active: boolean) => change({ active })}
+								/>
+								Active
+							</label>
+						</div>
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Metadata</h3>
+							<MetadataEditor
+								rows={form.values.metadata}
+								errors={errors}
 								disabled={pending}
-								onChange={(name) => change({ name })}
-							/>
-							<DescriptionField
-								value={form.values.description}
-								error={errors.description}
-								disabled={pending}
-								onChange={(description) => change({ description })}
-								onSubmit={submit}
+								onMetadata={(metadata) => change({ metadata })}
+								onErrors={setErrors}
 							/>
 						</div>
+						<SheetError error={update.error} />
 					</div>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Availability</h3>
-						<label className="price-sheet__check">
-							<Switch
-								checked={form.values.active}
-								disabled={pending}
-								onCheckedChange={(active: boolean) => change({ active })}
-							/>
-							Active
-						</label>
-					</div>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Metadata</h3>
-						<MetadataEditor
-							rows={form.values.metadata}
-							errors={errors}
-							disabled={pending}
-							onMetadata={(metadata) => change({ metadata })}
-							onErrors={setErrors}
-						/>
-					</div>
-					<SheetError error={update.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save discount
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save discount
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -1029,8 +1068,8 @@ export const DiscountDeleteDialog = ({
 		<ConfirmDeleteDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Delete this discount?"
-			description={`Deleting ${discount.code} marks it deleted on this instance and removes it from the discount list.`}
+			title="Delete discount?"
+			description={`Deleting ${discount.code} marks it as deleted and removes it from the discount list.`}
 			target={deleteConfirmationTarget(discount)}
 			action="Delete discount"
 			pending={remove.isPending}

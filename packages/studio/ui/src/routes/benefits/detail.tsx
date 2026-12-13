@@ -490,6 +490,7 @@ export const BenefitDetailPage = (): ReactElement => {
 		secondary.push(
 			{
 				id: "edit",
+				tone: "info",
 				label: "Edit",
 				name: "Edit benefit",
 				icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
@@ -499,6 +500,7 @@ export const BenefitDetailPage = (): ReactElement => {
 			current.state === "active"
 				? {
 						id: "deactivate",
+						tone: "warning",
 						label: "Deactivate",
 						name: `Deactivate ${current.name}`,
 						icon: <PowerOff aria-hidden="true" data-icon="inline-start" />,
@@ -508,6 +510,7 @@ export const BenefitDetailPage = (): ReactElement => {
 					}
 				: {
 						id: "activate",
+						tone: "success",
 						label: "Activate",
 						name: `Activate ${current.name}`,
 						icon: <Power aria-hidden="true" data-icon="inline-start" />,

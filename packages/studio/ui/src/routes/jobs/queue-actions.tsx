@@ -230,6 +230,7 @@ export const QueueActionsMenu = ({
 	}));
 
 	const toggleAction: DetailAction = {
+		tone: queue.paused ? "success" : "pause",
 		id: "toggle",
 		label: toggleLabel,
 		name: toggleName,

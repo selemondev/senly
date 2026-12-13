@@ -102,7 +102,7 @@ describe("productCreatePlan without a price", () => {
 		});
 	});
 
-	it.each(["-5", "101", "16.555", "abc", "16%"])(
+	it.each(["-5", "101", "16.555", "abc", "16%", "1e1", "+16", "0x10"])(
 		"refuses a tax rate of %j",
 		(tax) => {
 			expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({

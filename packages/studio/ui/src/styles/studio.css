@@ -29,6 +29,10 @@ body {
 	-moz-osx-font-smoothing: grayscale;
 }
 
+.senly-field__required {
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
 .studio-skip-link {
 	position: fixed;
 	top: 8px;
@@ -409,11 +413,10 @@ body {
 }
 
 .studio-report {
-	width: min(498px, calc(100vw - 32px));
-	max-width: min(498px, calc(100vw - 32px));
+	max-width: 27rem;
 	display: flex;
 	flex-direction: column;
-	gap: 16px;
+	gap: 14px;
 }
 
 .studio-report__field {
@@ -450,7 +453,8 @@ body {
 
 .studio-report__actions {
 	display: flex;
-	flex-direction: column;
+	align-items: center;
+	justify-content: space-between;
 	gap: 12px;
 }
 
@@ -474,16 +478,16 @@ body {
 
 .studio-report__buttons {
 	display: flex;
+	flex-wrap: wrap;
+	margin-inline-start: auto;
 	gap: 8px;
-	align-self: flex-end;
 }
 
 .studio-personalization {
-	width: min(498px, calc(100vw - 32px));
-	max-width: min(498px, calc(100vw - 32px));
+	max-width: 25rem;
 	display: flex;
 	flex-direction: column;
-	gap: 20px;
+	gap: 14px;
 }
 
 .studio-personalization__section {
@@ -700,6 +704,7 @@ body {
 }
 
 .studio-palette {
+	max-width: 26rem;
 	--studio-palette-inset: calc(0.75rem + 1px);
 	display: flex;
 	flex-direction: column;

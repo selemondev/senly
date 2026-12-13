@@ -3,7 +3,7 @@ import { canTransitionWebhookDelivery } from "@senly/machines";
 import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
 
 export const RETRY_WARNING =
-	"Retry re-queues this delivery to the same endpoint. It does not cancel any pending automatic retry — the endpoint may receive this event more than once, and consumers are expected to deduplicate on the event's idempotency key.";
+	"This sends the event to the same endpoint again. Automatic retries still run. Use the event's idempotency key to prevent duplicate processing.";
 
 export const canRetryDelivery = (status: DeliverySummary["status"]): boolean =>
 	canTransitionWebhookDelivery(
