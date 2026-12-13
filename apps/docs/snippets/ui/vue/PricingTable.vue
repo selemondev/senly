@@ -3,7 +3,7 @@ import {
 	PricingTable,
 	type PricingInterval,
 	type PricingPlan,
-} from "@senly/vue";
+} from "@senlys/vue";
 
 const plans: PricingPlan[] = [
 	{

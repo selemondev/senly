@@ -13,7 +13,7 @@ import type {
 	SchemaPlugin,
 	TableBuilder,
 	TableExtension,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 declare function definePlugin<
 	const TName extends string,
@@ -37,7 +37,7 @@ import {
 	foreignKey,
 	immutable,
 	index,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const auditPlugin = definePlugin({
 	name: "audit",

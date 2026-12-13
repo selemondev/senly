@@ -44,9 +44,9 @@ Import `evmWallets` and `walletConnect` from your framework's `/wallets/*` subpa
 <CodeBlockTab value="react">
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { evmWallets } from "@senly/react/wallets/evm";
-import { walletConnect } from "@senly/react/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
 
 const wallets = [
 	evmWallets({
@@ -66,9 +66,9 @@ export function CheckoutPage({ client }: { client: CheckoutClient }) {
 
 ```vue title="src/components/CheckoutPage.vue"
 <script setup lang="ts">
-import { Checkout, type CheckoutClient } from "@senly/vue";
-import { evmWallets } from "@senly/vue/wallets/evm";
-import { walletConnect } from "@senly/vue/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/vue";
+import { evmWallets } from "@senlys/vue/wallets/evm";
+import { walletConnect } from "@senlys/vue/wallets/walletconnect";
 
 defineProps<{ client: CheckoutClient }>();
 
@@ -91,9 +91,9 @@ const wallets = [
 
 ```svelte title="src/lib/CheckoutPage.svelte"
 <script lang="ts">
-	import { Checkout, type CheckoutClient } from "@senly/svelte";
-	import { evmWallets } from "@senly/svelte/wallets/evm";
-	import { walletConnect } from "@senly/svelte/wallets/walletconnect";
+	import { Checkout, type CheckoutClient } from "@senlys/svelte";
+	import { evmWallets } from "@senlys/svelte/wallets/evm";
+	import { walletConnect } from "@senlys/svelte/wallets/walletconnect";
 
 	let { client }: { client: CheckoutClient } = $props();
 

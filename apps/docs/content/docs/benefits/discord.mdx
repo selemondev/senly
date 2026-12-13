@@ -23,9 +23,9 @@ A `DISCORD` benefit adds the customer to a Discord server and assigns them a rol
 ## Configure the plugin
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { discord } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { discord } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -107,7 +107,7 @@ When a customer's Discord login expires and cannot be refreshed, delivery fails 
 The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. `linked` is `true` once the customer has connected Discord.
 
 ```ts title="src/routes/community.ts"
-import { check } from "@senly/core";
+import { check } from "@senlys/core";
 
 import { billing } from "../billing";
 

@@ -1,8 +1,8 @@
 import { trace } from "@opentelemetry/api";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
-import { Ingestion } from "@senly/ingestion";
-import { SenlyTraceExporter } from "@senly/ingestion/opentelemetry";
+import { Ingestion } from "@senlys/ingestion";
+import { SenlyTraceExporter } from "@senlys/ingestion/opentelemetry";
 
 import { billing } from "./billing";
 

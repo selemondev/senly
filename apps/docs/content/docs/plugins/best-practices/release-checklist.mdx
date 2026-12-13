@@ -30,7 +30,7 @@ Complete every check below against a plugin before releasing it or deploying it 
 ## Money and currencies
 
 - **Amounts stay integer minor units:** Every amount read, stored, or passed by the plugin is a safe integer paired with its ISO currency code, with zero floating-point arithmetic on totals.
-- **No currency conversion or cross-currency sums:** A code scan confirms no hardcoded FX rates, no currency conversion, and no summing across different currencies (multi-currency totals use `totalsByCurrency` from **`@senly/shared`**).
+- **No currency conversion or cross-currency sums:** A code scan confirms no hardcoded FX rates, no currency conversion, and no summing across different currencies (multi-currency totals use `totalsByCurrency` from `shared` on **`@senlys/core`**).
 - **Second-currency equivalents use `ctx.reporting.set()`:** Any reporting equivalent is written through `ctx.reporting.set(resource, id, value)` and never alters invoice or payment totals.
 
 ## Events, references, and errors
@@ -46,7 +46,7 @@ Complete every check below against a plugin before releasing it or deploying it 
 - **Public HTTP routes verify callers and rate-limit:** Every endpoint with `metadata: { public: true }` checks a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading raw bodies) and includes `ctx.rateLimit(...)` in `use`.
 - **Middleware boundaries match call paths:** Guards that must apply to SDK calls live in the endpoint's `use` array, not only in `plugin.middlewares`.
 - **Route paths are prefixed:** Every HTTP route starts with `/<plugin-id>/` and does not collide with core routes.
-- **Plugin tables migrate cleanly:** If the plugin defines `schema.tables`, SQL table names are prefixed, and `@senly/cli migrate` succeeds on a clean database.
+- **Plugin tables migrate cleanly:** If the plugin defines `schema.tables`, SQL table names are prefixed, and `@senlys/cli migrate` succeeds on a clean database.
 
 ## Answer calls
 

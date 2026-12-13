@@ -3,24 +3,24 @@ title: "Resend"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Resend."
 ---
 
-Use **`@senly/email/resend-adapter`** to send customer billing emails through [Resend](https://resend.com).
+Use **`@senlys/email/resend-adapter`** to send customer billing emails through [Resend](https://resend.com).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email resend
+npm install @senlys/email@next resend
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email resend
+pnpm add @senlys/email@next resend
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email resend
+yarn add @senlys/email@next resend
 ```
 
 ```bash tab="bun"
-bun add @senly/email resend
+bun add @senlys/email@next resend
 ```
 
 ## Configure
@@ -34,8 +34,8 @@ RESEND_API_KEY=re_...
 Pass `resendAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { resendAdapter } from "@senly/email/resend-adapter";
+import { createSenly } from "@senlys/core";
+import { resendAdapter } from "@senlys/email/resend-adapter";
 
 export const billing = createSenly({
 	database: pool,

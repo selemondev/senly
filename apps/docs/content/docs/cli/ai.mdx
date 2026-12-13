@@ -8,19 +8,19 @@ Use `senly agents run` (a subcommand of `agents`, not a standalone `ai` command)
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+npx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+pnpm dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+yarn dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+bunx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 `agents run` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -43,11 +43,11 @@ bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
 
 Zed operates inside its editor and has no headless terminal binary, so selecting `zed` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
 
-## Zero-secret isolation and **`@senly/mcp`**
+## Zero-secret isolation and **`@senlys/mcp`**
 
 Before invoking the coding agent, `agents run` strips sensitive Senly, database, Redis, email, cloud, and payment provider variables (`SENLY_SECRET`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_MCP_SERVER_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `DOTENV_PRIVATE_KEY`, and matching `SENLY_*`, `STRIPE_*`, `MPESA_*`, `PAYSTACK_*`, `FLUTTERWAVE_*`, `RESEND_*`, `POSTMARK_*`, `SENDGRID_*`, `MAILERSEND_*`, `SMTP_*`, `DB_*`, `POSTGRES_*`, `MYSQL_*`, and `REDIS_*` credentials) from the agent's environment while keeping the agent's own LLM API keys intact.
 
-For Claude Code, `agents run` attaches a short-lived **`@senly/mcp`** config (`--mcp-config`) in `read-only` mode so the agent can query the latest Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock env checks (`senly_env_check`) without seeing raw credentials. See the [MCP documentation](/docs/mcp) for full details.
+For Claude Code, `agents run` attaches a short-lived **`@senlys/mcp`** config (`--mcp-config`) in `read-only` mode so the agent can query the latest Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock env checks (`senly_env_check`) without seeing raw credentials. See the [MCP documentation](/docs/mcp) for full details.
 
 ## Prompt context and verification
 

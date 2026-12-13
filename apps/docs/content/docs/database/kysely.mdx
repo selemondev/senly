@@ -63,8 +63,8 @@ export const db = new Kysely<{ projects: { id: string; name: string } }>({
 });
 // @filename: billing.ts
 // ---cut---
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
 import { db } from "./db";
@@ -83,7 +83,7 @@ To give Senly its own Kysely instance on the same pool, pass `dialect` instead:
 
 ```ts title="src/billing.ts"
 import { PostgresDialect } from "kysely";
-const config: Partial<import("@senly/core").SenlyOptions> = {
+const config: Partial<import("@senlys/core").SenlyOptions> = {
 	// ---cut---
 	database: {
 		dialect: new PostgresDialect({ pool }),
@@ -99,19 +99,19 @@ const config: Partial<import("@senly/core").SenlyOptions> = {
 ### Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 The CLI loads the Kysely configuration from your billing file in either `{ db, type }` or `{ dialect, type }` form.

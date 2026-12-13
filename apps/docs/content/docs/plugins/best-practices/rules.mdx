@@ -19,7 +19,7 @@ Lifecycle hooks under `hooks` react to billing events after data is saved.
 - **Guard nullable payload fields and zero-total invoices** because `customer` is `null` if the customer was deleted, `invoice` is `null` on `onRefundSucceeded` when the payment had no invoice, and `onInvoiceFinalized` receives `status: "PAID"` on zero-total or balance-covered invoices right before `onInvoicePaid` fires.
 
 ```ts title="src/plugins/sync-incorrect.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 
 // Incorrect: calls external HTTP directly inside a hook, stalls the hook chain, and loses retries on failure
 export const slowSync = defineSenlyPlugin({
@@ -46,7 +46,7 @@ export declare const erp: {
 };
 // @filename: sync-correct.ts
 // ---cut---
-import { defineSenlyJob, defineSenlyPlugin } from "@senly/core";
+import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
 
 import { erp } from "./erp";
 
@@ -90,7 +90,7 @@ Each plugin that declares `jobs` gets its own BullMQ queue (`senly-plugin-<names
 - **Reload mutable records inside the job handler** because delayed retries can execute after an invoice is voided or a benefit grant is revoked.
 
 ```ts title="src/plugins/jobs-incorrect.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 
 // Incorrect: enqueues an undeclared job name (throws SenlyError at runtime)
 export const missingJobPlugin = defineSenlyPlugin({
@@ -108,7 +108,7 @@ export const missingJobPlugin = defineSenlyPlugin({
 export declare const mailer: { sendReceipt(invoiceId: string): Promise<void> };
 // @filename: jobs-correct.ts
 // ---cut---
-import { defineSenlyJob, defineSenlyPlugin } from "@senly/core";
+import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
 
 import { mailer } from "./mailer";
 
@@ -147,11 +147,11 @@ Every plugin follows the same currency rules as core Senly (see [Money & Currenc
 
 - **Represent every amount as a safe integer in minor units paired with an ISO currency code** because decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00`; `2500` with `USD` is `USD 25.00`).
 - **Never convert currencies or accept a merchant-defined fixed exchange rate** because Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
-- **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Use `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from **`@senly/shared`** (also re-exported under `shared` on **`@senly/core`**), which throw on currency mismatch or non-integer inputs.
+- **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Group multi-currency totals per currency with `shared.totalsByCurrency` from `@senlys/core`.
 - **Record reporting equivalents only through `ctx.reporting.set()`** because Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout` and never uses them to compute totals, balances, or webhook amounts (see [Reporting values](/docs/tax#reporting-values)).
 
 ```ts title="src/plugins/money-incorrect.ts"
-import type { InvoiceResponse } from "@senly/core/schemas";
+import type { InvoiceResponse } from "@senlys/core/schemas";
 
 // Incorrect: sums KES and USD amounts into one number and applies a fixed exchange rate
 export function mixedTotal(invoices: InvoiceResponse[]): number {
@@ -164,8 +164,10 @@ export function mixedTotal(invoices: InvoiceResponse[]): number {
 ```
 
 ```ts title="src/plugins/money-correct.ts"
-import type { InvoiceResponse } from "@senly/core/schemas";
-import { money, totalsByCurrency } from "@senly/shared";
+import type { InvoiceResponse } from "@senlys/core/schemas";
+import { shared } from "@senlys/core";
+
+const { money, totalsByCurrency } = shared;
 
 // Correct: keeps minor-unit integers separated by currency with zero conversion
 export function perCurrencyTotals(invoices: InvoiceResponse[]) {
@@ -184,7 +186,7 @@ export function perCurrencyTotals(invoices: InvoiceResponse[]) {
 - **Never replace a stable `ctx` helper with a direct `internalAdapter` call** because bypassing `ctx.invoices.setExternalReference()`, `ctx.events.emit()`, or `ctx.reporting.set()` skips input validation, namespace isolation, webhook dispatch, and audit logs.
 
 ```ts title="src/plugins/stability-incorrect.ts"
-import type { SenlyPluginContext } from "@senly/core";
+import type { SenlyPluginContext } from "@senlys/core";
 
 // Incorrect: bypasses validation, namespace isolation, invoice.updated webhooks, and audit logs
 export async function saveReferenceDirect(
@@ -198,7 +200,7 @@ export async function saveReferenceDirect(
 ```
 
 ```ts title="src/plugins/stability-correct.ts"
-import type { SenlyPluginContext } from "@senly/core";
+import type { SenlyPluginContext } from "@senlys/core";
 
 // Correct: validates input, scopes to ctx.namespace, writes audit log, and emits invoice.updated
 export async function saveReference(
@@ -228,7 +230,7 @@ export async function saveReference(
 | `502` / `503` | Upstream external service failed or is unavailable.                            |
 
 ```ts title="src/plugins/errors.ts"
-import { defineSenlyErrors } from "@senly/core";
+import { defineSenlyErrors } from "@senlys/core";
 
 export const erpErrors = defineSenlyErrors("erp-sync", {
 	invalidSignature: {
@@ -263,7 +265,7 @@ export function requireMappedAccount(accountId: string | null): string {
 - **Prefix every route with the plugin ID** because `<METHOD> <path>` collisions with core routes or another plugin abort `createSenly()` at startup.
 
 ```ts title="src/plugins/endpoints-incorrect.ts"
-import { createSenlyEndpoint, defineSenlyPlugin } from "@senly/core";
+import { createSenlyEndpoint, defineSenlyPlugin } from "@senlys/core";
 
 // Incorrect: exposes a public mutation with no caller verification and no rate limit
 export const openWebhook = defineSenlyPlugin({
@@ -285,7 +287,7 @@ import {
 	defineSenlyJob,
 	defineSenlyPlugin,
 	webhooks,
-} from "@senly/core";
+} from "@senlys/core";
 import * as z from "zod";
 
 const erpErrors = defineSenlyErrors("erp-sync", {
@@ -346,29 +348,29 @@ export const erpSync = defineSenlyPlugin({
 
 ## Tables
 
-- **Define plugin tables with `defineTable` from **`@senly/schema`** under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
+- **Define plugin tables with `defineTable` from **`@senlys/schema`** under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
 - **Prefix SQL table names with the plugin name** because colliding with a core table or another plugin's table fails both schema compilation (`conflicting_table_definition`) and plugin startup validation.
 - **Apply migrations whenever a plugin adds or changes tables**:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 `SenlyPlugin.schema` bridges `tables` only. Read [Store plugin data in tables](/docs/plugins/guides/plugin-tables) and the Schema plugin guides for details:
 
-- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in **`@senly/schema`**.
+- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in **`@senlys/schema`**.
 - [Table extensions](/docs/schema/plugins/table-extensions): Adding columns, indexes, and constraints to existing tables.
 - [Compose plugins](/docs/schema/plugins/compose): Compiling plugin tables and retiring removed plugin tables safely.
 
@@ -390,7 +392,7 @@ Test plugins at two levels, matching Senly's own test suite:
 
 ```ts title="tests/erp-sync.unit.test.ts"
 // @filename: erp-sync.ts
-import { defineSenlyJob, defineSenlyPlugin } from "@senly/core";
+import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
 export interface ErpClient {
 	pushPaidInvoice(invoiceId: string): Promise<{ entryId: string }>;
 }
@@ -430,8 +432,8 @@ export const createErpSyncPlugin = (client: ErpClient) =>
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { SenlyPluginContext } from "@senly/core";
-import type { InvoiceResponse } from "@senly/core/schemas";
+import type { SenlyPluginContext } from "@senlys/core";
+import type { InvoiceResponse } from "@senlys/core/schemas";
 
 import { createErpSyncPlugin } from "./erp-sync";
 
@@ -483,7 +485,7 @@ describe("erp-sync plugin", () => {
 
 ```ts title="tests/erp-sync.integration.test.ts"
 // @filename: erp-sync.ts
-import { createSenlyEndpoint, defineSenlyPlugin } from "@senly/core";
+import { createSenlyEndpoint, defineSenlyPlugin } from "@senlys/core";
 import * as z from "zod";
 export const erpSync = defineSenlyPlugin({
 	id: "erp-sync",
@@ -507,8 +509,8 @@ export const erpSync = defineSenlyPlugin({
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { erpSync } from "./erp-sync";
 

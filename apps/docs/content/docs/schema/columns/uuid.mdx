@@ -8,7 +8,7 @@ description: "Store canonical lowercase UUID strings across PostgreSQL and MySQL
 ## Signature
 
 ```ts
-import type { ColumnBuilder } from "@senly/schema";
+import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function uuid(
 	name: string,
@@ -31,7 +31,7 @@ declare function uuid(
 Most resource tables pair `column.uuid("id")` with `.runtimeDefaultUuidV7().primaryKey()` so application adapters supply time-ordered **UUIDv7** IDs at insert time without a database-level default.
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

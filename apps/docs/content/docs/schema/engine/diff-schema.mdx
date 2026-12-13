@@ -12,7 +12,7 @@ import type {
 	LiveSchema,
 	MigrationPlan,
 	SchemaInput,
-} from "@senly/schema/engine";
+} from "@senlys/schema/engine";
 // ---cut---
 declare function diffSchema(input: {
 	schema: SchemaInput;
@@ -35,8 +35,8 @@ declare function diffSchema(input: {
 ## Usage
 
 ```ts title="scripts/plan-migration.ts"
-import { column, defineTable } from "@senly/schema";
-import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
 import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });

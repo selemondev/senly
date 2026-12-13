@@ -1,6 +1,6 @@
 ---
 title: "Query your tables with Kysely or Drizzle"
-description: "Use @senly/schema physical and property row types to query tables with Kysely or Drizzle ORM."
+description: "Use @senlys/schema physical and property row types to query tables with Kysely or Drizzle ORM."
 ---
 
 Senly Schema defines your schema and generates DDL, without bundling an ORM or query runtime. Instead, it exports `InferPhysicalSelect`, `InferPhysicalInsert`, `InferSelect`, and `InferInsert` so you can type queries in Kysely, Drizzle, or raw `pg`/`mysql2` drivers directly.
@@ -15,7 +15,7 @@ import {
 	defineTable,
 	type InferPhysicalInsert,
 	type InferPhysicalSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 import { Kysely, PostgresDialect, type ColumnType } from "kysely";
 import { Pool } from "pg";
 
@@ -55,7 +55,7 @@ export type NewInvoiceRow = NewPhysicalInvoice;
 With `pg` or `mysql2/promise`, `InferPhysicalSelect` types returned SQL rows (`SELECT *`), and `InferPhysicalInsert` types insert payloads. Remember that `uuid` columns with `.runtimeDefaultUuidV7()` have no database `DEFAULT`, so raw SQL inserts must supply an `id` value explicitly.
 
 ```ts title="src/db/queries.ts"
-import { column, defineTable, type InferPhysicalSelect } from "@senly/schema";
+import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";
 import { Pool } from "pg";
 
 export const customers = defineTable("customers", {

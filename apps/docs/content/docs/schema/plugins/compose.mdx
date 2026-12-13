@@ -15,8 +15,8 @@ import {
 	type ComposePlugins,
 	type InferSelect,
 	type SchemaTablesOf,
-} from "@senly/schema";
-import { defineSchema } from "@senly/schema/engine";
+} from "@senlys/schema";
+import { defineSchema } from "@senlys/schema/engine";
 
 export const members = defineTable("members", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -70,4 +70,4 @@ export type DirectCompose = ComposePlugins<
 
 If you remove a plugin from `plugins`, `diffSchema` checks [`senly_tables`](/docs/schema/reference/senly-tables) to distinguish an intentionally retired plugin table from an accidental table rename.
 
-To mark a removed plugin's artifacts as orphaned with a **`orphaned_plugin_artifacts`** warning instead of deleting them from an existing IR snapshot, use `markPluginArtifactsOrphaned(schema, pluginName)` from **`@senly/schema/engine`**.
+To mark a removed plugin's artifacts as orphaned with a **`orphaned_plugin_artifacts`** warning instead of deleting them from an existing IR snapshot, use `markPluginArtifactsOrphaned(schema, pluginName)` from **`@senlys/schema/engine`**.

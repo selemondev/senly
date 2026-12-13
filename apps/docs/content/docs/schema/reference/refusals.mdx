@@ -41,7 +41,7 @@ Use `retiringColumns: [{ table, column }]` on `diffSchema` when a multi-step mig
 
 ## Versioned compile-time portability refusals
 
-`buildSchema` enforces portable rules across PostgreSQL and MySQL (`REFUSAL_RULES` in **`@senly/schema/engine`**). Passing `schemaVersion: "YYYY-MM-DD"` (minimum `"2026-08-27"`) applies every baseline rule plus versioned rules added on or before that date; omitting `schemaVersion` applies all rules.
+`buildSchema` enforces portable rules across PostgreSQL and MySQL (`REFUSAL_RULES` in **`@senlys/schema/engine`**). Passing `schemaVersion: "YYYY-MM-DD"` (minimum `"2026-08-27"`) applies every baseline rule plus versioned rules added on or before that date; omitting `schemaVersion` applies all rules.
 
 | Code                                           | What it refuses                                                                                                     |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -71,6 +71,6 @@ Use `retiringColumns: [{ table, column }]` on `diffSchema` when a multi-step mig
 
 <Callout type="info">
 	`REFUSAL_RULES`, `MINIMUM_SCHEMA_VERSION`, `refusalActiveAt`, and
-	`filterVersionedRefusals` are exported from **`@senly/schema/engine`** for
+	`filterVersionedRefusals` are exported from **`@senlys/schema/engine`** for
 	migration diagnostics and tooling.
 </Callout>

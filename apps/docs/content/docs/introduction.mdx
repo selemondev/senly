@@ -119,8 +119,8 @@ Every Senly integration follows five steps:
 
 <StepRail>
 	<StepItem number="01" title="Install & migrate">
-		Run <code>npx @senly/cli init</code> to generate your billing file, mount{" "}
-		<code>/api/billing</code>, and create the database tables.
+		Run <code>npx @senlys/cli@next init</code> to generate your billing file,
+		mount <code>/api/billing</code>, and create the database tables.
 	</StepItem>
 	<StepItem number="02" title="Define what you sell">
 		Create a <a href="/docs/catalog">Product and Price</a>, such as a monthly
@@ -140,7 +140,7 @@ Every Senly integration follows five steps:
 	<StepItem number="05" title="Activate a live payment provider">
 		Once everything works locally, add your{" "}
 		<a href="/docs/payments">payment provider</a> credentials to{" "}
-		<code>.env</code> and run <code>npx @senly/cli doctor</code> before
+		<code>.env</code> and run <code>npx @senlys/cli@next doctor</code> before
 		deploying. You can also use{" "}
 		<a href="/docs/cli/coding-agents">coding agents</a> to wire up billing
 		faster.

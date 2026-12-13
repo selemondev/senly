@@ -12,7 +12,7 @@ import type {
 	AnyColumnRef,
 	ExpressionIR,
 	ExpressionValue,
-} from "@senly/schema";
+} from "@senlys/schema";
 // ---cut---
 type Operand = ExpressionValue | ExpressionIR | AnyColumnRef;
 
@@ -29,7 +29,7 @@ On a column reference `table.col`, call `table.col.eq(right)`, `table.col.ne(rig
 ## Usage
 
 ```ts title="src/schema.ts"
-import { check, column, defineTable, gte, lt, ne } from "@senly/schema";
+import { check, column, defineTable, gte, lt, ne } from "@senlys/schema";
 
 export const discounts = defineTable(
 	"discounts",

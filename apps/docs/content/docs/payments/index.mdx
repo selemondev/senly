@@ -40,7 +40,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 	<FeatureTile
 		icon="terminal"
 		title="One-command verification"
-		description="Run npx @senly/cli doctor against your app to inspect every active provider, callback URL, and missing variable."
+		description="Run npx @senlys/cli@next doctor against your app to inspect every active provider, callback URL, and missing variable."
 		href="/docs/cli"
 	/>
 </FeatureGrid>
@@ -91,13 +91,13 @@ Activate one provider or combine several in the same application. Senly keeps ev
 		with <a href="/docs/secrets">Secrets</a>.
 	</StepItem>
 	<StepItem number="02" title="Configure your public HTTPS URL">
-		Locally, run <code>npx @senly/cli init --tunnel</code> and{" "}
-		<code>npx @senly/cli listen</code> so callbacks reach your machine. In
+		Locally, run <code>npx @senlys/cli@next init --tunnel</code> and{" "}
+		<code>npx @senlys/cli@next listen</code> so callbacks reach your machine. In
 		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
 	</StepItem>
 	<StepItem number="03" title="Verify with doctor">
-		Run <code>npx @senly/cli doctor</code> to verify credentials, callback URLs,
-		webhook secrets, and database mode before taking real traffic.
+		Run <code>npx @senlys/cli@next doctor</code> to verify credentials, callback
+		URLs, webhook secrets, and database mode before taking real traffic.
 	</StepItem>
 </StepRail>
 
@@ -110,7 +110,7 @@ SENLY_SECRET=whsec_...
 
 ```bash title="Terminal"
 # Confirm active payment methods, callback URLs, and database mode
-npx @senly/cli doctor
+npx @senlys/cli@next doctor
 ```
 
 ## Next steps

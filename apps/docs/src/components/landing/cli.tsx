@@ -50,7 +50,7 @@ export async function Cli() {
 		highlightCommand(TRANSCRIPTS[id].command);
 	const [colors, chip, init, migrate, doctor, listen, ai] = await Promise.all([
 		terminalColors(),
-		highlightRunCommands("@senly/cli", "init"),
+		highlightRunCommands("@senlys/cli@next", "init"),
 		highlight("init"),
 		highlight("migrate"),
 		highlight("doctor"),

@@ -2,7 +2,7 @@ import {
 	CustomerPortal,
 	type CustomerPortalInvoice,
 	type CustomerPortalSubscription,
-} from "@senly/react";
+} from "@senlys/react";
 
 const customer = { name: "Lucas Meyer", email: "lucas@acme.example" };
 

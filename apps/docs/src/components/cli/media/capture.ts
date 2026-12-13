@@ -61,7 +61,7 @@ export type CliCaptures = {
 	initFiles: { name: string; code: string }[];
 };
 
-const NPX = "npx @senly/cli";
+const NPX = "npx @senlys/cli@next";
 const APP = "ai-token-aggregator";
 const TEST_EVENT = "payment_intent.succeeded";
 const TUNNEL_HOST = "billing-dev.example.com";
@@ -364,7 +364,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		latest_attempt: null,
 		next_action: null,
 		idempotency_key: null,
-		description: `Test ${TEST_EVENT} from npx @senly/cli trigger`,
+		description: `Test ${TEST_EVENT} from npx @senlys/cli@next trigger`,
 		subscription_id: null,
 		invoice_id: null,
 		mode: "test",

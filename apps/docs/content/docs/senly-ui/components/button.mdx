@@ -18,7 +18,7 @@ Button triggers an action or submits a form. It supports six visual variants, ei
 <CodeBlockTab value="react">
 
 ```tsx title="src/save-button.tsx"
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 
 export function SaveButton() {
 	return <Button variant="default">Save changes</Button>;
@@ -30,7 +30,7 @@ export function SaveButton() {
 
 ```vue title="src/components/SaveButton.vue"
 <script setup lang="ts">
-import { Button } from "@senly/ui/vue/button";
+import { Button } from "@senlys/ui/vue/button";
 </script>
 
 <template>
@@ -43,7 +43,7 @@ import { Button } from "@senly/ui/vue/button";
 
 ```svelte title="src/lib/SaveButton.svelte"
 <script lang="ts">
-	import { Button } from "@senly/ui/svelte/button";
+	import { Button } from "@senlys/ui/svelte/button";
 </script>
 
 <Button variant="default">Save changes</Button>
@@ -76,7 +76,7 @@ import { Button } from "@senly/ui/vue/button";
 ## Variants
 
 ```tsx title="src/button-variants.tsx"
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 
 export function ButtonVariants() {
 	return (
@@ -97,7 +97,7 @@ export function ButtonVariants() {
 Set `pending` while an async request is in flight. The button shows a spinner, sets `aria-busy="true"` and `aria-disabled="true"`, and blocks repeat clicks without removing keyboard focus.
 
 ```tsx title="src/pending-button.tsx"
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 
 export function PayButton({ submitting }: { submitting: boolean }) {
 	return (

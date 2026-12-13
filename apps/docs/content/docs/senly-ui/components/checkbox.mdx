@@ -18,8 +18,8 @@ Checkbox lets users toggle an option on or off, or display an indeterminate stat
 <CodeBlockTab value="react">
 
 ```tsx title="src/tax-exempt-checkbox.tsx"
-import { Checkbox } from "@senly/ui/react/checkbox";
-import { Label } from "@senly/ui/react/label";
+import { Checkbox } from "@senlys/ui/react/checkbox";
+import { Label } from "@senlys/ui/react/label";
 
 export function TaxExemptOption() {
 	return (
@@ -37,8 +37,8 @@ export function TaxExemptOption() {
 ```vue title="src/components/TaxExemptOption.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Checkbox } from "@senly/ui/vue/checkbox";
-import { Label } from "@senly/ui/vue/label";
+import { Checkbox } from "@senlys/ui/vue/checkbox";
+import { Label } from "@senlys/ui/vue/label";
 
 const taxExempt = ref(true);
 </script>
@@ -54,8 +54,8 @@ const taxExempt = ref(true);
 
 ```svelte title="src/lib/TaxExemptOption.svelte"
 <script lang="ts">
-	import { Checkbox } from "@senly/ui/svelte/checkbox";
-	import { Label } from "@senly/ui/svelte/label";
+	import { Checkbox } from "@senlys/ui/svelte/checkbox";
+	import { Label } from "@senlys/ui/svelte/label";
 
 	let taxExempt = $state(true);
 </script>

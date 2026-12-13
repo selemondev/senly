@@ -3,7 +3,7 @@ title: Policy gate & credential proxy
 description: Execution modes, per-currency integer minor-unit spend caps, dry-run previews, egress credential injection, and recursive secret redaction.
 ---
 
-Every outbound API call and operational mutation in **`@senly/mcp`** passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
+Every outbound API call and operational mutation in **`@senlys/mcp`** passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
 
 ## Execution modes (`PolicyGate`)
 
@@ -23,7 +23,7 @@ All other mutations require human approval, including entitlement changes, webho
 
 A per-request cap applies independently to every operation. Five requests can each use the full cap unless you also configure a daily budget.
 
-Following Senly's core currency invariant, spend caps are strictly **integer minor units per ISO-4217 currency**. **`@senly/mcp`** never fetches exchange rates and never converts between currencies.
+Following Senly's core currency invariant, spend caps are strictly **integer minor units per ISO-4217 currency**. **`@senlys/mcp`** never fetches exchange rates and never converts between currencies.
 
 Caps never trust an amount the agent declares. The server works out what a request moves from the request itself:
 
@@ -78,13 +78,13 @@ Pass `dryRun: true` on `senly_call_api`, `senly_test_clock`, `senly_webhooks`, o
 
 ### Interactive human approvals (MCP Elicitation)
 
-When a `senly_call_api` request returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senly/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
+When a `senly_call_api` request returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senlys/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
 
 - The approval form displays the method, full target URL, query parameters, idempotency key, resolved amounts and currencies, complete JSON body, and reason. The server captures a private copy before looking up amounts and uses that copy for execution.
 - The server returns `humanApproval.status: "incomplete"` if the JSON body exceeds 2,000 characters, if the complete prompt exceeds 8,192 characters, or if showing the request would expose a recognized secret or a private portal or payment token. The server sends no partial prompt and performs no mutation.
 - The request executes only when the operator explicitly accepts with `approved: true` (recorded as `approved_by_human` on a `2xx` response, or `failed` on a non-`2xx` or network error).
 - If the operator declines or cancels the prompt, the request is blocked and recorded in the audit log with `outcome: "declined_by_human"`.
-- If the client does not advertise elicitation support, or the request arrives over stateless HTTP, **`@senly/mcp`** records `outcome: "blocked"` and returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.
+- If the client does not advertise elicitation support, or the request arrives over stateless HTTP, **`@senlys/mcp`** records `outcome: "blocked"` and returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.
 - Elicitation requires a channel from the server back to the client. `stdio` and stateful HTTP sessions (`--stateful`) have one; stateless HTTP requests do not, so over stateless HTTP an over-cap action is always blocked.
 
 ## Tamper-evident audit log (`AuditLog`)
@@ -108,7 +108,7 @@ Every mutating request (including blocked, dry-run, and failed ones), approval d
 
 ## Recursive `SecretRedactor`
 
-Before any response leaves **`@senly/mcp`**, `SecretRedactor` recursively scrubs:
+Before any response leaves **`@senlys/mcp`**, `SecretRedactor` recursively scrubs:
 
 - Every `@sensitive` environment variable value, the value of any variable whose name looks secret (such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`), and any URL that carries an inline password, in raw, URL-encoded, and base64-encoded forms. Literal redaction skips values shorter than 6 characters to avoid corrupting short text.
 - PEM private keys, connection strings with embedded credentials (`postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `redis://`, `rediss://`, `mongodb://`, `mongodb+srv://`, `amqp://`, `amqps://`), `Bearer` and `Basic` headers, JWTs, and prefixed tokens (`whsec_*`, `sk_live_*`, `sk_test_*`, `rk_live_*`, `rk_test_*`, `pk_live_*`, `senly_sk_*`, `re_*`).

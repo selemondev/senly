@@ -3,7 +3,7 @@ title: Reference
 description: Complete field, context, hook, helper, and startup validation reference for Senly plugins.
 ---
 
-This reference documents every field of `SenlyPlugin`, every member of `SenlyPluginContext`, every lifecycle hook, and every startup check implemented in **`@senly/core`**.
+This reference documents every field of `SenlyPlugin`, every member of `SenlyPluginContext`, every lifecycle hook, and every startup check implemented in **`@senlys/core`**.
 
 ## Plugin fields
 
@@ -95,7 +95,7 @@ Every property and method on `SenlyPluginContext` (`ctx`):
 
 ## Exported helpers
 
-Exported from **`@senly/core`**:
+Exported from **`@senlys/core`**:
 
 | Export                                                                                           | Purpose                                                                                                                  |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
@@ -109,7 +109,7 @@ Exported from **`@senly/core`**:
 | `InferWebhookEvents<typeof billing, Only?>`                                                      | Type helper combining core webhook events with plugin events declared with `webhook: true`.                              |
 | `PluginNamespacesFromPlugins<Plugins>` / `PluginNamespaceFromId<Id>` / `InferPluginEndpoints<P>` | Type helpers for deriving typed SDK namespaces from plugin tuples.                                                       |
 
-Official built-in plugin factories are exported from **`@senly/core/plugins`**: `betterAuth`, `cloudflare`, `discord`, `github`, `slack`, and `splits`.
+Official built-in plugin factories are exported from **`@senlys/core/plugins`**: `betterAuth`, `cloudflare`, `discord`, `github`, `slack`, and `splits`.
 
 ## Startup phases and validation
 

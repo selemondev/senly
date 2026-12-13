@@ -1,4 +1,4 @@
-import { DeltaTimeStrategy, Ingestion } from "@senly/ingestion";
+import { DeltaTimeStrategy, Ingestion } from "@senlys/ingestion";
 
 import { billing } from "./billing";
 

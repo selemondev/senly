@@ -3,7 +3,7 @@
 		CustomerPortal,
 		type CustomerPortalInvoice,
 		type CustomerPortalSubscription,
-	} from "@senly/svelte";
+	} from "@senlys/svelte";
 
 	const customer = { name: "Amani Otieno", email: "amani@acme.co.ke" };
 

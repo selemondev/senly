@@ -61,7 +61,7 @@ import {
 	PricingTable,
 	type PricingInterval,
 	type PricingPlan,
-} from "@senly/react";
+} from "@senlys/react";
 import { useState } from "react";
 
 export function ControlledPricing({ plans }: { plans: PricingPlan[] }) {
@@ -87,7 +87,7 @@ import {
 	PricingTable,
 	type PricingInterval,
 	type PricingPlan,
-} from "@senly/vue";
+} from "@senlys/vue";
 import { ref } from "vue";
 
 defineProps<{ plans: PricingPlan[] }>();
@@ -109,7 +109,7 @@ const interval = ref<PricingInterval>("yearly");
 
 ```svelte title="src/lib/ControlledPricing.svelte"
 <script lang="ts">
-	import { PricingTable, type PricingInterval, type PricingPlan } from "@senly/svelte";
+	import { PricingTable, type PricingInterval, type PricingPlan } from "@senlys/svelte";
 
 	let { plans }: { plans: PricingPlan[] } = $props();
 	let interval = $state<PricingInterval>("yearly");

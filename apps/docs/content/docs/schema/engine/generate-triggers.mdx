@@ -10,7 +10,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 ## Signature
 
 ```ts
-import type { PrintResult, SchemaInput } from "@senly/schema/engine";
+import type { PrintResult, SchemaInput } from "@senlys/schema/engine";
 // ---cut---
 declare function generateTriggers(input: {
 	dialect: "postgres" | "mysql";
@@ -44,8 +44,8 @@ Every guard violation raises the same stable SQLSTATE and message prefix on both
 ## Usage
 
 ```ts title="scripts/emit-triggers.ts"
-import { column, defineTable, immutable } from "@senly/schema";
-import { buildSchema, generateTriggers } from "@senly/schema/engine";
+import { column, defineTable, immutable } from "@senlys/schema";
+import { buildSchema, generateTriggers } from "@senlys/schema/engine";
 
 const ledgerEntries = defineTable(
 	"ledger_entries",

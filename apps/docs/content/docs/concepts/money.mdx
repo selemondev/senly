@@ -81,26 +81,28 @@ When reading SQL `BIGINT` or `DECIMAL` values, keep the original integer string 
 
 ## Money helpers
 
-**`@senly/shared`** exports the `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
+Import `shared` from `@senlys/core` to create and add monetary amounts as safe integer minor units paired with currency codes.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/shared
+npm install @senlys/core@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/shared
+pnpm add @senlys/core@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/shared
+yarn add @senlys/core@next
 ```
 
 ```bash tab="bun"
-bun add @senly/shared
+bun add @senlys/core@next
 ```
 
 ```ts title="src/totals.ts"
-import { addMoney, formatMoney, money, totalsByCurrency } from "@senly/shared";
+import { shared } from "@senlys/core";
+
+const { addMoney, formatMoney, money, totalsByCurrency } = shared;
 
 const subtotal = money(150000, "KES");
 const fee = money(5000, "KES");
@@ -126,5 +128,3 @@ const totals = totalsByCurrency([
 | `applyRatio(value, numerator, denominator, rounding)` | Scaled minor-unit integer rounded with `floor`, `ceil`, `half_up`, or `half_away_from_zero`.         |
 | `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` or `$12.00` (defaults to `en-KE` locale).                    |
 | `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
-
-**`@senly/core`** also re-exports these helpers under `shared` (such as `shared.formatMoney(...)`).

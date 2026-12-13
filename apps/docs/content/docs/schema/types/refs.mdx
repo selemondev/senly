@@ -30,8 +30,8 @@ import {
 	type InferSelect,
 	type SchemaContextOf,
 	type SchemaTablesOf,
-} from "@senly/schema";
-import { defineSchema } from "@senly/schema/engine";
+} from "@senlys/schema";
+import { defineSchema } from "@senlys/schema/engine";
 
 const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -59,7 +59,7 @@ export type CustomerWithCrm = InferSelect<AppTables["customers"]>;
 export type AppContext = SchemaContextOf<typeof schema>;
 ```
 
-## Helper types exported from **`@senly/schema`**
+## Helper types exported from **`@senlys/schema`**
 
 | Type                                 | Purpose                                                             |
 | ------------------------------------ | ------------------------------------------------------------------- |

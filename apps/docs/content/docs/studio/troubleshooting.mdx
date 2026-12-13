@@ -12,16 +12,16 @@ Use this reference to diagnose startup refusals, browser pairing failures, and r
 Studio refuses to boot unless **`NODE_ENV`** is `development` or `dev`. Start the connector with:
 
 ```bash title="Terminal"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
 ```
 
 ### Billing module not found or invalid export
 
-If Studio reports `Instance module not found`, pass the explicit file path (`npx @senly/studio ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, verify it exports an instance created by `createSenly` (an object with both `handler` and `options.database`).
+If Studio reports `Instance module not found`, pass the explicit file path (`npx @senlys/studio@next ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, verify it exports an instance created by `createSenly` (an object with both `handler` and `options.database`).
 
 ### Missing `$context`
 
-If a page fails with **`domain_unavailable`** (`501`) or **`no_context`**, the exported Senly instance did not expose `$context` or failed while booting. Run `npx @senly/cli doctor` to verify database connectivity, **`SENLY_SECRET`**, and migrations.
+If a page fails with **`domain_unavailable`** (`501`) or **`no_context`**, the exported Senly instance did not expose `$context` or failed while booting. Run `npx @senlys/cli@next doctor` to verify database connectivity, **`SENLY_SECRET`**, and migrations.
 
 ### No free port in `4983`–`4993`
 
@@ -34,7 +34,7 @@ Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupi
 | **`401`** (`unauthorized`) | Missing or expired `x-studio-token`.                                               | Tokens change on every connector restart. Open the new pairing URL printed in your terminal, or click **Forget pairing** and paste the latest link.               |
 | **`403`** (`forbidden`)    | Browser `Origin` is not in the connector allowlist.                                | Open Studio from the exact `https://studio.senly.dev` pairing URL printed at startup.                                                                             |
 | `No connector at ...`      | The connector stopped, or the browser blocked local network access.                | Confirm Senly Studio is still active in your terminal. In Chrome or Chromium browsers, allow local network access when prompted, then click **Retry connection**. |
-| `protocol` mismatch        | Studio UI and the local Senly Studio connector are on different protocol versions. | Update `@senly/studio@latest` in your project, restart the connector, and open the new pairing URL.                                                               |
+| `protocol` mismatch        | Studio UI and the local Senly Studio connector are on different protocol versions. | Update `@senlys/studio@next` in your project, restart the connector, and open the new pairing URL.                                                                |
 
 ## Read-only and SQL console errors
 
@@ -50,7 +50,7 @@ Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupi
 - **`jobs_unavailable`** (`501`): Redis queues are not configured or Redis is unreachable. Verify your Redis connection in `createSenly` and check that the Redis server is up.
 - **`test_clocks_disabled`** (`404`): Set `testClocks: true` in `createSenly` and keep `NODE_ENV=development`.
 - **`github_not_configured`** (`404`): Add the GitHub plugin to `createSenly` before creating **`GITHUB_REPOSITORY`** benefits or browsing repositories.
-- **`customer_state_unavailable`** (`404`): Upgrade **`@senly/core`** so the customer state endpoint is exposed to Studio.
+- **`customer_state_unavailable`** (`404`): Upgrade **`@senlys/core`** so the customer state endpoint is exposed to Studio.
 
 ## Related
 

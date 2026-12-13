@@ -2,7 +2,7 @@ import {
 	Checkout,
 	type CheckoutClient,
 	createCheckoutClient,
-} from "@senly/react";
+} from "@senlys/react";
 import { useEffect, useState } from "react";
 
 export function CheckoutPage({ token }: { token: string }) {

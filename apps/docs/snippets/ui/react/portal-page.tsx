@@ -2,7 +2,7 @@ import {
 	CustomerPortal,
 	type CustomerPortalClient,
 	createCustomerPortalClient,
-} from "@senly/react";
+} from "@senlys/react";
 import { useEffect, useState } from "react";
 
 export function PortalPage({ token }: { token: string }) {

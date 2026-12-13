@@ -3,24 +3,24 @@ title: "AWS SES"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Amazon SES v2."
 ---
 
-Use **`@senly/email/aws-ses-adapter`** to send customer billing emails through Amazon Simple Email Service (SES v2). When `credentials` is omitted, the adapter uses the AWS SDK's default credential chain (IAM role, shared profile, or environment variables).
+Use **`@senlys/email/aws-ses-adapter`** to send customer billing emails through Amazon Simple Email Service (SES v2). When `credentials` is omitted, the adapter uses the AWS SDK's default credential chain (IAM role, shared profile, or environment variables).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email @aws-sdk/client-sesv2
+npm install @senlys/email@next @aws-sdk/client-sesv2
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email @aws-sdk/client-sesv2
+pnpm add @senlys/email@next @aws-sdk/client-sesv2
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email @aws-sdk/client-sesv2
+yarn add @senlys/email@next @aws-sdk/client-sesv2
 ```
 
 ```bash tab="bun"
-bun add @senly/email @aws-sdk/client-sesv2
+bun add @senlys/email@next @aws-sdk/client-sesv2
 ```
 
 ## Configure
@@ -28,8 +28,8 @@ bun add @senly/email @aws-sdk/client-sesv2
 Set **`AWS_REGION`** (and optionally **`AWS_SES_CONFIGURATION_SET`**) in your environment, then pass `awsSesAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { awsSesAdapter } from "@senly/email/aws-ses-adapter";
+import { createSenly } from "@senlys/core";
+import { awsSesAdapter } from "@senlys/email/aws-ses-adapter";
 
 export const billing = createSenly({
 	database: pool,

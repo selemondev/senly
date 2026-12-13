@@ -8,19 +8,19 @@ The `listen` command connects to an active dev server to watch payment callbacks
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen
+npx @senlys/cli@next listen
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli listen
+pnpm dlx @senlys/cli@next listen
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli listen
+yarn dlx @senlys/cli@next listen
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli listen
+bunx @senlys/cli@next listen
 ```
 
 `listen` also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -39,7 +39,7 @@ bunx @senly/cli listen
 Without `--forward-to`, `listen` connects to the application's `/tunnel/events` stream. This mode requires:
 
 - The dev server started with **`NODE_ENV`** set to `development`.
-- The dev tunnel configured (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`.
+- The dev tunnel configured (`npx @senlys/cli@next init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`.
 - **`SENLY_SECRET`** set in `.env` and matching the active application.
 
 `listen` prints the public callback URL and streams each tunnel and payment lifecycle event:
@@ -61,19 +61,19 @@ The tunnel plugin deploys a Cloudflare Worker and `SenlyRelay` Durable Object th
 Pass `--forward-to` to poll recorded billing events and deliver each one to a local webhook handler without configuring a tunnel:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen --forward-to http://localhost:3000/webhooks
+npx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+pnpm dlx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+yarn dlx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
+bunx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
 ```
 
 `listen` logs each delivery status code and round-trip latency:

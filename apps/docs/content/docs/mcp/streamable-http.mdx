@@ -1,9 +1,9 @@
 ---
 title: Streamable HTTP & embedding
-description: Serve @senly/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Node.js, or Bun.
+description: Serve @senlys/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Node.js, or Bun.
 ---
 
-**`@senly/mcp`** implements the official MCP Streamable HTTP specification using `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`. It requires Node.js `>=24` or Bun, as its CLI runner and local workspace tools depend on `node:child_process` and `node:fs`.
+**`@senlys/mcp`** implements the official MCP Streamable HTTP specification using `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`. It requires Node.js `>=24` or Bun, as its CLI runner and local workspace tools depend on `node:child_process` and `node:fs`.
 
 ## CLI HTTP server
 
@@ -11,7 +11,7 @@ Start the built-in HTTP server with Bearer authentication:
 
 ```bash tab="npm" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
-npx @senly/mcp \
+npx @senlys/mcp@next \
   --transport http \
   --host 127.0.0.1 \
   --port 3845 \
@@ -20,7 +20,7 @@ npx @senly/mcp \
 
 ```bash tab="pnpm" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
-pnpm dlx @senly/mcp \
+pnpm dlx @senlys/mcp@next \
   --transport http \
   --host 127.0.0.1 \
   --port 3845 \
@@ -29,7 +29,7 @@ pnpm dlx @senly/mcp \
 
 ```bash tab="yarn" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
-yarn dlx @senly/mcp \
+yarn dlx @senlys/mcp@next \
   --transport http \
   --host 127.0.0.1 \
   --port 3845 \
@@ -38,7 +38,7 @@ yarn dlx @senly/mcp \
 
 ```bash tab="bun" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
-bunx @senly/mcp \
+bunx @senlys/mcp@next \
   --transport http \
   --host 127.0.0.1 \
   --port 3845 \
@@ -49,10 +49,10 @@ By default, HTTP mode operates statelessly (one isolated `McpServer` and transpo
 
 ## Embedding in Web Standard frameworks
 
-Use `createSenlyMcpHttpHandler` to mount **`@senly/mcp`** directly in any Web Standard `Request`/`Response` framework on Node.js `>=24` or Bun:
+Use `createSenlyMcpHttpHandler` to mount **`@senlys/mcp`** directly in any Web Standard `Request`/`Response` framework on Node.js `>=24` or Bun:
 
 ```ts
-import { createSenlyMcpHttpHandler } from "@senly/mcp";
+import { createSenlyMcpHttpHandler } from "@senlys/mcp";
 
 const mcpHandler = createSenlyMcpHttpHandler({
 	mode: "read-only",
@@ -78,7 +78,7 @@ const mcpHandler = createSenlyMcpHttpHandler({
 ```ts
 import type { Hono } from "hono";
 declare const app: Hono;
-declare const mcpHandler: import("@senly/mcp").SenlyMcpHttpHandler;
+declare const mcpHandler: import("@senlys/mcp").SenlyMcpHttpHandler;
 // ---cut---
 app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
 ```
@@ -86,7 +86,7 @@ app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
 ### Next.js App Router (`app/api/mcp/route.ts`)
 
 ```ts
-declare const mcpHandler: import("@senly/mcp").SenlyMcpHttpHandler;
+declare const mcpHandler: import("@senlys/mcp").SenlyMcpHttpHandler;
 // ---cut---
 export async function POST(request: Request) {
 	return mcpHandler.handleRequest(request);
@@ -105,7 +105,7 @@ export async function DELETE(request: Request) {
 
 - **Constant-time Bearer verification**: `expectedAuthToken` is compared using SHA-256 digests and `timingSafeEqual`. Missing or invalid tokens receive HTTP `401`.
 - **Host allow-listing**: Supply `allowedHosts` (such as `127.0.0.1:3845`) to refuse DNS-rebinding requests with HTTP `403`. `senly-mcp --transport http` populates loopback hosts (`127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`) automatically only on loopback binds; non-loopback binds (such as `--host 0.0.0.0`) do not add automatic hosts and require explicit `--allowed-host` flags to enforce `Host` validation.
-- **Origin allow-listing**: A request carrying an `Origin` header is rejected with HTTP `403` unless the origin is listed in `allowedOrigins` (`--allowed-origin`) or, when `allowedOrigins` is unset, its host is in `allowedHosts`. `allowedOrigins` only validates incoming requests; **`@senly/mcp`** does not emit CORS headers or respond to `OPTIONS` preflight requests.
+- **Origin allow-listing**: A request carrying an `Origin` header is rejected with HTTP `403` unless the origin is listed in `allowedOrigins` (`--allowed-origin`) or, when `allowedOrigins` is unset, its host is in `allowedHosts`. `allowedOrigins` only validates incoming requests; **`@senlys/mcp`** does not emit CORS headers or respond to `OPTIONS` preflight requests.
 - **No unauthenticated remote listener**: `senly-mcp --transport http` refuses to bind to a non-loopback host unless `SENLY_MCP_SERVER_TOKEN` is set.
 - **One runtime per handler**: The audit chain, redactor, and indexes are created once and shared by every stateless request. Stateful sessions close after 30 minutes idle (`sessionIdleTimeoutMs`).
 - **Response mode (`enableJsonResponse`)**: Defaults to `true` in stateless mode (`application/json`) and `false` in stateful mode (SSE streaming). Pass `enableJsonResponse` explicitly to override either default.

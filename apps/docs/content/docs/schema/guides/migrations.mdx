@@ -8,8 +8,8 @@ Senly Schema separates migration planning from execution. You call `introspect()
 ## 1. Compile and introspect
 
 ```ts title="scripts/migrate.ts"
-import { column, defineTable } from "@senly/schema";
-import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
 import { Pool } from "pg";
 
 export const customers = defineTable("customers", {
@@ -72,12 +72,12 @@ When you rename a table in your schema, `diffSchema()` refuses to create a new e
 
 ```ts
 // @filename: context.ts
-import type { LiveSchema, SchemaInput } from "@senly/schema/engine";
+import type { LiveSchema, SchemaInput } from "@senlys/schema/engine";
 export declare const schema: SchemaInput;
 export declare const live: LiveSchema;
 // @filename: migrate.ts
 // ---cut---
-import { diffSchema } from "@senly/schema/engine";
+import { diffSchema } from "@senlys/schema/engine";
 import { live, schema } from "./context";
 
 const plan = diffSchema({
@@ -94,12 +94,12 @@ During zero-downtime deploys where old application instances still query a colum
 
 ```ts
 // @filename: context.ts
-import type { LiveSchema, SchemaInput } from "@senly/schema/engine";
+import type { LiveSchema, SchemaInput } from "@senlys/schema/engine";
 export declare const schema: SchemaInput;
 export declare const live: LiveSchema;
 // @filename: migrate.ts
 // ---cut---
-import { diffSchema } from "@senly/schema/engine";
+import { diffSchema } from "@senlys/schema/engine";
 import { live, schema } from "./context";
 
 const plan = diffSchema({

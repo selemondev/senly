@@ -25,8 +25,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ```tsx
 import { useState } from "react";
-import { DatePicker } from "@senly/ui/react/date-picker";
-import { Field, FieldLabel } from "@senly/ui/react/field";
+import { DatePicker } from "@senlys/ui/react/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/react/field";
 
 export function DueDateField() {
 	const [dueDate, setDueDate] = useState<Date | undefined>();
@@ -51,8 +51,8 @@ export function DueDateField() {
 ```vue
 <script setup lang="ts">
 import { ref } from "vue";
-import { DatePicker } from "@senly/ui/vue/date-picker";
-import { Field, FieldLabel } from "@senly/ui/vue/field";
+import { DatePicker } from "@senlys/ui/vue/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/vue/field";
 
 const dueDate = ref<Date | undefined>();
 </script>
@@ -74,8 +74,8 @@ const dueDate = ref<Date | undefined>();
 
 ```svelte
 <script lang="ts">
-import { DatePicker } from "@senly/ui/svelte/date-picker";
-import { Field, FieldLabel } from "@senly/ui/svelte/field";
+import { DatePicker } from "@senlys/ui/svelte/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/svelte/field";
 
 let dueDate = $state<Date | undefined>();
 </script>

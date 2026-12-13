@@ -97,7 +97,7 @@ const customer = await billing.customers.create({
 Never trust a client-side flag or browser prop to authorize paid features:
 
 ```ts title="src/middleware/require-pro.ts"
-import { checkFlag, limit, toBrowserState } from "@senly/core";
+import { checkFlag, limit, toBrowserState } from "@senlys/core";
 
 import { billing } from "../billing";
 
@@ -133,7 +133,7 @@ Senly enforces strict network boundaries that you configure in `createSenly()`:
 
 - **Multiple application replicas:** Deploy multiple application instances behind a load balancer against the same PostgreSQL or MySQL database and Redis cluster. Senly coordinates concurrent renewals, callbacks, and idempotency keys across instances automatically.
 - **Transient outages (`503`):** If the database or Redis is temporarily unreachable, Senly returns `503` **`DATABASE_UNAVAILABLE`** with a `Retry-After` header. Honor `Retry-After` and retry with the same `Idempotency-Key`.
-- **Test before shipping:** Use the local simulator in `development`, validate multi-month renewals and dunning with [Test Clocks](/docs/test-clocks), and gate every production release on `npx @senly/cli doctor`.
+- **Test before shipping:** Use the local simulator in `development`, validate multi-month renewals and dunning with [Test Clocks](/docs/test-clocks), and gate every production release on `npx @senlys/cli@next doctor`.
 
 ## Next steps
 

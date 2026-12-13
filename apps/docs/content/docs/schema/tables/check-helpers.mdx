@@ -20,7 +20,7 @@ import {
 	defineTable,
 	nonNegative,
 	positiveWhenPresent,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const lineItems = defineTable(
 	"line_items",
@@ -44,7 +44,7 @@ export const lineItems = defineTable(
 `dateRange(name, { start, end, nullable? })` enforces `start < end`. By default (`nullable` omitted or `true`), rows where either `start` or `end` is `NULL` pass; set `nullable: false` to emit `start < end` directly (which still relies on SQL `NOT NULL` if both columns must be present):
 
 ```ts title="src/schema.ts"
-import { column, dateRange, defineTable } from "@senly/schema";
+import { column, dateRange, defineTable } from "@senlys/schema";
 
 export const billingPeriods = defineTable(
 	"billing_periods",
@@ -78,7 +78,7 @@ import {
 	defineTable,
 	exclusiveFields,
 	requiredWhen,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const payouts = defineTable(
 	"payouts",

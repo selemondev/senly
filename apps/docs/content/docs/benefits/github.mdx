@@ -26,9 +26,9 @@ The plugin requires two credentials: an OAuth App for customer sign-in and a cre
 ## Configure the plugin
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { github } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { github } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -123,7 +123,7 @@ The portal hides the connect link once the account is linked. To let a customer 
 The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. `linked` is `true` once the customer has connected GitHub.
 
 ```ts title="src/routes/source-access.ts"
-import { check } from "@senly/core";
+import { check } from "@senlys/core";
 
 import { billing } from "../billing";
 

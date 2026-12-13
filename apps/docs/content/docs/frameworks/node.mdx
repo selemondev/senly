@@ -10,40 +10,40 @@ Senly mounts in a plain `node:http` server using `@hono/node-server`. Your serve
 Run the CLI to install dependencies, generate the billing config and server entry, and populate `.env`. Pass `--framework node` to skip framework detection.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework node
+npx @senlys/cli@next init --framework node
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework node
+pnpm dlx @senlys/cli@next init --framework node
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework node
+yarn dlx @senlys/cli@next init --framework node
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework node
+bunx @senlys/cli@next init --framework node
 ```
 
 To install manually instead, add the packages imported by the billing config and server adapter:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis @hono/node-server
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis @hono/node-server
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis @hono/node-server
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @hono/node-server
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
 bun add -d @types/pg
 ```
 
@@ -54,8 +54,8 @@ By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to
 Create `src/billing.ts` to export the shared Senly instance used across your server routes.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 

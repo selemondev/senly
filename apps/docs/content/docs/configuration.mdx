@@ -6,8 +6,8 @@ description: "Reference every createSenly configuration option, type, default va
 `createSenly` accepts one options object where only `database` and `redis` are required. Passing an unknown option, or an option containing a secret such as an API key or password URL, stops `createSenly` at startup; load secrets from environment variables as shown in [Secrets](/docs/secrets).
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Pool } from "pg";
 import Redis from "ioredis";
 
@@ -34,7 +34,7 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 | Option            | Type               | Default  | Meaning                                                                                                                                                                         |
 | ----------------- | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `database`        | pool or Kysely     | Required | A `pg` pool, a `mysql2` pool, or a Kysely dialect or instance. See [PostgreSQL](/docs/database/postgresql), [MySQL](/docs/database/mysql), and [Kysely](/docs/database/kysely). |
-| `redis`           | Redis adapter      | Required | `ioRedisAdapter` or `upstashAdapter` from **`@senly/redis`**. See [Redis](/docs/redis).                                                                                         |
+| `redis`           | Redis adapter      | Required | `ioRedisAdapter` or `upstashAdapter` from **`@senlys/redis`**. See [Redis](/docs/redis).                                                                                        |
 | `queueConnection` | connection options | None     | TCP Redis connection. Required with REST-only adapters such as Upstash.                                                                                                         |
 | `email`           | email adapter      | None     | Sends customer emails. See [Email](/docs/email).                                                                                                                                |
 | `emailWriters`    | object             | None     | Overrides the subject, HTML, and plain text of customer emails by email type.                                                                                                   |

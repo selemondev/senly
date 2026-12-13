@@ -95,19 +95,19 @@ Senly loads token contracts from its registry, so contract addresses are not env
 `senly dev` starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, and funds test buyers. It prints the `.env` lines to uncomment.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli dev --only evm
+npx @senlys/cli@next dev --only evm
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli dev --only evm
+pnpm dlx @senlys/cli@next dev --only evm
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli dev --only evm
+yarn dlx @senlys/cli@next dev --only evm
 ```
 
 ```bash tab="bun"
-bunx @senly/cli dev --only evm
+bunx @senlys/cli@next dev --only evm
 ```
 
 ```bash title=".env"
@@ -119,7 +119,7 @@ SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 
 ## Browser wallets
 
-By default the buyer sends the amount manually. `evmWallets` lets the buyer approve the transfer in a browser wallet inside `Checkout`. Vue and Svelte use **`@senly/vue/wallets/evm`** and **`@senly/svelte/wallets/evm`**.
+By default the buyer sends the amount manually. `evmWallets` lets the buyer approve the transfer in a browser wallet inside `Checkout`. Vue and Svelte use **`@senlys/vue/wallets/evm`** and **`@senlys/svelte/wallets/evm`**.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @walletconnect/universal-provider
@@ -138,9 +138,9 @@ bun add @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { evmWallets } from "@senly/react/wallets/evm";
-import { walletConnect } from "@senly/react/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
 
 const wallets = [evmWallets({ walletConnect: walletConnect() })];
 

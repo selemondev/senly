@@ -1,4 +1,4 @@
-import type { WebhookReceiptStore } from "@senly/webhooks";
+import type { WebhookReceiptStore } from "@senlys/webhooks";
 import { Redis } from "ioredis";
 
 export const redis = new Redis(process.env.REDIS_URL!);

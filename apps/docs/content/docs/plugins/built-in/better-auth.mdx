@@ -30,9 +30,9 @@ bun add better-auth
 Pass your Better Auth instance to `betterAuth` in your Senly `plugins` array.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { betterAuth } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { betterAuth } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { auth } from "./auth";
 import { pool, redis } from "./db";
@@ -70,7 +70,7 @@ The plugin mounts three routes under your Senly base path, each loading the Bett
 | `POST /better-auth/customer/resolve` | `{ customer, created }`, linking or creating a customer           |
 
 ```ts title="src/lib/customer.ts"
-import type { CustomerResponse } from "@senly/core/schemas";
+import type { CustomerResponse } from "@senlys/core/schemas";
 
 type ResolvedCustomer = { customer: CustomerResponse; created: boolean };
 
@@ -102,7 +102,7 @@ Two signed webhook routes keep Senly customers up to date when users update thei
 | `POST /better-auth/webhooks/subject-deleted` | `{ auth_subject_id }`                                |
 
 ```ts title="src/auth.ts"
-import { webhooks } from "@senly/core";
+import { webhooks } from "@senlys/core";
 import { betterAuth } from "better-auth";
 
 import { pool } from "./db";

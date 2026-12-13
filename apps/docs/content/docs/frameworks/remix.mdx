@@ -10,40 +10,40 @@ Senly mounts in a Remix app as a single splat resource route. Other loaders and 
 Run the CLI to install dependencies, generate the billing config, splat route, and checkout page, and populate `.env`. Pass `--framework remix` to skip framework detection.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework remix
+npx @senlys/cli@next init --framework remix
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework remix
+pnpm dlx @senlys/cli@next init --framework remix
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework remix
+yarn dlx @senlys/cli@next init --framework remix
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework remix
+bunx @senlys/cli@next init --framework remix
 ```
 
 To install manually instead, add the packages imported by the billing config and checkout page:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 bun add -d @types/pg
 ```
 
@@ -54,8 +54,8 @@ By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to
 Create `app/lib/billing.server.ts` to export the shared Senly instance used across your loaders and actions.
 
 ```ts title="app/lib/billing.server.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -89,7 +89,7 @@ export const action = ({ request }: ActionFunctionArgs) =>
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also creates `app/routes/checkout.$token.tsx` rendering `Checkout` from **`@senly/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles.
+The CLI also creates `app/routes/checkout.$token.tsx` rendering `Checkout` from **`@senlys/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles.
 
 ## Set the environment
 

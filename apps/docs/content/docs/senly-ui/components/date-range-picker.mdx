@@ -28,7 +28,7 @@ import { useState } from "react";
 import {
 	DateRangePicker,
 	type DateRange,
-} from "@senly/ui/react/date-range-picker";
+} from "@senlys/ui/react/date-range-picker";
 
 export function BillingPeriodFilter() {
 	const [range, setRange] = useState<DateRange>({
@@ -57,7 +57,7 @@ import { ref } from "vue";
 import {
 	DateRangePicker,
 	type DateRange,
-} from "@senly/ui/vue/date-range-picker";
+} from "@senlys/ui/vue/date-range-picker";
 
 const range = ref<DateRange>({ from: undefined, to: undefined });
 </script>
@@ -80,7 +80,7 @@ const range = ref<DateRange>({ from: undefined, to: undefined });
 import {
 	DateRangePicker,
 	type DateRange,
-} from "@senly/ui/svelte/date-range-picker";
+} from "@senlys/ui/svelte/date-range-picker";
 
 let range = $state<DateRange>({ from: undefined, to: undefined });
 </script>

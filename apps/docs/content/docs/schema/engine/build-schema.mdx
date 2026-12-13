@@ -14,7 +14,7 @@ import type {
 	SchemaPlugin,
 	TableBuilder,
 	TableIR,
-} from "@senly/schema/engine";
+} from "@senlys/schema/engine";
 // ---cut---
 declare function buildSchema<
 	TTables extends Record<string, TableBuilder | TableIR>,
@@ -35,8 +35,8 @@ declare function buildSchema<
 ## Usage
 
 ```ts title="src/db/schema.ts"
-import { column, definePlugin, defineTable, foreignKey } from "@senly/schema";
-import { buildSchema } from "@senly/schema/engine";
+import { column, definePlugin, defineTable, foreignKey } from "@senlys/schema";
+import { buildSchema } from "@senlys/schema/engine";
 
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

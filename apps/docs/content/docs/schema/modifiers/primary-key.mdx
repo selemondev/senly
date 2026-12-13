@@ -12,7 +12,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 When one column has `.primaryKey()`, `generateSQL` emits `primary key` inline on that column definition:
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const workspaces = defineTable("workspaces", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -27,7 +27,7 @@ export const workspaces = defineTable("workspaces", {
 Mark two or more columns with `.primaryKey()` to create a composite primary key. `generateSQL` emits a table-level `primary key ("col_a", "col_b")` clause in column declaration order:
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const projectMembers = defineTable("project_members", {
 	projectId: column.uuid("project_id").primaryKey(),

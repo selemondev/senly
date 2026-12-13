@@ -12,7 +12,7 @@ import type {
 	AnyColumnRef,
 	ExpressionIR,
 	ExpressionValue,
-} from "@senly/schema";
+} from "@senlys/schema";
 // ---cut---
 declare function like(
 	expression: ExpressionValue | ExpressionIR | AnyColumnRef,
@@ -27,7 +27,7 @@ declare function matches(
 ## Usage
 
 ```ts title="src/schema.ts"
-import { check, column, defineTable, like, matches } from "@senly/schema";
+import { check, column, defineTable, like, matches } from "@senlys/schema";
 
 export const currencies = defineTable(
 	"currencies",

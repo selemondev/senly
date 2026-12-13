@@ -1,4 +1,4 @@
-import type { ApiErrorEnvelope } from "@senly/core/errors";
+import type { ApiErrorEnvelope } from "@senlys/core/errors";
 
 export async function readPaymentPage(token: string) {
 	const response = await fetch(`/api/billing/pay/${token}`);

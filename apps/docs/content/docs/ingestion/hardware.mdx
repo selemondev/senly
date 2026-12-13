@@ -25,7 +25,7 @@ Physical hardware reports usage in one of three ways. Pick the strategy that mat
 Every hardware strategy returns a `ReadingClient` with a single method:
 
 ```ts
-import type { ReadingClient, RecordOptions } from "@senly/ingestion";
+import type { ReadingClient, RecordOptions } from "@senlys/ingestion";
 declare const client: ReadingClient;
 declare const value: number;
 declare const at: RecordOptions["at"];
@@ -54,7 +54,7 @@ Configure a matching meter in Senly with `event_name: "water.liters"`, `aggregat
 `CounterStrategy` tracks a cumulative register and bills only the **growth** since the previous reading. It scales units, carries fractional remainders, resolves counter rollovers and device reboots, and splits values above the integer limit.
 
 ```ts title="src/solar-counter.ts"
-import { CounterStrategy } from "@senly/ingestion";
+import { CounterStrategy } from "@senlys/ingestion";
 
 const solarCounter = new CounterStrategy({
 	property: "wh",
@@ -80,7 +80,7 @@ const solarCounter = new CounterStrategy({
 - **Fractional remainders:** If `growth * scale` is not a whole integer, the fractional remainder carries forward into the next interval so small increments are never lost to rounding.
 - **Rollover vs. reboot:** When `wrap` is set, any reading at or above `wrap` is rejected with `INVALID_READING`. When a valid counter drops from `previous` to `current`, `CounterStrategy` computes `(wrap - previous) + current`. If that wrapped distance is at most `wrap / 2` (`<= wrap / 2`), it is billed as a rollover; otherwise it is treated as a reboot and follows `onDecrease`.
 - **Constructor validation:** `CounterStrategy` throws `RangeError` unless `scale` is finite and above `0`, `interval` is finite and at least `0`, and `wrap` (when set) is finite and above `0`.
-- **Integer limit splitting:** Senly meter properties cap at `2,147,483,647`. If an interval's usage exceeds that limit, **`@senly/ingestion`** splits it across multiple idempotent events.
+- **Integer limit splitting:** Senly meter properties cap at `2,147,483,647`. If an interval's usage exceeds that limit, **`@senlys/ingestion`** splits it across multiple idempotent events.
 - **Checkpoints before send:** Each device's checkpoint (`last`, `carry`, and `pending` events) is saved to `store` before events are dispatched. If the process restarts mid-send, pending events resend under the same `idempotency_key` and new readings bill from the saved baseline.
 
 ```json title="Emitted counter event"
@@ -102,7 +102,7 @@ const solarCounter = new CounterStrategy({
 `GaugeStrategy` integrates a live rate over time using the trapezoidal rule (`((previous + current) / 2) * elapsed * scale / perMs`). Use it when hardware only reports instantaneous rates rather than a cumulative register.
 
 ```ts title="src/inverter-power.ts"
-import { GaugeStrategy } from "@senly/ingestion";
+import { GaugeStrategy } from "@senlys/ingestion";
 
 const powerGauge = new GaugeStrategy({
 	property: "wh",
@@ -128,7 +128,7 @@ Prefer `CounterStrategy` whenever the device exposes a cumulative register. Coun
 `DeltaStrategy` emits one meter event per `record()` call. Use it when the device or gateway already computed the finished usage for a session or transaction (such as a closed Wi-Fi session, a completed EV charge, or a dispensed volume).
 
 ```ts title="src/wifi-session.ts"
-import { DeltaStrategy } from "@senly/ingestion";
+import { DeltaStrategy } from "@senlys/ingestion";
 
 const closedSessions = new DeltaStrategy({
 	property: "bytes",

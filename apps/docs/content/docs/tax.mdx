@@ -54,7 +54,7 @@ Any other answer fails the request with `500` **`INVALID_LINE_TAX`** before the 
 Only one plugin may provide `calculateLineTax`; a second one stops `createSenly` at startup. Two plugins splitting the same tax-inclusive price would each take a different net amount out of it, so one plugin combines every tax:
 
 ```ts title="src/plugins/kenya-tax.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 // ---cut---
 const RATES = [
 	{ name: "VAT", basisPoints: 1600 },
@@ -85,7 +85,7 @@ export const kenyaTax = defineSenlyPlugin({
 `calculateLineTax` executes inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the app starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down, with the last copied rates.
 
 ```ts title="src/plugins/tax-service.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 // ---cut---
 const HOUR = 60 * 60 * 1000;
 const ratesByProduct = new Map<string, number>();
@@ -147,7 +147,7 @@ When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the 
 `invoices.seller` prints the business details at the top of every invoice and receipt PDF. The default is `{ name: appName }`.
 
 ```ts title="src/billing.ts"
-const config: Partial<import("@senly/core").SenlyOptions> = {
+const config: Partial<import("@senlys/core").SenlyOptions> = {
 	// ---cut---
 	invoices: {
 		seller: {

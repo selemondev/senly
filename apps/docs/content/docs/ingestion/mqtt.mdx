@@ -9,28 +9,28 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="MQTT telemetry"
 	headline="Stream MQTT device telemetry into Senly meters"
-	summary="`subscribe()` from `@senly/ingestion/mqtt` connects an MQTT.js 5 client to `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`, parsing topic levels and JSON or binary payloads."
+	summary="`subscribe()` from `@senlys/ingestion/mqtt` connects an MQTT.js 5 client to `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`, parsing topic levels and JSON or binary payloads."
 />
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/ingestion mqtt
+npm install @senlys/ingestion@next mqtt
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/ingestion mqtt
+pnpm add @senlys/ingestion@next mqtt
 ```
 
 ```bash tab="yarn"
-yarn add @senly/ingestion mqtt
+yarn add @senlys/ingestion@next mqtt
 ```
 
 ```bash tab="bun"
-bun add @senly/ingestion mqtt
+bun add @senlys/ingestion@next mqtt
 ```
 
-**`@senly/ingestion/mqtt`** accepts any client matching `MqttClientLike` (the client returned by `mqtt.connect()` in [MQTT.js](https://github.com/mqttjs/MQTT.js) 5), so it works with Mosquitto, EMQX, HiveMQ, VerneMQ, and AWS IoT Core.
+**`@senlys/ingestion/mqtt`** accepts any client matching `MqttClientLike` (the client returned by `mqtt.connect()` in [MQTT.js](https://github.com/mqttjs/MQTT.js) 5), so it works with Mosquitto, EMQX, HiveMQ, VerneMQ, and AWS IoT Core.
 
 ## Example: PAYGO solar meters
 
@@ -103,7 +103,7 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 
 Use the device timestamp for counters and gauges and persist checkpoints across restarts, because a replay without `at` receives a new arrival time.
 
-To keep the previous hash behavior, import `mqttContentId` from `@senly/ingestion/mqtt` and pass `id: mqttContentId`. Use this only when identical topic and payload bytes always represent the same reading, because it can collapse real usage and even a whitespace change in JSON creates a different hash.
+To keep the previous hash behavior, import `mqttContentId` from `@senlys/ingestion/mqtt` and pass `id: mqttContentId`. Use this only when identical topic and payload bytes always represent the same reading, because it can collapse real usage and even a whitespace change in JSON creates a different hash.
 
 QoS 0 allows loss, QoS 1 allows redelivery, and QoS 2 deduplicates within the MQTT protocol exchange. The effective QoS also depends on the publisher and broker. MQTT acknowledgement ends at the broker boundary, so no QoS level makes broker acknowledgement atomic with billing persistence. At the application level, a publisher can also send the same reading again under any QoS.
 

@@ -3,24 +3,24 @@ title: "MailerSend"
 description: "Send Senly billing, invoice, dunning, and benefit emails through MailerSend."
 ---
 
-Use **`@senly/email/mailersend-adapter`** to send customer billing emails through [MailerSend](https://www.mailersend.com).
+Use **`@senlys/email/mailersend-adapter`** to send customer billing emails through [MailerSend](https://www.mailersend.com).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email mailersend
+npm install @senlys/email@next mailersend
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email mailersend
+pnpm add @senlys/email@next mailersend
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email mailersend
+yarn add @senlys/email@next mailersend
 ```
 
 ```bash tab="bun"
-bun add @senly/email mailersend
+bun add @senlys/email@next mailersend
 ```
 
 ## Configure
@@ -34,8 +34,8 @@ MAILERSEND_API_KEY=mlsn...
 Pass `mailerSendAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { mailerSendAdapter } from "@senly/email/mailersend-adapter";
+import { createSenly } from "@senlys/core";
+import { mailerSendAdapter } from "@senlys/email/mailersend-adapter";
 
 export const billing = createSenly({
 	database: pool,

@@ -42,7 +42,7 @@ If you add browser wallets or WalletConnect inside `Checkout`, allow your config
 <CodeBlockTab value="react">
 
 ```tsx title="src/checkout-page.tsx"
-import { AnimatedNumber, Checkout, type CheckoutClient } from "@senly/react";
+import { AnimatedNumber, Checkout, type CheckoutClient } from "@senlys/react";
 
 export function CheckoutPage({
 	client,
@@ -65,7 +65,7 @@ export function CheckoutPage({
 
 ```vue title="src/components/CheckoutPage.vue"
 <script setup lang="ts">
-import { AnimatedNumber, Checkout, type CheckoutClient } from "@senly/vue";
+import { AnimatedNumber, Checkout, type CheckoutClient } from "@senlys/vue";
 
 defineProps<{ client: CheckoutClient; cspNonce: string }>();
 </script>
@@ -81,7 +81,7 @@ defineProps<{ client: CheckoutClient; cspNonce: string }>();
 
 ```svelte title="src/lib/CheckoutPage.svelte"
 <script lang="ts">
-	import { AnimatedNumber, Checkout, type CheckoutClient } from "@senly/svelte";
+	import { AnimatedNumber, Checkout, type CheckoutClient } from "@senlys/svelte";
 
 	let { client, cspNonce }: { client: CheckoutClient; cspNonce: string } = $props();
 </script>

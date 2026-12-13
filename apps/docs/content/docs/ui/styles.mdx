@@ -24,21 +24,21 @@ Import the CSS entry point for your framework in your root client entry or layou
 <CodeBlockTab value="react">
 
 ```ts title="src/main.tsx"
-import "@senly/react/styles.css";
+import "@senlys/react/styles.css";
 ```
 
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
 ```ts title="src/main.ts"
-import "@senly/vue/styles.css";
+import "@senlys/vue/styles.css";
 ```
 
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
 ```ts title="src/routes/+layout.ts"
-import "@senly/svelte/styles.css";
+import "@senlys/svelte/styles.css";
 ```
 
 </CodeBlockTab>
@@ -48,7 +48,7 @@ In Nuxt, register the stylesheet globally in `nuxt.config.ts`:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
-	css: ["@senly/vue/styles.css"],
+	css: ["@senlys/vue/styles.css"],
 });
 ```
 
@@ -68,7 +68,7 @@ Senly UI and billing component stylesheets wrap base selectors in `:where(...)`.
 Import the package stylesheet before your own theme or override CSS file so your `--senly-*` declarations win in the cascade:
 
 ```css title="src/app.css"
-@import "@senly/react/styles.css";
+@import "@senlys/react/styles.css";
 
 [data-senly-theme="light"] {
 	--senly-color-brand: #1d4ed8;

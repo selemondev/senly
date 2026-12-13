@@ -8,19 +8,19 @@ Senly's tables evolve with each release. Run `senly migrate` to align your datab
 ## Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 `migrate` loads the database from your billing file, diffs the live tables against the installed build, lists each modified table and its change count, and prompts for confirmation. If no changes are needed, it prints `Already up to date`.
@@ -41,26 +41,26 @@ bunx @senly/cli migrate
 Teams that apply database changes through an external migration tool can export SQL instead:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli generate --name add_invoices
+npx @senlys/cli@next generate --name add_invoices
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli generate --name add_invoices
+pnpm dlx @senlys/cli@next generate --name add_invoices
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli generate --name add_invoices
+yarn dlx @senlys/cli@next generate --name add_invoices
 ```
 
 ```bash tab="bun"
-bunx @senly/cli generate --name add_invoices
+bunx @senlys/cli@next generate --name add_invoices
 ```
 
 The generated file lands in `senly/migrations/<timestamp>_<name>.sql`; use `--out` to choose another directory or file path. Execute the file top to bottom on a single connection.
 
 ## Schema version check
 
-Each Senly build requires a matching schema version. **`SENLY_SCHEMA_VERSION`** from **`@senly/core`** defines this version, and `senly migrate` records it in the `senly_migrations` table.
+Each Senly build requires a matching schema version. **`SENLY_SCHEMA_VERSION`** from **`@senlys/core`** defines this version, and `senly migrate` records it in the `senly_migrations` table.
 
 | Database state                                               | Server behavior                                    |
 | ------------------------------------------------------------ | -------------------------------------------------- |

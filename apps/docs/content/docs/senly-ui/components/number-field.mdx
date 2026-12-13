@@ -18,7 +18,7 @@ Number Field lets users enter or step a number using keyboard arrows or built-in
 <CodeBlockTab value="react">
 
 ```tsx title="src/seat-count-field.tsx"
-import { NumberField } from "@senly/ui/react/number-field";
+import { NumberField } from "@senlys/ui/react/number-field";
 
 export function SeatCountField() {
 	return <NumberField defaultValue={5} min={1} max={500} step={1} />;
@@ -31,7 +31,7 @@ export function SeatCountField() {
 ```vue title="src/components/SeatCountField.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { NumberField } from "@senly/ui/vue/number-field";
+import { NumberField } from "@senlys/ui/vue/number-field";
 
 const seats = ref(5);
 </script>
@@ -46,7 +46,7 @@ const seats = ref(5);
 
 ```svelte title="src/lib/SeatCountField.svelte"
 <script lang="ts">
-	import { NumberField } from "@senly/ui/svelte/number-field";
+	import { NumberField } from "@senlys/ui/svelte/number-field";
 
 	let seats = $state(5);
 </script>

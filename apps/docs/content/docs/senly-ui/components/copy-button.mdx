@@ -18,7 +18,7 @@ Copy Button copies a string (or the return value of a function) to the clipboard
 <CodeBlockTab value="react">
 
 ```tsx title="src/copy-secret.tsx"
-import { CopyButton } from "@senly/ui/react/copy-button";
+import { CopyButton } from "@senlys/ui/react/copy-button";
 
 export function CopyWebhookSecret({ secret }: { secret: string }) {
 	return (
@@ -39,7 +39,7 @@ export function CopyWebhookSecret({ secret }: { secret: string }) {
 
 ```vue title="src/components/CopyWebhookSecret.vue"
 <script setup lang="ts">
-import { CopyButton } from "@senly/ui/vue/copy-button";
+import { CopyButton } from "@senlys/ui/vue/copy-button";
 
 defineProps<{ secret: string }>();
 </script>
@@ -61,7 +61,7 @@ defineProps<{ secret: string }>();
 
 ```svelte title="src/lib/CopyWebhookSecret.svelte"
 <script lang="ts">
-	import { CopyButton } from "@senly/ui/svelte/copy-button";
+	import { CopyButton } from "@senlys/ui/svelte/copy-button";
 
 	let { secret }: { secret: string } = $props();
 </script>

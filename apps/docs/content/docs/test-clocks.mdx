@@ -14,7 +14,7 @@ Customers assigned to a clock live at the clock's frozen time. All other custome
 Set `testClocks: true` when creating the Senly instance. Test clocks work only when **`NODE_ENV`** is `development`.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
+import { createSenly } from "@senlys/core";
 
 export const billing = createSenly({
 	appName: "Acme",
@@ -135,19 +135,19 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_0192a7c4-5b1e-7
 `senly clocks` connects to the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns **`READY`** or **`FAILED`** (up to `--timeout`).
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+npx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+pnpm dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+yarn dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="bun"
-bunx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+bunx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 | Subcommand     | Arguments and flags                                                                                   |

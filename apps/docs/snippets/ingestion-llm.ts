@@ -1,6 +1,6 @@
 import { openai } from "@ai-sdk/openai";
-import { Ingestion } from "@senly/ingestion";
-import { LLMStrategy } from "@senly/ingestion/llm";
+import { Ingestion } from "@senlys/ingestion";
+import { LLMStrategy } from "@senlys/ingestion/llm";
 import { generateText } from "ai";
 
 import { billing } from "./billing";

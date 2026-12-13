@@ -33,7 +33,7 @@ Set the attribute or class on `<html>` to switch the full page:
 Apply `data-senly-theme="light"` or `data-senly-theme="dark"` to any wrapper element to style one billing widget differently from the surrounding page:
 
 ```tsx title="src/checkout-modal.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
+import { Checkout, type CheckoutClient } from "@senlys/react";
 
 export function CheckoutModal({ client }: { client: CheckoutClient }) {
 	return (
@@ -51,7 +51,7 @@ Popovers, selects, and menus inherit the theme of the DOM node they mount into. 
 Import the package stylesheet first, then override `--senly-*` custom properties in your own CSS file for each theme:
 
 ```css title="src/theme.css"
-@import "@senly/react/styles.css";
+@import "@senlys/react/styles.css";
 
 [data-senly-theme="light"] {
 	--senly-color-brand: #1d4ed8;
@@ -85,7 +85,7 @@ Commonly customized tokens:
 Base component rules sit inside `:where(...)`. Pass CSS or Tailwind utility classes via `className` (React) or `class` (Vue and Svelte) to adjust spacing or layout without `!important`:
 
 ```tsx title="src/pricing-section.tsx"
-import { PricingTable, type PricingPlan } from "@senly/react";
+import { PricingTable, type PricingPlan } from "@senlys/react";
 
 export function PricingSection({ plans }: { plans: PricingPlan[] }) {
 	return (

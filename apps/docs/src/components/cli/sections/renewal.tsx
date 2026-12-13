@@ -171,7 +171,7 @@ export function Renewal() {
 					}}
 				>
 					{steps.map(({ title, args, label }) => {
-						const command = runCommand(manager, "@senly/cli", args);
+						const command = runCommand(manager, "@senlys/cli@next", args);
 						return (
 							<AccordionItem key={label} value={label}>
 								<AccordionTrigger>{title}</AccordionTrigger>

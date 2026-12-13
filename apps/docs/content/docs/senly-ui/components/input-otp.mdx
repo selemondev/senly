@@ -19,7 +19,7 @@ Input OTP renders a row of character slots for verification codes and PIN prompt
 
 ```tsx title="src/otp-form.tsx"
 import { useState } from "react";
-import { InputOTP } from "@senly/ui/react/input-otp";
+import { InputOTP } from "@senlys/ui/react/input-otp";
 
 export function VerificationCode() {
 	const [code, setCode] = useState("");
@@ -33,7 +33,7 @@ export function VerificationCode() {
 ```vue title="src/components/VerificationCode.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { InputOTP } from "@senly/ui/vue/input-otp";
+import { InputOTP } from "@senlys/ui/vue/input-otp";
 
 const code = ref("");
 </script>
@@ -48,7 +48,7 @@ const code = ref("");
 
 ```svelte title="src/lib/VerificationCode.svelte"
 <script lang="ts">
-	import { InputOTP } from "@senly/ui/svelte/input-otp";
+	import { InputOTP } from "@senlys/ui/svelte/input-otp";
 
 	let code = $state("");
 </script>

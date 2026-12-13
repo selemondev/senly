@@ -1,6 +1,6 @@
-import { createSenly } from "@senly/core";
-import { betterAuth } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { betterAuth } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { auth } from "./auth";
 import { pool, redis } from "./db";

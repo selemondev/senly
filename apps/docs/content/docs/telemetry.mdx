@@ -11,11 +11,11 @@ These events never appear in Studio or application logs unless [payload preview]
 
 Each event includes the shared fields below plus event-specific properties.
 
-| Event           | Sent by             | Sent when                                                                                                                                                                                                                                                                |
-| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `cli.command`   | **`@senly/cli`**    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the command that prints the first-use notice send nothing.                                                                                                                                            |
-| `core.boot`     | **`@senly/core`**   | `createSenly` starts once per process with **`NODE_ENV`** set to `development` or `dev`. Any other **`NODE_ENV`**, including unset, sends nothing so production servers, containers, and Workers never send it. The boot that prints the first-use notice sends nothing. |
-| `studio.launch` | **`@senly/studio`** | Studio starts. The launch that prints the first-use notice sends nothing.                                                                                                                                                                                                |
+| Event           | Sent by              | Sent when                                                                                                                                                                                                                                                                |
+| --------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cli.command`   | **`@senlys/cli`**    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the command that prints the first-use notice send nothing.                                                                                                                                            |
+| `core.boot`     | **`@senlys/core`**   | `createSenly` starts once per process with **`NODE_ENV`** set to `development` or `dev`. Any other **`NODE_ENV`**, including unset, sends nothing so production servers, containers, and Workers never send it. The boot that prints the first-use notice sends nothing. |
+| `studio.launch` | **`@senlys/studio`** | Studio starts. The launch that prints the first-use notice sends nothing.                                                                                                                                                                                                |
 
 ### Shared fields
 
@@ -27,7 +27,7 @@ Each event includes the shared fields below plus event-specific properties.
 | `projectId`                  | Keyed hash identifying the project on this machine, or `null`                     |
 | `sessionId`                  | Random UUID for the process                                                       |
 | `timestamp`                  | **ISO 8601** timestamp                                                            |
-| `packageName`                | **`@senly/cli`**, **`@senly/core`**, or **`@senly/studio`**                       |
+| `packageName`                | **`@senlys/cli`**, **`@senlys/core`**, or **`@senlys/studio`**                    |
 | `senlyVersion`               | Version of the sending package                                                    |
 | `environment.os`             | `linux`, `darwin`, `win32`, or `other`                                            |
 | `environment.arch`           | CPU architecture, such as `x64` or `arm64`                                        |
@@ -105,19 +105,19 @@ Neither `anonymousId` nor the HMAC secret is created until the first event is se
 `telemetry disable` turns telemetry off for the CLI, `createSenly`, and Studio for the current user on this machine:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli telemetry disable
+npx @senlys/cli@next telemetry disable
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli telemetry disable
+pnpm dlx @senlys/cli@next telemetry disable
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli telemetry disable
+yarn dlx @senlys/cli@next telemetry disable
 ```
 
 ```bash tab="bun"
-bunx @senly/cli telemetry disable
+bunx @senlys/cli@next telemetry disable
 ```
 
 `telemetry enable` turns it back on. To disable telemetry for one shell, server, or CI job, export either environment variable:
@@ -151,7 +151,7 @@ The first CLI command on a machine prints this notice to stderr once without sen
 ```txt
 Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.
 Customer and payment data are never collected.
-Turn it off with npx @senly/cli telemetry disable or SENLY_TELEMETRY=0.
+Turn it off with npx @senlys/cli@next telemetry disable or SENLY_TELEMETRY=0.
 Details: https://senly.dev/docs/telemetry
 ```
 
@@ -160,7 +160,7 @@ The CLI suppresses this notice when `--json` is passed, when telemetry is off, a
 No event leaves the machine before the notice is shown. When `createSenly` or Studio starts first, it prints the notice once instead and sends nothing during that startup: `createSenly` through its logger, Studio to stderr. A runtime that cannot store the notice sends nothing.
 
 ```txt
-Senly collects anonymous usage data, never customer or payment data. Turn it off with SENLY_TELEMETRY=0 or the @senly/cli command telemetry disable. Details: https://senly.dev/docs/telemetry
+Senly collects anonymous usage data, never customer or payment data. Turn it off with SENLY_TELEMETRY=0 or the @senlys/cli command telemetry disable. Details: https://senly.dev/docs/telemetry
 ```
 
 ## Telemetry status
@@ -168,23 +168,23 @@ Senly collects anonymous usage data, never customer or payment data. Turn it off
 `telemetry status` reports whether telemetry is on, the active rule, the anonymous ID, and the collector URL:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli telemetry status
+npx @senlys/cli@next telemetry status
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli telemetry status
+pnpm dlx @senlys/cli@next telemetry status
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli telemetry status
+yarn dlx @senlys/cli@next telemetry status
 ```
 
 ```bash tab="bun"
-bunx @senly/cli telemetry status
+bunx @senlys/cli@next telemetry status
 ```
 
 ```txt
-│  Telemetry is off: turned off with npx @senly/cli telemetry disable.
+│  Telemetry is off: turned off with npx @senlys/cli@next telemetry disable.
 │  anonymous id  be746a99-23e4-496d-9b44-2d351be0a9bd
 │  endpoint      https://telemetry.senly.dev
 ```
@@ -196,19 +196,19 @@ With `--json`, `data` contains `enabled`, `reason`, `anonymousId`, and `endpoint
 `SENLY_TELEMETRY_DEBUG=1` prints each event payload to stderr instead of sending it. `telemetry: { debug: true }` in `createSenly` does the same for `core.boot` and `studio.launch`.
 
 ```bash tab="npm" tab-group="senly-pm"
-SENLY_TELEMETRY_DEBUG=1 npx @senly/cli telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 npx @senlys/cli@next telemetry status --json
 ```
 
 ```bash tab="pnpm"
-SENLY_TELEMETRY_DEBUG=1 pnpm dlx @senly/cli telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 pnpm dlx @senlys/cli@next telemetry status --json
 ```
 
 ```bash tab="yarn"
-SENLY_TELEMETRY_DEBUG=1 yarn dlx @senly/cli telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 yarn dlx @senlys/cli@next telemetry status --json
 ```
 
 ```bash tab="bun"
-SENLY_TELEMETRY_DEBUG=1 bunx @senly/cli telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 bunx @senlys/cli@next telemetry status --json
 ```
 
 ```json
@@ -220,7 +220,7 @@ SENLY_TELEMETRY_DEBUG=1 bunx @senly/cli telemetry status --json
 			"projectId": null,
 			"sessionId": "15b6fea2-bcfa-4902-8708-eb7e6729099f",
 			"timestamp": "2026-10-29T21:28:23.608Z",
-			"packageName": "@senly/cli",
+			"packageName": "@senlys/cli",
 			"senlyVersion": "0.0.0",
 			"environment": {
 				"os": "linux",

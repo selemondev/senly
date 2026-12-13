@@ -34,7 +34,7 @@ Senly interacts with every plugin through four channels:
 A valid plugin needs only a lowercase package-style `id`. Adding a single hook logs every paid invoice after payment commits:
 
 ```ts title="src/plugins/audit-paid.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 
 export const auditPaid = defineSenlyPlugin({
 	id: "audit-paid",
@@ -54,11 +54,11 @@ Register the plugin in `createSenly()`:
 
 ```ts title="src/billing.ts"
 // @filename: plugins/audit-paid.ts
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 export const auditPaid = defineSenlyPlugin({ id: "audit-paid" });
 // @filename: billing.ts
 // ---cut---
-import { createSenly } from "@senly/core";
+import { createSenly } from "@senlys/core";
 
 import { auditPaid } from "./plugins/audit-paid";
 
@@ -72,7 +72,7 @@ export const billing = createSenly({
 
 ## Built-in plugins
 
-Official plugins ship under **`@senly/core/plugins`**:
+Official plugins ship under **`@senlys/core/plugins`**:
 
 | Factory                | Plugin ID     | Purpose                                                                                                                  | Documentation                                                 |
 | ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |

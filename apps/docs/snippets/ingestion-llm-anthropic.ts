@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { Ingestion } from "@senly/ingestion";
-import { LLMStrategy } from "@senly/ingestion/llm";
+import { Ingestion } from "@senlys/ingestion";
+import { LLMStrategy } from "@senlys/ingestion/llm";
 
 import { billing } from "./billing";
 
