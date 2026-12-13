@@ -35,9 +35,15 @@ test("the hero and closing section copy setup for new and existing projects", as
 		for (const step of [
 			"one at a time",
 			"wait for each answer",
+			"monorepo",
+			"Deno is not supported",
 			"empty folder without a package.json",
 			"Enter the new project folder",
+			"Grok Build / Cursor (cursor)",
 			'version: "2026-11-26"',
+			"UPSTASH_REDIS_REST_URL",
+			"queueConnection",
+			'testClocks: process.env.NODE_ENV === "development"',
 			"Run the database migration now?",
 			"/docs/cli/new-app.md",
 			"npx -y @senlys/mcp@next --mode read-only --transport stdio",
@@ -46,6 +52,7 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"bunx @senlys/mcp@next",
 			"senly_search_docs",
 			"senly_env_check",
+			"senly_scan_leaks",
 			"senly_search_api",
 			"senly_lookup_error",
 			"/docs/mcp/installation.md",
@@ -57,6 +64,13 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"@senlys/core",
 			"senly migrate --dry-run",
 			"senly trigger invoice.paid",
+			"Never assume mobile money only",
+			"senly dev pay <attempt_id>",
+			"/docs/payments.md",
+			"/docs/payments/evm.md",
+			"/docs/payments/solana.md",
+			"/docs/payments/tron.md",
+			"/docs/cli/dev.md",
 			"/docs/checkout.md",
 			"/docs/subscriptions.md",
 			"/docs/metering.md",
@@ -96,6 +110,11 @@ test("previewing the setup shows the same steps that get copied", async ({
 	await hero.getByRole("button", "Preview MCP + CLI setup").tap();
 	const dialog = browser.locator('[role="dialog"]');
 	await expect(dialog).toContainText("Connect Senly MCP in read-only mode");
+	await dialog.getByRole("button", "9 Guides").tap();
+	await expect(dialog.getByRole("button", "9 Guides")).toHaveAttribute(
+		"data-active",
+		"true",
+	);
 	await dialog.getByRole("button", "Copy prompt").tap();
 	await expect(dialog.getByRole("button", "Copied")).toBeVisible();
 	const matches = await browser.evaluate(() => {
@@ -131,6 +150,7 @@ test("mobile visitors can copy the prompt manually without clipboard access", as
 	const dialog = browser.locator('[role="dialog"]');
 	const prompt = dialog.getByRole("textbox", "Billing prompt");
 	await expect(prompt).toBeVisible();
+	await expect(dialog.getByRole("button", "Select all")).toBeVisible();
 	expect(
 		await browser.evaluate(
 			() =>

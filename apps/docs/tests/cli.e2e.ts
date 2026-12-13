@@ -32,7 +32,7 @@ test("the Product menu links to the CLI page", async ({
 	await app.open("/");
 	await screen.getByRole("button", "Product").first().tap();
 	await screen
-		.getByRole("link", "CLI Setup, migrations, checks and payment logs")
+		.getByRole("link", /^CLI\b/)
 		.first()
 		.tap();
 	await expect(browser).toHaveURL("/cli");
