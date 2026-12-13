@@ -304,7 +304,7 @@ export function withDocsTabs(root: PageTree.Root): PageTree.Root {
 }
 
 const SECTION_DESCRIPTIONS = new Map([
-	["Docs", "Guides for billing in your app"],
+	["Docs", "Guides for billing in your application"],
 	["CLI", "Set up, migrate and test from the terminal"],
 	["Studio", "The local billing dashboard"],
 	["Billing components", "Checkout, pricing and portal screens"],
@@ -314,6 +314,12 @@ const SECTION_DESCRIPTIONS = new Map([
 	["Agentic commerce", "Let AI agents buy within limits"],
 	["API reference", "Every HTTP endpoint and error"],
 ]);
+
+export function sectionDescriptionOf(
+	section: string | undefined,
+): string | undefined {
+	return section ? SECTION_DESCRIPTIONS.get(section) : undefined;
+}
 
 export function docsSections(root: PageTree.Root): DocsSection[] {
 	return root.children.flatMap((node) => {

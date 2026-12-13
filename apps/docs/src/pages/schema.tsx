@@ -23,6 +23,16 @@ export default async function SchemaPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
+			<meta
+				property="og:image:alt"
+				content="Senly Schema for PostgreSQL and MySQL"
+			/>
+			<meta name="twitter:title" content={TITLE} />
+			<meta name="twitter:description" content={DESCRIPTION} />
+			<meta
+				name="twitter:image:alt"
+				content="Senly Schema for PostgreSQL and MySQL"
+			/>
 			<SchemaHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -86,5 +96,21 @@ export default async function SchemaPage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={TITLE} description={DESCRIPTION} /> },
+	takumiOptions: {
+		node: (
+			<OgImage
+				variant="code"
+				section="Product"
+				group="Schema"
+				title="One schema for PostgreSQL and MySQL"
+				description={DESCRIPTION}
+				path="/schema"
+				brands={[
+					{ src: "og-logo:postgresql", label: "PostgreSQL" },
+					{ src: "og-logo:mysql", label: "MySQL" },
+				]}
+				footerNote="Typed DDL and safe migrations"
+			/>
+		),
+	},
 });

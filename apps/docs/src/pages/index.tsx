@@ -27,6 +27,10 @@ export default function HomePage() {
 			<meta name="description" content={SITE_DESCRIPTION} />
 			<meta property="og:title" content={SITE_TITLE} />
 			<meta property="og:description" content={SITE_DESCRIPTION} />
+			<meta property="og:image:alt" content={SITE_TITLE} />
+			<meta name="twitter:title" content={SITE_TITLE} />
+			<meta name="twitter:description" content={SITE_DESCRIPTION} />
+			<meta name="twitter:image:alt" content={SITE_TITLE} />
 			<Hero />
 			<Band tone="inverse" notch="both">
 				<Suspense>
@@ -71,5 +75,15 @@ export default function HomePage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={SITE_TAGLINE} /> },
+	takumiOptions: {
+		node: (
+			<OgImage
+				variant="home"
+				title={SITE_TAGLINE}
+				description="Open-source billing for TypeScript applications. Checkout, subscriptions, usage metering, invoices, and a customer portal in your own database."
+				path="/"
+				shot="usage"
+			/>
+		),
+	},
 });

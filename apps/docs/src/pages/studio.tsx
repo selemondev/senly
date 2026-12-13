@@ -29,6 +29,16 @@ export default function StudioPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
+			<meta
+				property="og:image:alt"
+				content="Senly Studio local billing dashboard"
+			/>
+			<meta name="twitter:title" content={TITLE} />
+			<meta name="twitter:description" content={DESCRIPTION} />
+			<meta
+				name="twitter:image:alt"
+				content="Senly Studio local billing dashboard"
+			/>
 			<StudioHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -121,5 +131,18 @@ export default function StudioPage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={TITLE} description={DESCRIPTION} /> },
+	takumiOptions: {
+		node: (
+			<OgImage
+				variant="showcase"
+				section="Product"
+				group="Studio"
+				title={TITLE}
+				description={DESCRIPTION}
+				path="/studio"
+				shot="hero"
+				footerNote="The local billing dashboard"
+			/>
+		),
+	},
 });

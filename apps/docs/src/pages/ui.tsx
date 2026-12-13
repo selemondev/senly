@@ -34,6 +34,10 @@ export default function UiPage() {
 			<meta name="description" content={UI_HERO.lede} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={UI_HERO.lede} />
+			<meta property="og:image:alt" content={TITLE} />
+			<meta name="twitter:title" content={TITLE} />
+			<meta name="twitter:description" content={UI_HERO.lede} />
+			<meta name="twitter:image:alt" content={TITLE} />
 			<UiHero />
 			<ScreenSection copy={screen("checkout")} demo={<CheckoutDemo />} />
 			<Band tone="inverse" notch="both">
@@ -54,5 +58,23 @@ export default function UiPage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={UI_HERO.title} /> },
+	takumiOptions: {
+		node: (
+			<OgImage
+				variant="ui"
+				section="Product"
+				group="UI"
+				title={UI_HERO.title}
+				description={UI_HERO.lede}
+				path="/ui"
+				brands={[
+					{ src: "og-logo:react", label: "React" },
+					{ src: "og-logo:vue", label: "Vue" },
+					{ src: "og-logo:svelte", label: "Svelte" },
+				]}
+				shot="customers"
+				footerNote="Components for React, Vue and Svelte"
+			/>
+		),
+	},
 });
