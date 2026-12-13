@@ -1,7 +1,5 @@
-import { GITHUB_URL } from "@/lib/site";
-
+import { AgentPrompt } from "./agent-prompt";
 import { ClosingField } from "./closing-field";
-import { InstallTabs } from "./install-tabs";
 
 export function Closing() {
 	return (
@@ -21,28 +19,10 @@ export function Closing() {
 						Own your billing stack
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						One command adds checkout, subscriptions, metering, and invoices to
-						your app.
+						Copy the prompt and paste it into a coding agent.
 					</p>
 				</div>
-				<InstallTabs kind="run" surface="band" />
-				<div className="flex flex-wrap items-center justify-center gap-3">
-					<a
-						href="/docs"
-						className="btn-ember inline-flex min-h-11 items-center px-5 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-					>
-						Get started
-					</a>
-					<a
-						href={GITHUB_URL}
-						target="_blank"
-						rel="noreferrer"
-						className="inline-flex min-h-11 items-center rounded-lg border border-fd-border bg-fd-card/60 px-5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-					>
-						View on GitHub
-						<span className="sr-only"> (opens in a new tab)</span>
-					</a>
-				</div>
+				<AgentPrompt />
 			</div>
 		</section>
 	);
