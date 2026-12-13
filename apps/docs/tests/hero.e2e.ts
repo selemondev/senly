@@ -1,22 +1,24 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+function captureClipboard() {
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: async (value: string) => {
+				document.documentElement.dataset.copied = value;
+			},
+		},
+	});
+	return null;
+}
+
 test("the hero and closing section copy the billing setup instructions", async ({
 	app,
 	browser,
 }) => {
 	await app.open("/");
-	await browser.evaluate(() => {
-		Object.defineProperty(navigator, "clipboard", {
-			configurable: true,
-			value: {
-				writeText: async (value: string) => {
-					document.documentElement.dataset.copied = value;
-				},
-			},
-		});
-		return null;
-	});
+	await browser.evaluate(captureClipboard);
 	for (const id of ["#hero", "#get-started"]) {
 		const section = browser.locator(id);
 		await section.scrollIntoView();
@@ -29,6 +31,15 @@ test("the hero and closing section copy the billing setup instructions", async (
 			return text;
 		});
 		for (const step of [
+			"npx -y @senlys/mcp@next --mode read-only --transport stdio",
+			"pnpm dlx @senlys/mcp@next",
+			"yarn dlx @senlys/mcp@next",
+			"bunx @senlys/mcp@next",
+			"senly_search_docs",
+			"senly_env_check",
+			"senly_search_api",
+			"senly_lookup_error",
+			"/docs/mcp/installation.md",
 			"npm install -D @senlys/cli@next",
 			"pnpm add -D @senlys/cli@next",
 			"yarn add -D @senlys/cli@next",
@@ -46,6 +57,33 @@ test("the hero and closing section copy the billing setup instructions", async (
 	}
 });
 
+test("previewing the setup shows the same steps that get copied", async ({
+	app,
+	browser,
+}) => {
+	await app.open("/");
+	await browser.evaluate(captureClipboard);
+	const hero = browser.locator("#hero");
+	await hero.getByRole("button", "Preview MCP + CLI setup").tap();
+	const dialog = browser.locator('[role="dialog"]');
+	await expect(dialog).toContainText("Connect Senly MCP in read-only mode");
+	await dialog.getByRole("button", "Copy prompt").tap();
+	await expect(dialog.getByRole("button", "Copied")).toBeVisible();
+	const matches = await browser.evaluate(() => {
+		const shown = document.querySelector<HTMLElement>(
+			'[aria-label="Setup instructions"]',
+		)?.innerText;
+		const copied = document.documentElement.dataset.copied ?? "";
+		return (
+			!!shown &&
+			copied.replace(/\s+/g, " ").endsWith(shown.replace(/\s+/g, " "))
+		);
+	});
+	expect(matches).toBe(true);
+	await browser.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+});
+
 test("mobile visitors can copy the prompt manually without clipboard access", async ({
 	app,
 	browser,
@@ -61,16 +99,17 @@ test("mobile visitors can copy the prompt manually without clipboard access", as
 	});
 	const hero = browser.locator("#hero");
 	await hero.getByRole("button", "Copy prompt").tap();
-	const prompt = hero.getByRole("textbox", "Billing prompt");
+	const dialog = browser.locator('[role="dialog"]');
+	const prompt = dialog.getByRole("textbox", "Billing prompt");
 	await expect(prompt).toBeVisible();
 	expect(
 		await browser.evaluate(
 			() =>
-				document.querySelector<HTMLTextAreaElement>("#hero textarea")?.value ??
-				"",
+				document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')
+					?.value ?? "",
 		),
 	).toContain("Add Senly billing to my app.");
-	await hero.getByRole("button", "Dismiss prompt").tap();
+	await dialog.getByRole("button", "Close").tap();
 	await expect(prompt).toHaveCount(0);
 });
 
