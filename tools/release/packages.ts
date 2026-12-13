@@ -1,11 +1,24 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+export type PackageExport =
+	| string
+	| {
+			types?: string;
+			import?: string;
+			default: string;
+			"dev-source"?: string | { types?: string; default: string };
+	  };
+
 export interface Manifest {
 	name?: string;
 	version?: string;
 	private?: boolean;
 	files?: string[];
+	exports?: Record<string, PackageExport>;
+	imports?: Record<string, PackageExport>;
+	sideEffects?: boolean | string[];
+	devDependencies?: Record<string, string>;
 	scripts?: Record<string, string>;
 	repository?: { type?: string; url?: string; directory?: string };
 	workspaces?: string[];

@@ -1,10 +1,8 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { $ } from "bun";
-
-import { type Manifest, publishablePackages, REPO_ROOT } from "./packages.ts";
-import { topologicalPublishOrder } from "./publish-order.ts";
+import { packWorkspaces } from "./pack-workspaces.ts";
+import type { Manifest } from "./packages.ts";
 
 export interface PublishEntry {
 	name: string;
@@ -35,7 +33,7 @@ const workspaceSpecifierProblems = (manifest: Manifest): string[] => {
 	return problems;
 };
 
-const main = async (): Promise<void> => {
+const main = (): void => {
 	const outDir = argument("--out");
 	const expectedVersion = argument("--version");
 	if (outDir === undefined || expectedVersion === undefined) {
@@ -43,33 +41,9 @@ const main = async (): Promise<void> => {
 		process.exit(2);
 	}
 
-	mkdirSync(outDir, { recursive: true });
-	const ordered = topologicalPublishOrder(publishablePackages(REPO_ROOT));
 	const entries: PublishEntry[] = [];
 
-	for (const pkg of ordered) {
-		const before = new Set(
-			readdirSync(outDir).filter((file) => file.endsWith(".tgz")),
-		);
-		const packed = await $`bun pm pack --ignore-scripts --destination ${outDir}`
-			.cwd(join(REPO_ROOT, pkg.dir))
-			.nothrow();
-		if (packed.exitCode !== 0) {
-			process.exit(packed.exitCode);
-		}
-		const added = readdirSync(outDir).filter(
-			(file) => file.endsWith(".tgz") && !before.has(file),
-		);
-		const file = added[0];
-		if (file === undefined) {
-			throw new Error(
-				`No tarball produced for ${pkg.manifest.name ?? pkg.dir}`,
-			);
-		}
-		const fullPath = join(outDir, file);
-		const raw = await $`tar -xOzf ${fullPath} package/package.json`.text();
-		// SAFETY: package/package.json inside a packed tarball is a valid npm manifest object.
-		const manifest = JSON.parse(raw) as Manifest;
+	for (const { file, manifest } of packWorkspaces(outDir)) {
 		if (manifest.version !== expectedVersion) {
 			throw new Error(
 				`Packed ${manifest.name ?? file} has version ${manifest.version ?? "missing"}; expected ${expectedVersion}`,
@@ -80,7 +54,7 @@ const main = async (): Promise<void> => {
 			throw new Error(problems.join("\n"));
 		}
 		entries.push({
-			name: manifest.name ?? pkg.dir,
+			name: manifest.name!,
 			version: expectedVersion,
 			file,
 		});
@@ -97,8 +71,10 @@ const main = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-	main().catch((error) => {
+	try {
+		main();
+	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exit(1);
-	});
+	}
 }

@@ -1,6 +1,7 @@
 {
   "name": "@senly/telemetry",
   "version": "0.0.0",
+  "private": true,
   "description": "Anonymous usage telemetry for Senly packages, with opt-out controls.",
   "keywords": [
     "senly",
@@ -49,9 +50,6 @@
       "default": "./dist/schema.js"
     },
     "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
