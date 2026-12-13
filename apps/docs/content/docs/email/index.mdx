@@ -72,11 +72,11 @@ Writers must return non-empty `subject`, `html`, and `text` strings; returning a
 
 For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand header after the writer returns. When a writer returns a full HTML document starting with `<!DOCTYPE html>` or `<html>`, Senly sends the document as-is without prepending a header, so full-document template engines work out of the box. You can read `context.brand` inside your writer to render your logo and brand name inside your own template layout. Always escape any customer-supplied values inserted into `html`.
 
-| Framework | Template engine                                    | How it renders                                                               |
-| --------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
-| React     | [React Email](https://react.email/)                | `@react-email/render` turns React components into HTML and plain text        |
-| Vue       | [Maizzle](https://maizzle.com/)                    | `@maizzle/framework` renders Vue SFCs and Tailwind classes into inlined HTML |
-| Svelte    | [Mailemon](https://github.com/selemondev/mailemon) | `render()` turns Svelte 5 components into inlined HTML and plain text        |
+| Framework | Template engine                         | How it renders                                                               |
+| --------- | --------------------------------------- | ---------------------------------------------------------------------------- |
+| React     | [React Email](https://react.email/)     | `@react-email/render` turns React components into HTML and plain text        |
+| Vue       | [Maizzle](https://maizzle.com/)         | `@maizzle/framework` renders Vue SFCs and Tailwind classes into inlined HTML |
+| Svelte    | [Mailemon](https://mailemon.senly.dev/) | `render()` turns Svelte 5 components into inlined HTML and plain text        |
 
 ### React Email (React)
 
@@ -332,7 +332,7 @@ export const billing = createSenly({
 
 ### Mailemon (Svelte)
 
-Build Svelte 5 email templates with [Mailemon](https://github.com/selemondev/mailemon). Mailemon inlines CSS with Juice and LightningCSS, emits Outlook MSO/VML fallbacks, and generates both HTML and plain text from a single `render()` call:
+Build Svelte 5 email templates with [Mailemon](https://mailemon.senly.dev/). Mailemon inlines CSS with Juice and LightningCSS, emits Outlook MSO/VML fallbacks, and generates both HTML and plain text from a single `render()` call:
 
 ```svelte title="src/emails/invoice-paid.svelte"
 <script module lang="ts">
