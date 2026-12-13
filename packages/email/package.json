@@ -26,7 +26,6 @@
     "src/index.ts",
     "src/utils.ts",
     "src/aws-ses-adapter",
-    "src/inbound-adapter",
     "src/mailersend-adapter",
     "src/nodemailer-adapter",
     "src/postmark-adapter",
@@ -57,15 +56,6 @@
       "types": "./dist/aws-ses-adapter/index.d.ts",
       "import": "./dist/aws-ses-adapter/index.js",
       "default": "./dist/aws-ses-adapter/index.js"
-    },
-    "./inbound-adapter": {
-      "dev-source": {
-        "types": "./src/inbound-adapter/index.ts",
-        "default": "./dist/inbound-adapter/index.js"
-      },
-      "types": "./dist/inbound-adapter/index.d.ts",
-      "import": "./dist/inbound-adapter/index.js",
-      "default": "./dist/inbound-adapter/index.js"
     },
     "./mailersend-adapter": {
       "dev-source": {
@@ -120,7 +110,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/inbound-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -136,7 +126,6 @@
     "@sendgrid/mail": "^8.1.6",
     "@types/bun": "^1.4.4",
     "@types/nodemailer": "^8.0.2",
-    "inboundemail": "^0.20.0",
     "mailersend": "^3.7.0",
     "nodemailer": "^10.3.1",
     "postmark": "^5.1.1",
@@ -146,7 +135,6 @@
   "peerDependencies": {
     "@aws-sdk/client-sesv2": "^3.1147.0",
     "@sendgrid/mail": "^8.1.6",
-    "inboundemail": "^0.20.0",
     "mailersend": "^3.7.0",
     "nodemailer": "^9.0.6 || ^10.0.0",
     "postmark": "^5.1.0",
@@ -157,9 +145,6 @@
       "optional": true
     },
     "@sendgrid/mail": {
-      "optional": true
-    },
-    "inboundemail": {
       "optional": true
     },
     "mailersend": {

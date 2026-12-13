@@ -79,6 +79,9 @@
 /docs/dunning /docs/subscriptions/dunning 301
 /docs/dunning/ /docs/subscriptions/dunning 301
 /docs/dunning.md /docs/subscriptions/dunning.md 301
+/docs/email/inbound /docs/email 301
+/docs/email/inbound/ /docs/email 301
+/docs/email/inbound.md /docs/email.md 301
 /docs/environments /docs/concepts/environments 301
 /docs/environments/ /docs/concepts/environments 301
 /docs/environments.md /docs/concepts/environments.md 301

@@ -1,5 +1,5 @@
 ---
-title: "Email"
+title: "Overview"
 description: "Connect an email provider adapter, customize customer email copy, or build a custom adapter."
 ---
 
@@ -17,7 +17,6 @@ Choose a provider guide for install and setup instructions:
 | [Nodemailer](/docs/email/nodemailer) | **`@senly/email/nodemailer-adapter`** | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
 | [MailerSend](/docs/email/mailersend) | **`@senly/email/mailersend-adapter`** | `mailersend`            | `apiKey`                                         |
 | [AWS SES](/docs/email/aws-ses)       | **`@senly/email/aws-ses-adapter`**    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
-| [Inbound](/docs/email/inbound)       | **`@senly/email/inbound-adapter`**    | `inboundemail`          | `apiKey`, `clientOptions`                        |
 
 Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` object (`{ name, logoUrl?, supportEmail? }`). The brand name and logo appear at the top of customer emails, and `brand.supportEmail` serves as the default `replyTo` address when `replyTo` is unset. `logoUrl` must be an absolute `https://` URL, and missing a required option stops startup with an error naming the adapter and field. Without explicit `credentials`, `awsSesAdapter` uses the AWS SDK's default credential chain.
 

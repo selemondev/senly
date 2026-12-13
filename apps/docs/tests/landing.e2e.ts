@@ -27,7 +27,7 @@ test("Configure email opens the email overview and its provider guides", async (
 	await screen.getByRole("link", "Configure email").tap();
 	await expect(browser).toHaveURL("/docs/email");
 	await expect(
-		screen.getByRole("heading", "Email", { level: 1 }),
+		screen.getByRole("heading", "Overview", { level: 1 }),
 	).toBeVisible();
 	await screen.getByRole("table").getByRole("link", "Resend").tap();
 	await expect(browser).toHaveURL("/docs/email/resend");

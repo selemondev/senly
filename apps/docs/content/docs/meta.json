@@ -40,7 +40,6 @@
     "email/nodemailer",
     "email/mailersend",
     "email/aws-ses",
-    "email/inbound",
     "---Products & checkout---",
     "catalog.mdx",
     "catalog/price-tiers",
