@@ -12,22 +12,28 @@
 	color: var(--color-fd-muted-foreground);
 }
 
-.command-chip__picker.senly-select-trigger:hover,
+@media (hover: hover) and (pointer: fine) {
+	.command-chip__picker.senly-select-trigger:hover {
+		background-color: var(--senly-color-muted);
+		color: var(--senly-color-foreground);
+	}
+}
+
 .command-chip__picker.senly-select-trigger[data-popup-open] {
 	background-color: var(--color-fd-muted);
 	color: var(--color-fd-foreground);
 }
 
 .command-chip__picker.senly-select-trigger:focus-visible {
-	outline: 2px solid var(--color-brand);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
 	box-shadow: none;
 }
 
 .command-chip__menu.senly-select {
 	min-width: 8.5rem;
-	font-family: var(--font-mono);
-	font-size: 0.8125rem;
+	font-family: var(--senly-font-sans);
+	font-size: var(--senly-text-base);
 }
 
 .command-chip__option.senly-select__item > :last-child {
