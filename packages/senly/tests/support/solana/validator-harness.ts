@@ -16,6 +16,7 @@ import {
 import {
 	AccountRole,
 	type Address,
+	address,
 	airdropFactory,
 	assertIsTransactionWithBlockhashLifetime,
 	appendTransactionMessageInstructions,
@@ -36,7 +37,10 @@ import {
 	signature as toSignature,
 } from "@solana/kit";
 
-import { solanaMintAccountFile } from "../../../src/providers/stablecoins/solana/local";
+import {
+	SOLANA_LOCAL_USDC_MINT,
+	solanaMintAccountFile,
+} from "../../../src/providers/stablecoins/solana/local";
 import { chainNodeUnavailable } from "../chain-nodes";
 
 const AGAVE_BIN = join(
@@ -93,7 +97,7 @@ export const createSolanaValidatorHarness =
 		const binary = solanaValidatorBinary();
 		if (binary === null) throw new Error("solana-test-validator is missing");
 		const authority = await generateKeyPairSigner();
-		const mintAddress = (await generateKeyPairSigner()).address;
+		const mintAddress = address(SOLANA_LOCAL_USDC_MINT);
 		const secondMint = (await generateKeyPairSigner()).address;
 		const dir = await mkdtemp(join(tmpdir(), "senly-solana-validator-"));
 		const accountArgs: string[] = [];

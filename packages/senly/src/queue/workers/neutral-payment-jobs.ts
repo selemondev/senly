@@ -39,19 +39,17 @@ import {
 	lockCustomer,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
-import {
-	attemptNextAction,
-	formatNextAction,
-} from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import {
 	isLivePaymentAttempt,
+	remainderNextAction,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
 	allocateReservationOffset,
+	remainingStepAmount,
 	summarizeGroupOffsets,
 } from "@/core/payments/attempts/offset-allocator";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
@@ -2153,11 +2151,10 @@ export const handleAttemptRemainder = async (
 				) {
 					return { status: "skipped" as const, attemptId: attempt.id };
 				}
-				const expectedStepAmount =
-					lockedAttempt.asset_amount - lockedAttempt.asset_offset;
-				const receivedWholeStep =
-					(lockedAttempt.asset_amount_received / asset.step) * asset.step;
-				const remainderStepAmount = expectedStepAmount - receivedWholeStep;
+				const remainderStepAmount = remainingStepAmount(
+					lockedAttempt,
+					asset.step,
+				);
 				if (remainderStepAmount <= 0n) {
 					return { status: "satisfied" as const, attemptId: lockedAttempt.id };
 				}
@@ -2243,33 +2240,11 @@ export const handleAttemptRemainder = async (
 					group_id: group.id,
 					offset,
 				});
-				const currentNextAction = attemptNextAction(lockedAttempt);
-				const updatedNextAction =
-					currentNextAction?.type === "send_transfer"
-						? formatNextAction(
-								{
-									type: "send_transfer",
-									network: currentNextAction.network,
-									assetId: currentNextAction.asset_id,
-									recipient: currentNextAction.recipient,
-									amount: remainderAmount,
-									paymentUri: null,
-									reference: currentNextAction.reference,
-								},
-								lockedAttempt.expires_at,
-							)
-						: formatNextAction(
-								{
-									type: "send_transfer",
-									network: lockedAttempt.network,
-									assetId: lockedAttempt.asset_id,
-									recipient: lockedAttempt.account,
-									amount: remainderAmount,
-									paymentUri: null,
-									reference: null,
-								},
-								lockedAttempt.expires_at,
-							);
+				const updatedNextAction = remainderNextAction(
+					lockedAttempt,
+					remainderAmount,
+					owner.adapter.collect,
+				);
 				const existingRaw = rawPayloadSchema.parse(lockedAttempt.raw);
 				const updatedAttempt =
 					await internalAdapter.updatePaymentAttemptStatusIfCurrent(

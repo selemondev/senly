@@ -1,5 +1,6 @@
 import type { ProviderErrorContext, ProviderErrors } from "@senly/errors";
 
+import type { ChainFamily } from "./chain-family";
 import type {
 	Facts,
 	ProviderFact,
@@ -124,6 +125,7 @@ export interface CollectPort {
 	normalizePayer: (network: string, value: string) => string | null;
 	normalizeTransaction?: (network: string, value: string) => string | null;
 	prepare: (input: PrepareInput) => PrepareResult;
+	describePayment?: ChainFamily["describePayment"];
 	send?: (input: SendInput, signal: AbortSignal) => Promise<SendResult>;
 	query?: (input: QueryInput, signal: AbortSignal) => Promise<ProviderResult>;
 	lookup: (input: LookupInput, signal: AbortSignal) => Promise<LookupResult>;

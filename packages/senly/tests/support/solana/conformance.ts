@@ -38,7 +38,7 @@ export const solanaTestNetwork = (genesisHash: string, mint: string) => {
 		min: 1_000_000n,
 		max_amount: 10_000_000_000n,
 		high_value_from: 1_000_000_000n,
-		reserveOffset: false,
+		reserveOffset: true,
 		source: "solana-test-validator",
 		checked: "2026-11-27",
 	};
