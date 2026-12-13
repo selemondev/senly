@@ -25,6 +25,16 @@ export default async function CliPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
+			<meta
+				property="og:image:alt"
+				content="Senly CLI for setup, migrations, and local test payments"
+			/>
+			<meta name="twitter:title" content={TITLE} />
+			<meta name="twitter:description" content={DESCRIPTION} />
+			<meta
+				name="twitter:image:alt"
+				content="Senly CLI for setup, migrations, and local test payments"
+			/>
 			<CliHero media={media.hero} />
 			<div className="mx-auto grid w-full max-w-7xl border-t border-fd-border sm:grid-cols-2 xl:grid-cols-4">
 				{[
@@ -103,5 +113,17 @@ export default async function CliPage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={TITLE} description={DESCRIPTION} /> },
+	takumiOptions: {
+		node: (
+			<OgImage
+				variant="terminal"
+				section="Product"
+				group="CLI"
+				title="Billing from the command line"
+				description={DESCRIPTION}
+				path="/cli"
+				footerNote="Set up, migrate and test locally"
+			/>
+		),
+	},
 });
