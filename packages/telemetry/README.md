@@ -5,20 +5,20 @@
 <h1 align="center">Senly Telemetry</h1>
 
 <p align="center">
-  Private package resolving anonymous usage reporting settings from options and environment variables.
+  Private workspace package resolving anonymous usage reporting configuration from options and environment variables.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/telemetry"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/telemetry"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/telemetry">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-**Private workspace** · `@senly/telemetry` · [Source files](https://github.com/selemondev/senly/tree/dev/packages/telemetry/src)
+This private workspace package is bundled into public Senly packages that report CLI usage and is not published to npm.
 
-## Inspect resolved settings
+## Inspect resolved configuration
 
 Resolve a disabled configuration with `resolveTelemetryConfig` to inspect the active status and disable reason.
 
@@ -29,9 +29,7 @@ const settings = await resolveTelemetryConfig({ enabled: false });
 console.log(settings.enabled, settings.reason);
 ```
 
-The call returns the status and reason without network requests. Check the reason field when testing opt-out paths.
-
-`DO_NOT_TRACK=1` overrides all other flags, and `SENLY_TELEMETRY=0` also disables reporting.
+The call returns the status and reason without network requests. Inspect the `reason` field when testing opt-out paths. `DO_NOT_TRACK=1` overrides all other flags, and `SENLY_TELEMETRY=0` also disables reporting.
 
 ## Source files
 
@@ -47,4 +45,4 @@ The call returns the status and reason without network requests. Check the reaso
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/telemetry/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/telemetry/LICENSE). © 2026 Senly.

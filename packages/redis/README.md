@@ -11,14 +11,14 @@
 <p align="center">
   <a href="https://beta.senly.dev/docs/redis"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/redis"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/redis">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/redis`
-
 ## Quick start
+
+Redis adapters support Node.js 24 or later and Bun. Deno is not supported.
 
 | Package manager | Install                                  |
 | --------------- | ---------------------------------------- |
@@ -47,9 +47,7 @@ try {
 }
 ```
 
-Live keys return their value, and missing or expired keys return `null`. Reuse one adapter instance across requests.
-
-Every key uses the default prefix `senly:`. When connecting to Upstash, use the Upstash adapter instead.
+Live keys return their value, and missing or expired keys return `null`. Reuse one adapter instance across requests. Every key uses the default prefix `senly:`, and Upstash connections use the Upstash adapter instead.
 
 ## Client adapters
 
@@ -67,4 +65,4 @@ Every key uses the default prefix `senly:`. When connecting to Upstash, use the 
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/redis/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/redis/LICENSE). © 2026 Senly.
