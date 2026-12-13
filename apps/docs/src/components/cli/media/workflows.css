@@ -1,3 +1,16 @@
+#renewal .senly-badge[data-tone="success"] {
+	background-color: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
+}
+#renewal .senly-badge[data-tone="info"] {
+	background-color: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+#renewal .senly-badge[data-tone="warning"] {
+	background-color: var(--senly-color-warning-subtle);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
 .cli-caret {
 	display: inline-block;
 	width: 2px;

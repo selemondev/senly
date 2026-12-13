@@ -18,8 +18,8 @@ import { ArrowLink } from "@/components/studio/window";
 
 import { TerminalBackdrop } from "../media/terminal-backdrop";
 
-const invoiceVariants = {
-	Upcoming: "secondary",
+const invoiceTones = {
+	Upcoming: "neutral",
 	Open: "info",
 	Paid: "success",
 } as const;
@@ -62,7 +62,10 @@ function RenewalTimeline({ current }: { current: number }) {
 			<figure className="rounded-(--senly-radius-surface) bg-fd-card text-(length:--senly-text-base) text-fd-foreground tabular-nums shadow-(--senly-shadow-floating)">
 				<figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-fd-border px-4 py-4 font-medium sm:px-7">
 					Monthly subscription
-					<Badge variant={pastDue ? "warning" : "success"}>
+					<Badge
+						variant="secondary"
+						data-tone={pastDue ? "warning" : "success"}
+					>
 						{pastDue ? "Past due" : "Active"}
 					</Badge>
 				</figcaption>
@@ -125,7 +128,10 @@ function RenewalTimeline({ current }: { current: number }) {
 						<div className="flex items-center justify-between gap-4">
 							<dt className="text-fd-muted-foreground">Invoice</dt>
 							<dd className="flex">
-								<Badge variant={invoiceVariants[step.invoice]}>
+								<Badge
+									variant="secondary"
+									data-tone={invoiceTones[step.invoice]}
+								>
 									{step.invoice}
 								</Badge>
 							</dd>
