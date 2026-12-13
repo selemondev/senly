@@ -50,7 +50,11 @@ import { usePaymentIntent } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
-import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";
+import {
+	RefundCreateSheet,
+	refundDisabledReason,
+	RefundTransferSheet,
+} from "../refunds/write";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { AttemptTimelineCard } from "./lifecycle-card";
 import { ReconciliationCard } from "./reconciliation";
@@ -183,12 +187,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													/>
 												),
 												disabledReason:
-													readOnly ??
-													(target.mode === "none"
-														? "This network does not take refunds"
-														: target.refundable === 0
-															? "This payment is fully refunded"
-															: null),
+													readOnly ?? refundDisabledReason(target),
 												onSelect: () => setCreatingRefund(true),
 											},
 										]

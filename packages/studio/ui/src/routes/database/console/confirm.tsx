@@ -77,9 +77,8 @@ export const WriteConfirmSheet = ({
 			>
 				<DialogTitle>Confirm {scope}</DialogTitle>
 				<DialogDescription>
-					Each statement below runs exactly as written, one at a time, with no
-					transaction around it and no undo. This confirmation lasts five
-					minutes.
+					Statements run one at a time, without a transaction. You can't undo
+					them. Confirmation lasts five minutes.
 				</DialogDescription>
 				{confirming === null ? null : (
 					<WritePreviewList statements={confirming.preview.statements} />

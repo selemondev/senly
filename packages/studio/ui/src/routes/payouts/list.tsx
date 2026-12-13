@@ -63,6 +63,7 @@ const route = getRouteApi("/payouts/");
 const STATUS_OPTIONS = payoutStatusSchema.options.map((status) => ({
 	value: status,
 	label: PAYOUT_STATUS_LABELS[status],
+	tone: PAYOUT_STATUS_TONES[status],
 }));
 
 const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [

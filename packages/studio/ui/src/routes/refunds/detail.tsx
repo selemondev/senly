@@ -30,7 +30,6 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { RelatedPagedTable } from "../../components/related-table";
-import { StatusBadge } from "../../components/status-badge";
 import {
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
@@ -43,8 +42,7 @@ import {
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatDateTime, formatMoney } from "../../lib/domain-format";
-import type { StatusTone } from "../../lib/domain-format";
-import { refundReviewLabel, sentenceCase } from "../../lib/domain-labels";
+import { refundReviewLabel } from "../../lib/domain-labels";
 import {
 	useCancelRefund,
 	useProcessRefund,
@@ -53,6 +51,7 @@ import {
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { isRefundOutcomeUnknown, RefundStatusBadge } from "./state";
 import {
 	RefundApprovalLink,
 	refundApprovalText,
@@ -72,36 +71,6 @@ const SKELETON: SkeletonLayout = {
 		{ kind: "json", title: "Raw data" },
 	],
 };
-
-const STATUS_LABELS = {
-	PENDING: "Pending",
-	PROCESSING: "Processing",
-	SUCCEEDED: "Succeeded",
-	FAILED: "Failed",
-	CANCELED: "Canceled",
-	OUTCOME_UNKNOWN: "outcome_unknown",
-} as const satisfies Record<string, string>;
-
-type KnownRefundStatus = keyof typeof STATUS_LABELS;
-
-const STATUS_TONES = {
-	PENDING: "warning",
-	PROCESSING: "info",
-	SUCCEEDED: "positive",
-	FAILED: "negative",
-	CANCELED: "neutral",
-	OUTCOME_UNKNOWN: "warning",
-} as const satisfies Record<KnownRefundStatus, StatusTone>;
-
-const isKnownRefundStatus = (status: string): status is KnownRefundStatus =>
-	Object.hasOwn(STATUS_LABELS, status);
-
-export const isRefundOutcomeUnknown = (
-	refund: Pick<RefundFull, "sendStatus" | "status" | "error">,
-): boolean =>
-	refund.sendStatus === "outcome_unknown" ||
-	refund.status.toUpperCase() === "OUTCOME_UNKNOWN" ||
-	refund.error?.code === "reversal_outcome_unknown";
 
 export const isRefundAwaitingApproval = (
 	refund: Pick<RefundFull, "transferStatus">,
@@ -185,26 +154,12 @@ export const RefundDetailView = ({
 				: `Review required (${refund.reviewReason}).`;
 	const readOnlyReason = readOnly ? READ_ONLY_REASON : null;
 
-	const normalizedStatus = refund.status.toUpperCase();
-	const knownStatus = isKnownRefundStatus(normalizedStatus)
-		? normalizedStatus
-		: null;
-	const displayStatus = outcomeUnknown
-		? "outcome_unknown"
-		: knownStatus === null
-			? sentenceCase(refund.status)
-			: STATUS_LABELS[knownStatus];
-	const displayTone: StatusTone = outcomeUnknown
-		? "warning"
-		: knownStatus === null
-			? "neutral"
-			: STATUS_TONES[knownStatus];
-
 	const secondaryActions = [
 		...(canResend && onResend !== undefined
 			? [
 					{
 						id: "resend",
+						tone: "info" as const,
 						label: "Resend refund",
 						pending: resending,
 						disabledReason: readOnlyReason,
@@ -255,9 +210,10 @@ export const RefundDetailView = ({
 					title={amount}
 					kind="money"
 					status={
-						<StatusBadge tone={displayTone} data-testid="refund-status-badge">
-							{displayStatus}
-						</StatusBadge>
+						<RefundStatusBadge
+							refund={refund}
+							data-testid="refund-status-badge"
+						/>
 					}
 					createdAt={refund.createdAt}
 					updatedAt={refund.updatedAt}
@@ -438,6 +394,7 @@ export const RefundDetailPage = (): ReactElement => {
 				onAttach={() => setAttaching(true)}
 			/>
 			<RefundTransferSheet
+				key={refund.id}
 				refund={refund}
 				open={attaching}
 				onOpenChange={setAttaching}

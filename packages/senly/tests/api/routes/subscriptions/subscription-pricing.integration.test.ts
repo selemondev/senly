@@ -269,15 +269,6 @@ describe.skipIf(skip !== null)(
 		};
 
 		const endTrial = async (subscriptionId: string) => {
-			await kit.pool.query(
-				`update subscriptions set trial_start = $2, trial_end = $3,
-				 current_period_start = $2, current_period_end = $3 where id = $1`,
-				[
-					stripPrefix(subscriptionId),
-					new Date(Date.now() - 14 * DAY_MS),
-					new Date(Date.now() - 60_000),
-				],
-			);
 			const period = await kit.internalAdapter.advanceSubscriptionPeriod(
 				subscriptionId,
 				{
@@ -498,30 +489,50 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("package pricing", () => {
-			test("a licensed PACKAGE price charges whole packages on the first and renewal invoices", async () => {
-				const product = await seedProduct();
-				const price = await kit.internalAdapter.createPrice(
-					priceCreateSchema.parse({
-						product_id: product.id,
-						unit_amount: 1000,
-						currency: Currency.KES,
-						type: Price.RECURRING,
-						pricing_model: Model.PACKAGE,
-						transform_quantity: { divide_by: 10 },
-						billing_interval: "MONTH",
-						billing_interval_count: 1,
-					}),
-				);
-				const subscription = await subscribe({
-					items: [{ price_id: price.id, quantity: 25 }],
-				});
+			test.each([
+				[Model.PACKAGE, 25, undefined, 3, 3000],
+				[Model.PACKAGE, 14, "NEAREST", 1, 1000],
+				[Model.PACKAGE, 15, "NEAREST", 2, 2000],
+				[Model.PER_UNIT, 14, "NEAREST", 1, 1000],
+			] as const)(
+				"%s with %i units in groups of 10 bills the same package count on the first and renewal invoices",
+				async (model, quantity, round, packages, total) => {
+					const product = await seedProduct();
+					const price = await kit.internalAdapter.createPrice(
+						priceCreateSchema.parse({
+							product_id: product.id,
+							unit_amount: 1000,
+							currency: Currency.KES,
+							type: Price.RECURRING,
+							pricing_model: Model.PACKAGE,
+							transform_quantity: { divide_by: 10, round },
+							billing_interval: "MONTH",
+							billing_interval_count: 1,
+						}),
+					);
+					if (model === Model.PER_UNIT) {
+						await kit.pool.query(
+							"update prices set model = 'PER_UNIT', usage_aggregation = 'SUM' where id = $1",
+							[stripPrefix(price.id)],
+						);
+					}
+					const subscription = await subscribe({
+						items: [{ price_id: price.id, quantity }],
+					});
 
-				const [first] = await invoicesOf(subscription.id);
-				const renewal = await renew(subscription.id);
+					const [first] = await invoicesOf(subscription.id);
+					const renewal = await renew(subscription.id);
 
-				expect(first).toMatchObject({ subtotal: 3000, total: 3000 });
-				expect(renewal).toMatchObject({ subtotal: 3000, total: 3000 });
-			});
+					for (const invoice of [first!, renewal]) {
+						expect(invoice).toMatchObject({ subtotal: total, total });
+						const { rows } = await kit.pool.query(
+							"select quantity::int, currency from invoice_line_items where invoice_id = $1",
+							[invoice.id],
+						);
+						expect(rows).toEqual([{ quantity: packages, currency: "KES" }]);
+					}
+				},
+			);
 		});
 
 		describe("proration", () => {

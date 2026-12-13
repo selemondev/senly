@@ -7,6 +7,7 @@
     "src/phone.ts",
     "src/currency.ts",
     "src/money.ts",
+    "src/package-quantity.ts",
     "src/money-format.ts"
   ],
   "compilerOptions": {

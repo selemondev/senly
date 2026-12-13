@@ -3,30 +3,25 @@ import { describe, expect, it } from "vitest";
 import { keepNumberText, numberText } from "../src/lib/number-text";
 
 describe("numberText", () => {
-	it("drops letters wherever they land", () => {
-		expect(numberText("1a2")).toBe("12");
-		expect(numberText("abc")).toBe("");
+	it("keeps invalid input intact for field validation", () => {
+		for (const value of [
+			"-5",
+			"1e2",
+			"1.2.3",
+			"1a2",
+			"1,23",
+			"KES 1,500.00",
+			"1 2",
+			"",
+			"1.5",
+		]) {
+			expect(numberText(value)).toBe(value);
+		}
 	});
 
-	it("keeps the first dot and drops the rest", () => {
-		expect(numberText("1.2.3")).toBe("1.23");
-		expect(numberText("..5")).toBe(".5");
-	});
-
-	it("reduces a pasted amount to its number", () => {
-		expect(numberText("KES 1,500.00")).toBe("1500.00");
-	});
-
-	it("drops a minus sign", () => {
-		expect(numberText("-5")).toBe("5");
-	});
-
-	it("leaves an empty box empty", () => {
-		expect(numberText("")).toBe("");
-	});
-
-	it("keeps a decimal whole, so an integer box can refuse it", () => {
-		expect(numberText("1.5")).toBe("1.5");
+	it("normalizes complete thousands groups without dropping cents", () => {
+		expect(numberText("1,500.00")).toBe("1500.00");
+		expect(numberText("1,200,300")).toBe("1200300");
 	});
 });
 
@@ -43,15 +38,15 @@ const box = (value: string, caret: number): HTMLInputElement => {
 };
 
 describe("keepNumberText", () => {
-	it("drops a second dot typed mid-value rather than the existing one", () => {
+	it("leaves the caret beside an invalid character", () => {
 		const input = box("1.2.3", 2);
-		expect(keepNumberText(input)).toBe("12.3");
-		expect(input.selectionStart).toBe(1);
+		expect(keepNumberText(input)).toBe("1.2.3");
+		expect(input.selectionStart).toBe(2);
 	});
 
-	it("keeps the caret in place when a letter is dropped", () => {
-		const input = box("1a2.3", 2);
-		expect(keepNumberText(input)).toBe("12.3");
-		expect(input.selectionStart).toBe(1);
+	it("keeps the caret beside the same digit after removing a group separator", () => {
+		const input = box("1,234.50", 4);
+		expect(keepNumberText(input)).toBe("1234.50");
+		expect(input.selectionStart).toBe(3);
 	});
 });

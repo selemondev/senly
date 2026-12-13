@@ -303,6 +303,7 @@ export const EventsListPage = (): ReactElement => {
 				</div>
 				<div className="domain-list__primary">
 					<LiveControl
+						variant="default"
 						live={live}
 						state={tail.state}
 						subject="events"

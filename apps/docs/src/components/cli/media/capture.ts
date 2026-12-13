@@ -20,7 +20,6 @@ import { stripVTControlCharacters } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
 import type {
-	CustomerListResponse,
 	CustomerResponse,
 	PaymentIntentResponse,
 } from "@senly/core/schemas";
@@ -64,7 +63,7 @@ export type CliCaptures = {
 
 const NPX = "npx @senly/cli";
 const APP = "ai-token-aggregator";
-const PHONE = "0712345678";
+const TEST_EVENT = "payment_intent.succeeded";
 const TUNNEL_HOST = "billing-dev.example.com";
 const RUN_TIMEOUT_MS = 60_000;
 const CLOSED_PORT = 3939;
@@ -365,7 +364,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		latest_attempt: null,
 		next_action: null,
 		idempotency_key: null,
-		description: "Test payment.succeeded from npx @senly/cli trigger",
+		description: `Test ${TEST_EVENT} from npx @senly/cli trigger`,
 		subscription_id: null,
 		invoice_id: null,
 		mode: "test",
@@ -377,12 +376,17 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		completed_at: null,
 		canceled_at: null,
 	};
-	const customers: CustomerListResponse = {
-		object: "list",
-		data: [customer],
-		has_more: false,
-		url: "/api/billing/customers",
+	const clock = {
+		id: `clock_${uuidv7(created)}`,
+		frozen_time: seconds(created),
 	};
+	const event = {
+		id: `evt_${uuidv7(now)}`,
+		type: TEST_EVENT,
+		object_type: intent.object,
+		object_id: intent.id,
+	};
+	let confirmed = false;
 	const status: TunnelStatus = {
 		state: "connected",
 		url: `https://${TUNNEL_HOST}`,
@@ -414,16 +418,30 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 	const server = createServer((request, response) => {
 		const path = new URL(request.url ?? "/", "http://localhost").pathname;
 		const send = (
-			body: TunnelStatus | CustomerListResponse | PaymentIntentResponse,
+			body:
+				| TunnelStatus
+				| CustomerResponse
+				| PaymentIntentResponse
+				| typeof clock
+				| { data: (typeof event)[] },
 		) => {
 			response.writeHead(200, { "content-type": "application/json" });
 			response.end(JSON.stringify(body));
 		};
 		if (path === "/api/billing/tunnel/status") return send(status);
-		if (path === "/api/billing/customers") return send(customers);
+		if (path === "/api/billing/customers") return send(customer);
+		if (path === "/api/billing/events")
+			return send({ data: confirmed ? [event] : [] });
+		if (
+			path === "/api/billing/test_clocks" ||
+			path === `/api/billing/test_clocks/${clock.id}/outcomes`
+		)
+			return send(clock);
 		if (path === "/api/billing/payment_intents") return send(intent);
-		if (path === `/api/billing/payment_intents/${intent.id}/confirm`)
+		if (path === `/api/billing/payment_intents/${intent.id}/confirm`) {
+			confirmed = true;
 			return send({ ...intent, status: processing });
+		}
 		if (path === "/api/billing/tunnel/events") {
 			response.writeHead(200, { "content-type": "text/event-stream" });
 			for (const [type, data] of events)
@@ -657,7 +675,7 @@ async function capture(): Promise<CliCaptures> {
 			await Promise.all([
 				cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
 				cli(scratch, ["agents", "add", "--agent", "claude,codex", "--yes"]),
-				cli(scratch, ["trigger", "payment.succeeded", "--phone", PHONE], {
+				cli(scratch, ["trigger", TEST_EVENT], {
 					env: { SENLY_URL: server.url },
 				}),
 				listen(scratch, server.url),
@@ -749,11 +767,7 @@ async function capture(): Promise<CliCaptures> {
 			],
 			generate: captured("generate --yes", generate, EXIT.ok),
 			doctor: doctorTranscript,
-			trigger: captured(
-				`trigger payment.succeeded --phone ${PHONE}`,
-				trigger,
-				EXIT.ok,
-			),
+			trigger: captured(`trigger ${TEST_EVENT}`, trigger, EXIT.ok),
 			listen: captured("listen", listened, EXIT.canceled),
 			agents: captured(
 				"agents add --agent claude,codex --yes",

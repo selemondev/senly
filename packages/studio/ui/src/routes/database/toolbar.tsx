@@ -104,7 +104,8 @@ const SortPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant={sort === null ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={sort !== null}
 						size="sm"
 						disabled={columns.length === 0}
 					/>
@@ -139,7 +140,8 @@ const SortPopover = ({
 
 					<div className="db-toolbar__directions">
 						<Button
-							variant={direction === "asc" ? "secondary" : "ghost"}
+							variant="outline"
+							aria-pressed={direction === "asc"}
 							size="sm"
 							className="db-toolbar__direction"
 							disabled={column === ""}
@@ -149,7 +151,8 @@ const SortPopover = ({
 							Ascending
 						</Button>
 						<Button
-							variant={direction === "desc" ? "secondary" : "ghost"}
+							variant="outline"
+							aria-pressed={direction === "desc"}
 							size="sm"
 							className="db-toolbar__direction"
 							disabled={column === ""}
@@ -190,7 +193,8 @@ const ColumnsPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant={hiddenCount === 0 ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={hiddenCount > 0}
 						size="sm"
 						disabled={columns.length === 0}
 					/>

@@ -141,6 +141,20 @@ describe("useWriteDialog", () => {
 		expect(probe().dialog.state).toBe("closed");
 	});
 
+	it("accepts only one submission before React renders the pending state", async () => {
+		const { probe } = await mount(false);
+		await run(() => probe().setOpen(true));
+		await run(() => {
+			const { dialog } = probe();
+			expect(dialog.submitted()).toBe(true);
+			expect(dialog.submitted()).toBe(false);
+		});
+		await run(() => probe().dialog.failed());
+		await run(() => {
+			expect(probe().dialog.submitted()).toBe(true);
+		});
+	});
+
 	it("reports pending from submit until the write settles, and closes on success", async () => {
 		const { probe } = await mount(false);
 		await run(() => probe().setOpen(true));

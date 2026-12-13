@@ -21,7 +21,6 @@ import type {
 	JobRef,
 	RepeatableScheduler,
 } from "../../../../src/lanes/jobs/contract";
-import { CountBadge } from "../../components/count-badge";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -460,11 +459,11 @@ const RunSchedulerDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent className="domain-write">
 				<AlertDialogHeader>
-					<AlertDialogTitle>{`Run ${name} now`}</AlertDialogTitle>
+					<AlertDialogTitle>{`Run ${name} now?`}</AlertDialogTitle>
 					<AlertDialogDescription>
 						{scheduler === null
 							? null
-							: `Adds one ${name} job to the ${queueLabel(scheduler.queue)} queue now. The schedule and its next run stay unchanged.`}
+							: `Queues one ${name} job in ${queueLabel(scheduler.queue)}. The schedule and next run stay unchanged.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
@@ -558,11 +557,7 @@ export const JobSchedulersPage = (): ReactElement => {
 			});
 	};
 
-	const counts: Record<JobSchedulerTab, number | undefined> = {
-		repeatable: schedulers.data?.repeatable.length,
-		delayed: schedulers.data?.delayed.length,
-	};
-	const footCount = counts[tab] ?? 0;
+	const footCount = schedulers.data?.[tab].length ?? 0;
 
 	return (
 		<>
@@ -579,17 +574,11 @@ export const JobSchedulersPage = (): ReactElement => {
 				}}
 			>
 				<TabsList aria-label="Scheduled job views">
-					{JOB_SCHEDULER_TABS.map((value) => {
-						const count = counts[value];
-						return (
-							<TabsTrigger key={value} value={value}>
-								{TAB_LABELS[value]}
-								{schedulers.error === null ? (
-									<CountBadge count={count} variant="outline" />
-								) : null}
-							</TabsTrigger>
-						);
-					})}
+					{JOB_SCHEDULER_TABS.map((value) => (
+						<TabsTrigger key={value} value={value}>
+							{TAB_LABELS[value]}
+						</TabsTrigger>
+					))}
 				</TabsList>
 			</Tabs>
 

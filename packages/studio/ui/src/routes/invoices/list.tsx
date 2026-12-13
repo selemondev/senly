@@ -36,7 +36,10 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
+import {
+	PAYMENT_INTENT_STATUS_TONES,
+	type StatusTone,
+} from "../../lib/domain-format";
 import { sentenceCase } from "../../lib/domain-labels";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -70,18 +73,18 @@ const route = getRouteApi("/invoices/");
 
 const COUNT = new Intl.NumberFormat();
 
-const FACET_LABELS: Record<InvoiceFacet, string> = {
-	DRAFT: INVOICE_STATUSES.DRAFT.label,
-	OPEN: INVOICE_STATUSES.OPEN.label,
-	PAST_DUE: "Past due",
-	PAID: INVOICE_STATUSES.PAID.label,
-	VOID: INVOICE_STATUSES.VOID.label,
-	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
-};
+const INVOICE_FACETS = {
+	DRAFT: INVOICE_STATUSES.DRAFT,
+	OPEN: INVOICE_STATUSES.OPEN,
+	PAST_DUE: { label: "Past due", tone: "warning" },
+	PAID: INVOICE_STATUSES.PAID,
+	VOID: INVOICE_STATUSES.VOID,
+	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE,
+} as const satisfies Record<InvoiceFacet, { label: string; tone: StatusTone }>;
 
-const STATUS_OPTIONS = Object.entries(FACET_LABELS).map(([value, label]) => ({
+const STATUS_OPTIONS = Object.entries(INVOICE_FACETS).map(([value, badge]) => ({
 	value,
-	label,
+	...badge,
 }));
 
 const ROW_ACTION_LABELS: Record<FinalAction, string> = {
@@ -340,7 +343,7 @@ export const InvoicesListPage = (): ReactElement => {
 			kind: "value",
 			label: "status",
 			value: facetValueText(
-				search.status.map((status) => FACET_LABELS[status]),
+				search.status.map((status) => INVOICE_FACETS[status].label),
 			),
 		});
 	}
@@ -392,7 +395,7 @@ export const InvoicesListPage = (): ReactElement => {
 					<ListSearch
 						box={box}
 						inputRef={searchInput}
-						placeholder="Exact number, e.g. INV-1001"
+						placeholder="Invoice number"
 						label="Search invoices by exact number, e.g. INV-1001"
 						identifier
 						maxLength={NUMBER_TERM_MAX}

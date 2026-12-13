@@ -36,8 +36,13 @@ const WHOLE_NUMBER = "Enter a whole number, 0 or more";
 const WHOLE = /^\d+$/u;
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/u;
-const propertyValue = (text: string): string | number =>
-	NUMBER.test(text) ? Number(text) : text;
+const propertyValue = (text: string): string | number => {
+	if (!NUMBER.test(text)) return text;
+	const value = Number(text);
+	return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER
+		? value
+		: text;
+};
 
 export const emptyUsageEventForm = (): UsageEventFormValues => ({
 	customerId: null,
@@ -46,18 +51,31 @@ export const emptyUsageEventForm = (): UsageEventFormValues => ({
 	timestamp: "",
 });
 
+const countedProperties = (
+	meters: readonly MeterSummary[],
+	eventName: string | null,
+): Map<string, boolean> => {
+	const properties = new Map<string, boolean>();
+	for (const meter of meters) {
+		const key = meter.aggregationProperty;
+		if (meter.eventName !== eventName || key === null) continue;
+		properties.set(
+			key,
+			properties.get(key) === true || meter.aggregation !== "UNIQUE_COUNT",
+		);
+	}
+	return properties;
+};
+
 export const propertyPrefill = (
 	meters: readonly MeterSummary[],
 	eventName: string | null,
-): MetadataRow[] => {
-	const meter = meters.find(
-		(candidate) =>
-			candidate.eventName === eventName &&
-			candidate.aggregationProperty !== null,
-	);
-	const property = meter?.aggregationProperty ?? null;
-	return property === null ? [] : [{ id: "0", key: property, value: "1" }];
-};
+): MetadataRow[] =>
+	Array.from(countedProperties(meters, eventName), ([key, numeric], index) => ({
+		id: String(index),
+		key,
+		value: numeric ? "1" : "",
+	}));
 
 const rowsTrace = (rows: readonly MetadataRow[]): string =>
 	JSON.stringify(
@@ -98,25 +116,7 @@ export const validateUsageEventCreate = (
 	const errors: UsageEventFormErrors = {};
 	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
 	if (values.eventName === null) errors.eventName = EVENT_NAME_REQUIRED;
-	const metersOnEvent = meters.flatMap((meter) =>
-		meter.eventName === values.eventName && meter.aggregationProperty !== null
-			? [
-					{
-						aggregation: meter.aggregation,
-						property: meter.aggregationProperty,
-					},
-				]
-			: [],
-	);
-	const counted = new Set(metersOnEvent.map((meter) => meter.property));
-	const numeric = new Set(
-		metersOnEvent.flatMap((meter) =>
-			meter.aggregation === "UNIQUE_COUNT" ? [] : [meter.property],
-		),
-	);
-	const unique = new Set(
-		[...counted].filter((property) => !numeric.has(property)),
-	);
+	const counted = countedProperties(meters, values.eventName);
 	const keys = new Set<string>();
 	const entries = new Map<string, string | number>();
 	const rowErrors: Record<string, string> = {};
@@ -126,16 +126,19 @@ export const validateUsageEventCreate = (
 		const text = row.value.trim();
 		if (key === "" && text === "") continue;
 		if (key === "") rowErrors[row.id] = KEY_REQUIRED;
-		else if (text === "") rowErrors[row.id] = VALUE_REQUIRED;
+		else if (text === "") valueErrors[row.id] = VALUE_REQUIRED;
 		else if (keys.has(key)) {
 			rowErrors[row.id] =
 				`The key "${key}" is already set above. Rename it, or remove this row.`;
-		} else if (numeric.has(key) && !WHOLE.test(text)) {
+		} else if (counted.get(key) && !WHOLE.test(text)) {
 			valueErrors[row.id] = WHOLE_NUMBER;
-		} else entries.set(key, unique.has(key) ? text : propertyValue(text));
+		} else if (counted.get(key) && !Number.isSafeInteger(Number(text))) {
+			valueErrors[row.id] = "Enter a number up to 9,007,199,254,740,991";
+		} else
+			entries.set(key, counted.get(key) === false ? text : propertyValue(text));
 		if (key !== "") keys.add(key);
 	}
-	const missing = [...counted].find((property) => !keys.has(property));
+	const missing = [...counted.keys()].find((property) => !keys.has(property));
 	if (missing !== undefined) {
 		errors.countedProperty = `Add a ${missing} value — this meter counts it`;
 	}

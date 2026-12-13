@@ -36,6 +36,7 @@ import {
 import { DomainPager, listTotal } from "../../components/domain-pager";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DELIVERY_STATUS_TONES } from "../../lib/domain-format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/domain-labels";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -72,6 +73,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<DeliverySummary>> = deliveryColumns(
 const STATUS_OPTIONS = deliveryStatusSchema.options.map((status) => ({
 	value: status,
 	label: DELIVERY_STATUS_LABELS[status],
+	tone: DELIVERY_STATUS_TONES[status],
 }));
 
 export const WebhookDeliveries = ({
@@ -193,6 +195,7 @@ export const WebhookDeliveries = ({
 				{head}
 				<div className="domain-list__primary">
 					<LiveControl
+						variant="default"
 						live={live}
 						state={tail.state}
 						subject="deliveries"

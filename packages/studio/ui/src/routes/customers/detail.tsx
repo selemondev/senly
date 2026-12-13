@@ -189,16 +189,9 @@ export const CustomerDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { customer, usageAlerts, counts, testClock } = detail.data;
+	const { customer, usageAlerts, testClock } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const name = customerName(customer);
-
-	const paymentsCount =
-		counts.paymentIntents +
-		counts.transactions +
-		counts.creditNotes +
-		counts.payouts;
-	const benefitsCount = counts.benefitGrants + usageAlerts.length;
 
 	return (
 		<DetailPage
@@ -232,16 +225,15 @@ export const CustomerDetailPage = (): ReactElement => {
 					actions={
 						<DetailActions
 							menuLabel="More customer actions"
-							secondary={[
-								{
-									id: "edit",
-									label: "Edit",
-									name: "Edit customer",
-									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-									disabledReason: readOnly,
-									onSelect: () => setEditing(true),
-								},
-							]}
+							primary={{
+								id: "edit",
+								tone: "info",
+								label: "Edit",
+								name: "Edit customer",
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+								disabledReason: readOnly,
+								onSelect: () => setEditing(true),
+							}}
 							menu={[
 								openInDatabaseMenuItem({ table: "customers", id: customer.id }),
 								{
@@ -293,24 +285,9 @@ export const CustomerDetailPage = (): ReactElement => {
 					>
 						<TabsList className="domain-tabs__list">
 							<TabsTrigger value="overview">Overview</TabsTrigger>
-							<TabsTrigger value="payments">
-								Payments
-								{paymentsCount > 0 ? (
-									<span className="domain-tabs__count">{paymentsCount}</span>
-								) : null}
-							</TabsTrigger>
-							<TabsTrigger value="benefits">
-								Benefits & usage
-								{benefitsCount > 0 ? (
-									<span className="domain-tabs__count">{benefitsCount}</span>
-								) : null}
-							</TabsTrigger>
-							<TabsTrigger value="activity">
-								Activity
-								{counts.events > 0 ? (
-									<span className="domain-tabs__count">{counts.events}</span>
-								) : null}
-							</TabsTrigger>
+							<TabsTrigger value="payments">Payments</TabsTrigger>
+							<TabsTrigger value="benefits">Benefits & usage</TabsTrigger>
+							<TabsTrigger value="activity">Activity</TabsTrigger>
 						</TabsList>
 
 						<TabsContent value="overview" className="domain-tabs__panel">

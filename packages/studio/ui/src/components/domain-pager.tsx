@@ -7,7 +7,6 @@ import {
 	SelectValue,
 } from "@senly/ui/react/select";
 import { ChevronLeft, ChevronRight, ChevronsLeft } from "lucide-react";
-import { useId } from "react";
 import type { ReactElement } from "react";
 
 import type { CursorPager, CursorSearch, PageSize } from "../lib/cursor-pager";
@@ -57,7 +56,7 @@ export const listTotal = (
 export const pagerVisible = (pager: CursorPager, pending: boolean): boolean =>
 	!pending && (pager.shown > 0 || pager.previous !== null);
 
-export const pagerTotal = (
+const pagerTotal = (
 	pager: CursorPager,
 	total: number | undefined,
 ): number | undefined =>
@@ -83,20 +82,26 @@ export const DomainPager = ({
 	onPage,
 	onLimit,
 }: DomainPagerProps): ReactElement | null => {
-	const sizeLabel = useId();
 	if (!pagerVisible(pager, pending)) return null;
 	const total = pagerTotal(pager, knownTotal);
 	const range = showingLabel(pager, total);
-	const page = pageLabel(pager.page, limit, total);
+	const canNavigate = pager.previous !== null || pager.next !== null;
+	const page = canNavigate ? pageLabel(pager.page, limit, total) : null;
 	return (
-		<div className="domain-pager">
+		<div
+			className="domain-pager domain-pager--list"
+			role="group"
+			aria-label="Pagination"
+		>
 			{range === null ? null : (
-				<span className="domain-pager__range">{range}</span>
+				<span className="domain-pager__range" role="status">
+					{range}
+				</span>
 			)}
 			<div className="domain-pager__controls">
 				<div className="domain-pager__size-field">
-					<span id={sizeLabel} className="domain-pager__label">
-						Rows per page
+					<span aria-hidden="true" className="domain-pager__label">
+						Rows<span className="domain-pager__unit"> per page</span>
 					</span>
 					<Select
 						value={String(limit)}
@@ -107,7 +112,7 @@ export const DomainPager = ({
 					>
 						<SelectTrigger
 							className="domain-pager__size"
-							aria-labelledby={sizeLabel}
+							aria-label="Rows per page"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -123,44 +128,46 @@ export const DomainPager = ({
 				{page === null ? null : (
 					<span className="domain-pager__page">{page}</span>
 				)}
-				<div className="domain-pager__buttons">
-					<Button
-						variant="outline"
-						size="icon"
-						aria-label="First page"
-						disabled={pager.previous === null}
-						focusableWhenDisabled
-						onClick={() => {
-							if (pager.previous !== null) onPage(firstPage);
-						}}
-					>
-						<ChevronsLeft aria-hidden="true" />
-					</Button>
-					<Button
-						variant="outline"
-						size="icon"
-						aria-label="Previous page"
-						disabled={pager.previous === null}
-						focusableWhenDisabled
-						onClick={() => {
-							if (pager.previous !== null) onPage(pager.previous);
-						}}
-					>
-						<ChevronLeft aria-hidden="true" />
-					</Button>
-					<Button
-						variant="outline"
-						size="icon"
-						aria-label="Next page"
-						disabled={pager.next === null}
-						focusableWhenDisabled
-						onClick={() => {
-							if (pager.next !== null) onPage(pager.next);
-						}}
-					>
-						<ChevronRight aria-hidden="true" />
-					</Button>
-				</div>
+				{canNavigate ? (
+					<div className="domain-pager__buttons">
+						<Button
+							variant="outline"
+							size="icon"
+							aria-label="First page"
+							disabled={pager.previous === null}
+							focusableWhenDisabled
+							onClick={() => {
+								if (pager.previous !== null) onPage(firstPage);
+							}}
+						>
+							<ChevronsLeft aria-hidden="true" />
+						</Button>
+						<Button
+							variant="outline"
+							size="icon"
+							aria-label="Previous page"
+							disabled={pager.previous === null}
+							focusableWhenDisabled
+							onClick={() => {
+								if (pager.previous !== null) onPage(pager.previous);
+							}}
+						>
+							<ChevronLeft aria-hidden="true" />
+						</Button>
+						<Button
+							variant="outline"
+							size="icon"
+							aria-label="Next page"
+							disabled={pager.next === null}
+							focusableWhenDisabled
+							onClick={() => {
+								if (pager.next !== null) onPage(pager.next);
+							}}
+						>
+							<ChevronRight aria-hidden="true" />
+						</Button>
+					</div>
+				) : null}
 			</div>
 		</div>
 	);

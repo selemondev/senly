@@ -5,6 +5,7 @@ import {
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@senly/ui/react/dropdown-menu";
@@ -26,27 +27,33 @@ export const ViewMenu = <T,>({
 	onChange: (value: string | undefined) => void;
 }): ReactElement => {
 	const visible = new Set(visibleColumnIds(columns, value));
-	const hidden = columns.length - visible.size;
+	const customized = columnsParam(columns, visible) !== undefined;
 
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
-				render={<Button variant="outline" />}
-				aria-label={
-					hidden === 0
-						? "View: choose visible columns"
-						: `View: ${visible.size} of ${columns.length} columns visible`
-				}
+				render={<Button variant="outline" data-selected={customized} />}
+				aria-label={`View: ${visible.size} of ${columns.length} columns visible`}
 			>
 				<Settings2 aria-hidden="true" data-icon="inline-start" />
 				View
-				{hidden === 0 ? null : (
+				{customized && (
 					<Badge variant="secondary" className="data-table__count">
 						{visible.size}/{columns.length}
 					</Badge>
 				)}
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="view-menu">
+			<DropdownMenuContent
+				align="end"
+				className="view-menu"
+				aria-label="Visible columns"
+			>
+				<DropdownMenuLabel className="view-menu__heading">
+					Visible columns
+					<span className="data-table__count">
+						{visible.size}/{columns.length}
+					</span>
+				</DropdownMenuLabel>
 				{columns.map((column) => (
 					<DropdownMenuCheckboxItem
 						key={column.id}
@@ -62,12 +69,14 @@ export const ViewMenu = <T,>({
 							onChange(columnsParam(columns, chosen));
 						}}
 					>
-						<span className="view-menu__name">{column.header}</span>
+						<span className="view-menu__name" title={column.header}>
+							{column.header}
+						</span>
 					</DropdownMenuCheckboxItem>
 				))}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
-					disabled={value === undefined}
+					disabled={!customized}
 					onClick={() => onChange(undefined)}
 				>
 					Reset to default

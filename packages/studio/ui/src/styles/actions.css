@@ -1,0 +1,53 @@
+/* Studio supplies action colors. Senly Button owns interaction and focus states. */
+.senly-button[data-action-tone="info"] {
+	--senly-color-primary: var(--senly-color-info);
+	--studio-action-text: var(--senly-color-info-subtle-foreground);
+}
+
+[data-senly-theme="dark"] .senly-button[data-action-tone="info"] {
+	--senly-color-primary: color-mix(in srgb, var(--senly-color-info) 78%, black);
+}
+
+.senly-button[data-action-tone="success"] {
+	--senly-color-primary: var(--senly-color-success);
+	--senly-color-primary-foreground: var(--senly-color-success-foreground);
+	--studio-action-text: var(--senly-color-success-subtle-foreground);
+}
+
+.senly-button[data-action-tone="warning"] {
+	/* Keep the warning hue dark enough for the standard primary label. */
+	--senly-color-primary: oklch(from var(--senly-color-warning) 55% c h);
+	--studio-action-text: var(--senly-color-warning-subtle-foreground);
+}
+
+.senly-button[data-action-tone="pause"] {
+	--senly-color-primary: #0e7490;
+	--studio-action-text: var(--senly-color-primary);
+}
+
+[data-senly-theme="dark"] .senly-button[data-action-tone="pause"] {
+	--studio-action-text: color-mix(
+		in srgb,
+		var(--senly-color-primary) 55%,
+		white
+	);
+}
+
+.senly-button--default[data-action-tone] {
+	--senly-color-primary-hover: color-mix(
+		in srgb,
+		var(--senly-color-primary) 90%,
+		black
+	);
+	--senly-color-primary-border: var(--senly-color-primary-hover);
+}
+
+.senly-button[data-action-tone]:not(.senly-button--default) {
+	--senly-color-foreground: var(--studio-action-text);
+	--senly-color-brand-emphasis: var(--studio-action-text);
+}
+
+.senly-button--outline:is([data-selected="true"], [aria-pressed="true"]) {
+	--senly-color-card: var(--senly-color-secondary);
+	--senly-color-input: var(--senly-color-border-strong);
+}

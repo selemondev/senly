@@ -437,14 +437,14 @@ export const createSubscriptionsMethods = (
 
 				if (!trialEnd) {
 					const pricingLines: InvoicePricingLine[] = [];
-					const resolvedUnitAmounts: number[] = [];
+					const resolvedLines: { quantity: number; unitAmount: number }[] = [];
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
 						const licensed =
 							price.type === "METERED"
-								? { unitAmount: 0, amount: 0 }
+								? { quantity: item.quantity, unitAmount: 0, amount: 0 }
 								: await licensedLineAmount(price, item.quantity, sub.currency);
-						resolvedUnitAmounts.push(licensed.unitAmount);
+						resolvedLines.push(licensed);
 						pricingLines.push({
 							amount: freeStub
 								? 0
@@ -528,8 +528,8 @@ export const createSubscriptionsMethods = (
 							description: product?.name
 								? `${product.name} (${billingInterval!.toLowerCase()}ly)`
 								: `Subscription item`,
-							quantity: item.quantity,
-							unit_amount: resolvedUnitAmounts[index] ?? 0,
+							quantity: resolvedLines[index]!.quantity,
+							unit_amount: resolvedLines[index]!.unitAmount,
 							amount: pricing.lines[index]!.amount,
 							discount_amount: pricing.lines[index]!.discount_amount,
 							tax_amount: pricing.lines[index]!.tax_amount,

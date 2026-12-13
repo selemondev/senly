@@ -54,6 +54,7 @@ import { benefitQueryFromSearch } from "./search";
 import type { BenefitsSearch } from "./search";
 import {
 	BENEFIT_STATE_LABELS,
+	BENEFIT_STATE_TONES,
 	BENEFIT_TYPE_LABELS,
 	BenefitStateBadge,
 } from "./state";
@@ -73,6 +74,7 @@ const TYPE_OPTIONS = benefitTypeSchema.options.map((type) => ({
 const STATE_OPTIONS = benefitStateSchema.options.map((state) => ({
 	value: state,
 	label: BENEFIT_STATE_LABELS[state],
+	tone: BENEFIT_STATE_TONES[state],
 }));
 
 const CREATE_LABEL = "Create benefit";

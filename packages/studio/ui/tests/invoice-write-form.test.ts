@@ -153,6 +153,9 @@ describe("invoiceUpdatePatch", () => {
 	});
 
 	it("sends nothing when nothing changed", () => {
+		expect(invoiceUpdatePatch(SEND, { ...SEND, daysUntilDue: "014" })).toEqual({
+			state: "unchanged",
+		});
 		expect(
 			invoiceUpdatePatch(SEND, { ...SEND, description: " September " }),
 		).toEqual({ state: "unchanged" });
@@ -268,6 +271,40 @@ describe("line form", () => {
 		).toMatchObject({
 			state: "invalid",
 			errors: { quantity: expect.any(String) },
+		});
+	});
+
+	it("rejects signed and exponent amounts and quantities", () => {
+		for (const text of ["+1", "-5", "1e3"]) {
+			expect(
+				validateLineCreate(
+					{
+						...emptyLineForm(),
+						description: "Work",
+						quantity: text,
+						unitAmount: text,
+					},
+					"KES",
+				),
+			).toMatchObject({
+				state: "invalid",
+				errors: {
+					quantity: expect.any(String),
+					unitAmount: expect.any(String),
+				},
+			});
+		}
+	});
+
+	it("reports a reserved invoice line description before submitting", () => {
+		expect(
+			validateLineCreate(
+				{ ...emptyLineForm(), description: " Rounding ", unitAmount: "3" },
+				"KES",
+			),
+		).toMatchObject({
+			state: "invalid",
+			errors: { description: expect.stringContaining("reserved") },
 		});
 	});
 });

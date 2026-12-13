@@ -32,7 +32,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { shortId } from "../../lib/domain-format";
+import { shortId, SUBSCRIPTION_STATUS_TONES } from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
@@ -87,6 +87,7 @@ const route = getRouteApi("/subscriptions/");
 const STATUS_OPTIONS = subscriptionStatusSchema.options.map((status) => ({
 	value: status,
 	label: SUBSCRIPTION_STATUS_LABELS[status],
+	tone: SUBSCRIPTION_STATUS_TONES[status],
 }));
 
 const hasFixedAmount = (plan: SubscriptionListRow["plan"]): boolean =>

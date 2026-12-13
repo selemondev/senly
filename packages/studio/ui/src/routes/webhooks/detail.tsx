@@ -130,6 +130,23 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const host = hostOf(endpoint.url);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 
+	const testAction = {
+		id: "send-test",
+		label: "Send test event",
+		icon: <Send aria-hidden="true" data-icon="inline-start" />,
+		disabledReason:
+			readOnly ?? (endpoint.isActive ? null : "Endpoint is disabled"),
+		pending: sendTest.isPending,
+		onSelect: () =>
+			sendTest.mutate(endpoint.id, {
+				onSuccess: (delivery) =>
+					toast.success({
+						title: "Test event sent",
+						description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
+					}),
+			}),
+	};
+
 	const throttledUntil =
 		endpoint.throttledUntil !== null &&
 		Date.parse(endpoint.throttledUntil) > now.getTime()
@@ -197,9 +214,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 							menuLabel="More endpoint actions"
 							primary={
 								endpoint.isActive
-									? undefined
+									? testAction
 									: {
 											id: "enable",
+											tone: "success",
 											label: "Enable endpoint",
 											icon: (
 												<Power aria-hidden="true" data-icon="inline-start" />
@@ -219,23 +237,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 									disabledReason: readOnly,
 									onSelect: () => setRotating(true),
 								},
-								{
-									id: "send-test",
-									label: "Send test event",
-									icon: <Send aria-hidden="true" data-icon="inline-start" />,
-									disabledReason:
-										readOnly ??
-										(endpoint.isActive ? null : "Endpoint is disabled"),
-									pending: sendTest.isPending,
-									onSelect: () =>
-										sendTest.mutate(endpoint.id, {
-											onSuccess: (delivery) =>
-												toast.success({
-													title: "Test event sent",
-													description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
-												}),
-										}),
-								},
+								...(endpoint.isActive ? [] : [testAction]),
 							]}
 							menu={[openInDatabaseMenuItem({ table: TABLE, id: endpoint.id })]}
 						/>

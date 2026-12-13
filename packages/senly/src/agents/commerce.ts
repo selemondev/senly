@@ -9,6 +9,7 @@ import {
 
 import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
+import { unitLineAmount } from "@/core/db/adapters/internal/usage-math";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { lineTaxCalculator } from "@/core/ledger";
@@ -165,7 +166,18 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
-		const amount = resolvedAmount.unit_amount * lineItem.quantity;
+		const { amount } = unitLineAmount(
+			price,
+			lineItem.quantity,
+			resolvedAmount.unit_amount,
+		);
+		if (amount === 0) {
+			throw new ApiError(
+				`Price ${lineItem.price_id} has no billable units at this quantity`,
+				"PRICE_NOT_QUOTABLE",
+				400,
+			);
+		}
 		pricingLines.push({
 			amount,
 			taxRate: productTaxPercent(product),

@@ -52,13 +52,6 @@
 	color: var(--senly-color-foreground);
 }
 
-.receipt-resolve__error {
-	margin: 0;
-	font-size: var(--senly-text-sm);
-	line-height: var(--senly-leading-sm);
-	color: var(--senly-color-destructive);
-}
-
 .receipt-resolve__checkbox {
 	display: flex;
 	align-items: flex-start;

@@ -147,6 +147,9 @@
 	--senly-color-warning-foreground: #131316;
 	--senly-color-warning-subtle: #fff4de;
 	--senly-color-warning-subtle-foreground: #955816;
+	--senly-color-info: #2563eb;
+	--senly-color-info-subtle: #eaf1fe;
+	--senly-color-info-subtle-foreground: #1d4fc4;
 	--senly-color-border: rgb(19 19 22 / 8%);
 	--senly-color-input: rgb(19 19 22 / 12%);
 	--senly-color-border-strong: #82828a;
@@ -203,6 +206,9 @@
 	--senly-color-warning-foreground: #131316;
 	--senly-color-warning-subtle: #3d290e;
 	--senly-color-warning-subtle-foreground: #f3b94c;
+	--senly-color-info: #4d8af0;
+	--senly-color-info-subtle: #15233f;
+	--senly-color-info-subtle-foreground: #8db4ff;
 	--senly-color-border: rgb(255 255 255 / 8%);
 	--senly-color-input: rgb(255 255 255 / 12%);
 	--senly-color-border-strong: #76767e;
@@ -388,7 +394,7 @@ html:has(#nd-nav) {
 		margin: 0;
 		min-width: 0;
 		max-width: 100%;
-		overflow-x: auto;
+		overflow: visible;
 		padding: 1rem 0;
 		font-family: var(--font-mono);
 		font-size: 0.8125rem;
@@ -752,8 +758,8 @@ html:has(#nd-nav) {
 	display: none;
 }
 
-:focus-visible {
-	outline: 2px solid var(--color-brand);
+:focus-visible:not(:where(.senly-select-trigger, .senly-button)) {
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
 }
 

@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Input } from "@senly/ui/react/input";
 import {
@@ -145,13 +144,18 @@ export const LogsPage = (): ReactElement => {
 
 				<div className="domain-list__tools">
 					<LiveControl
+						variant="default"
 						live={search.live}
 						state={state}
 						subject="logs"
 						onToggle={() => setSearch({ live: !search.live })}
 					/>
 					{search.live && state === "reconnecting" ? (
-						<Button variant="outline" onClick={() => retry()}>
+						<Button
+							data-action-tone="info"
+							variant="outline"
+							onClick={() => retry()}
+						>
 							<RotateCw aria-hidden="true" data-icon="inline-start" />
 							Reconnect
 						</Button>
@@ -238,13 +242,12 @@ export const LogsPage = (): ReactElement => {
 										>
 											{formatStreamTime(row.time)}
 										</time>
-										<Badge
-											variant="secondary"
-											className="domain-status log-level-badge"
-											data-tone={levelTone(row.level)}
+										<StatusBadge
+											className="log-level-badge"
+											tone={levelTone(row.level)}
 										>
 											{row.level}
-										</Badge>
+										</StatusBadge>
 										<span
 											className="log-row__source"
 											title={row.domain ?? undefined}

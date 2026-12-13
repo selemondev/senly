@@ -12,12 +12,9 @@ import {
 	terminalColors,
 	type TerminalColors,
 } from "@/components/landing/kit/highlight";
-import {
-	SessionTerminal,
-	type SessionRun,
-} from "@/components/schema/media/session-terminal";
 
 import { captureCli, type CliCaptures, type JsonRun } from "./capture";
+import { type DemoRun, Workflows } from "./workflows";
 
 const GENERATED_CAPTURES_PATH = join(
 	process.cwd(),
@@ -40,34 +37,36 @@ function loadCaptures(): Promise<CliCaptures> {
 export type CliMediaNodes = {
 	hero: ReactNode;
 	setup: ReactNode;
-	migrations: ReactNode;
-	checks: ReactNode;
-	payments: ReactNode;
-	agents: ReactNode;
 	scripts: ReactNode;
 };
 
 const PREFIX = "npx @senly/cli ";
 
-const sessionRun = async (transcript: Transcript): Promise<SessionRun> => ({
-	transcript,
-	tokens: await highlightCommand(transcript.command),
-});
-
-async function terminal(
-	transcripts: readonly Transcript[],
-	colors: TerminalColors,
-	label: string,
-): Promise<ReactNode> {
-	const runs = await Promise.all(transcripts.map(sessionRun));
-	return (
-		<SessionTerminal
-			runs={runs}
-			colors={colors}
-			label={label}
-			title="~/projects/acme-billing"
-		/>
+// Keep the highlights tied to the captured CLI output, even when line numbers change.
+function demo(
+	transcript: Transcript,
+	detail: string,
+	steps: [string, string, DemoRun["steps"][number]["tone"]][],
+): DemoRun {
+	const lines = transcript.entries.flatMap((entry) =>
+		"text" in entry ? [entry.text.trim().replace(/^[✓✗]\s*/, "")] : [],
 	);
+	return {
+		command: transcript.command,
+		detail,
+		steps: steps.map(([pending, prefix, tone]) => {
+			const text = lines.find((line) => line.startsWith(prefix));
+			if (!text)
+				throw new Error(
+					`Missing CLI output for ${transcript.command}: ${prefix}`,
+				);
+			return {
+				text: text.replace(/(\w+_)[a-f0-9-]{28}([a-f0-9]{8})\b/g, "$1…$2"),
+				pending,
+				tone,
+			};
+		}),
+	};
 }
 
 const indented = (run: JsonRun): string =>
@@ -125,9 +124,10 @@ async function ScriptsMedia({
 	);
 	return (
 		<CodeWindowView
+			rows={16}
 			label="JSON documents printed with --json"
 			files={files}
-			defaultFile={files[0]?.name}
+			defaultFile="migrate"
 		/>
 	);
 }
@@ -137,36 +137,42 @@ async function build(): Promise<CliMediaNodes> {
 		loadCaptures(),
 		terminalColors(),
 	]);
-	const [preview, dataLoss, nameClash, apply] = captures.migrate;
-	if (!preview || !dataLoss || !nameClash || !apply)
-		throw new Error(
-			"migrate captures should be a preview, two refusals and an apply.",
-		);
-	const [hero, migrations, checks, payments, agents] = await Promise.all([
-		terminal(
-			[captures.init],
-			colors,
-			"The init command setting up an application",
+	const [preview] = captures.migrate;
+	if (!preview) throw new Error("Missing migration recording");
+	const runs = {
+		payments: demo(captures.trigger, "Triggered payment_intent.succeeded", [
+			["Creating a test clock", "Created test clock", "ok"],
+			["Creating a test customer", "Created customer", "ok"],
+			["Creating a test payment", "Created payment", "ok"],
+			["Confirming the payment", "Confirming the payment", "ok"],
+			["Waiting for payment_intent.succeeded", "The app recorded", "ok"],
+		]),
+		migrations: demo(preview, "Dry run. Nothing was changed.", [
+			["Loading configuration", "Billing file", "ok"],
+			["Loading database", "Database", "ok"],
+			["Reading the database", "Read the database", "ok"],
+			["Comparing schemas", "5 changes", "ok"],
+			["Checking effects", "Effects digest", "ok"],
+		]),
+		checks: demo(
+			captures.doctor,
+			"Start Redis or check REDIS_URL in .env, then rerun npx @senly/cli doctor",
+			[
+				["Detecting runtime", "Runtime", "ok"],
+				["Loading configuration", "Config", "ok"],
+				["Checking the database", "Database", "ok"],
+				["Checking Redis", "Redis", "warn"],
+			],
 		),
-		terminal(
-			[preview, dataLoss, nameClash, apply, captures.generate],
-			colors,
-			"A migration preview, two refusals, the applied migration and a generated SQL file",
-		),
-		terminal([captures.doctor], colors, "The doctor command checking a setup"),
-		terminal(
-			[captures.trigger, captures.listen],
-			colors,
-			"A sandbox payment, then its events arriving",
-		),
-		terminal(
-			[captures.agents, captures.ai],
-			colors,
-			"Rule files for coding agents, then a coding agent session",
-		),
-	]);
+		agents: demo(captures.ai, "Claude Code finished and the checks pass", [
+			["Contacting Claude Code", "Claude Code is working", "ok"],
+			["Editing the plan", "1 file changed", "ok"],
+			["Checking types", "Types check", "ok"],
+			["Running diagnostics", "Doctor checks pass", "ok"],
+		]),
+	};
 	return {
-		hero,
+		hero: <Workflows runs={runs} />,
 		setup: (
 			<CodeWindow
 				label="Files the init command wrote"
@@ -176,10 +182,6 @@ async function build(): Promise<CliMediaNodes> {
 				}))}
 			/>
 		),
-		migrations,
-		checks,
-		payments,
-		agents,
 		scripts: <ScriptsMedia runs={captures.json} colors={colors} />,
 	};
 }

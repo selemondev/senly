@@ -74,8 +74,32 @@ export const priceCurrencyOptionsResponseSchema = z.partialRecord(
 
 export const taxBehaviorSchema = z.enum(TaxBehavior);
 
-export const priceCreateSchema = z
+export const priceModelCreateSchema = z
 	.object({
+		pricing_model: PricingModelSchema.default(Model.FLAT),
+		transform_quantity: TransformQuantityCreateSchema.optional(),
+	})
+	.refine(
+		(data) =>
+			data.pricing_model !== Model.PACKAGE ||
+			data.transform_quantity !== undefined,
+		{
+			message: "PACKAGE prices require transform_quantity.divide_by",
+			path: ["transform_quantity"],
+		},
+	)
+	.refine(
+		(data) =>
+			data.pricing_model === Model.PACKAGE ||
+			data.transform_quantity === undefined,
+		{
+			message: "Only PACKAGE prices accept transform_quantity",
+			path: ["transform_quantity"],
+		},
+	);
+
+export const priceCreateSchema = priceModelCreateSchema
+	.safeExtend({
 		product_id: SenlyProductIdSchema,
 		meter_id: SenlyMeterIdSchema.optional().describe(
 			"Meter ID required for METERED prices",
@@ -84,13 +108,11 @@ export const priceCreateSchema = z
 		currency: publishedCurrencySchema,
 		currency_options: priceCurrencyOptionsSchema.optional(),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
-		pricing_model: PricingModelSchema.default(Model.FLAT),
 		billing_interval: BillingIntervalSchema.optional(),
 		billing_interval_count: ColumnIntegerSchema.min(1).optional(),
 		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		active: z.boolean().default(true),
-		transform_quantity: TransformQuantityCreateSchema.optional(),
 		billing_thresholds: billingThresholdsSchema
 			.optional()
 			.describe(
@@ -137,15 +159,6 @@ export const priceCreateSchema = z
 		{
 			message:
 				"unit_amount not allowed for TIERED/VOLUME models (use price tiers)",
-		},
-	)
-	.refine(
-		(data) =>
-			data.pricing_model !== Model.PACKAGE ||
-			data.transform_quantity !== undefined,
-		{
-			message:
-				"transform_quantity.divide_by (the package size) required for PACKAGE prices",
 		},
 	)
 	.refine(

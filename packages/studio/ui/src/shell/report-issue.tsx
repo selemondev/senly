@@ -8,6 +8,7 @@ import type { ReactElement, RefObject } from "react";
 import { useState } from "react";
 
 import { useFieldErrors } from "../components/use-field-errors";
+import { WriteForm } from "../components/write-form";
 import type { Handshake } from "../lib/connector";
 
 const TITLE_REQUIRED = "Add a title to open the draft.";
@@ -85,93 +86,88 @@ export const ReportIssueDialog = ({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="studio-report" finalFocus={finalFocus}>
 				<DialogTitle>Report an issue</DialogTitle>
-
-				<Field
-					className="studio-report__field"
-					invalid={titleError !== undefined}
-				>
-					<FieldLabel htmlFor="report-title">Title</FieldLabel>
-					<Input
-						id="report-title"
-						value={title}
-						autoFocus
-						placeholder="Search returns no rows"
-						aria-invalid={titleError === undefined ? undefined : true}
-						aria-describedby={
-							titleError === undefined ? undefined : "report-title-error"
-						}
-						onChange={(event) => {
-							setTitle(event.target.value);
-							setBlockedUrl(null);
-						}}
-						onKeyDown={(event) => {
-							if (event.key === "Enter") submit();
-						}}
-					/>
-					{titleError === undefined ? null : (
-						<FieldError id="report-title-error" match>
-							{titleError}
-						</FieldError>
-					)}
-				</Field>
-
-				<Field className="studio-report__field">
-					<FieldLabel htmlFor="report-description">What happened?</FieldLabel>
-					<Textarea
-						id="report-description"
-						value={description}
-						rows={6}
-						placeholder={
-							"What you did\nWhat you expected\nWhat happened instead"
-						}
-						onChange={(event) => {
-							setDescription(event.target.value);
-							setBlockedUrl(null);
-						}}
-						onKeyDown={(event) => {
-							if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-								submit();
+				<WriteForm submit={submit}>
+					<Field
+						className="studio-report__field"
+						required
+						invalid={titleError !== undefined}
+					>
+						<FieldLabel htmlFor="report-title">Title</FieldLabel>
+						<Input
+							id="report-title"
+							aria-required="true"
+							value={title}
+							autoFocus
+							placeholder="Search returns no rows"
+							aria-invalid={titleError === undefined ? undefined : true}
+							aria-describedby={
+								titleError === undefined ? undefined : "report-title-error"
 							}
-						}}
-					/>
-				</Field>
-
-				<details className="studio-report__diagnostics">
-					<summary>Diagnostics</summary>
-					<pre translate="no">{report}</pre>
-				</details>
-
-				<footer className="studio-report__actions">
-					<span className="studio-report__note" role="status">
-						{blockedUrl === null ? (
-							"Opens a draft on GitHub."
-						) : (
-							<>
-								The browser blocked the new tab.{" "}
-								<a
-									href={blockedUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-									onClick={finish}
-								>
-									Open the draft
-								</a>
-							</>
+							onChange={(event) => {
+								setTitle(event.target.value);
+								setBlockedUrl(null);
+							}}
+						/>
+						{titleError === undefined ? null : (
+							<FieldError id="report-title-error" match>
+								{titleError}
+							</FieldError>
 						)}
-					</span>
-					<span className="studio-report__buttons">
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => onOpenChange(false)}
-						>
-							Cancel
-						</Button>
-						<Button size="sm" onClick={submit}>
-							Open on GitHub
-						</Button>
-					</span>
-				</footer>
+					</Field>
+
+					<Field className="studio-report__field">
+						<FieldLabel htmlFor="report-description">What happened?</FieldLabel>
+						<Textarea
+							id="report-description"
+							value={description}
+							rows={4}
+							placeholder={
+								"What you did\nWhat you expected\nWhat happened instead"
+							}
+							onChange={(event) => {
+								setDescription(event.target.value);
+								setBlockedUrl(null);
+							}}
+						/>
+					</Field>
+
+					<details className="studio-report__diagnostics">
+						<summary>Diagnostics</summary>
+						<pre translate="no">{report}</pre>
+					</details>
+
+					<footer className="studio-report__actions">
+						<span className="studio-report__note" role="status">
+							{blockedUrl === null ? (
+								"Opens a draft on GitHub."
+							) : (
+								<>
+									The browser blocked the new tab.{" "}
+									<a
+										href={blockedUrl}
+										target="_blank"
+										rel="noopener noreferrer"
+										onClick={finish}
+									>
+										Open the draft
+									</a>
+								</>
+							)}
+						</span>
+						<span className="studio-report__buttons">
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => onOpenChange(false)}
+							>
+								Cancel
+							</Button>
+							<Button size="sm" type="submit">
+								Open on GitHub
+							</Button>
+						</span>
+					</footer>
+				</WriteForm>
 			</DialogContent>
 		</Dialog>
 	);

@@ -114,12 +114,16 @@ export const SubscriptionStatusBadge = ({
 	</StatusBadge>
 );
 
-const SECONDARY_ACTIONS: Partial<
-	Record<SubscriptionAction, { label: string; name: string }>
+const BUTTON_ACTIONS: Partial<
+	Record<SubscriptionAction, Pick<DetailAction, "label" | "name" | "tone">>
 > = {
-	pause: { label: "Pause", name: "Pause subscription" },
-	resume: { label: "Resume", name: "Resume subscription" },
-	keep: { label: "Keep subscription", name: "Keep subscription" },
+	pause: { tone: "pause", label: "Pause", name: "Pause subscription" },
+	resume: { tone: "success", label: "Resume", name: "Resume subscription" },
+	keep: {
+		tone: "success",
+		label: "Keep subscription",
+		name: "Keep subscription",
+	},
 	threshold: { label: "Billing threshold", name: "Set billing threshold" },
 };
 
@@ -218,10 +222,14 @@ const ITEM_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionItem>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
-		cell: (item) =>
-			item.unitAmount === null
-				? "Tiered"
-				: formatMoney(item.unitAmount * item.quantity, item.currency),
+		cell: (item) => {
+			if (item.billedQuantity === null) return muted;
+			if (item.unitAmount === null) return "Tiered";
+			return formatMoney(
+				item.unitAmount * (item.billedQuantity ?? item.quantity),
+				item.currency,
+			);
+		},
 	},
 ];
 
@@ -407,6 +415,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					intent.status === "REQUIRES_CONFIRMATION",
 			)
 		: undefined;
+	let primary: DetailAction | undefined;
 	const secondary: DetailAction[] = [];
 	const menu: DetailMenuItem[] = [];
 	for (const offer of subscriptionActionsFor(
@@ -414,15 +423,20 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		subscription.cancelAtPeriodEnd,
 	)) {
 		const disabledReason = readOnly ?? offer.disabledReason;
-		const button = SECONDARY_ACTIONS[offer.action];
+		const button = BUTTON_ACTIONS[offer.action];
 		const item = MENU_ACTIONS[offer.action];
 		if (button !== undefined) {
-			secondary.push({
+			const action: DetailAction = {
 				id: offer.action,
 				...button,
 				disabledReason,
 				onSelect: () => setDialog({ open: true, action: offer.action }),
-			});
+			};
+			if (offer.action === "pause" || offer.action === "resume") {
+				primary = action;
+			} else {
+				secondary.push(action);
+			}
 		} else if (item !== undefined) {
 			menu.push({
 				id: offer.action,
@@ -470,6 +484,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					actions={
 						<DetailActions
 							menuLabel="More subscription actions"
+							primary={primary}
 							secondary={secondary}
 							menu={menu}
 						/>
@@ -556,7 +571,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 									Scheduled change
 								</h2>
 								<Button
-									variant="outline"
+									variant="destructive"
 									size="sm"
 									disabled={readOnly !== null}
 									title={readOnly ?? undefined}

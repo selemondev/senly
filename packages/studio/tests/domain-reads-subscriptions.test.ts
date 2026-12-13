@@ -38,7 +38,7 @@ const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 type CreatedResource = { id: string };
 
 type Callable = (context: {
-	body?: Record<string, string | number>;
+	body?: Record<string, string | number | { divide_by: number; round: string }>;
 	params?: Record<string, string>;
 }) => Promise<CreatedResource>;
 
@@ -128,6 +128,8 @@ describe.skipIf(skip !== null)(
 					unit_amount: number;
 					currency: string;
 					billing_interval: string;
+					pricing_model?: "PACKAGE";
+					transform_quantity?: { divide_by: number; round: string };
 				},
 			) => {
 				const product = await senly.$api.products.create({
@@ -153,6 +155,8 @@ describe.skipIf(skip !== null)(
 				unit_amount: 900,
 				currency: "KES",
 				billing_interval: "YEAR",
+				pricing_model: "PACKAGE",
+				transform_quantity: { divide_by: 2, round: "NEAREST" },
 			});
 			await recurring("legacy", "Legacy", {
 				unit_amount: 1_000,
@@ -461,6 +465,7 @@ describe.skipIf(skip !== null)(
 					interval: "YEAR",
 					intervalCount: 1,
 					quantity: 3,
+					billedQuantity: 2,
 					seats: {
 						assigned: 2,
 						list: [
@@ -494,10 +499,10 @@ describe.skipIf(skip !== null)(
 			expect(detail.upcomingInvoice).toMatchObject({
 				reason: "renewal",
 				currency: "KES",
-				total: 2_500 + 3 * 900,
+				total: 4_300,
 				lines: [
 					{ description: "Growth", amount: 2_500, metered: false },
-					{ description: "Seats", amount: 2_700, metered: false },
+					{ description: "Seats", quantity: 3, amount: 1_800, metered: false },
 				],
 			});
 			expect(detail).toMatchObject({

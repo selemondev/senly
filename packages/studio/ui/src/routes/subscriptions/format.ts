@@ -71,8 +71,9 @@ export const planAmountTitle = (
 ): string | undefined => {
 	if (plan === null || plan.usageOnly || plan.unitAmount === null)
 		return undefined;
-	if (plan.quantity <= 1 && plan.itemCount <= 1) return undefined;
-	const first = `${plan.quantity} × ${formatMoney(plan.unitAmount, plan.currency)}`;
+	const quantity = plan.billedQuantity ?? plan.quantity;
+	if (quantity <= 1 && plan.itemCount <= 1) return undefined;
+	const first = `${quantity} × ${formatMoney(plan.unitAmount, plan.currency)}`;
 	const others = plan.itemCount - 1;
 	if (others <= 0) return first;
 	return others === 1

@@ -1,5 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
-import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -8,14 +6,25 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@senly/ui/react/dropdown-menu";
-import { CirclePlus } from "lucide-react";
+import {
+	InputGroup,
+	InputGroupButton,
+	InputGroupText,
+} from "@senly/ui/react/input-group";
+import { Separator } from "@senly/ui/react/separator";
+import { ChevronDown, X } from "lucide-react";
+import { useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
+
+import type { StatusTone } from "../../lib/domain-format";
+import { StatusBadge } from "../status-badge";
 
 import "./data-table.css";
 
 export type FacetOption = {
 	value: string;
 	label: string;
+	tone?: StatusTone;
 	icon?: ReactNode;
 };
 
@@ -29,8 +38,6 @@ export type FacetFilterProps = {
 
 const COUNT = new Intl.NumberFormat();
 
-const SHOWN_VALUES_MAX = 2;
-
 export const FacetFilter = ({
 	title,
 	options,
@@ -38,8 +45,14 @@ export const FacetFilter = ({
 	selected,
 	onChange,
 }: FacetFilterProps): ReactElement => {
+	const trigger = useRef<HTMLButtonElement>(null);
 	const chosen = new Set(selected);
-	const picked = options.filter((option) => chosen.has(option.value));
+	const labels = options
+		.filter(({ value }) => chosen.has(value))
+		.map(({ label }) => label);
+	const summary = labels.join(", ");
+	const active = labels.length > 0;
+	const clearLabel = `Clear ${title.toLowerCase()} filter`;
 	const toggle = (value: string, on: boolean): void => {
 		onChange(
 			options.flatMap((option) =>
@@ -56,35 +69,53 @@ export const FacetFilter = ({
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={<Button variant="outline" className="facet-filter" />}
-			>
-				<CirclePlus aria-hidden="true" data-icon="inline-start" />
-				{title}
-				{picked.length === 0 ? null : (
-					<span className="facet-filter__picked">
-						<span className="facet-filter__divider" aria-hidden="true" />
-						<Badge
-							variant="secondary"
-							className="facet-filter__total"
-							data-values={picked.length <= SHOWN_VALUES_MAX ? "" : undefined}
-						>
-							{COUNT.format(picked.length)}
-							<span className="facet-filter__total-word"> selected</span>
-						</Badge>
-						{picked.length > SHOWN_VALUES_MAX ? null : (
-							<span className="facet-filter__values">
-								{picked.map((option) => (
-									<Badge key={option.value} variant="secondary">
-										{option.label}
-									</Badge>
-								))}
+			<InputGroup className="facet-filter" aria-label={`${title} filter`}>
+				<DropdownMenuTrigger
+					ref={trigger}
+					render={
+						<InputGroupButton size="sm" className="facet-filter__trigger" />
+					}
+					data-selected={active}
+					aria-label={active ? `${title}: ${summary}` : title}
+					title={summary || undefined}
+				>
+					{active ? (
+						<>
+							<InputGroupText>{title}:</InputGroupText>
+							<span className="facet-filter__label">
+								{labels.slice(0, 2).join(", ")}
 							</span>
-						)}
-					</span>
+							{labels.length > 2 && (
+								<InputGroupText>+{labels.length - 2}</InputGroupText>
+							)}
+						</>
+					) : (
+						title
+					)}
+					<ChevronDown aria-hidden="true" data-icon="inline-end" />
+				</DropdownMenuTrigger>
+				{active && (
+					<>
+						<Separator
+							orientation="vertical"
+							className="facet-filter__separator"
+							aria-hidden="true"
+						/>
+						<InputGroupButton
+							size="icon-sm"
+							aria-label={clearLabel}
+							title={clearLabel}
+							onClick={() => {
+								trigger.current?.focus({ preventScroll: true });
+								onChange([]);
+							}}
+						>
+							<X aria-hidden="true" />
+						</InputGroupButton>
+					</>
 				)}
-			</DropdownMenuTrigger>
-			<DropdownMenuContent className="facet-filter__menu">
+			</InputGroup>
+			<DropdownMenuContent className="facet-filter__menu" aria-label={title}>
 				{options.map((option) => (
 					<DropdownMenuCheckboxItem
 						key={option.value}
@@ -96,7 +127,13 @@ export const FacetFilter = ({
 								{option.icon}
 							</span>
 						)}
-						<span className="facet-filter__label">{option.label}</span>
+						{option.tone ? (
+							<StatusBadge tone={option.tone}>{option.label}</StatusBadge>
+						) : (
+							<span className="facet-filter__label" title={option.label}>
+								{option.label}
+							</span>
+						)}
 						{counts === undefined ? null : (
 							<span className="facet-filter__count">
 								{COUNT.format(counts[option.value] ?? 0)}
@@ -104,14 +141,12 @@ export const FacetFilter = ({
 						)}
 					</DropdownMenuCheckboxItem>
 				))}
-				{picked.length === 0 ? null : (
+				{!active ? null : (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							className="facet-filter__clear"
-							onClick={() => onChange([])}
-						>
-							Clear filters
+						<DropdownMenuItem onClick={() => onChange([])}>
+							<X aria-hidden="true" />
+							Clear selection
 						</DropdownMenuItem>
 					</>
 				)}

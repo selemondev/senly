@@ -41,16 +41,20 @@ const PairingLinkForm = () => {
 				const pairing = parsePairingLink(link);
 				if (pairing === null) {
 					setError(pairingLinkError(link));
+					event.currentTarget.querySelector("input")?.focus();
 					return;
 				}
 				window.location.hash = `token=${pairing.token}&port=${pairing.port}`;
 			}}
 		>
-			<Field invalid={error !== undefined}>
+			<Field required invalid={error !== undefined}>
 				<FieldLabel htmlFor="pairing-link">Pairing link</FieldLabel>
 				<div className="studio-pair-form__row">
 					<Input
 						id="pairing-link"
+						aria-required="true"
+						type="password"
+						autoCapitalize="none"
 						value={link}
 						spellCheck={false}
 						autoComplete="off"
@@ -64,7 +68,7 @@ const PairingLinkForm = () => {
 					<Button type="submit">Pair</Button>
 				</div>
 				{error === undefined ? null : (
-					<FieldError id="pairing-link-error" match>
+					<FieldError id="pairing-link-error" role="alert" match>
 						{error}
 					</FieldError>
 				)}
@@ -91,6 +95,7 @@ const RetryActions = ({
 		<>
 			<div className="studio-state__actions">
 				<Button
+					data-action-tone="info"
 					pending={checking}
 					onClick={() => {
 						void check();
@@ -229,6 +234,7 @@ export const ConnectionLostBanner = ({
 				</Button>
 			) : (
 				<Button
+					data-action-tone="info"
 					variant="outline"
 					size="xs"
 					pending={checking}

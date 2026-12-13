@@ -36,12 +36,6 @@
 	max-width: 100%;
 }
 
-.domain-activity__count {
-	margin-inline-start: 6px;
-	color: var(--senly-color-muted-foreground);
-	font-variant-numeric: tabular-nums;
-}
-
 .domain-activity__summary {
 	display: flex;
 	flex-direction: column;

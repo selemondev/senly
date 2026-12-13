@@ -205,6 +205,27 @@ describe("agent authorization policy", () => {
 			expect(snapshot.totalAmount).toBe(3_000);
 		});
 
+		test("quotes packages while preserving the units ordered and refuses a zero charge", async () => {
+			const context = contextFor({
+				monthly: recurringPrice("monthly", {
+					model: "PACKAGE",
+					transform_quantity_divide_by: 100,
+					transform_quantity_round: "NEAREST",
+				}),
+			});
+			const snapshot = await buildAgentQuoteSnapshot(context, [
+				{ price_id: "monthly", quantity: 120 },
+			]);
+			expect(snapshot).toMatchObject({
+				totalAmount: 1500,
+				currency: "KES",
+				lineItems: [{ quantity: 120, amount: 1500 }],
+			});
+			expect(
+				await refusal(context, [{ price_id: "monthly", quantity: 49 }]),
+			).toBe("PRICE_NOT_QUOTABLE");
+		});
+
 		test("refuses a trial, mixed intervals and a repeated price", async () => {
 			const prices = {
 				monthly: recurringPrice("monthly"),

@@ -1731,6 +1731,8 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 			partialFake<PriceResponse>({
 				id: "price_cart_a",
 				product_id: "prod_cart_a",
+				model: "PACKAGE",
+				transform_quantity: { divide_by: 10, round: "NEAREST" },
 				unit_amount: 2_500,
 				currency: DEFAULT_CURRENCY,
 			}),
@@ -1777,7 +1779,7 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 						object: "checkout_session_line_item",
 						session_id: "cs_cart_unit",
 						price_id: "price_cart_a",
-						quantity: 2,
+						quantity: 21,
 						created_at: 1_700_000_000,
 					},
 					{

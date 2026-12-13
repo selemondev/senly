@@ -232,6 +232,32 @@ describe("createCustomerPortalClient", () => {
 		expect(portal.invoicePdfUrl("in_1")).toBe(`${PREFIX}/invoices/in_1/pdf`);
 	});
 
+	it("displays the billable package count, including zero", async () => {
+		const plan = subscription(false);
+		const routes = portalRoutes([
+			[
+				`GET ${PREFIX}/subscriptions`,
+				{
+					status: 200,
+					body: list([
+						{
+							...plan,
+							items: [
+								{ ...plan.items[0], quantity: 120, billable_quantity: 1 },
+								{ ...plan.items[0], quantity: 12, billable_quantity: 0 },
+							],
+						},
+					]),
+				},
+			],
+		]);
+		const portal = client(routes.fetch);
+		await settled(portal);
+		expect(portal.getSnapshot().data?.subscription?.amount).toBe(
+			"KES 2,500.00",
+		);
+	});
+
 	it("maps invoiced plans, a missing collection method and a missing merchant name", async () => {
 		const invoiced = portalRoutes([
 			[

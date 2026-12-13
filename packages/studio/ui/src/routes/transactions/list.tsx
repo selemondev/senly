@@ -70,6 +70,7 @@ const TYPE_OPTIONS = transactionTypeSchema.options.map((type) => ({
 const STATUS_OPTIONS = transactionStatusSchema.options.map((status) => ({
 	value: status,
 	label: TRANSACTION_STATUS_LABELS[status],
+	tone: TRANSACTION_STATUS_TONES[status],
 }));
 
 const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [

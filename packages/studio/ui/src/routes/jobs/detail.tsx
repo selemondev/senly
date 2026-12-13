@@ -8,7 +8,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@senly/ui/react/alert-dialog";
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
 import { CopyButton } from "@senly/ui/react/copy-button";
@@ -396,10 +395,8 @@ const RemoveJobDialog = ({
 	<AlertDialog open={open} onOpenChange={onOpenChange}>
 		<AlertDialogContent className="domain-write">
 			<AlertDialogHeader>
-				<AlertDialogTitle>Remove this job?</AlertDialogTitle>
-				<AlertDialogDescription>
-					{`Removing ${job.name} (${job.id}) deletes it and its logs from the ${queueLabel(job.queue)} queue. This can't be undone.`}
-				</AlertDialogDescription>
+				<AlertDialogTitle>Remove job?</AlertDialogTitle>
+				<AlertDialogDescription>{`Deletes ${job.name} (${job.id}) and its logs from the ${queueLabel(job.queue)} queue. This can't be undone.`}</AlertDialogDescription>
 			</AlertDialogHeader>
 			<AlertDialogFooter>
 				<AlertDialogClose render={<Button variant="outline" size="sm" />}>
@@ -607,6 +604,7 @@ export const JobDetailPage = (): ReactElement => {
 								retryable
 									? {
 											id: "retry",
+											tone: "info",
 											label: "Retry job",
 											icon: (
 												<RotateCw aria-hidden="true" data-icon="inline-start" />
@@ -689,24 +687,11 @@ export const JobDetailPage = (): ReactElement => {
 						}}
 					>
 						<TabsList aria-label="Job sections">
-							{JOB_DETAIL_TABS.map((entry) => {
-								const count =
-									entry === "attempts"
-										? attempts.length
-										: entry === "logs"
-											? job.logCount
-											: null;
-								return (
-									<TabsTrigger key={entry} value={entry}>
-										{TAB_LABELS[entry]}
-										{count === null || count === 0 ? null : (
-											<Badge variant="outline" className="jobs-tab-count">
-												{COUNT.format(count)}
-											</Badge>
-										)}
-									</TabsTrigger>
-								);
-							})}
+							{JOB_DETAIL_TABS.map((entry) => (
+								<TabsTrigger key={entry} value={entry}>
+									{TAB_LABELS[entry]}
+								</TabsTrigger>
+							))}
 						</TabsList>
 						<TabsContent value="payload">
 							{jsonText(job.data) === null ? (

@@ -307,7 +307,7 @@ describe("validateBenefitCreate: SDK refusals", () => {
 	});
 
 	it("refuses units and limits that are not whole numbers of 1 or more", () => {
-		for (const units of ["0", "1.5"]) {
+		for (const units of ["0", "1.5", "1e2", "0x10", "+2"]) {
 			expect(
 				errorsOf(named("CREDITS", { meterSlug: "api", units })).units,
 			).toBe("Enter a whole number of units, 1 or more");

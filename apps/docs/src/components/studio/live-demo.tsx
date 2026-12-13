@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { cn } from "@/components/landing/kit/cn";
@@ -13,7 +13,6 @@ const START_URL = demoRoute("/customers");
 const STALL_MS = 45_000;
 const STALL_MESSAGE = "The demo stopped responding.";
 const FALLBACK_ERROR = "The demo returned an error.";
-const DESKTOP_WIDTH = 1440;
 
 type DemoState =
 	| { phase: "idle" }
@@ -75,7 +74,6 @@ function announcement(state: DemoState): string {
 
 export function LiveDemo() {
 	const [state, setState] = useState<DemoState>({ phase: "idle" });
-	const stageRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const progressRef = useRef<HTMLDivElement>(null);
 	const fallbackRef = useRef<HTMLAnchorElement>(null);
@@ -143,41 +141,16 @@ export function LiveDemo() {
 		target?.focus({ preventScroll: true });
 	}, [ready, failed]);
 
-	useLayoutEffect(() => {
-		const stage = stageRef.current;
-		const frame = frameRef.current;
-		if (!framed || !stage || !frame) return;
-		const observer = new ResizeObserver(([entry]) => {
-			if (!entry) return;
-			frame.style.setProperty(
-				"--demo-scale",
-				String(entry.contentRect.width / DESKTOP_WIDTH),
-			);
-		});
-		observer.observe(stage);
-		frame.style.setProperty(
-			"--demo-scale",
-			String(stage.clientWidth / DESKTOP_WIDTH),
-		);
-		return () => observer.disconnect();
-	}, [framed]);
-
 	const progress = state.phase === "loading" ? state.progress : 1;
 	const percent = Math.round(progress * 100);
 
 	return (
 		<figure id="live-demo" className="flex scroll-mt-24 flex-col gap-4">
 			<StudioWindow title="Studio">
-				{/* A 16:10 box leaves Studio about 220px tall on phones, too short to use once it runs. */}
-				<div
-					ref={stageRef}
-					className={cn(
-						"relative aspect-[16/10] max-h-[calc(100vh-120px)] overflow-hidden bg-fd-muted",
-						started && "max-lg:aspect-auto max-lg:h-[min(70svh,40rem)]",
-					)}
-				>
+				<div className="relative aspect-[16/10] w-full max-h-[max(20rem,calc(100svh-7.5rem))] min-h-80 overflow-hidden bg-fd-muted max-sm:min-h-[clamp(20rem,70svh,36rem)] sm:max-lg:aspect-[4/3]">
 					{/* Fading both at once would let the background show through mid-fade. */}
 					<div inert={ready || undefined} className="absolute inset-0">
+						{/* On narrow screens, crop the desktop sidebar and keep Customers in view. */}
 						<img
 							src={SHOTS.hero.src}
 							alt={SHOTS.hero.alt}
@@ -185,7 +158,7 @@ export function LiveDemo() {
 							height={SHOTS.hero.height}
 							fetchPriority="high"
 							decoding="async"
-							className="size-full object-cover object-top-left"
+							className="size-full object-cover object-top-left max-lg:w-auto max-lg:min-w-[122%] max-lg:max-w-none max-lg:-translate-x-[18%]"
 						/>
 
 						{state.phase === "idle" ? (
@@ -295,7 +268,7 @@ export function LiveDemo() {
 							src={START_URL}
 							allow="clipboard-write"
 							className={cn(
-								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none lg:right-auto lg:bottom-auto lg:h-[900px] lg:w-[1440px] lg:origin-top-left lg:scale-(--demo-scale)",
+								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none",
 								ready ? "opacity-100" : "pointer-events-none opacity-0",
 							)}
 						/>

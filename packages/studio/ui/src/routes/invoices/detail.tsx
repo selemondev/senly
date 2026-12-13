@@ -220,6 +220,7 @@ const lineActionsColumn = ({
 					size="icon-sm"
 					disabled={readOnly !== null}
 					focusableWhenDisabled
+					data-action-tone="info"
 					aria-label={rowLabel("Edit", line)}
 					title={rowLabel("Edit", line)}
 					onClick={() => onEdit(line)}
@@ -227,7 +228,7 @@ const lineActionsColumn = ({
 					<Pencil aria-hidden="true" />
 				</Button>
 				<Button
-					variant="ghost"
+					variant="destructive"
 					size="icon-sm"
 					disabled={readOnly !== null}
 					focusableWhenDisabled
