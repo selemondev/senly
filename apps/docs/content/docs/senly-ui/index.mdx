@@ -5,28 +5,32 @@ description: "54 accessible UI components for React, Vue, and Svelte 5, styled w
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Senly UI is a component library of 54 accessible UI primitives for **React**, **Vue**, and **Svelte 5**. Every component shares the same CSS stylesheet, design tokens, and class structure across all three frameworks.
+Senly UI is a component library of 54 accessible UI primitives for React, Vue, and Svelte 5. Every component shares the same CSS stylesheet, design tokens, and class structure across all three frameworks.
 
 ## Why Senly UI
 
-Most apps already have a UI library, often shadcn/ui. You do not have to replace it to use Senly. Senly UI exists for teams that want one shared component layer across their app and their billing screens:
+Most applications already use a UI library, often shadcn/ui. You do not need to replace it to use Senly. Senly UI serves teams that want one shared component layer across their application and billing screens.
 
-- **Matches Senly billing components automatically:** Checkout, pricing tables, customer portals, invoices, and billing charts use the same **`--senly-*`** tokens, font scale, radii, and shadows. Override **`--senly-color-primary`** or **`--senly-radius-control`** once and both your app UI and your billing screens update together.
-- **One package for React, Vue, and Svelte 5:** shadcn/ui targets React, while Vue and Svelte rely on separate community ports that drift over time. Senly UI ships React (`@base-ui/react`), Vue (`reka-ui`), and Svelte 5 (`bits-ui`) from one package with shared CSS files and one token system.
-- **No Tailwind CSS required:** shadcn/ui copies Tailwind-dependent source files into your repository. Senly UI ships plain CSS wrapped in `:where(...)` (zero specificity), so it works in apps using Tailwind, CSS Modules, or plain stylesheets, and receives fixes through normal package updates.
-- **Consistent interactive states:** Controls share the same keyboard behavior, `axe-core` accessibility checks, and billing-friendly states such as `pending` (shows a spinner and blocks repeat clicks while keeping focus on the button) across all three frameworks.
+| Advantage                        | Details                                                                                                                                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Matches Senly billing components | Checkout, pricing tables, portals, invoices, and charts share `--senly-*` tokens, fonts, radii, and shadows. Override `--senly-color-primary` or `--senly-radius-control` once to update your application and billing UI together. |
+| One package for three frameworks | shadcn/ui targets React, while Vue and Svelte rely on separate community ports. Senly UI ships React (`@base-ui/react`), Vue (`reka-ui`), and Svelte 5 (`bits-ui`) from one package with shared CSS and tokens.                    |
+| No Tailwind CSS required         | Senly UI ships plain CSS wrapped in `:where(...)` for zero specificity. It works in applications with Tailwind, CSS Modules, or plain stylesheets and receives fixes through package updates.                                      |
+| Consistent interactive states    | Controls share keyboard behavior and `axe-core` accessibility tests across all three frameworks. The `pending` state shows a spinner, blocks repeat clicks, and keeps focus on the button.                                         |
 
 ## How it works
 
-- **One package, three frameworks:** Import from `@senlys/ui/react/<name>`, `@senlys/ui/vue/<name>`, or `@senlys/ui/svelte/<name>`.
-- **Subpath imports only:** Import only the components you use. Each entry point loads its own stylesheet automatically.
-- **No Tailwind required:** Components use plain CSS with **`--senly-*`** custom properties. Every component selector is wrapped in `:where(...)` so your own CSS or Tailwind classes override styles with zero specificity fights.
-- **Accessible by default:** React builds on `@base-ui/react`, Vue on `reka-ui`, and Svelte 5 on `bits-ui`, with keyboard navigation, focus management, and ARIA attributes tested with `axe-core`.
-- **Light and dark themes:** Load **`@senlys/ui/tokens.css`** once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.
+| Feature               | Behavior                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One package           | Import from `@senlys/ui/react/<name>`, `@senlys/ui/vue/<name>`, or `@senlys/ui/svelte/<name>`.                                                   |
+| Subpath imports only  | Import only the components you use. Each entry point loads its own stylesheet automatically.                                                     |
+| No Tailwind required  | Components use plain CSS with `--senly-*` custom properties. Selectors sit inside `:where(...)` so your CSS or Tailwind classes override them.   |
+| Accessible by default | React builds on `@base-ui/react`, Vue on `reka-ui`, and Svelte 5 on `bits-ui`. Tests cover keyboard navigation, focus, and ARIA with `axe-core`. |
+| Light and dark themes | Load `@senlys/ui/tokens.css` once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.                          |
 
 ## Quick example
 
-Import **`@senlys/ui/tokens.css`** once at your app root, then import any component from your framework subpath:
+Import `@senlys/ui/tokens.css` once at your application root, then import any component from your framework subpath:
 
 ```tsx title="src/app.tsx"
 import "@senlys/ui/tokens.css";
@@ -50,10 +54,10 @@ export function SaveActions() {
 
 ## Difference from billing components
 
-| Package                                                      | What it gives you                                                                                              |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| **`@senlys/ui`**                                             | General UI building blocks: buttons, dialogs, forms, tables, tabs, toasts, calendars, and sidebars.            |
-| **`@senlys/react`**, **`@senlys/vue`**, **`@senlys/svelte`** | Billing screens wired to Senly's API: checkout, pricing tables, customer portal, invoices, and billing charts. |
+| Package                                          | What it gives you                                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `@senlys/ui`                                     | General UI building blocks: buttons, dialogs, forms, tables, tabs, toasts, calendars, and sidebars.            |
+| `@senlys/react`, `@senlys/vue`, `@senlys/svelte` | Billing screens wired to Senly's API: checkout, pricing tables, customer portal, invoices, and billing charts. |
 
 You can use Senly UI on its own or alongside Senly's [billing components](/docs/ui).
 

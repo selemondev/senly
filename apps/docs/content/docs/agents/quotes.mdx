@@ -3,8 +3,6 @@ title: "Quotes"
 description: "Price catalog items for a customer under an agent spend policy before creating an order."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Quotes"
 	headline="Lock a priced snapshot before placing an agent order"
@@ -39,24 +37,26 @@ const quote = await billing.agents.quotes.create({
 | `provider`                | Default provider      | Payment provider used to evaluate `allowed_providers`.                                                                      |
 | `expires_in_minutes`      | `30`                  | Quote lifetime in minutes, from `1` to `1440`.                                                                              |
 
-`total_amount` is stored in integer minor units of `currency` and includes calculated tax.
+Senly stores `total_amount` in integer minor units of `currency` and includes calculated tax.
 
 ## Quote constraints
 
 Senly refuses a quote when any item violates catalog or policy rules:
 
-- **Fixed unit prices only**: Tiered and volume prices have no fixed `unit_amount` and fail with `400` `PRICE_NOT_QUOTABLE`.
-- **One currency per quote**: Every item must have a configured amount in the quote currency (`CURRENCY_MISMATCH`).
-- **No mixed modes**: Do not combine one-time and recurring prices in one quote (`PRICE_TYPE_MISMATCH`).
-- **Matching recurring intervals**: Recurring items must share one billing interval (`PRICE_BILLING_INTERVAL_MISMATCH`), cannot repeat the same `price_id` (`SUBSCRIPTION_ITEM_DUPLICATE_PRICE`), and cannot include a trial period (`AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`).
-- **Policy fit**: The policy must belong to the identity (`AGENT_AUTHORIZATION_POLICY_MISMATCH`), allow `provider`, authorize `currency`, and have `max_amount >= total_amount`.
+| Rule                         | Behavior                                                                                                                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fixed unit prices only       | Tiered and volume prices have no fixed `unit_amount` and fail with `400` `PRICE_NOT_QUOTABLE`.                                                                                                                                      |
+| One currency per quote       | Every item must have a configured amount in the quote currency (`CURRENCY_MISMATCH`).                                                                                                                                               |
+| No mixed modes               | Do not combine one-time and recurring prices in one quote (`PRICE_TYPE_MISMATCH`).                                                                                                                                                  |
+| Matching recurring intervals | Recurring items must share one billing interval (`PRICE_BILLING_INTERVAL_MISMATCH`). They cannot repeat the same `price_id` (`SUBSCRIPTION_ITEM_DUPLICATE_PRICE`) or include a trial period (`AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`). |
+| Policy fit                   | The policy must belong to the identity (`AGENT_AUTHORIZATION_POLICY_MISMATCH`), allow `provider`, authorize `currency`, and have `max_amount >= total_amount`.                                                                      |
 
 ## Quote statuses
 
 | Status     | Meaning                                                                 |
 | ---------- | ----------------------------------------------------------------------- |
 | `OPEN`     | Active quote waiting to be converted into an order before `expires_at`. |
-| `ACCEPTED` | Converted into an agent order; sets `accepted_at`.                      |
+| `ACCEPTED` | Converted into an agent order. Senly sets `accepted_at`.                |
 | `EXPIRED`  | Passed `expires_at` before order creation (`AGENT_QUOTE_EXPIRED`).      |
 | `CANCELED` | Canceled before acceptance.                                             |
 
@@ -75,7 +75,7 @@ await billing.agents.quotes.cancel({
 });
 ```
 
-Canceling an `OPEN` quote prevents order creation from it (`409` `AGENT_QUOTE_NOT_OPEN`). Calling `cancel()` again on a `CANCELED` quote returns that quote.
+Canceling an `OPEN` quote blocks order creation from it (`409` `AGENT_QUOTE_NOT_OPEN`). If you call `cancel()` again on a `CANCELED` quote, Senly returns that quote.
 
 ## Next steps
 
@@ -87,7 +87,7 @@ Canceling an `OPEN` quote prevents order creation from it (`409` `AGENT_QUOTE_NO
 	/>
 	<Card
 		title="Errors and limits"
-		description="Review all quote validation and policy error codes."
+		description="Review all quote and policy error codes."
 		href="/docs/agents/errors"
 	/>
 </Cards>

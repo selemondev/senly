@@ -5,11 +5,11 @@ description: "Declare portable SQL tables with typed columns, constraints, index
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`defineTable` declares a table's physical name, column definitions, and optional constraints, indexes, foreign keys, checks, and mutation guard.
+`defineTable` declares a table's physical name, column definitions, and optional constraints, indexes, foreign keys, CHECK constraints, and mutation guard.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type {
 	ColumnInput,
 	NormalizeColumns,
@@ -63,26 +63,28 @@ export const invoices = defineTable(
 
 ## Arguments
 
-| Parameter | Description                                                                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`    | Physical SQL table name (at most 63 characters, letters/digits/underscores starting with a letter, never starting with `senly_`).                                 |
-| `columns` | Map of TypeScript property names to column builders (`column.*`).                                                                                                 |
-| `extras`  | Optional callback receiving a typed `table` ref and returning an array or plain object of indexes, uniques, foreign keys, checks, and at most one mutation guard. |
+| Parameter | Description                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`    | Physical SQL table name. Use at most 63 characters (letters, digits, and underscores) starting with a letter, and never start with `senly_`.                               |
+| `columns` | Map of TypeScript property names to column builders (`column.*`).                                                                                                          |
+| `extras`  | Optional callback that receives a typed `table` ref. Return an array or plain object of indexes, uniques, foreign keys, CHECK constraints, and at most one mutation guard. |
 
 ## Returning an object vs. an array from `extras`
 
-`extras` accepts either an array (`[index(...), unique(...)]`) or a plain object (`{ byCustomer: index(...) }`). When you return a plain object, each key is stored as `propertyName` on the compiled IR entry.
+`extras` accepts either an array (`[index(...), unique(...)]`) or a plain object (`{ byCustomer: index(...) }`). When you return a plain object, the compiler stores each key as `propertyName` on the compiled IR entry.
 
-Returning anything other than `undefined`, an array, or a plain object throws **`invalid_table_extras_result:<name>`**.
+Returning anything other than `undefined`, an array, or a plain object throws `invalid_table_extras_result:<name>`.
 
 ## Table rules enforced at compile time
 
-- **At most one mutation guard:** Passing more than one of `immutable()`, `undeletable()`, or `freezeWhen()` throws **`table_defines_multiple_mutation_guards:<name>`**.
-- **Unique physical column names:** Two TypeScript keys on the same table cannot map to the same physical SQL column name (**`duplicate_column`**), nor differ only in letter case (**`identifier_case_collision`**).
-- **Unique constraint and index names:** Every constraint, index, and foreign key name must be unique across the schema (**`duplicate_schema_object_name`**), because PostgreSQL shares one namespace for indexes and tables per schema and MySQL shares one namespace for foreign keys and checks per database.
-- **InnoDB table limits:** `buildSchema` checks InnoDB ceilings (**`unportable_mysql_table_limit`**): at most 1,017 columns, 16 columns per key, 64 secondary indexes, and a 65,000-byte declared row budget.
+| Rule                              | Requirement                                                                                                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At most one mutation guard        | Passing more than one of `immutable()`, `undeletable()`, or `freezeWhen()` throws `table_defines_multiple_mutation_guards:<name>`.                                                                                                                                  |
+| Unique physical column names      | Two TypeScript keys on one table cannot map to the same physical SQL column name (`duplicate_column`). They also cannot differ only in letter case (`identifier_case_collision`).                                                                                   |
+| Unique constraint and index names | Every constraint, index, and foreign key name must be unique across the schema (`duplicate_schema_object_name`). PostgreSQL shares one namespace for indexes and tables per schema. MySQL shares one namespace for foreign keys and CHECK constraints per database. |
+| InnoDB table limits               | `buildSchema` enforces InnoDB ceilings (`unportable_mysql_table_limit`): at most 1,017 columns, 16 columns per key, 64 secondary indexes, and a 65,000-byte declared row budget.                                                                                    |
 
 <Callout type="info">
-	`defineTable` creates an immutable `TableBuilder` synchronously and does not
-	resolve cross-table foreign keys until you pass the tables to `buildSchema`.
+	`defineTable` creates an immutable `TableBuilder` synchronously. It resolves
+	cross-table foreign keys only when you pass the tables to `buildSchema`.
 </Callout>

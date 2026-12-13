@@ -1,39 +1,45 @@
 ---
 title: "Benefits"
-description: "Create digital benefits, configure type-specific properties, attach them to products, and inspect live customer grants in Studio."
+description: "Create digital benefits, set type-specific properties, attach benefits to products, and inspect live customer grants in Studio."
 ---
 
-The **Benefits** view (`G` then `N`) lets you manage automated entitlements, attach them to products, and track every grant issued to customers or subscriptions.
+The Benefits view (`G` then `N`) manages automated entitlements. You can attach benefits to products and track every grant issued to customers or subscriptions.
 
 ## Create and configure benefits
 
-Click **Create benefit** and choose one of the supported benefit types:
+Click Create benefit and choose a supported benefit type:
 
-- **`FEATURE_FLAG`:** Set the boolean `flag` key your app checks.
-- **`LIMIT`:** Define a numeric `key` and `limit` cap.
-- **`CREDITS`:** Pick an active [meter](/docs/metering), the number of `units` per customer, and optional expiration in days.
-- **`LICENSE_KEYS`:** Configure an optional key `prefix`, activation limit, usage limit, and expiration days.
-- **`FILE_DOWNLOADS`:** Upload and manage downloadable files attached to the benefit.
-- **`DISCORD`**, **`GITHUB_REPOSITORY`**, **`SLACK_CONNECT`:** Enter guild/role IDs, pick an administered GitHub repository (requires the GitHub plugin; otherwise Studio shows **`github_not_configured`** or **`github_repositories_unavailable`**), or set a Slack channel ID.
-- **`CUSTOM`:** Add an optional fulfillment note processed by your own code.
+| Type                | Configuration                                                                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEATURE_FLAG`      | Set the boolean `flag` key that your application reads.                                                                                                     |
+| `LIMIT`             | Define a numeric `key` and `limit` cap.                                                                                                                     |
+| `CREDITS`           | Pick an active [meter](/docs/metering), the `units` count per customer, and an optional expiration in days.                                                 |
+| `LICENSE_KEYS`      | Set an optional key `prefix`, activation limit, usage limit, and expiration in days.                                                                        |
+| `FILE_DOWNLOADS`    | Upload and manage downloadable files attached to the benefit.                                                                                               |
+| `DISCORD`           | Enter the Discord guild ID and role ID.                                                                                                                     |
+| `GITHUB_REPOSITORY` | Pick an administered GitHub repository. This type requires the GitHub plugin, or Studio shows `github_not_configured` or `github_repositories_unavailable`. |
+| `SLACK_CONNECT`     | Enter the Slack channel ID.                                                                                                                                 |
+| `CUSTOM`            | Add an optional fulfillment note for your own code to process.                                                                                              |
 
-Set a unique lowercase `slug` (immutable after creation), display `name`, optional description, and `metadata`.
+Set a unique lowercase `slug`, display `name`, optional description, and `metadata`. You cannot change `slug` after creation.
 
 ## Attach to products and toggle availability
 
-Open any benefit detail page to:
+Open any benefit detail page to manage product links and availability:
 
-- **Attach or detach products:** Link the benefit to one or more products so purchases and subscriptions grant access automatically. You can also attach benefits from the product detail page.
-- **Edit properties (`E`):** Update the benefit's name, metadata, or mutable configuration fields.
-- **Activate or deactivate:** Toggle whether the benefit is active for new grants.
-- **Delete:** Delete unused benefits. Studio blocks deletion while customers still have active grants for that benefit.
+| Action                    | Behavior                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Attach or detach products | Link the benefit to one or more products so purchases and subscriptions grant access automatically. You can also attach benefits from the product detail page. |
+| Edit properties (`E`)     | Update the benefit name, metadata, or mutable fields.                                                                                                          |
+| Activate or deactivate    | Toggle whether the benefit accepts new grants.                                                                                                                 |
+| Delete                    | Delete an unused benefit. Studio blocks deletion while customers hold active grants for that benefit.                                                          |
 
 ## Inspect benefit grants
 
-Every benefit detail page shows its **Products**, **Grants**, **Files** (for file downloads), and **Events** tables. You can also open **Grants** (`/benefit-grants`) directly from the **Benefits** navigation group to filter all customer grants by status, inspect delivery status, and trace which subscription or order triggered each grant.
+Each benefit detail page shows Products, Grants, Files (for file downloads), and Events tables. You can also open Grants (`/benefit-grants`) from the Benefits navigation group. Filter customer grants by status, inspect delivery status, and trace which subscription or order triggered each grant.
 
 ## Related
 
 - [Benefits & Fulfillment](/docs/benefits): Supported benefit types and automatic revocation rules.
-- [Entitlements](/docs/entitlements): Check flags, limits, and customer state in your app.
-- [Customers](/docs/studio/customers): View a customer's granted benefits and usage limits.
+- [Entitlements](/docs/entitlements): Read flags, limits, and customer state in your application.
+- [Customers](/docs/studio/customers): View granted benefits and usage limits for a customer.

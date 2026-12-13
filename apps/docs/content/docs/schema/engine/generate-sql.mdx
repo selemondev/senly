@@ -9,7 +9,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type { PrintResult, SchemaInput } from "@senlys/schema/engine";
 // ---cut---
 declare function generateSQL(input: {
@@ -20,19 +20,19 @@ declare function generateSQL(input: {
 
 | Parameter | Type                                                  | Description                                                               |
 | --------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
-| `dialect` | `"postgres" \| "mysql"`                               | Target SQL dialect. Any other value throws **`invalid_dialect`**.         |
+| `dialect` | `"postgres" \| "mysql"`                               | Target SQL dialect. Any other value throws `invalid_dialect`.             |
 | `schema`  | `SchemaIR \| Record<string, TableBuilder \| TableIR>` | A compiled `SchemaIR` (such as `billing.$schema`) or plain map of tables. |
 
 ## Statement order
 
 `generateSQL()` emits statements in strict dependency order so executing `sql` top to bottom on one connection succeeds:
 
-1. **Required session settings:** Locks UTC timezone, strict SQL modes on MySQL, and standard conforming strings on PostgreSQL.
-2. **Enum types (PostgreSQL only):** Emits `CREATE TYPE ... AS ENUM` before any table referencing them.
-3. **Tables, generated columns, and indexes:** Emits `CREATE TABLE` (including inline `CHECK` constraints), followed by MySQL generated emulation columns (such as partial-unique predicate columns), followed by `CREATE [UNIQUE] INDEX`.
-4. **Foreign keys:** Emits `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` after every table exists.
-5. **Emulation triggers (MySQL only):** Emits `BEFORE DELETE` and `BEFORE UPDATE` triggers on parent tables for `cascade` and `set_null` foreign-key actions.
-6. **Table registry:** Emits `CREATE TABLE IF NOT EXISTS senly_tables` and upserts table ownership rows.
+1. Required session settings. Locks UTC timezone, strict SQL modes on MySQL, and standard conforming strings on PostgreSQL.
+2. Enum types on PostgreSQL. Emits `CREATE TYPE ... AS ENUM` before any table that references them.
+3. Tables, generated columns, and indexes. Emits `CREATE TABLE` with inline `CHECK` constraints, then MySQL generated emulation columns (such as partial-unique predicate columns), then `CREATE [UNIQUE] INDEX`.
+4. Foreign keys. Emits `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` after every table exists.
+5. Emulation triggers on MySQL. Emits `BEFORE DELETE` and `BEFORE UPDATE` triggers on parent tables for `cascade` and `set_null` foreign-key actions.
+6. Table registry. Emits `CREATE TABLE IF NOT EXISTS senly_tables` and upserts table ownership rows.
 
 ## Usage
 
@@ -55,14 +55,17 @@ console.log(mysql.sql.join("\n\n"));
 ```
 
 <Callout type="info">
-	Execute every statement returned by `generateSQL()` before applying the guard
-	statements returned by
-	[`generateTriggers()`](/docs/schema/engine/generate-triggers).
+	Execute every statement from `generateSQL()` before applying guard statements
+	from [`generateTriggers()`](/docs/schema/engine/generate-triggers).
 </Callout>
 
 ## Helper exports
 
-**`@senlys/schema/engine`** also exports `renderExpression(dialect, expression)` for rendering structured expressions, `planMysqlTable(table)` for inspecting generated MySQL emulation columns and index key parts, and `mysqlEnumDomainChecks(table)` for inspecting MySQL enum `CHECK` definitions.
+`@senlys/schema/engine` also exports three inspection helpers:
+
+- `renderExpression(dialect, expression)` renders structured expressions.
+- `planMysqlTable(table)` inspects generated MySQL emulation columns and index key parts.
+- `mysqlEnumDomainChecks(table)` inspects MySQL enum `CHECK` constraint definitions.
 
 ## Next steps
 

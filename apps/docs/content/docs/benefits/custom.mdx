@@ -1,13 +1,13 @@
 ---
 title: "Custom Benefits"
-description: "Track access your app delivers itself, such as onboarding calls or manual setup, and react when grants change."
+description: "Track access your application delivers itself, such as onboarding calls or manual setup, and react when grants change."
 ---
 
-A `CUSTOM` benefit records that a customer is owed something Senly does not deliver directly. Senly tracks the grant lifecycle, and your app fulfills or revokes access when the grant changes.
+A `CUSTOM` benefit records that a customer is owed something Senly does not deliver directly. Senly tracks the grant lifecycle, and your application fulfills or revokes access when the grant changes.
 
 ## What the customer gets
 
-Whatever your app delivers: an onboarding call, a physical kit, a cohort seat, or access in an external system. Senly sends no automated delivery for a custom benefit itself.
+Whatever your application delivers: an onboarding call, a physical kit, a cohort seat, or access in an external system. Senly sends no automated delivery for a custom benefit itself.
 
 ## Create the benefit
 
@@ -90,7 +90,7 @@ export async function receiveWebhook(request: Request, secret: string) {
 }
 ```
 
-Webhooks can arrive more than once and out of order. Key your application's work on `grant.id`, and fetch the current grant with `billing.benefitGrants.retrieve({ id })` when ordering matters; see [Webhooks](/docs/webhooks) for retries and duplicate deliveries.
+Webhooks can arrive more than once and out of order. Key your application work on `grant.id`. When ordering matters, fetch the current grant with `billing.benefitGrants.retrieve({ id })`. See [Webhooks](/docs/webhooks) for retries and duplicate deliveries.
 
 ## Check access on demand
 
@@ -113,20 +113,20 @@ Each entry in `benefit.grants` includes the grant's `properties` and `source` (a
 
 ## Grant manually
 
-Call `billing.benefitGrants.create({ benefit_id, customer_id, expires_at })` to grant the benefit without a purchase (`expires_at` is optional, in Unix seconds). Call `billing.benefitGrants.revoke({ id })` to end a grant early; manual grants do not send the "Your benefits are ready" email.
+Call `billing.benefitGrants.create({ benefit_id, customer_id, expires_at })` to grant the benefit without a purchase (`expires_at` is optional, in Unix seconds). Call `billing.benefitGrants.revoke({ id })` to end a grant early. Manual grants do not send the "Your benefits are ready" email.
 
 ## Errors and limits
 
-| Code                                | Status | Meaning                                                                       |
-| ----------------------------------- | ------ | ----------------------------------------------------------------------------- |
-| **`VALIDATION_ERROR`**              | 400    | `note` exceeds 1,000 characters, or `properties` includes an unsupported key. |
-| **`BENEFIT_GRANT_EXPIRY_IN_PAST`**  | 400    | A manual grant has an `expires_at` in the past.                               |
-| **`BENEFIT_GRANT_ALREADY_GRANTED`** | 409    | The customer already has this manual benefit grant.                           |
-| **`BENEFIT_GRANT_NOT_GRANTED`**     | 409    | The grant to revoke is not `GRANTED`.                                         |
-| **`BENEFIT_GRANT_ALREADY_REVOKED`** | 409    | The grant is already revoked.                                                 |
+| Code                            | Status | Meaning                                                                       |
+| ------------------------------- | ------ | ----------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`              | 400    | `note` exceeds 1,000 characters, or `properties` includes an unsupported key. |
+| `BENEFIT_GRANT_EXPIRY_IN_PAST`  | 400    | A manual grant has an `expires_at` in the past.                               |
+| `BENEFIT_GRANT_ALREADY_GRANTED` | 409    | The customer already has this manual benefit grant.                           |
+| `BENEFIT_GRANT_NOT_GRANTED`     | 409    | The grant to revoke is not `GRANTED`.                                         |
+| `BENEFIT_GRANT_ALREADY_REVOKED` | 409    | The grant is already revoked.                                                 |
 
 ## Next steps
 
-- [Webhooks](/docs/webhooks): register an endpoint and verify deliveries.
+- [Webhooks](/docs/webhooks): register an endpoint and inspect deliveries.
 - [Plugins](/docs/plugins): execute custom logic inside Senly on every grant.
-- [Feature Flags](/docs/benefits/feature-flags): boolean feature checks in code.
+- [Feature Flags](/docs/benefits/feature-flags): boolean feature gates in code.

@@ -3,7 +3,7 @@ title: Skeleton
 description: Pulsing placeholder block shown while content is loading.
 ---
 
-`Skeleton` reserves layout space while asynchronous data loads, reducing layout shift and giving immediate visual feedback.
+`Skeleton` reserves layout space while asynchronous data loads. It reduces layout shift and gives immediate visual feedback.
 
 <ComponentPreview name="skeleton" />
 
@@ -102,5 +102,5 @@ import { Skeleton } from "@senlys/ui/svelte/skeleton";
 
 ## Accessibility
 
-- `Skeleton` is decorative; mark the parent loading container with `aria-busy="true"` while data is pending, then clear it once real content renders.
-- The pulse animation automatically turns off when the user's operating system prefers reduced motion.
+- `Skeleton` is decorative. While data loads, mark the parent container with `aria-busy="true"`. Clear the attribute when real content renders.
+- The pulse animation turns off when the operating system prefers reduced motion.

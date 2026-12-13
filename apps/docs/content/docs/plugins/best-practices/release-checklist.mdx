@@ -1,67 +1,83 @@
 ---
 title: Release checklist
-description: Pre-release checks to verify a plugin before deploying to production.
+description: Pre-release tests to inspect a plugin before deploying to production.
 ---
 
-Complete every check below against a plugin before releasing it or deploying it to production. Each item maps to a verifiable test or startup behavior.
+Complete every item below against your plugin before releasing it or deploying it to production. Each item maps to a testable behavior or startup rule.
 
 ## Identity and startup
 
-- **Plugin ID is valid and unique:** `id` uses only lowercase characters matching `^[a-z0-9@/._:-]+$`, and `pluginIdToNamespace(id)` does not match any core namespace or instance property (`handler`, `close`, `options`, `logger`, `then`).
-- **`init(ctx)` validates configuration fast:** Missing required environment variables or invalid options throw synchronously or fail fast in `init`, aborting startup cleanly instead of failing on the first customer request.
-- **Timers are unref'd:** Any `setInterval` started in `init` calls `.unref()` so Node.js and Bun processes exit cleanly after `billing.close()`.
-- **No hardcoded secrets:** Credentials and webhook secrets come from environment variables, never hardcoded strings in source files.
+| Item                          | Requirement                                                                                                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin ID is valid and unique | `id` uses only lowercase characters matching `^[a-z0-9@/._:-]+$`. `pluginIdToNamespace(id)` does not match core namespaces or instance properties (`handler`, `close`, `options`, `logger`, `then`). |
+| `init(ctx)` fails fast        | Missing required environment variables or invalid options throw synchronously or fail fast in `init`. Startup aborts cleanly instead of failing on the first customer request.                       |
+| Timers call `.unref()`        | Any `setInterval` started in `init` calls `.unref()` so Node.js and Bun processes exit cleanly after `billing.close()`.                                                                              |
+| No hardcoded secrets          | Credentials and webhook secrets load from environment variables, never hardcoded strings in source files.                                                                                            |
 
 ## Hooks and idempotency
 
-- **No network calls inside hooks:** Every hook completes locally well within `pluginHookTimeoutMs` (default `30000` ms) and offloads external I/O to a declared job.
-- **Replaying a hook is a no-op:** Calling the same hook twice with identical event data produces the same external state and passes a deterministic `jobId` (derived from `invoiceId`, `refundId`, or `benefitGrantId`) to `ctx.jobs.enqueue()`.
-- **Nullable payload fields are guarded:** Tests pass `customer: null` to invoice and refund hooks and `invoice: null` to `onRefundSucceeded` without throwing.
-- **Zero-total finalized invoices work:** A test verifies that `onInvoiceFinalized` accepts an invoice arriving with `status: "PAID"` and does not double-process when `onInvoicePaid` fires immediately after.
+| Item                            | Requirement                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No network calls inside hooks   | Every hook completes locally well within `pluginHookTimeoutMs` (default `30000` ms) and offloads external I/O to a declared job.                                                |
+| Replaying a hook is a no-op     | Calling the same hook twice with identical event data produces the same external state. Pass a deterministic `jobId` derived from `invoiceId`, `refundId`, or `benefitGrantId`. |
+| Nullable payload fields guarded | Tests pass `customer: null` to invoice and refund hooks and `invoice: null` to `onRefundSucceeded` without throwing.                                                            |
+| Zero-total finalized invoices   | A test makes sure that `onInvoiceFinalized` accepts `status: "PAID"` and does not double-process when `onInvoicePaid` fires immediately after.                                  |
 
 ## Jobs and queues
 
-- **Every enqueued job is declared:** Every job name passed to `ctx.jobs.enqueue()` exists as a key returned by `jobs(ctx)`.
-- **Retries, backoff, and `onFailed` are configured:** Every job calling an external service sets `attempts > 1`, exponential `backoff`, and an `onFailed` handler that records or logs final failure.
-- **Permanent failures stop retries:** A test confirms non-retryable responses throw an error with `name = "UnrecoverableError"`, invoking `onFailed` immediately without burning remaining attempts.
-- **Job handlers reload mutable state:** A retry test voids an invoice (or revokes a benefit grant) before the retry executes and confirms the handler exits without calling the external API.
-- **Queue dependencies are configured:** `bullmq` is installed and the application uses `ioRedisAdapter` or passes a TCP `queueConnection` to `createSenly()`.
+| Item                              | Requirement                                                                                                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every enqueued job is declared    | Every job name passed to `ctx.jobs.enqueue()` exists as a key returned by `jobs(ctx)`.                                                                            |
+| Retries, backoff, and `onFailed`  | Every job calling an external service sets `attempts > 1`, exponential `backoff`, and an `onFailed` handler that records or logs final failure.                   |
+| Permanent failures stop retries   | A test makes sure that non-retryable responses throw an error with `name = "UnrecoverableError"`. BullMQ invokes `onFailed` immediately without burning attempts. |
+| Job handlers reload mutable state | A retry test voids an invoice or revokes a benefit grant before retry execution. The handler exits without calling the external API.                              |
+| Queue dependencies are configured | `bullmq` is installed and the application uses `ioRedisAdapter` or passes a TCP `queueConnection` to `createSenly()`.                                             |
 
 ## Money and currencies
 
-- **Amounts stay integer minor units:** Every amount read, stored, or passed by the plugin is a safe integer paired with its ISO currency code, with zero floating-point arithmetic on totals.
-- **No currency conversion or cross-currency sums:** A code scan confirms no hardcoded FX rates, no currency conversion, and no summing across different currencies (multi-currency totals use `totalsByCurrency` from `shared` on **`@senlys/core`**).
-- **Second-currency equivalents use `ctx.reporting.set()`:** Any reporting equivalent is written through `ctx.reporting.set(resource, id, value)` and never alters invoice or payment totals.
+| Item                                  | Requirement                                                                                                                                                                         |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Amounts stay integer minor units      | Every amount read, stored, or passed by the plugin is a safe integer paired with its ISO currency code. Perform zero floating-point arithmetic on totals.                           |
+| No currency conversion or mixed sums  | Code review makes sure that no hardcoded FX rates, currency conversion, or cross-currency sums exist. Multi-currency totals use `totalsByCurrency` from `shared` on `@senlys/core`. |
+| Reporting equivalents use `reporting` | Any second-currency reporting equivalent writes through `ctx.reporting.set(resource, id, value)` and never alters invoice or payment totals.                                        |
 
 ## Events, references, and errors
 
-- **Every emitted event is declared:** Every event passed to `ctx.events.emit()` exists in `plugin.events`, carries a schema validator, and sets `webhook: true` only when webhook endpoints should receive it.
-- **External reference values obey schema limits:** Writes to `ctx.invoices.setExternalReference()` keep `status` between 1 and 64 characters, `id` up to 255 characters, `url` as `http` or `https` up to 2,048 characters, and `metadata` to at most 20 string keys.
-- **Errors use `defineSenlyErrors()`:** Expected failure paths throw `SenlyPluginError` with matching HTTP status codes (`400`, `401`, `403`, `404`, `409`, `422`, `502`, `503`), never bare `Error`.
-- **Stable `ctx` surface used where available:** No direct `ctx.internalAdapter` call replaces a stable `ctx.invoices`, `ctx.events`, `ctx.jobs`, `ctx.reporting`, or `ctx.email` helper.
+| Item                                   | Requirement                                                                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every emitted event is declared        | Every event passed to `ctx.events.emit()` exists in `plugin.events` with a schema parser. Set `webhook: true` only for events meant for webhook endpoints.                                                    |
+| External references obey schema limits | `ctx.invoices.setExternalReference()` keeps `status` within 1 to 64 characters and `id` up to 255 characters. `url` uses `http` or `https` up to 2,048 characters, and `metadata` has at most 20 string keys. |
+| Errors use `defineSenlyErrors()`       | Expected failure paths throw `SenlyPluginError` with matching HTTP status codes (`400`, `401`, `403`, `404`, `409`, `422`, `502`, `503`), never bare `Error`.                                                 |
+| Stable `ctx` surface used first        | No direct `ctx.internalAdapter` call replaces a stable `ctx.invoices`, `ctx.events`, `ctx.jobs`, `ctx.reporting`, or `ctx.email` helper.                                                                      |
 
 ## Endpoints, security, and tables
 
-- **Endpoint scopes are minimal:** Internal helper routes use `scope: "server"`, browser or webhook callbacks use `scope: "http"`, and only server-SDK methods use the default `scope: "rpc"`.
-- **Public HTTP routes verify callers and rate-limit:** Every endpoint with `metadata: { public: true }` checks a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading raw bodies) and includes `ctx.rateLimit(...)` in `use`.
-- **Middleware boundaries match call paths:** Guards that must apply to SDK calls live in the endpoint's `use` array, not only in `plugin.middlewares`.
-- **Route paths are prefixed:** Every HTTP route starts with `/<plugin-id>/` and does not collide with core routes.
-- **Plugin tables migrate cleanly:** If the plugin defines `schema.tables`, SQL table names are prefixed, and `@senlys/cli migrate` succeeds on a clean database.
+| Item                                    | Requirement                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Endpoint scopes are minimal             | Internal helper routes use `scope: "server"`, browser or webhook callbacks use `scope: "http"`, and only server-SDK methods use the default `scope: "rpc"`.                     |
+| Public HTTP routes authenticate callers | Every endpoint with `metadata: { public: true }` tests a session, signed token, or HMAC signature (with `cloneRequest: true` for raw bodies) and includes `ctx.rateLimit(...)`. |
+| Middleware boundaries match call paths  | Guards that must apply to SDK calls live in the endpoint `use` array, not only in `plugin.middlewares`.                                                                         |
+| Route paths are prefixed                | Every HTTP route starts with `/<plugin-id>/` and does not collide with core routes.                                                                                             |
+| Plugin tables migrate cleanly           | If the plugin defines `schema.tables`, SQL table names are prefixed and `@senlys/cli migrate` succeeds on a clean database.                                                     |
 
 ## Answer calls
 
-- **`validateBenefit` scopes to its benefit type:** Unit tests confirm `validateBenefit` returns immediately for unrelated `input.type` values, makes no database writes, enforces an explicit timeout on any external request, and throws a `SenlyPluginError` (`422` or `400`) on invalid `properties`.
-- **`calculateLineTax` is synchronous and pure (if used):** A unit test verifies `calculateLineTax` returns a plain `{ amount, taxAmount }` object (not a Promise), performs zero network or database calls, and computes tax for positive, zero, and negative (credit or proration) amounts for both `exclusive` and `inclusive` `taxBehavior`.
-- **Line-tax invariants hold on edge amounts (if used):** Unit tests verify `Number.isSafeInteger(amount)`, `Number.isSafeInteger(taxAmount)`, matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount` on odd amounts (such as `1`, `999`, `-999`, and `0`).
-- **Only one tax plugin is registered:** Startup tests confirm no second plugin in the application declares `calculateLineTax`.
+| Item                                       | Requirement                                                                                                                                                                                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `validateBenefit` scopes to its type       | Unit tests make sure that `validateBenefit` returns immediately for unrelated `input.type` values and makes no database writes. It enforces an explicit timeout on external requests and throws a `SenlyPluginError` (`422` or `400`) on invalid `properties`.           |
+| `calculateLineTax` is synchronous and pure | If used, a unit test makes sure that `calculateLineTax` returns a plain `{ amount, taxAmount }` object with zero network or database calls. Test positive, zero, and negative amounts for both `exclusive` and `inclusive` `taxBehavior`.                                |
+| Line-tax invariants hold on edge amounts   | If used, unit tests make sure that `amount` and `taxAmount` are safe integers with matching sign and `Math.abs(taxAmount) <= Math.abs(input.amount)`. Test odd amounts (`1`, `999`, `-999`, `0`) for `amount === input.amount` or `amount + taxAmount === input.amount`. |
+| Only one tax plugin is registered          | Startup tests make sure that no second plugin in the application declares `calculateLineTax`.                                                                                                                                                                            |
 
 ## Automated tests
 
-- **Unit tests pass without external infrastructure:** All hooks, job handlers, answer calls, and error paths are covered using a fake external client and stub `SenlyPluginContext`.
-- **Integration tests pass with real PostgreSQL, Redis, and Test Clocks:** A test boots `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true })` under `NODE_ENV=development`, simulates transient external failures, verifies end-to-end state and external references, and calls `await billing.close()` in teardown.
+| Item                          | Requirement                                                                                                                                                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit tests need no services   | All hooks, job handlers, answer calls, and error paths are tested with a fake external client and stub `SenlyPluginContext`.                                                                                                                              |
+| Integration tests use real DB | A test boots `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true })` under `NODE_ENV=development`. It simulates transient failures, asserts persisted state and external references, and calls `await billing.close()` in teardown. |
 
 ## Next steps
 
-- [Rules](/docs/plugins/best-practices/rules): Full rules behind each check.
-- [Common mistakes](/docs/plugins/best-practices/common-mistakes): Failures these checks catch.
+- [Rules](/docs/plugins/best-practices/rules): Full rules behind each item.
+- [Common mistakes](/docs/plugins/best-practices/common-mistakes): Failures these tests catch.
 - [Reference](/docs/plugins/reference): Exact field and context tables.

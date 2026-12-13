@@ -3,9 +3,9 @@ title: "upgrade"
 description: "Rewrite application source files for breaking changes between two Senly versions."
 ---
 
-The `upgrade` command applies automated codemods for breaking changes between two Senly versions, prints links to release migration guides, and lists follow-up notices for manual updates.
+The `upgrade` command applies automated codemods for breaking changes between two Senly versions. It prints links to release migration guides and lists follow-up notices for manual updates.
 
-Execute `upgrade` before installing the target **`@senlys/core`** version. By default, `upgrade` reads the installed **`@senlys/core`** version from `node_modules` as the starting version and uses the **`@senlys/cli`** package version as the target version.
+Execute `upgrade` before installing the target `@senlys/core` version. By default, `upgrade` reads the installed `@senlys/core` version from `node_modules` as the starting version and uses the `@senlys/cli` version as the target version.
 
 ## Usage
 
@@ -61,7 +61,7 @@ yarn dlx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 bunx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 ```
 
-`upgrade` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--json`, and `--non-interactive`.
+The `upgrade` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--json`, and `--non-interactive`.
 
 ## Flags
 
@@ -74,21 +74,21 @@ bunx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 
 ## How `upgrade` works
 
-1. Resolves the starting version (`--from` or installed **`@senlys/core`**) and the target version (`--to` or the CLI version).
-2. Collects breaking releases between the two versions and displays the migration guide URL for each release.
+1. Resolves the starting version (`--from` or installed `@senlys/core`) and the target version (`--to` or the CLI version).
+2. Collects breaking releases between the two versions and prints the migration guide URL for each release.
 3. Scans project source files and plans codemod transforms alongside follow-up notices.
 4. Prints file diffs and notices. With `--dry-run`, exits without modifying files (`outcome: "planned"`).
-5. Prompts for confirmation in an interactive terminal, or requires `--yes` in non-interactive mode, then writes the rewritten files and prints the install command for the target **`@senlys/core`** release.
+5. Prompts for approval in an interactive terminal, or requires `--yes` in non-interactive mode. Writes the updated files and prints the install command for the target `@senlys/core` release.
 
 Codemods rewrite only changes that static transforms can make safely. Review every migration guide and notice before installing the new package version.
 
-For version 2.0.0, `pin-api-version` adds `version: "2026-11-26"` to unversioned `createSenly` calls with inline options. It keeps existing pins. If the options come from a variable or a spread, check the version manually.
+For version 2.0.0, `pin-api-version` adds `version: "2026-11-26"` to unversioned `createSenly` calls with inline options. It keeps existing pins. If the options come from a variable or a spread, inspect the version manually.
 
 ## JSON output
 
-With `--json`, `upgrade` emits the version range, matching releases, modified files, codemod notices, and `outcome` (`"upgraded"`, `"unchanged"`, or `"planned"`):
+With `--json`, `upgrade` emits the version range, releases, modified files, codemod notices, and `outcome` (`"upgraded"`, `"unchanged"`, or `"planned"`):
 
-```json
+```json title="JSON output"
 {
 	"upgrade": {
 		"from": "1.2.0",
@@ -128,9 +128,9 @@ Each entry in `notices` includes `codemod`, `level` (`"info"` or `"warn"`), `fil
 
 ## Common errors
 
-| Code                        | Exit  | Cause                                                                             |
-| --------------------------- | ----- | --------------------------------------------------------------------------------- |
-| **`core_not_found`**        | `1`   | **`@senlys/core`** was not found in `node_modules` and `--from` was omitted.      |
-| **`invalid_version`**       | `2`   | `--from` or `--to` is not written as `major.minor.patch`.                         |
-| **`confirmation_required`** | `2`   | Non-interactive invocation tried to rewrite files without `--yes` or `--dry-run`. |
-| **`canceled`**              | `130` | Interactive confirmation prompt was declined or interrupted.                      |
+| Code                    | Exit  | Cause                                                                             |
+| ----------------------- | ----- | --------------------------------------------------------------------------------- |
+| `core_not_found`        | `1`   | The CLI did not find `@senlys/core` in `node_modules` and you omitted `--from`.   |
+| `invalid_version`       | `2`   | `--from` or `--to` does not match `major.minor.patch`.                            |
+| `confirmation_required` | `2`   | Non-interactive invocation tried to rewrite files without `--yes` or `--dry-run`. |
+| `canceled`              | `130` | You declined or interrupted the interactive approval prompt.                      |

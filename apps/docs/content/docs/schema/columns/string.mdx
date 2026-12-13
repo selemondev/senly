@@ -7,7 +7,7 @@ Senly Schema provides `column.string()` for bounded strings and `column.text()` 
 
 ## Signatures
 
-```ts
+```ts title="Signatures"
 import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function string(
@@ -26,7 +26,7 @@ declare function text(
 | `column.string()` | `varchar(n) collate pg_catalog.ucs_basic` | `varchar(n) character set utf8mb4 collate utf8mb4_0900_bin` | `1` to `65535` characters |
 | `column.text()`   | `text collate pg_catalog.ucs_basic`       | `text character set utf8mb4 collate utf8mb4_0900_bin`       | Unbounded                 |
 
-MySQL also emits a portable domain check (`locate(char(0), col) = 0`) on `string` and `text` columns so NUL bytes are rejected on both databases.
+MySQL also emits a portable domain `CHECK` constraint (`locate(char(0), col) = 0`) on `string` and `text` columns so both databases reject NUL bytes.
 
 ## Usage
 
@@ -45,14 +45,16 @@ export const products = defineTable("products", {
 
 ## Key length and row budget limits
 
-- **Invalid length:** `column.string()` requires an integer `length` between `1` and `65535`. Values outside that range fail validation with **`invalid_string_length`**.
-- **Default limits:** A literal passed to `.default()` on `column.string()` cannot exceed `length` characters (**`invalid_default_value`**). `column.text()` does not accept `.default()` at all because MySQL limits literal defaults on `TEXT` columns.
-- **Index and primary key width:** MySQL limits InnoDB index keys to 3072 bytes (`utf8mb4` uses up to 4 bytes per character), and Senly Schema enforces a shared 2600-byte B-tree ceiling (**`unportable_btree_index_width`**) and 3072-byte unique/primary key limit (**`unportable_inline_unique`**, **`unportable_unique_key`**, **`unportable_primary_key_width`**). Keep indexed `string` columns concise (such as `length <= 191` for composite keys) and keep `text` columns out of unique constraints and primary keys.
-- **Row budget:** Every `column.string()` counts toward InnoDB's 65,000-byte row budget (**`unportable_mysql_table_limit`**). Move large unindexed strings to `column.text()`.
+| Limit                       | Rule                                                                                                                                                                                                                                                                                                                                        | Error code                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Invalid length              | Pass an integer `length` between `1` and `65535` to `column.string()`.                                                                                                                                                                                                                                                                      | `invalid_string_length`                                                                                             |
+| Default limits              | Keep `column.string()` literal defaults within `length` characters. Do not pass `.default()` to `column.text()` because MySQL restricts literal defaults on `TEXT` columns.                                                                                                                                                                 | `invalid_default_value`                                                                                             |
+| Index and primary key width | Keep indexed `string` columns concise, such as `length <= 191` for composite keys. Keep `text` columns out of unique constraints and primary keys. MySQL limits InnoDB index keys to 3072 bytes (`utf8mb4` uses up to 4 bytes per character). Senly Schema enforces a 2600-byte B-tree ceiling and a 3072-byte unique or primary key limit. | `unportable_btree_index_width`, `unportable_inline_unique`, `unportable_unique_key`, `unportable_primary_key_width` |
+| Row budget                  | Move large unindexed strings to `column.text()`. Every `column.string()` column counts toward InnoDB's 65,000-byte row budget.                                                                                                                                                                                                              | `unportable_mysql_table_limit`                                                                                      |
 
 ## Character ordering restrictions
 
-Binary collations guarantee identical equality (`eq`, `ne`, `inArray`) on PostgreSQL and MySQL, while Unicode sort order differs between `pg_catalog.ucs_basic` and `utf8mb4_0900_bin`. Using ordering operators (`gt`, `gte`, `lt`, `lte`) on `string` or `text` columns in checks or predicates fails with **`unportable_character_ordering`**.
+Binary collations guarantee identical equality (`eq`, `ne`, `inArray`) on PostgreSQL and MySQL, while Unicode sort order differs between `pg_catalog.ucs_basic` and `utf8mb4_0900_bin`. Using ordering operators (`gt`, `gte`, `lt`, `lte`) on `string` or `text` columns in `CHECK` constraints or predicates fails with `unportable_character_ordering`.
 
 ## Next steps
 

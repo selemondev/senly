@@ -3,11 +3,11 @@ title: "uuid"
 description: "Store canonical lowercase UUID strings across PostgreSQL and MySQL with column.uuid()."
 ---
 
-`column.uuid()` stores a 36-character UUID string. PostgreSQL uses its native `uuid` type, while MySQL uses `varchar(36)` with `ascii_bin` collation and a portable domain `CHECK` constraint enforcing lowercase canonical UUID formatting.
+`column.uuid()` stores a 36-character UUID string. PostgreSQL uses its native `uuid` type. MySQL uses `varchar(36)` with `ascii_bin` collation and a portable domain `CHECK` constraint that enforces lowercase canonical UUID formatting.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function uuid(
@@ -19,16 +19,16 @@ declare function uuid(
 ): ColumnBuilder;
 ```
 
-| Property           | Value                                                                                                                       |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| PostgreSQL type    | `uuid`                                                                                                                      |
-| MySQL type         | `varchar(36) character set ascii collate ascii_bin`                                                                         |
-| MySQL domain check | `is null or (col = lower(col) and regexp_like(col, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c'))` |
-| TypeScript type    | `string` (or `string \| null` when nullable)                                                                                |
+| Property                      | Value                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL type               | `uuid`                                                                                                                      |
+| MySQL type                    | `varchar(36) character set ascii collate ascii_bin`                                                                         |
+| MySQL domain CHECK constraint | `is null or (col = lower(col) and regexp_like(col, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c'))` |
+| TypeScript type               | `string` (or `string \| null` when nullable)                                                                                |
 
 ## Usage
 
-Most resource tables pair `column.uuid("id")` with `.runtimeDefaultUuidV7().primaryKey()` so application adapters supply time-ordered **UUIDv7** IDs at insert time without a database-level default.
+Most resource tables pair `column.uuid("id")` with `.runtimeDefaultUuidV7().primaryKey()` so application adapters supply time-ordered UUIDv7 IDs at insert time without a database default.
 
 ```ts title="src/schema.ts"
 import { column, defineTable } from "@senlys/schema";
@@ -40,11 +40,11 @@ export const customers = defineTable("customers", {
 });
 ```
 
-When you mark a `uuid` column with `.runtimeDefaultUuidV7()`, `InferInsert<typeof customers>` makes `id` optional because the adapter supplies it. Raw SQL callers must still provide a UUID value on insert because no `DEFAULT` clause is emitted in DDL.
+When you mark a `uuid` column with `.runtimeDefaultUuidV7()`, `InferInsert<typeof customers>` makes `id` optional because the adapter supplies it. Raw SQL callers must still provide a UUID value on insert because DDL emits no `DEFAULT` clause.
 
 ## Literal defaults and check expressions
 
-Any literal passed to `.default()` or used in an expression on a `uuid` column must match lowercase canonical hyphenated format (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`). Uppercase hex digits or unhyphenated UUIDs fail validation with **`invalid_default_value`** or **`invalid_expression_domain_value`**.
+Any literal passed to `.default()` or used in an expression on a `uuid` column must match lowercase canonical hyphenated format (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`). Uppercase hex digits or unhyphenated UUIDs fail with `invalid_default_value` or `invalid_expression_domain_value`.
 
 ## Modifiers
 

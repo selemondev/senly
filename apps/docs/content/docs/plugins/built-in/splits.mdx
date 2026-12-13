@@ -22,9 +22,9 @@ Core payout tables and routes stay separate from the plugin. Applications that n
 ## Requirements
 
 - A database adapter with transaction support. Splits saves balance changes and pending work in the same transaction.
-- Active mobile money payout provider credentials in the environment (see [Payment providers](/docs/payments) and [Payouts](/docs/payments/payouts)).
-- A Redis connection for plugin background job queues (see [Redis](/docs/redis)).
-- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, so the payment provider sends payout callbacks to the server.
+- Active mobile money payout provider credentials in the environment (read [Payment providers](/docs/payments) and [Payouts](/docs/payments/payouts)).
+- A Redis connection for plugin background job queues (read [Redis](/docs/redis)).
+- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) in development, so the provider reaches your callback routes.
 
 ## Register and migrate
 
@@ -207,7 +207,7 @@ When a payment succeeds (`onPaymentSucceeded`), the plugin resolves active rules
 ### Calculation base and rounding
 
 - `pre_tax`: splits the amount before VAT and after discounts. On invoices and checkout sessions with tax, each line or payment is prorated from the pre-tax subtotal.
-- `gross`: splits the total collected amount including tax.
+- `gross`: splits the total collected amount with tax.
 
 Percentage shares (`basisPoints`) cannot sum past `10000` (`400` `SPLIT_SHARES_EXCEED_TOTAL`), and every recipient can appear only once per rule. Senly pays fixed shares first, then applies percentages to the remainder. For example, a KES 100.00 payment with a KES 20.00 fixed share and a 50% share pays KES 20.00 and KES 40.00 respectively. The platform retains KES 40.00.
 
@@ -215,7 +215,7 @@ If fixed shares exceed the base, Senly scales them proportionally and pays no pe
 
 ## Balances, ledger entries, and release delays
 
-Every recipient balance is derived from an append-only ledger (`split_ledger_entries`) and active payouts (`split_payouts`) for a given currency.
+Every recipient balance comes from an append-only ledger (`split_ledger_entries`) and active payouts (`split_payouts`) for a given currency.
 
 ```ts title="src/balances.ts"
 // @filename: billing-splits.ts
@@ -271,9 +271,9 @@ const history = await billing.splits.balances.entries({
 
 When `releaseDelayHours` is `0`, allocated credits enter `available` immediately. When `releaseDelayHours` is greater than `0`, allocated credits enter `pending` with `availableAt` set to the creation time plus the delay.
 
-The plugin schedules a delayed `releasePending` background job for each held allocation and schedules a recurring `sweepDueReleases` job every 5 minutes to catch any overdue credits after a restart. Once released, recipients in `"instant"` mode automatically trigger a payout if `available` reaches `minimumPayout`.
+The plugin schedules a delayed `releasePending` background job for each held allocation. It also schedules a recurring `sweepDueReleases` job every 5 minutes to catch overdue credits after a restart. Once released, recipients in `"instant"` mode automatically trigger a payout if `available` reaches `minimumPayout`.
 
-The ledger transaction also records pending allocation events, refund events, release jobs, and instant payout checks in `split_outbox`. If a queue or event write fails, a replay or the next release sweep retries the unfinished work. A running worker and Redis are required.
+The ledger transaction also records pending allocation events, refund events, release jobs, and instant payout triggers in `split_outbox`. If a queue or event write fails, a replay or the next release sweep retries the unfinished work. A running worker and Redis are required.
 
 To release held funds before `availableAt` (for example, when a buyer marks an order delivered), call `releasePending()`:
 
@@ -304,12 +304,12 @@ const release = await billing.splits.balances.releasePending({
 
 ## Refunds and negative balances
 
-Senly records each successful refund once, including refunds that debit zero. A refund received before its payment allocation is applied in the same transaction that creates the credits. For partial refunds, Senly calculates the recipient’s cumulative share and subtracts the share already assessed. This prevents rounding from leaving a balance after a full refund.
+Senly records each successful refund once, even when a refund debits zero. When a refund arrives before its payment allocation, Senly applies it in the same transaction that creates the credits. For partial refunds, Senly calculates the recipient's cumulative share and subtracts the share already assessed. This prevents rounding from leaving a balance after a full refund.
 
 Each refund offset debits `pending` credits for that payment intent first (`pending_refund_debit`). Any remaining offset applies according to the `refundPolicy` stored on the allocation:
 
 - `carry_negative`: debits the remaining offset from `available` (`refund_debit`), even if `available` drops below zero. When `available` becomes negative, the plugin emits `split.balance_negative`. Future allocations pay down the negative balance automatically before any new payout can start.
-- `unpaid_only`: debits at most the recipient’s current positive `available` balance. The platform covers the shortfall. Replaying the refund after a new sale cannot collect that shortfall from later earnings.
+- `unpaid_only`: debits at most the recipient's current positive `available` balance. The platform covers the shortfall. Replaying the refund after a new sale cannot collect that shortfall from later earnings.
 
 ## Payouts, fees, retries, and callbacks
 
@@ -362,9 +362,9 @@ const latest = await billing.splits.payouts.retrieve({
 
 ### Lifecycle, retries, and reconciliation
 
-1. Creating a payout locks `grossAmount` via a `payout_reserved` ledger entry, saves a `pending` row (`sppo_...`), and queues `dispatchPayout`.
-2. `dispatchPayout` inspects the latest provider float reading, moves the payout to `processing`, stores the provider conversation identifier, and submits the disbursement. After the provider acknowledges the request, the worker records the acknowledgement and emits `split.payout.created` if the payout is still processing. This event does not confirm settlement.
-3. If a send call ends with an ambiguous transport error (such as a network timeout), the payout stays `processing` and the plugin queues `reconcilePayoutStatus` (2-minute delay, up to 3 attempts) to query the provider rather than sending a duplicate disbursement.
+1. Creating a payout locks `grossAmount` through a `payout_reserved` ledger entry, saves a `pending` row (`sppo_...`), and queues `dispatchPayout`.
+2. `dispatchPayout` inspects the latest provider float reading, moves the payout to `processing`, stores the provider conversation identifier, and submits the disbursement. After the provider accepts the request, the worker records the acknowledgment and emits `split.payout.created` if the payout is still processing. This event does not report settlement.
+3. If a send call ends with an ambiguous transport error such as a network timeout, the payout stays `processing`. The plugin queues `reconcilePayoutStatus` (2-minute delay, up to 3 attempts) to query the provider instead of sending a duplicate disbursement.
 4. When a provider callback reports success, the payout moves to `succeeded`, writes `payout_settled`, and emits `split.payout.succeeded`.
 5. When a payout fails, the payout moves to `failed`, writes `payout_released` to return `grossAmount` to `available`, and emits `split.payout.failed` with `retryable`.
 6. Automatic payouts that fail with `retryable: true` schedule `retryAutomaticPayout` after 15 minutes up to a chain depth of `5`. Failed retryable payouts can also be retried manually with `billing.splits.payouts.retry({ splitPayoutId })`.
@@ -378,9 +378,9 @@ The plugin mounts two public HTTP-only callback endpoints under the instance bas
 | `POST` | `/splits/callbacks/mobile-money/result`  | Receives provider B2C disbursement results and status query results. |
 | `POST` | `/splits/callbacks/mobile-money/timeout` | Receives provider queue timeout notifications.                       |
 
-Both endpoints enforce the provider callback source IP allowlist (`403` on unlisted or missing IP), a signed HMAC query token `?t=...` (`401` on invalid or expired token), and a 120-requests-per-minute rate limit.
+Both endpoints enforce the provider callback source IP allowlist and return `403` on an unlisted or missing IP. They also require a signed HMAC query token `?t=...` (`401` when invalid or expired) and apply a 120-requests-per-minute limit.
 
-Both paths register through `plugin.callbackIntake` with `verifyVia: "payout"`. During maintenance intake mode (`SENLY_INTAKE=1`) and with the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, Senly buffers incoming split payout callbacks while the application is offline and replays them with their original arrival timestamp when the server returns.
+Both paths register through `plugin.callbackIntake` with `verifyVia: "payout"`. During maintenance intake mode (`SENLY_INTAKE=1`) or with [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) in development, Senly buffers incoming split payout callbacks while the application is offline. When the server returns, Senly replays them with their original arrival timestamp.
 
 ## Webhook events
 
@@ -425,25 +425,25 @@ export const onEvent = (event: BillingEvent) => {
 | ------------------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `split.allocated`        | `paymentIntentId`, `currency`, `allocations` (`recipientId`, `ruleId`, `lineItemId`, `amount`)           | A payment matches one or more split rules and writes allocation credits. |
 | `split.payout.created`   | `splitPayout`                                                                                            | The provider acknowledges a dispatch while the payout is processing.     |
-| `split.payout.succeeded` | `splitPayout`                                                                                            | The provider confirms disbursement settlement.                           |
-| `split.payout.failed`    | `splitPayout`, `retryable`                                                                               | A payout fails before send or via provider failure/timeout callback.     |
+| `split.payout.succeeded` | `splitPayout`                                                                                            | The provider reports disbursement settlement.                            |
+| `split.payout.failed`    | `splitPayout`, `retryable`                                                                               | A payout fails before send or via provider failure or timeout callback.  |
 | `split.refund_offset`    | `refundId`, `paymentIntentId`, `currency`, `offsets` (`recipientId`, `pendingOffset`, `availableOffset`) | A succeeded refund offsets one or more recipient balances.               |
 | `split.balance_negative` | `recipientId`, `currency`, `available`                                                                   | A refund offset under `carry_negative` pushes `available` below zero.    |
 
 ## Database tables
 
-Senly creates these six tables only when `splits()` is registered during migration. They share the application's database. The core payout tables stay unchanged.
+Senly creates these six tables only when `splits()` is registered during migration. They share the database of the application. The core payout tables stay unchanged.
 
-The ledger determines recipient balances. Refund receipts remain available for replay checks and partial refund calculations, even when a refund produces no ledger entry. The worker removes each outbox entry once the event is recorded, the job is queued, or the payout check finds no eligible balance.
+The ledger determines recipient balances. Refund receipts stay available for replay guards and partial refund calculations, even when a refund produces no ledger entry. The worker removes each outbox entry once the event is recorded, the job is queued, or the payout evaluation finds no eligible balance.
 
-| Table                   | ID prefix        | Purpose                                                                                                          |
-| ----------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `split_recipients`      | `spr_`           | Recipient profile, E.164 phone destination, payout mode, status, per-recipient overrides, and metadata.          |
-| `split_rules`           | `spru_`          | Scope, currency, `active_scope_key` uniqueness guard, base, refund policy, release delay, and share definitions. |
-| `split_ledger_entries`  | `sple_`          | Append-only credit, release, refund offset, and payout reservation/settlement rows keyed by `idempotency_key`.   |
-| `split_payouts`         | `sppo_`          | Disbursement records, gross/fee/net amounts, status, provider conversation IDs, retry link, and failure details. |
-| `split_refund_receipts` | Refund ID        | Original refund amount, currency, payment intent, and whether the offset was applied.                            |
-| `split_outbox`          | Event or job key | Pending work removed after successful processing.                                                                |
+| Table                   | ID prefix        | Purpose                                                                                                           |
+| ----------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `split_recipients`      | `spr_`           | Recipient profile, E.164 phone destination, payout mode, status, per-recipient overrides, and metadata.           |
+| `split_rules`           | `spru_`          | Scope, currency, `active_scope_key` uniqueness guard, base, refund policy, release delay, and share definitions.  |
+| `split_ledger_entries`  | `sple_`          | Append-only credit, release, refund offset, and payout reservation or settlement rows keyed by `idempotency_key`. |
+| `split_payouts`         | `sppo_`          | Disbursement records, gross, fee, and net amounts, status, provider conversation IDs, retry link, and failures.   |
+| `split_refund_receipts` | Refund ID        | Original refund amount, currency, payment intent, and whether the offset was applied.                             |
+| `split_outbox`          | Event or job key | Pending work removed after successful processing.                                                                 |
 
 ## Errors
 

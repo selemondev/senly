@@ -1,13 +1,13 @@
 ---
 title: "Svelte"
-description: "Set up and use Senly UI components in Svelte 5 and SvelteKit apps."
+description: "Set up and use Senly UI components in Svelte 5 and SvelteKit applications."
 ---
 
-Senly UI ships 54 Svelte 5 components built on `bits-ui`. They use Svelte 5 runes (`$props`, `$bindable`) and share the same CSS stylesheets and **`--senly-*`** tokens as the React and Vue builds.
+Senly UI ships 54 Svelte 5 components built on `bits-ui`. They use Svelte 5 runes (`$props`, `$bindable`) and share the same CSS stylesheets and `--senly-*` tokens as the React and Vue builds.
 
 ## Install
 
-Requires **Svelte `>= 5.57.0`** and **`bits-ui` `^2.20.6`**:
+Requires Svelte `>= 5.57.0` and `bits-ui` `^2.20.6`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ui@next bits-ui
@@ -27,7 +27,7 @@ bun add @senlys/ui@next bits-ui
 
 ## Load tokens once
 
-Import **`@senlys/ui/tokens.css`** once in your root layout (`src/routes/+layout.svelte` in SvelteKit, or `src/main.ts` in Vite):
+Import `@senlys/ui/tokens.css` once in your root layout (`src/routes/+layout.svelte` in SvelteKit, or `src/main.ts` in Vite):
 
 ```ts title="src/routes/+layout.ts"
 import "@senlys/ui/tokens.css";
@@ -81,13 +81,15 @@ Import each component from `@senlys/ui/svelte/<component>`. Each subpath loads i
 
 ## Svelte 5 conventions
 
-- **Runes and bindings:** Controlled props such as `open`, `value`, `checked`, and `ref` use `$bindable()`, so you can write `bind:open` or `bind:ref`.
-- **Composition with `child` snippets:** Triggers and close wrappers follow `bits-ui` and accept a `{#snippet child({ props })}` snippet to pass ARIA and event attributes onto your own element.
-- **Class merging:** Pass extra classes through `class`, or import `cn` from **`@senlys/ui/svelte`**.
-- **Optional component peers:** Install `@internationalized/date` for calendars and date pickers, `embla-carousel` plus `embla-carousel-svelte` for `Carousel`, and `paneforge` for `Resizable`.
+| Convention                        | Details                                                                                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runes and bindings                | Controlled props such as `open`, `value`, `checked`, and `ref` use `$bindable()`. You can write `bind:open` or `bind:ref`.                                      |
+| Composition with `child` snippets | Triggers and close wrappers follow `bits-ui` and accept a `{#snippet child({ props })}` snippet to pass ARIA and event attributes onto your element.            |
+| Class merging                     | Pass extra classes through `class`, or import `cn` from `@senlys/ui/svelte`.                                                                                    |
+| Optional component peers          | Install `@internationalized/date` for calendars and date pickers, `embla-carousel` and `embla-carousel-svelte` for `Carousel`, and `paneforge` for `Resizable`. |
 
 ## Next steps
 
 - [Theming](/docs/senly-ui/theming): Dark mode and token overrides.
-- [Tokens](/docs/senly-ui/tokens): All **`--senly-*`** CSS variables.
+- [Tokens](/docs/senly-ui/tokens): All `--senly-*` CSS variables.
 - [Button](/docs/senly-ui/components/button): First component reference.

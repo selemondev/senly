@@ -1,25 +1,25 @@
 ---
 title: "Forward events to a local application"
-description: "Forward signed webhook events from a local dev server to a local endpoint without configuring a public URL or tunnel."
+description: "Forward signed webhook events from a local dev server to a local endpoint without a public URL or tunnel."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Use `listen --forward-to` with `trigger` to test a local webhook route end-to-end. Forwarding polls the active application's `/events` API and signs each request locally, requiring no public URL or dev tunnel.
+Use `listen --forward-to` with `trigger` to test a local webhook route end-to-end. Forwarding polls the `/events` API on your active application and signs each request locally. You do not need a public URL or a dev tunnel.
 
 <Steps>
 <Step>
 
 ### Start the dev server
 
-Start the application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
+Start the application with `NODE_ENV` set to `development` and `SENLY_SECRET` set in `.env`.
 
 </Step>
 <Step>
 
 ### Start webhook forwarding
 
-In Terminal 1, point `listen --forward-to` at the local webhook route:
+In Terminal 1, point `listen --forward-to` at your local webhook route:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next listen --forward-to http://localhost:3000/senly
@@ -37,21 +37,21 @@ yarn dlx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 bunx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 ```
 
-When `--secret` is omitted, `listen` derives a `whsec_` signing secret from **`SENLY_SECRET`** (never **`SENLY_SECRET`** itself) and prints it:
+When you omit `--secret`, `listen` derives a `whsec_` signing secret from `SENLY_SECRET` and prints it. It never uses `SENLY_SECRET` directly:
 
-```txt
+```txt title="Forwarding startup output"
 Forwarding events to http://localhost:3000/senly. Press Ctrl+C to stop.
 Signing secret: whsec_…
 ```
 
-To verify against a stored endpoint secret from the database, pass `--secret whsec_...` instead.
+To test against a stored endpoint secret from the database, pass `--secret whsec_...` instead.
 
 </Step>
 <Step>
 
 ### Verify the signature in the route
 
-Pass the original `Request` and the signing secret printed by the CLI to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senlys/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
+Pass the original `Request` and the CLI signing secret to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senlys/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
 
 </Step>
 <Step>
@@ -78,7 +78,7 @@ bunx @senlys/cli@next trigger invoice.paid
 
 Terminal 1 prints each delivered event, its HTTP status code, and latency:
 
-```txt
+```txt title="Delivered event log"
 09:15:02  customer.created          evt_…4c21  200  12ms
 09:15:09  invoice.paid              evt_…9a07  200  18ms
 ```
@@ -88,38 +88,43 @@ Terminal 1 prints each delivered event, its HTTP status code, and latency:
 
 ## Flags
 
-| Flag                   | Value    | Description                                                                               |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------- |
-| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                           |
-| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from **`SENLY_SECRET`**.            |
-| `--url <URL>`          | URL      | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**). |
-| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in **`CI`**.       |
-| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines.      |
+| Flag                   | Value    | Description                                                                          |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                      |
+| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from `SENLY_SECRET`.           |
+| `--url <URL>`          | URL      | Active application URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
+| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in `CI`.      |
+| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines. |
 
 ## JSON streaming output
 
-With `--json`, `listen --forward-to` emits one JSON object per line on stdout (omitting `secret` when `--secret` was supplied):
+With `--json`, `listen --forward-to` emits one JSON object per line on stdout. It omits `secret` when you pass `--secret`:
 
-```json
+```json title="JSON streaming output"
 {"event":"listening","forwardTo":"http://localhost:3000/senly","secret":"whsec_..."}
 {"event":"forwarded","id":"evt_0192a7c45e1b7c3a9f203b8d1e6a4c21","type":"invoice.paid","status":200,"latencyMs":18}
 {"event":"forward_failed","id":"evt_0192a7c49a0711223344556677889900","type":"customer.created","error":"ECONNREFUSED"}
 ```
 
-When `--timeout` expires, it prints `{"event":"stopped","reason":"timeout","timeoutMs":...}` and exits `0`. Pressing `Ctrl+C` exits with `130`.
+When `--timeout` expires, `listen` prints `{"event":"stopped","reason":"timeout","timeoutMs":...}` and exits `0`. Pressing `Ctrl+C` exits with `130`.
 
 ## Differences from production deliveries
 
-Forwarded requests pass `verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers, with two differences from production deliveries:
+Forwarded requests pass `verifyWebhookFromRequest`. They include `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers. Two fields differ from production deliveries:
 
-- `webhook-id` contains the event ID (`evt_…`) rather than a delivery attempt ID (`whd_…`).
-- `senly-endpoint-id` is set to `listen`.
+- `webhook-id` contains the event ID (`evt_…`) instead of a delivery attempt ID (`whd_…`).
+- `senly-endpoint-id` is `listen`.
 
 ## Failures and reconnection
 
-- **Target route errors**: If the local webhook route refuses the connection or times out after 10 seconds, `listen` logs **`forward_failed`** and keeps forwarding subsequent events.
-- **Application restarts**: If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds and exits with code `1` (**`stream_closed`**) after 5 minutes disconnected.
-- **Secret and URL errors**: Missing secrets fail with **`missing_secret`** (exit `2`), invalid `whsec_` values or secrets matching **`SENLY_SECRET`** fail with **`invalid_secret`** (exit `2`), non-HTTP(S) URLs fail with **`invalid_url`** (exit `2`), and `/events` API failures exit with `1` (**`events_failed`**).
+| Failure              | Behavior                                                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target route errors  | If the local webhook route refuses the connection or times out after 10 seconds, `listen` logs `forward_failed` and continues forwarding events.      |
+| Application restarts | If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds. After 5 minutes disconnected, it exits `1` (`stream_closed`). |
+| Missing secret       | Missing secrets exit `2` with `missing_secret`.                                                                                                       |
+| Invalid secret       | Invalid `whsec_` values or secrets that match `SENLY_SECRET` exit `2` with `invalid_secret`.                                                          |
+| Invalid URL          | Non-HTTP(S) URLs exit `2` with `invalid_url`.                                                                                                         |
+| Event API errors     | Failures on `/events` exit `1` with `events_failed`.                                                                                                  |
 
 ## Related pages
 

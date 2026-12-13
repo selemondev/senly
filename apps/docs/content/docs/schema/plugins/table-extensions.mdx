@@ -1,11 +1,11 @@
 ---
 title: "Table extensions"
-description: "Add columns, indexes, unique constraints, foreign keys, and checks to existing tables from a plugin."
+description: "Add columns, indexes, unique constraints, foreign keys, and CHECK constraints to existing tables from a plugin."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A plugin's `extend` callback uses `schema.extendTable(tableName, extension)` to add columns and constraints to tables declared by the application or by another plugin.
+A plugin's `extend` callback uses `schema.extendTable(tableName, extension)` to add columns and constraints to tables declared by the application or another plugin.
 
 ## Usage
 
@@ -29,19 +29,19 @@ export const auditIntegrityPlugin = definePlugin({
 
 ## Keying by physical table name
 
-The outer record key in `extend` and the first argument to `schema.extendTable(...)` must match the target table's **physical SQL name** (for example `"audit_events"`, not `"auditEvents"`). Extending a table that is not registered by the app or any plugin fails with **`plugin_extends_unknown_table`**.
+The outer record key in `extend` and the first argument to `schema.extendTable(...)` must match the target table's physical SQL name. For example, use `"audit_events"` instead of `"auditEvents"`. If you extend a table that neither the application nor any plugin registers, compilation fails with `plugin_extends_unknown_table`.
 
 ## What extensions can and cannot modify
 
-| Operation                                               | Allowed                | Error code when violated                                                          |
-| ------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| Add new columns (`columns`)                             | Yes                    | **`unsafe_column_property`** (for `__proto__`, `constructor`, `prototype`)        |
-| Override or redefine an existing column                 | No                     | **`unsafe_column_override`** or **`conflicting_column_definition`**               |
-| Add `index`, `unique`, `foreignKey`, `check` (`extras`) | Yes, with unique names | **`ownership_conflict`** if another owner already uses that constraint/index name |
-| Add `immutable`, `undeletable`, `freezeWhen` (`extras`) | No                     | **`plugin_mutation_guard_unsupported`**                                           |
+| Operation                                                  | Allowed                | Error code when violated                                                         |
+| ---------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------- |
+| Add new columns (`columns`)                                | Yes                    | `unsafe_column_property` (for `__proto__`, `constructor`, `prototype`)           |
+| Override or redefine an existing column                    | No                     | `unsafe_column_override` or `conflicting_column_definition`                      |
+| Add `index`, `unique`, `foreignKey`, or `check` (`extras`) | Yes, with unique names | `ownership_conflict` if another owner already uses that constraint or index name |
+| Add `immutable`, `undeletable`, or `freezeWhen` (`extras`) | No                     | `plugin_mutation_guard_unsupported`                                              |
 
 <Callout type="info">
-	`extras` receives a `table` ref containing both the target table's existing
-	columns and the new columns added in the same `extendTable` call, so new
-	indexes and checks can reference either.
+	`extras` receives a `table` ref with both existing columns and new columns
+	from the same `extendTable` call. New indexes and CHECK constraints can
+	reference either set.
 </Callout>

@@ -3,46 +3,46 @@ title: "Overview"
 description: "Connect an email provider adapter, customize customer email copy, or build a custom adapter."
 ---
 
-Senly sends customer emails for invoices, failed payments, trials, renewals, benefits, and usage alerts. Pass an `email` adapter to `createSenly()`; without one, Senly sends no email.
+Senly sends customer emails for invoices, failed payments, trials, renewals, benefits, and usage alerts. Pass an `email` adapter to `createSenly()`. Without one, Senly sends no email.
 
 ## Built-in adapters
 
 Choose a provider guide for install and setup instructions:
 
-| Provider                             | Import                                 | Package                 | Options beyond `from`                            |
-| ------------------------------------ | -------------------------------------- | ----------------------- | ------------------------------------------------ |
-| [Resend](/docs/email/resend)         | **`@senlys/email/resend-adapter`**     | `resend`                | `apiKey`, `client`                               |
-| [SendGrid](/docs/email/sendgrid)     | **`@senlys/email/sendgrid-adapter`**   | `@sendgrid/mail`        | `apiKey`, `client`                               |
-| [Postmark](/docs/email/postmark)     | **`@senlys/email/postmark-adapter`**   | `postmark`              | `serverToken`, `messageStream`                   |
-| [Nodemailer](/docs/email/nodemailer) | **`@senlys/email/nodemailer-adapter`** | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
-| [MailerSend](/docs/email/mailersend) | **`@senlys/email/mailersend-adapter`** | `mailersend`            | `apiKey`                                         |
-| [AWS SES](/docs/email/aws-ses)       | **`@senlys/email/aws-ses-adapter`**    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
+| Provider                             | Import                             | Package                 | Options beyond `from`                            |
+| ------------------------------------ | ---------------------------------- | ----------------------- | ------------------------------------------------ |
+| [Resend](/docs/email/resend)         | `@senlys/email/resend-adapter`     | `resend`                | `apiKey`, `client`                               |
+| [SendGrid](/docs/email/sendgrid)     | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        | `apiKey`, `client`                               |
+| [Postmark](/docs/email/postmark)     | `@senlys/email/postmark-adapter`   | `postmark`              | `serverToken`, `messageStream`                   |
+| [Nodemailer](/docs/email/nodemailer) | `@senlys/email/nodemailer-adapter` | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
+| [MailerSend](/docs/email/mailersend) | `@senlys/email/mailersend-adapter` | `mailersend`            | `apiKey`                                         |
+| [AWS SES](/docs/email/aws-ses)       | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
 
-Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` object (`{ name, logoUrl?, supportEmail? }`). The brand name and logo appear at the top of customer emails, and `brand.supportEmail` serves as the default `replyTo` address when `replyTo` is unset. `logoUrl` must be an absolute `https://` URL, and missing a required option stops startup with an error naming the adapter and field. Without explicit `credentials`, `awsSesAdapter` uses the AWS SDK's default credential chain.
+Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` object (`{ name, logoUrl?, supportEmail? }`). The brand name and logo appear at the top of customer emails. When `replyTo` is unset, `brand.supportEmail` becomes the default `replyTo` address. `logoUrl` must be an absolute `https://` URL. If you omit a required option, startup stops with an error that names the adapter and field. Without explicit `credentials`, `awsSesAdapter` uses the AWS SDK default credential chain.
 
 ## Email types
 
-| Email type                       | Trigger                                                                            |
-| -------------------------------- | ---------------------------------------------------------------------------------- |
-| `invoice.finalized`              | An invoice is finalized or sent, including its payment link.                       |
-| `invoice.reminder`               | An invoice approaches its due date, becomes due, or turns overdue.                 |
-| `invoice.paid`                   | An invoice is paid, including a receipt link.                                      |
-| `credit_note.issued`             | A credit note is issued. Disable with `invoices.creditNoteEmail: false`.           |
-| `invoice.payment_failed`         | A subscription payment fails.                                                      |
-| `invoice.payment_retry_upcoming` | A failed payment retry is approaching (24 hours ahead by default).                 |
-| `subscription.unpaid`            | The final payment retry fails.                                                     |
-| `invoice.upcoming`               | A renewal is approaching. Disable with `subscriptions.upcomingRenewalDays: false`. |
-| `subscription.trial_ending`      | A trial period is ending soon.                                                     |
-| `subscription.cancel_scheduled`  | A subscription cancellation is scheduled.                                          |
-| `subscription.canceled`          | A subscription is canceled.                                                        |
-| `benefits.ready`                 | Benefits become active, including a benefits portal link.                          |
-| `usage_alert.threshold_reached`  | A usage meter reaches a configured alert threshold.                                |
+| Email type                       | Trigger                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `invoice.finalized`              | An invoice becomes finalized or sent. Includes its payment link.               |
+| `invoice.reminder`               | An invoice approaches its due date, becomes due, or turns overdue.             |
+| `invoice.paid`                   | An invoice becomes paid. Includes a receipt link.                              |
+| `credit_note.issued`             | Senly issues a credit note. Disable with `invoices.creditNoteEmail: false`.    |
+| `invoice.payment_failed`         | A subscription payment fails.                                                  |
+| `invoice.payment_retry_upcoming` | A failed payment retry approaches (24 hours ahead by default).                 |
+| `subscription.unpaid`            | The final payment retry fails.                                                 |
+| `invoice.upcoming`               | A renewal approaches. Disable with `subscriptions.upcomingRenewalDays: false`. |
+| `subscription.trial_ending`      | A trial period ends soon.                                                      |
+| `subscription.cancel_scheduled`  | Senly schedules a subscription cancellation.                                   |
+| `subscription.canceled`          | Senly cancels a subscription.                                                  |
+| `benefits.ready`                 | Benefits become active. Includes a benefits portal link.                       |
+| `usage_alert.threshold_reached`  | A usage meter reaches a configured alert threshold.                            |
 
-Use `dunning.emails` to toggle individual failed-payment notifications. Calling `billing.invoices.send()` without an `email` adapter fails with `503` **`SERVICE_UNAVAILABLE`**.
+Use `dunning.emails` to toggle individual failed-payment notifications. If you call `billing.invoices.send()` without an `email` adapter, the call fails with `503` `SERVICE_UNAVAILABLE`.
 
 ## Customize email copy
 
-Use `emailWriters` to override the `subject`, `html`, and `text` for specific email types. Each writer receives the email payload and a context object containing `customerId`, `to`, `timeZone`, `defaults` (the default rendered copy), and `brand` (when configured on the email adapter). Any type without a writer keeps Senly's default template.
+Use `emailWriters` to override `subject`, `html`, and `text` for specific email types. Each writer receives the email payload and a context object with `customerId`, `to`, `timeZone`, and `defaults`. The context also includes `brand` when configured on the email adapter. Any type without a writer keeps Senly's default template.
 
 ```ts title="src/billing.ts"
 import { createSenly, shared } from "@senlys/core";
@@ -69,9 +69,9 @@ export const billing = createSenly({
 });
 ```
 
-Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries.
+Writers must return non-empty `subject`, `html`, and `text` strings. Returning an empty string fails delivery permanently without retries.
 
-For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand header after the writer returns. When a writer returns a full HTML document starting with `<!DOCTYPE html>` or `<html>`, Senly sends the document as-is without prepending a header, so full-document template engines work out of the box. You can read `context.brand` inside your writer to render your logo and brand name inside your own template layout. Always escape any customer-supplied values inserted into `html`.
+For HTML fragments such as `<p>...</p>`, Senly adds the configured brand header to the top after the writer returns. When a writer returns a full HTML document that starts with `<!DOCTYPE html>` or `<html>`, Senly sends the document unchanged. Full-document template engines work without extra wrapper code. You can read `context.brand` in your writer to render your logo and brand name inside your own layout. Escape every customer-supplied value that you insert into `html`.
 
 | Framework | Template engine                         | How it renders                                                               |
 | --------- | --------------------------------------- | ---------------------------------------------------------------------------- |
@@ -81,7 +81,7 @@ For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand h
 
 ### React Email (React)
 
-Build an invoice receipt component with `@react-email/components`, then render both HTML and plain text inside an async writer using `@react-email/render`:
+Build an invoice receipt component with `@react-email/components`. Render both HTML and plain text inside an async writer with `@react-email/render`:
 
 ```tsx title="src/emails/invoice-paid.tsx"
 import {
@@ -224,7 +224,7 @@ export const billing = createSenly({
 
 ### Maizzle (Vue)
 
-Write your invoice template as a Vue Single-File Component with Tailwind utility classes, then render it inside `emailWriters` using `render()` from `@maizzle/framework`:
+Write your invoice template as a Vue Single-File Component with Tailwind utility classes. Render it inside `emailWriters` with `render()` from `@maizzle/framework`:
 
 ```vue title="src/emails/invoice-paid.vue"
 <script setup lang="ts">
@@ -335,7 +335,7 @@ export const billing = createSenly({
 
 ### Mailemon (Svelte)
 
-Build Svelte 5 email templates with [Mailemon](https://mailemon.senly.dev/). Mailemon inlines CSS with Juice and LightningCSS, emits Outlook MSO/VML fallbacks, and generates both HTML and plain text from a single `render()` call:
+Build Svelte 5 email templates with [Mailemon](https://mailemon.senly.dev/). Mailemon inlines CSS with Juice and LightningCSS, emits Outlook MSO/VML fallbacks, and generates HTML and plain text from one `render()` call:
 
 ```svelte title="src/emails/invoice-paid.svelte"
 <script module lang="ts">
@@ -492,7 +492,7 @@ export const mailApiAdapter = defineEmailAdapter({
 });
 ```
 
-Senly retries failed deliveries automatically. Throw `EmailDeliveryError` with `retryable: false` for permanent failures such as rejected recipient addresses.
+Senly retries failed deliveries automatically. For permanent failures such as rejected recipient addresses, throw `EmailDeliveryError` with `retryable: false`.
 
 ## Next steps
 

@@ -3,11 +3,9 @@ title: Introduction
 description: Learn how Senly embeds billing inside your TypeScript application and database without revenue fees or external sync delays.
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Start here"
-	headline="Billing infrastructure inside your app and database"
+	headline="Billing infrastructure inside your application and database"
 	summary="Senly gives TypeScript applications products, prices, checkout, subscriptions, usage metering, invoices, entitlements, and a customer portal with zero revenue cut. Turn on only the features and payment providers your product needs."
 	pills={[
 		"PostgreSQL & MySQL",
@@ -30,7 +28,7 @@ Senly lives inside your own stack instead:
 <FeatureGrid>
 	<FeatureTile
 		icon="layers"
-		title="Lives in your app"
+		title="Lives in your application"
 		description="Create one typed billing instance and mount its HTTP handler on Next.js, Hono, Elysia, Nuxt, SvelteKit, Express, or plain Node and Bun."
 	/>
 	<FeatureTile
@@ -86,22 +84,24 @@ Senly lives inside your own stack instead:
 	<FeatureTile
 		icon="terminal"
 		title="Local Dev, Test Clocks & Studio"
-		description="Built-in payment simulator with zero external accounts, test clocks to advance months in seconds, Studio dashboard, and CLI checks."
+		description="Built-in payment simulator with zero external accounts, test clocks to advance months in seconds, Studio dashboard, and CLI diagnostics."
 		href="/docs/studio"
 	/>
 </FeatureGrid>
 
 ## Requirements
 
-- **Node.js 24+** (or Bun) in a TypeScript project.
-- **PostgreSQL or MySQL** for billing tables.
-- **Redis** (local Docker or Upstash).
+| Requirement         | Purpose                                    |
+| ------------------- | ------------------------------------------ |
+| Node.js 24+ or Bun  | Runtime for your TypeScript project.       |
+| PostgreSQL or MySQL | Database that stores your billing tables.  |
+| Redis               | Local Docker instance or Upstash endpoint. |
 
-You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator that processes checkout, payment confirmation, invoicing, and webhooks locally.
+You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator for local checkout, payment settlement, invoicing, and webhooks.
 
 ## Senly in code
 
-Create one `billing` instance backed by your database and Redis, then call it directly from your server routes:
+Create one `billing` instance backed by your database and Redis. Call it directly from your server routes:
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/billing.ts
@@ -132,19 +132,19 @@ Every Senly integration follows five steps:
 		<a href="/docs/ui">Senly UI components</a>.
 	</StepItem>
 	<StepItem number="04" title="Grant access automatically">
-		Check <a href="/docs/entitlements">entitlements</a> (<code>check</code>,{" "}
-		<code>checkUsage</code>, <code>limit</code>) in your application, attach{" "}
-		<a href="/docs/plugins">plugins</a> (Better Auth, GitHub, Discord, Slack),
-		or process <a href="/docs/webhooks">webhooks</a> when an invoice is paid.
-	</StepItem>
-	<StepItem number="05" title="Activate a live payment provider">
-		Once everything works locally, add your{" "}
-		<a href="/docs/payments">payment provider</a> credentials to{" "}
-		<code>.env</code> and run <code>npx @senlys/cli@next doctor</code> before
-		deploying. You can also use{" "}
-		<a href="/docs/cli/coding-agents">coding agents</a> to wire up billing
-		faster.
-	</StepItem>
+
+Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`) in your application. Attach [plugins](/docs/plugins) (Better Auth, GitHub, Discord, Slack) or process [webhooks](/docs/webhooks) when an invoice settles.
+
+    </StepItem>
+    <StepItem number="05" title="Activate a live payment provider">
+    	When local testing works, add your{" "}
+    	<a href="/docs/payments">payment provider</a> credentials to{" "}
+    	<code>.env</code> and run <code>npx @senlys/cli@next doctor</code> before
+    	deploying. You can also use{" "}
+    	<a href="/docs/cli/coding-agents">coding agents</a> to wire up billing
+    	faster.
+    </StepItem>
+
 </StepRail>
 
 ## Next steps

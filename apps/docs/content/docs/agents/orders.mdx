@@ -3,8 +3,6 @@ title: "Orders"
 description: "Convert an open quote into an agent order and track every state from approval to completion."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Orders"
 	headline="Turn an open quote into a supervised order"
@@ -24,23 +22,23 @@ const order = await billing.agents.orders.create({
 });
 ```
 
-When creating an order, Senly checks that the quote is `OPEN` and not past `expires_at`, then re-validates the agent identity and authorization policy.
+When creating an order, Senly makes sure that the quote is `OPEN` and before `expires_at`. It then evaluates the agent identity and authorization policy again.
 
-- The order starts in `REQUIRES_APPROVAL` with `approval_expires_at` set to `approval_window_minutes` after creation and `required_approvals` copied from the policy.
-- Repeating `create()` for a quote that was already `ACCEPTED` returns the existing order (`200`) instead of creating a duplicate.
-- Calling `create()` after `expires_at` marks the quote `EXPIRED` and returns `409` `AGENT_QUOTE_EXPIRED`.
+- The order starts in `REQUIRES_APPROVAL`. Senly sets `approval_expires_at` from `approval_window_minutes` and copies `required_approvals` from the policy.
+- If you call `create()` again for an `ACCEPTED` quote, Senly returns the existing order (`200`) instead of creating a duplicate.
+- If you call `create()` after `expires_at`, Senly marks the quote `EXPIRED` and returns `409` `AGENT_QUOTE_EXPIRED`.
 
 ## Order lifecycle
 
 | Status              | Meaning                                                                               | Allowed next statuses                                 |
 | ------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `REQUIRES_APPROVAL` | Waiting for `required_approvals` unique human approvals before `approval_expires_at`. | `APPROVED`, `REJECTED`, `EXPIRED`                     |
-| `APPROVED`          | Required human approvals recorded; ready to open checkout.                            | `CHECKOUT_CREATED`, `REJECTED`, `CANCELED`, `EXPIRED` |
-| `CHECKOUT_CREATED`  | Checkout session (`cs_...`) and payment intent (`pi_...`) created.                    | `COMPLETED`, `CANCELED`                               |
-| `COMPLETED`         | Payment confirmed and checkout session settled.                                       | Final                                                 |
-| `REJECTED`          | Rejected by a human reviewer before checkout creation.                                | Final                                                 |
-| `CANCELED`          | Canceled before payment confirmation.                                                 | Final                                                 |
-| `EXPIRED`           | Approval window closed before checkout creation.                                      | Final                                                 |
+| `APPROVED`          | Required human approvals are recorded. The order is ready for checkout.               | `CHECKOUT_CREATED`, `REJECTED`, `CANCELED`, `EXPIRED` |
+| `CHECKOUT_CREATED`  | Checkout session (`cs_...`) and payment intent (`pi_...`) exist.                      | `COMPLETED`, `CANCELED`                               |
+| `COMPLETED`         | Payment settled and the checkout session completed.                                   | Final                                                 |
+| `REJECTED`          | A human reviewer rejected the order before checkout creation.                         | Final                                                 |
+| `CANCELED`          | The order was canceled before payment settlement.                                     | Final                                                 |
+| `EXPIRED`           | The approval window closed before checkout creation.                                  | Final                                                 |
 
 ## Retrieve, list, and cancel orders
 
@@ -59,7 +57,7 @@ await billing.agents.orders.cancel({
 });
 ```
 
-`cancel()` accepts orders in `APPROVED` or `CHECKOUT_CREATED` before payment is in progress or complete. If the order has an open checkout session, Senly expires that session before moving the order to `CANCELED`.
+`cancel()` accepts orders in `APPROVED` or `CHECKOUT_CREATED` before payment starts or completes. If the order has an open checkout session, Senly expires that session before moving the order to `CANCELED`.
 
 To stop an order still in `REQUIRES_APPROVAL`, call [`billing.agents.orders.reject()`](/docs/agents/approvals#reject-an-order).
 
@@ -73,7 +71,7 @@ To stop an order still in `REQUIRES_APPROVAL`, call [`billing.agents.orders.reje
 	/>
 	<Card
 		title="Pay an approved order"
-		description="Open a checkout session once an order reaches APPROVED."
+		description="Open a checkout session after an order reaches APPROVED."
 		href="/docs/agents/pay"
 	/>
 </Cards>

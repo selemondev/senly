@@ -3,11 +3,11 @@ title: "id"
 description: "Define an auto-incrementing 64-bit surrogate primary key column with column.id()."
 ---
 
-`column.id()` creates a non-null, auto-incrementing 64-bit integer primary key. By default it names the physical column `"id"`, and you can pass a custom physical column name if needed.
+`column.id()` creates a non-null, auto-incrementing 64-bit integer primary key. By default it names the physical column `"id"`. You can pass a custom physical column name.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function id(name?: string): ColumnBuilder;
@@ -41,11 +41,11 @@ export type AuditLog = InferSelect<typeof auditLogs>;
 export type NewAuditLog = InferInsert<typeof auditLogs>;
 ```
 
-`id` is omitted when inserting new rows and returned as a `bigint` on select. On both PostgreSQL and MySQL, the database generates the sequence value.
+You omit `id` when inserting new rows, and queries return it as a `bigint`. Both PostgreSQL and MySQL generate the sequence value in the database.
 
 ## Referencing an id column from a foreign key
 
-Foreign keys targeting a `column.id()` column must use `column.bigint()` for the referencing column, not `column.integer()`. MySQL rejects foreign keys whose integer widths differ with **`ER_FK_INCOMPATIBLE_COLUMNS`**, so `buildSchema` rejects mismatched widths with **`unportable_foreign_key_width`**.
+Foreign keys that target a `column.id()` column must use `column.bigint()` for the referencing column, not `column.integer()`. MySQL rejects foreign keys with mismatched integer widths (`ER_FK_INCOMPATIBLE_COLUMNS`). `buildSchema` catches mismatched widths at compile time and throws `unportable_foreign_key_width`.
 
 ```ts title="src/schema.ts"
 import { column, defineTable, foreignKey } from "@senlys/schema";
@@ -71,16 +71,16 @@ export const batchItems = defineTable(
 
 ## When to use id vs. uuid
 
-Use `column.id()` for high-volume internal tables, join tables, or tables where compact sequential 8-byte keys are preferred. Use [`column.uuid()`](/docs/schema/columns/uuid) with `.runtimeDefaultUuidV7()` for public-facing resource IDs and distributed inserts.
+Use `column.id()` for high-volume internal tables, join tables, or tables that need compact sequential 8-byte keys. Use [`column.uuid()`](/docs/schema/columns/uuid) with `.runtimeDefaultUuidV7()` for public-facing resource IDs and distributed inserts.
 
 ## Restrictions
 
-- `column.id()` already has `primaryKey: true`, `nullable: false`, and `autoIncrement: true`, so `.nullable()` throws **`nullable_primary_key`**.
-- `.default()`, `.unique()`, `.index()`, and `.autoIncrement()` are not available on `column.id()`.
-- Every table can have at most one `autoIncrement` column because MySQL permits only one per table (**`invalid_auto_increment_column`**).
+- `column.id()` already sets `primaryKey: true`, `nullable: false`, and `autoIncrement: true`, so `.nullable()` throws `nullable_primary_key`.
+- `column.id()` does not support `.default()`, `.unique()`, `.index()`, or `.autoIncrement()`.
+- Each table can have at most one `autoIncrement` column because MySQL permits only one per table (`invalid_auto_increment_column`).
 
 ## Next steps
 
-- [`uuid`](/docs/schema/columns/uuid) documents **UUIDv7** primary keys.
+- [`uuid`](/docs/schema/columns/uuid) documents UUIDv7 primary keys.
 - [`autoIncrement`](/docs/schema/modifiers/auto-increment) documents auto-increment rules on `integer` and `bigint`.
 - [Foreign keys](/docs/schema/tables/foreign-keys) documents cross-table references.

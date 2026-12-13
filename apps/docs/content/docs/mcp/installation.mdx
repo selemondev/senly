@@ -1,13 +1,13 @@
 ---
 title: Installation & clients
-description: Configure @senlys/mcp in Zed, Grok Build (prev. Cursor), Claude Code, and Codex with a one-click copyable prompt or manual stdio and Streamable HTTP configs.
+description: Configure @senlys/mcp in Zed, Grok Build (prev. Cursor), Claude Code, and Codex with a copyable prompt or manual stdio and Streamable HTTP configuration.
 ---
 
-**`@senlys/mcp`** ships as a standalone CLI binary (`senly-mcp`) and as a programmatic TypeScript library. It requires Node.js `24+` or Bun, and supports both local `stdio` and remote Streamable HTTP (`--transport http`).
+`@senlys/mcp` ships as a standalone CLI binary (`senly-mcp`) and as a programmatic TypeScript library. It requires Node.js `24+` or Bun, and supports both local `stdio` and remote Streamable HTTP (`--transport http`).
 
 ## Quick setup prompt (copy & paste)
 
-Copy this prompt into **Zed**, **Grok Build (prev. Cursor)**, **Claude Code**, or **Codex** to configure **`@senlys/mcp`** automatically:
+Copy this prompt into Zed, Grok Build (prev. Cursor), Claude Code, or Codex to configure `@senlys/mcp` automatically:
 
 ```text title="Copy into an AI editor"
 Configure the @senlys/mcp server for this project in read-only mode so you have access to Senly's live docs, OpenAPI routes, error codes, and zero-secret Varlock env auditing.
@@ -25,18 +25,18 @@ Rules:
 
 ## Editor compatibility
 
-| Editor / Agent                | Config file                                                               | Local (`stdio`) | Remote (Streamable HTTP)           |
-| ----------------------------- | ------------------------------------------------------------------------- | --------------- | ---------------------------------- |
-| **Zed**                       | `.zed/settings.json` or `~/.config/zed/settings.json` (`context_servers`) | Supported       | Supported (`url` + `headers`)      |
-| **Grok Build (prev. Cursor)** | `.cursor/mcp.json` or `~/.cursor/mcp.json` (`mcpServers`)                 | Supported       | Supported (`url` + `headers`)      |
-| **Claude Code**               | `.mcp.json` (`mcpServers`)                                                | Supported       | Supported (`type: "http"` + `url`) |
-| **Codex**                     | `~/.codex/config.toml` (`[mcp_servers.senly]`)                            | Supported       | Supported (`url`)                  |
+| Editor / Agent            | Configuration file                                                        | Local (`stdio`) | Remote (Streamable HTTP)           |
+| ------------------------- | ------------------------------------------------------------------------- | --------------- | ---------------------------------- |
+| Zed                       | `.zed/settings.json` or `~/.config/zed/settings.json` (`context_servers`) | Supported       | Supported (`url` + `headers`)      |
+| Grok Build (prev. Cursor) | `.cursor/mcp.json` or `~/.cursor/mcp.json` (`mcpServers`)                 | Supported       | Supported (`url` + `headers`)      |
+| Claude Code               | `.mcp.json` (`mcpServers`)                                                | Supported       | Supported (`type: "http"` + `url`) |
+| Codex                     | `~/.codex/config.toml` (`[mcp_servers.senly]`)                            | Supported       | Supported (`url`)                  |
 
 ## Manual editor configuration
 
 ### Zed (`settings.json`)
 
-Zed registers MCP servers under `context_servers` in `.zed/settings.json` (project) or `~/.config/zed/settings.json` (global, via `zed: open settings file`). Check status in **Settings -> AI -> MCP Servers**.
+Zed registers MCP servers under `context_servers` in `.zed/settings.json` (project) or `~/.config/zed/settings.json` (global, via `zed: open settings file`). Inspect connection status in Settings -> AI -> MCP Servers.
 
 ```json tab="Local (stdio)" tab-group="zed-mcp"
 {
@@ -140,7 +140,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 
 ### Codex (`~/.codex/config.toml`)
 
-```toml
+```toml title="~/.codex/config.toml"
 [mcp_servers.senly]
 command = "npx"
 args = ["-y", "@senlys/mcp@next", "--mode", "read-only", "--base-url", "http://127.0.0.1:3000/api/billing"]
@@ -148,7 +148,7 @@ args = ["-y", "@senlys/mcp@next", "--mode", "read-only", "--base-url", "http://1
 
 ## Package installation
 
-Add **`@senlys/mcp`** as a dev dependency to pin the version in a repository or embed the HTTP handler programmatically:
+Add `@senlys/mcp` as a dev dependency to pin the version in a repository or embed the HTTP handler programmatically:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -D @senlys/mcp@next
@@ -168,7 +168,7 @@ bun add -d @senlys/mcp@next
 
 ## Controlled mutations with per-request caps
 
-In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code (`KES`, `USD`, and similar codes). **`@senlys/mcp`** matches those 3-letter currency codes directly against request payloads and never converts between currency codes (Senly bills `USDC` and `USDT` in `USD` at 1:1). A monetary request for a currency without a configured cap, or above its cap, returns `approval_required`, which prompts a human operator through MCP elicitation over `stdio` or `--stateful` HTTP when the client supports elicitation, and blocks otherwise:
+In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code, such as `KES` or `USD`. `@senlys/mcp` matches those currency codes directly against request payloads and never converts between currencies. Senly bills `USDC` and `USDT` in `USD` at 1:1. A monetary request for a currency without a cap, or above its cap, returns `approval_required`. Over `stdio` or `--stateful` HTTP, the server prompts a human operator through MCP elicitation when the client supports it. Otherwise, the server blocks the request:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/mcp@next \
@@ -204,9 +204,9 @@ bunx @senlys/mcp@next \
 
 ## Optional daily budget
 
-Each `--cap` flag limits a single request. To limit total daily authorizations, configure all three budget flags and use one persistent SQLite file on a single host. Provision the file once in a private directory owned by the MCP service account.
+Each `--cap` flag limits a single request. To limit total daily authorizations, configure all three budget flags and use one persistent SQLite file on a single host. Provision the file once in a private directory owned by the MCP service account:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 umask 077
 mkdir -p "$HOME/.senly"
 touch "$HOME/.senly/agent-budget.sqlite"
@@ -217,14 +217,47 @@ npx @senlys/mcp@next --mode operate \
   --budget-file "$HOME/.senly/agent-budget.sqlite"
 ```
 
-For embedded servers, pass `dailyBudget: { principal: "merchant-support", file: "/srv/senly/agent-budget.sqlite", limits: { KES: 150000 } }` alongside `currencyCapsMinorUnits`. See [daily authorization budgets](/docs/mcp/policy-and-proxy#daily-authorization-budgets) for retry and failure handling.
+```bash tab="pnpm" tab-group="senly-pm"
+umask 077
+mkdir -p "$HOME/.senly"
+touch "$HOME/.senly/agent-budget.sqlite"
+pnpm dlx @senlys/mcp@next --mode operate \
+  --base-url https://billing.example.com/api/billing \
+  --cap KES=50000 --daily-cap KES=150000 \
+  --budget-principal merchant-support \
+  --budget-file "$HOME/.senly/agent-budget.sqlite"
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+umask 077
+mkdir -p "$HOME/.senly"
+touch "$HOME/.senly/agent-budget.sqlite"
+yarn dlx @senlys/mcp@next --mode operate \
+  --base-url https://billing.example.com/api/billing \
+  --cap KES=50000 --daily-cap KES=150000 \
+  --budget-principal merchant-support \
+  --budget-file "$HOME/.senly/agent-budget.sqlite"
+```
+
+```bash tab="bun" tab-group="senly-pm"
+umask 077
+mkdir -p "$HOME/.senly"
+touch "$HOME/.senly/agent-budget.sqlite"
+bunx @senlys/mcp@next --mode operate \
+  --base-url https://billing.example.com/api/billing \
+  --cap KES=50000 --daily-cap KES=150000 \
+  --budget-principal merchant-support \
+  --budget-file "$HOME/.senly/agent-budget.sqlite"
+```
+
+For embedded servers, pass `dailyBudget: { principal: "merchant-support", file: "/srv/senly/agent-budget.sqlite", limits: { KES: 150000 } }` alongside `currencyCapsMinorUnits`. See [daily authorization budgets](/docs/mcp/policy-and-proxy#daily-authorization-budgets) for retry and failure behavior.
 
 ## CLI flags
 
 | Flag                 | Default                            | Description                                                                                                                            |
 | -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `--mode`             | `SENLY_MCP_MODE`, then `read-only` | Sets the execution mode to `read-only`, `dev`, or `operate`.                                                                           |
-| `--base-url`         | `SENLY_URL`                        | Verified Senly API origin used by `CredentialProxy`.                                                                                   |
+| `--base-url`         | `SENLY_URL`                        | Trusted Senly API origin used by `CredentialProxy`.                                                                                    |
 | `--openapi-path`     | `/openapi.json`                    | Relative HTTP route path fetched from `--base-url` to load the OpenAPI 3.x document.                                                   |
 | `--openapi-file`     | `SENLY_MCP_OPENAPI_FILE` (or none) | Local file path to an OpenAPI 3.x JSON document that bypasses the HTTP fetch.                                                          |
 | `--docs-dir`         | Auto                               | Optional local directory of Senly Markdown or MDX docs for `senly_search_docs` and `senly_read_doc`.                                   |
@@ -250,4 +283,4 @@ For embedded servers, pass `dailyBudget: { principal: "merchant-support", file: 
 - `SENLY_MCP_SERVER_TOKEN`: Optional Bearer token required on incoming Streamable HTTP requests.
 - `SENLY_MCP_AUDIT_LOG`: Optional file path for append-only JSONL audit log entries when `--audit-log` is omitted.
 - `SENLY_MCP_OPENAPI_FILE`: Optional local file path to an OpenAPI 3.x JSON document when `--openapi-file` is omitted.
-- `SENLY_MCP_DATABASE_URL` sets an optional PostgreSQL URL for the [dedicated reporting reader](/docs/mcp/billing-operations#senly_query_sql). It requires `pg`. Keep it unset on shared tenant databases.
+- `SENLY_MCP_DATABASE_URL`: Optional PostgreSQL URL for the [dedicated reporting reader](/docs/mcp/billing-operations#senly_query_sql). It requires `pg`. Keep it unset on shared tenant databases.

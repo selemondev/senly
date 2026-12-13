@@ -7,7 +7,7 @@ Inside `defineTable`, `definePlugin`, and `SchemaContextOf`, Senly Schema repres
 
 ## How `TableRef` and `ColumnRef` work
 
-When `defineTable` calls your `extras` callback, it passes a `table` object of type `TableRef<TColumns, TSchemaContext>`. Each property on `table` is a `ColumnRef` carrying the column's physical `name`, `propertyName`, and type-filtered expression methods:
+When `defineTable` calls your `extras` callback, it passes a `table` object of type `TableRef<TColumns, TSchemaContext>`. Each property on `table` is a `ColumnRef` with the column's physical `name`, `propertyName`, and type-filtered expression methods:
 
 | Column type                                                                              | Methods on `ColumnRef`            |
 | ---------------------------------------------------------------------------------------- | --------------------------------- |
@@ -16,7 +16,7 @@ When `defineTable` calls your `extras` callback, it passes a `table` object of t
 | Ordered types (`id`, `integer`, `bigint`, `decimal`, `timestamp`, `timestamptz`, `date`) | `gt()`, `gte()`, `lt()`, `lte()`  |
 | Character types (`string`, `text`)                                                       | `like()`, `matches()`             |
 
-Calling `table.payload.gt(...)` on a `json` column is a TypeScript compile error, because `json` columns do not expose ordered or equality operators.
+Calling `table.payload.gt(...)` on a `json` column produces a TypeScript compile error because `json` columns expose no ordered or equality operators.
 
 ## Typing cross-table references with `SchemaContextOf`
 
@@ -59,7 +59,7 @@ export type CustomerWithCrm = InferSelect<AppTables["customers"]>;
 export type AppContext = SchemaContextOf<typeof schema>;
 ```
 
-## Helper types exported from **`@senlys/schema`**
+## Helper types exported from `@senlys/schema`
 
 | Type                                 | Purpose                                                             |
 | ------------------------------------ | ------------------------------------------------------------------- |

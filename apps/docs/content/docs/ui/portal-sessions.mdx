@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Portal API"
 	headline="Grant scoped customer portal access without exposing admin keys"
-	summary="A customer portal session (`cps_...`) gives one customer temporary access to view invoices, pay open bills, manage payment methods, check usage, and cancel or resume subscriptions."
+	summary="A customer portal session (`cps_...`) gives one customer temporary access to view invoices, pay open bills, manage payment methods, inspect usage, and cancel or resume subscriptions."
 />
 
 ## Create a session on your server
 
-Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessions`) for an authenticated customer and redirect them to `session.url`:
+Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessions`) for an authenticated customer, then redirect the customer to `session.url`:
 
 ```ts title="src/portal.ts"
 const session = await billing.customerPortal.sessions.create({
@@ -59,9 +59,9 @@ Setting a new default payment method updates every auto-charged subscription for
 
 ## Render the portal page
 
-`session.url` opens `/portal/<token>` on the app origin, or on `portal.base_url` when it is set. `senly init` adds that page to Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start, and Waku apps.
+`session.url` opens `/portal/<token>` on your application origin, or on `portal.base_url` when you set it. `senly init` adds that page to Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start, and Waku applications.
 
-A page written by hand creates a `CustomerPortalClient` for the token and passes it to `CustomerPortal`:
+A custom page creates a `CustomerPortalClient` for the token and passes it to `CustomerPortal`:
 
 <include meta='tab="react" tab-group="senly-fw" title="src/portal-page.tsx"'>
 	../../../snippets/ui/react/portal-page.tsx
@@ -77,19 +77,23 @@ A page written by hand creates a `CustomerPortalClient` for the token and passes
 
 With `client`, `CustomerPortal` loads the routes above and needs no data props:
 
-- **States:** A loading message shows until the data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a **Try again** button.
-- **Title:** The portal shows the merchant name from the session summary. A `title` prop replaces it.
-- **Next charge:** The plan card states the next charge. An automatic M-PESA plan reads "On 4 Feb 2027, M-Pesa sends a payment prompt for KES 4,500.00 to +254 7\*\* \*\*\* 678". A plan with `collection_method: SEND_INVOICE` reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued".
-- **Add an M-PESA number:** **Add M-Pesa number** opens a phone field. A new number gets a confirmation prompt (KES 1.00 by default) and becomes the default once approved. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.
-- **Actions:** **Cancel plan**, **Resume plan**, and **Set default** call the portal routes and reload the data. **Pay now** opens `Checkout` in a drawer for the invoice pay token. **View** opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.
-- **Money and dates:** `createCustomerPortalClient` formats them with its `locales` and `timeZone` options and keeps each currency's amounts separate.
+| Topic                | Behavior                                                                                                                                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| States               | A loading message appears until data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a Try again button.                                                                                              |
+| Title                | The portal shows the merchant name from the session summary. A `title` prop replaces it.                                                                                                                                                                                   |
+| Next charge          | The plan card states the next charge. An automatic M-PESA plan reads "On 4 Feb 2027, M-Pesa sends a payment prompt for KES 4,500.00 to +254 7\*\* \*\*\* 678". A plan with `collection_method: SEND_INVOICE` reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued". |
+| Add an M-PESA number | Add M-Pesa number opens a phone field. A new number triggers an M-Pesa prompt (KES 1.00 by default) and becomes the default after approval. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.   |
+| Actions              | Cancel plan, Resume plan, and Set default call the portal routes and reload data. Pay now opens `Checkout` in a drawer for the invoice pay token. View opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.                        |
+| Money and dates      | `createCustomerPortalClient` formats amounts and dates with its `locales` and `timeZone` options. It keeps each currency separate.                                                                                                                                         |
 
 ## Session management and security
 
-- **Inspect a session:** `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.
-- **Revoke one session:** `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and `CUSTOMER_PORTAL_SESSION_EXPIRED`.
-- **Revoke all billing sessions:** `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions.
-- **Audit trail:** Every mutation performed with a portal token writes an audit log entry recording the session ID as the actor.
+| Action                      | Endpoint and behavior                                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inspect a session           | `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.                                                                                         |
+| Revoke one session          | `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and `CUSTOMER_PORTAL_SESSION_EXPIRED`.                     |
+| Revoke all billing sessions | `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions. |
+| Audit trail                 | Every mutation with a portal token writes an audit log entry that records the session ID as the actor.                                                                           |
 
 ## Next steps
 

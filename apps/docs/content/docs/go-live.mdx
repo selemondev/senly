@@ -1,6 +1,6 @@
 ---
 title: Go-Live Checklist
-description: Security, database, proxy, webhook, and CLI checks to verify before accepting live payments in production.
+description: Security, database, proxy, webhook, and CLI steps to complete before accepting live payments in production.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -8,8 +8,8 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Go live & security"
-	headline="Verify every security and reliability boundary before taking live traffic"
-	summary="Complete this checklist once per production environment. Each check addresses a real billing failure mode, from spoofed proxy headers and leaked checkout tokens to misconfigured webhook secrets."
+	headline="Complete every security and reliability step before taking live traffic"
+	summary="Complete this checklist once per production environment. Each item addresses a real billing failure mode, from spoofed proxy headers and leaked checkout tokens to misconfigured webhook secrets."
 	pills={[
 		"Secret manager",
 		"HTTPS & CSP nonces",
@@ -20,46 +20,58 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## 1. Secrets and runtime environment
 
-- **Store secrets in a secret manager:** Inject **`SENLY_SECRET`**, **`DATABASE_URL`**, **`REDIS_URL`**, and payment provider credentials from [Infisical](https://infisical.com/docs/cli/usage), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Doppler](https://docs.doppler.com/docs/cli), or [Vault](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent/process-supervisor) at runtime. Keep plaintext `.env` files off production hosts and out of Docker images. See [Secrets & Security](/docs/secrets) and [Deploy Secrets](/docs/deploy-secrets).
-- **Use [dotenvx](https://dotenvx.com/docs/encrypted-env-file/) when encrypted environment files must live in Git.** `dotenvx run` decrypts environment values in memory before the CLI starts. Store the private key in your deployment platform’s secret settings. Keep `.env.keys` out of Git and Docker images. See [Encrypted env files](/docs/encrypted-env).
-- **Generate a strong **`SENLY_SECRET`**:** Run `openssl rand -base64 32` (24 to 64 base64 bytes). Never reuse a staging secret in production.
-- **Set `NODE_ENV=production`:** Disables [Test Clocks](/docs/test-clocks), prevents [Studio](/docs/studio) from booting, and enforces HTTPS validation on **`SENLY_URL`**.
-- **Set **`SENLY_URL`** to your `https://` origin:** Payment provider callbacks and email payment links derive from this base URL.
+- Store secrets in a secret manager. Inject `SENLY_SECRET`, `DATABASE_URL`, `REDIS_URL`, and payment provider credentials from [Infisical](https://infisical.com/docs/cli/usage), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Doppler](https://docs.doppler.com/docs/cli), or [Vault](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent/process-supervisor) at runtime. Keep plaintext `.env` files off production hosts and out of Docker images. See [Secrets & Security](/docs/secrets) and [Deploy Secrets](/docs/deploy-secrets).
+- Use [dotenvx](https://dotenvx.com/docs/encrypted-env-file/) when encrypted environment files must live in Git. `dotenvx run` decrypts values in memory before the CLI starts. Store the private key in your deployment platform's secret settings. Keep `.env.keys` out of Git and Docker images. See [Encrypted env files](/docs/encrypted-env).
+- Generate a strong `SENLY_SECRET` with `openssl rand -base64 32` (24 to 64 base64 bytes). Never reuse a staging secret in production.
+- Set `NODE_ENV=production`. Production mode turns off [Test Clocks](/docs/test-clocks), prevents [Studio](/docs/studio) from booting, and enforces HTTPS rules on `SENLY_URL`.
+- Set `SENLY_URL` to your `https://` origin. Payment provider callbacks and email payment links derive from this base URL.
 
 ## 2. Database and migrations
 
-- **Apply migrations in CI/CD before deploying:** Run `npx @senlys/cli@next migrate --dry-run` on pull requests and `npx @senlys/cli@next migrate` during deployment so schema changes apply before new application containers receive traffic.
-- **Verify the database mode lock:** Production databases lock to **`live`** mode so sandbox credentials can never write into live tables. See [Environments](/docs/concepts/environments).
-- **Turn on Redis persistence and TLS:** Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
+- Apply migrations in CI/CD before deploying. Run `npx @senlys/cli@next migrate --dry-run` on pull requests. Run `npx @senlys/cli@next migrate` during deployment so schema changes apply before new application containers receive traffic.
+- Inspect the database mode lock. Production databases lock to `live` mode so sandbox credentials can never write into live tables. See [Environments](/docs/concepts/environments).
+- Turn on Redis persistence and TLS. Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
 
 ## 3. Network, reverse proxy, and checkout hardening
 
-- **Lock down `trustedIpHeaders`:** Configure `trustedIpHeaders` in `createSenly()` to match only the header your reverse proxy or CDN overwrites on every request (for example, `["x-forwarded-for"]` behind a proxy that strips caller-supplied headers). If the app is reachable directly without the proxy, callers can spoof client IPs and bypass rate limits. See [Manual setup](/docs/manual-setup#client-ip).
-- **Harden `/checkout/*` headers:** Send a per-request cryptographic nonce in `Content-Security-Policy` (without `'unsafe-inline'`), `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Strict-Transport-Security`.
-- **Keep third-party scripts off `/checkout/*`:** Exclude analytics tags, chat widgets, and session recorders from checkout routes so external scripts cannot access `public_token` or modify displayed totals. Strip checkout tokens before logging URLs. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route).
+- Lock down `trustedIpHeaders`. Configure `trustedIpHeaders` in `createSenly()` to match only the header your reverse proxy overwrites, such as `["x-forwarded-for"]`. If callers can reach the application directly without the proxy, they can spoof client IPs and bypass rate limits. See [Manual setup](/docs/manual-setup#client-ip).
+- Harden `/checkout/*` headers. Send a per-request cryptographic nonce in `Content-Security-Policy` (without `'unsafe-inline'`), `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Strict-Transport-Security`.
+- Keep third-party scripts off `/checkout/*`. Exclude analytics tags, chat widgets, and session recorders so external scripts cannot access `public_token` or modify displayed totals. Strip checkout tokens before logging URLs. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route).
 
 ## 4. Webhooks and fulfillment
 
-- **Verify every delivery signature:** Use `webhooks.verifyWebhookFromRequest()` with the endpoint's own `whsec_...` secret, never **`SENLY_SECRET`**.
-- **Fulfill from webhooks only:** Never grant paid access or mark orders complete solely from a redirect to `success_url`.
-- **Deduplicate on `event.id` (`evt_...`):** Store processed event IDs and return `2xx` on repeats so retries never double-fulfill an order. See [Webhooks](/docs/webhooks).
-- **Test secret rotation in staging:** Confirm your receiver accepts dual signatures during a rotation window via `billing.webhooks.rotateSecret()`.
+- Inspect every delivery signature. Call `webhooks.verifyWebhookFromRequest()` with the endpoint's own `whsec_...` secret, never `SENLY_SECRET`.
+- Fulfill from webhooks only. Never grant paid access or mark orders complete solely from a redirect to `success_url`.
+- Deduplicate on `event.id` (`evt_...`). Store processed event IDs and return `2xx` on repeats so retries never double-fulfill an order. See [Webhooks](/docs/webhooks).
+- Test secret rotation in staging. Make sure that your receiver accepts dual signatures during a rotation window via `billing.webhooks.rotateSecret()`.
 
 ## 5. Run `senly doctor` against production
 
 Before opening traffic, run `doctor` with your production environment injected:
 
-```bash title="Terminal"
+```bash tab="npm" tab-group="senly-pm"
 infisical run --env=prod -- npx @senlys/cli@next doctor
 ```
 
-Confirm every check exits `0`:
+```bash tab="pnpm" tab-group="senly-pm"
+infisical run --env=prod -- pnpm dlx @senlys/cli@next doctor
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+infisical run --env=prod -- yarn dlx @senlys/cli@next doctor
+```
+
+```bash tab="bun" tab-group="senly-pm"
+infisical run --env=prod -- bunx @senlys/cli@next doctor
+```
+
+Make sure that every item exits `0`:
 
 - Database connected and schema up to date
 - Redis reachable
-- **`SENLY_SECRET`** valid
+- `SENLY_SECRET` valid
 - Active payment methods healthy with valid HTTPS callback URLs
-- Zero **`plaintext_secret_tracked`** or **`dockerignore_missing_keys`** findings
+- Zero `plaintext_secret_tracked` or `dockerignore_missing_keys` findings
 
 <Callout type="info">
 	Add `npx @senlys/cli@next doctor --json` to your deployment smoke test so
@@ -72,7 +84,7 @@ Confirm every check exits `0`:
 <Cards>
 	<Card
 		title="Secrets & Security"
-		description="Secret manager setup, Infisical runtime injection, and plaintext checks."
+		description="Secret manager setup, Infisical runtime injection, and plaintext rules."
 		href="/docs/secrets"
 	/>
 	<Card

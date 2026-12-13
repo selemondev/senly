@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Portal UI"
 	headline="Self-service billing management in one view"
-	summary="`CustomerPortal` combines five views (`overview`, `plans`, `payment-methods`, `invoices`, and `usage`) and reports plan changes, cancellations, payment method updates, and invoice payments to your callbacks."
+	summary="`CustomerPortal` combines five views (`overview`, `plans`, `payment-methods`, `invoices`, and `usage`). It reports plan changes, cancellations, payment method updates, and invoice payments to your callbacks."
 />
 
 ## Quick start
 
-Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and callbacks for the actions you want enabled:
+Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and callbacks for the actions you want to show:
 
 <include meta='tab="react" tab-group="senly-fw" title="src/billing-page.tsx"'>
 	../../../snippets/ui/react/customer-portal.tsx
@@ -27,22 +27,24 @@ Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and call
 	../../../snippets/ui/svelte/CustomerPortal.svelte
 </include>
 
-Action controls (**Cancel plan**, **Resume plan**, **Pay now**, **Remove**, and **Set default**) render only when their matching callback prop is provided.
+Action controls (Cancel plan, Resume plan, Pay now, Remove, and Set default) render only when you pass their matching callback prop.
 
-To load the data from a portal session instead, pass a `client` from `createCustomerPortalClient`. See [Portal sessions](/docs/ui/portal-sessions#render-the-portal-page).
+To load data from a portal session instead, pass a `client` from `createCustomerPortalClient`. See [Portal sessions](/docs/ui/portal-sessions#render-the-portal-page).
 
 ## Subscription and invoice statuses
 
-`CustomerPortal` styles status pills using fixed status enums:
+`CustomerPortal` styles status pills with fixed status enums:
 
-- **Subscription `status`:** `active`, `trialing`, `past_due`, `canceled`.
-- **Invoice `status`:** `paid`, `open`, `overdue`, `void`.
+| Field                 | Allowed values                               |
+| --------------------- | -------------------------------------------- |
+| Subscription `status` | `active`, `trialing`, `past_due`, `canceled` |
+| Invoice `status`      | `paid`, `open`, `overdue`, `void`            |
 
-Destructive cancellations use `HoldToConfirm` when `onCancelSubscription` is passed, requiring a sustained press and offering an undo window before committing.
+When you pass `onCancelSubscription`, destructive cancellations use `HoldToConfirm`. The control requires a sustained press and gives the customer an undo window before committing.
 
 ## Per-currency credit balances
 
-Pass `balances` to display customer credit balances on the overview card. `balances` accepts integer minor units per ISO currency and renders one formatted line per currency without summing or converting across currencies:
+To display customer credit balances on the overview card, pass `balances`. Pass integer minor units for each ISO currency. The component renders one formatted line for each currency without summing or converting across currencies:
 
 ```tsx title="src/billing-page.tsx"
 <CustomerPortal
@@ -51,11 +53,11 @@ Pass `balances` to display customer credit balances on the overview card. `balan
 />
 ```
 
-You can also pass an array of `{ currency, amount }` objects (`CustomerPortalBalance[]`).
+You can pass an array of `{ currency, amount }` objects (`CustomerPortalBalance[]`) instead.
 
 ## Paying open invoices inline
 
-Pass `invoiceCheckout` when clicking **Pay now** on an `open` or `overdue` invoice should open `Checkout` inside a portal drawer rather than navigating away:
+When you want Pay now on an `open` or `overdue` invoice to open `Checkout` in a drawer, pass `invoiceCheckout`:
 
 ```tsx title="src/billing-page.tsx"
 import { CustomerPortal, createCheckoutClient } from "@senlys/react";
@@ -92,13 +94,13 @@ export function PortalWithInlinePay({ token }: { token: string }) {
 }
 ```
 
-When both `invoiceCheckout` and `onPayInvoice` are omitted, the pay button stays hidden.
+When you omit both `invoiceCheckout` and `onPayInvoice`, `CustomerPortal` hides the pay button.
 
 ## Navigating sections and plan checkout
 
-- Control the active tab with `section` + `onSectionChange` (React/Svelte), `v-model:section` (Vue), or `bind:section` (Svelte), or let `defaultSection` manage it locally.
-- Control the inline plan upgrade drawer with `checkoutPlanId` (`string | null`) and `onCheckoutPlanIdChange` (or `v-model:checkout-plan-id` / `bind:checkoutPlanId`).
-- Customize all copy and button text by passing a partial `labels` object (`Partial<CustomerPortalLabels>`).
+- Control the active tab with `section` and `onSectionChange` (React and Svelte), `v-model:section` (Vue), or `bind:section` (Svelte). For local state, pass `defaultSection`.
+- Control the inline plan upgrade drawer with `checkoutPlanId` (`string | null`) and `onCheckoutPlanIdChange`, `v-model:checkout-plan-id`, or `bind:checkoutPlanId`.
+- To customize copy and button labels, pass a partial `labels` object (`Partial<CustomerPortalLabels>`).
 
 ## Next steps
 

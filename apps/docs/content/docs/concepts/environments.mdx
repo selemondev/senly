@@ -3,7 +3,7 @@ title: Environments
 description: Understand the order in which the Senly CLI loads env files, parses literal values, and reports syntax issues.
 ---
 
-Senly loads configuration from your process environment and local `.env` files in a fixed order, with no hidden variable expansion or shell execution, so development, staging, and production match what you wrote.
+Senly loads configuration from your process environment and local `.env` files in a fixed order. It performs no hidden variable expansion or shell execution. Development, staging, and production match what you wrote.
 
 ## Env file order
 
@@ -20,14 +20,14 @@ The CLI loads these files in order. Later files override earlier ones, and the p
 
 ## Values as written
 
-The CLI loads each value literally without expanding `${NAME}` or executing `$(command)`. `senly doctor` flags unexpanded syntax with the **`unexpanded_reference`** finding code.
+The CLI loads each value literally without expanding `${NAME}` or executing `$(command)`. `senly doctor` flags unexpanded syntax with the `unexpanded_reference` finding code.
 
 ## Encrypted values
 
-Values starting with `encrypted:` contain dotenvx ciphertext. See [Encrypted env files](/docs/encrypted-env) for how the CLI decrypts them.
+Values starting with `encrypted:` contain dotenvx ciphertext. See [Encrypted env files](/docs/encrypted-env) to learn how the CLI decrypts them.
 
 ## Related pages
 
 - [Secrets](/docs/secrets)
 - [Deploy secrets](/docs/deploy-secrets)
-- [Env file checks](/docs/env-checks)
+- [Env file findings](/docs/env-checks)

@@ -3,15 +3,15 @@ title: Dynamic API discovery
 description: Search, inspect, and invoke any core or custom plugin OpenAPI 3.x route without bloating the agent context window.
 ---
 
-Instead of registering hundreds of static MCP tools that bloat every prompt, **`@senlys/mcp`** uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex`.
+`@senlys/mcp` uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex` instead of registering hundreds of static MCP tools.
 
-`OperationIndex` reads the OpenAPI document served by the Senly application at `GET /openapi.json` (relative to `baseURL`, or the relative route set with `--openapi-path`). Senly serves that document outside production only, like `/reference`. For a production application, save a copy of the document and pass `--openapi-file <file>` (or set `SENLY_MCP_OPENAPI_FILE`).
+`OperationIndex` reads the OpenAPI document at `GET /openapi.json` relative to `baseURL`, or at the route set with `--openapi-path`. Senly serves that document outside production only, like `/reference`. For a production application, save a copy of the document and pass `--openapi-file <file>` or set `SENLY_MCP_OPENAPI_FILE`.
 
 ## `senly_search_api`
 
-Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag across both core Senly routes and custom plugin routes exposed by the server.
+Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag across core Senly routes and custom plugin routes.
 
-```json
+```json title="Example senly_search_api call"
 {
 	"tool": "senly_search_api",
 	"arguments": {
@@ -24,9 +24,9 @@ Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag acro
 
 ## `senly_describe_api`
 
-Returns the full parameters, request body schema, and response definitions for a single `operationId` returned by `senly_search_api`, so the agent constructs valid payloads on the first try.
+Returns the full parameters, request body schema, and response definitions for one `operationId` from `senly_search_api`. The agent can construct valid payloads on the first try.
 
-```json
+```json title="Example senly_describe_api call"
 {
 	"tool": "senly_describe_api",
 	"arguments": {
@@ -41,19 +41,20 @@ Executes the discovered endpoint through `PolicyGate` and `CredentialProxy`.
 
 - Read requests (`GET`) execute in all modes.
 - Mutations require `dev` or `operate` mode and support `dryRun: true`.
-- The server works out the amount and currency a mutation moves from the request body and the records it names (for example, the payment intent behind a refund), then enforces per-currency spend caps on that. An optional `monetaryImpact: { amountMinorUnits, currency }` is only a cross-check: a request whose body moves something else is refused with `blocked_mismatch`.
-- `path` must stay inside the Senly base path: `..`, encoded slashes, `?`, and `#` are rejected. Pass query parameters through `query`.
+- The server calculates the amount and currency from the request body and named records, such as a payment intent. It then enforces per-currency spend caps on that amount.
+- An optional `monetaryImpact: { amountMinorUnits, currency }` acts only as a cross-reference. If the request body moves a different amount or currency, the server refuses it with `blocked_mismatch`.
+- `path` must stay inside the Senly base path. The server rejects `..`, encoded slashes, `?`, and `#`. Pass query parameters through `query`.
 - Mutations carry an `Idempotency-Key` derived from the request, so retrying the same call never moves money twice. Pass a new `idempotencyKey` to send an identical request again on purpose.
-- Response headers and bodies are automatically redacted by `SecretRedactor`.
+- `SecretRedactor` redacts response headers and bodies before returning them.
 
 ## `senly_lookup_error`
 
-Searches Senly's canonical error catalog by exact code or partial keyword so agents immediately understand error semantics before querying live endpoints.
+Searches Senly's canonical error catalog by exact code or partial keyword so agents understand error semantics before querying live endpoints.
 
 ## `senly_search_docs` and `senly_read_doc`
 
-Gives connected agents direct access to the latest Senly documentation pages (subscriptions, checkout, webhooks, CLI, Studio, MCP, schema, and frameworks) without relying on stale model training data:
+These tools give connected agents direct access to current Senly documentation pages without relying on stale model training data. Coverage includes subscriptions, checkout, webhooks, CLI, Studio, MCP, schema, and frameworks:
 
-- `senly_search_docs`: Searches indexed docs by keyword and returns ranked slugs, URLs, and snippets.
-- `senly_read_doc`: Reads the clean Markdown content of a specific slug (for example `subscriptions`, `webhooks`, or `mcp/zero-secret-env`).
-- The same index backs the MCP resource template `senly://docs/{slug}`. When no local documentation directory is found (via `--docs-dir` or under `--workspace`), `senly_search_docs`, `senly_read_doc`, and `senly://docs/{slug}` fall back to 4 built-in summary docs (`subscriptions`, `checkout`, `webhooks`, `mcp`).
+- `senly_search_docs` searches indexed docs by keyword and returns ranked slugs, URLs, and snippets.
+- `senly_read_doc` reads the clean Markdown content of a specific slug, such as `subscriptions`, `webhooks`, or `mcp/zero-secret-env`.
+- The same index backs the MCP resource template `senly://docs/{slug}`. If no local documentation directory exists via `--docs-dir` or under `--workspace`, these tools fall back to 4 built-in summary docs (`subscriptions`, `checkout`, `webhooks`, and `mcp`).

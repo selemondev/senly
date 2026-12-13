@@ -19,7 +19,7 @@ export type NewAuditEvent = InferInsert<typeof auditEvents>;
 // { seq?: bigint; eventType: string }
 ```
 
-For standard auto-incrementing primary keys, `column.id()` provides `bigint` + `.autoIncrement()` + `.primaryKey()` in one call.
+For standard auto-incrementing primary keys, `column.id()` combines `bigint`, `.autoIncrement()`, and `.primaryKey()` in one call.
 
 ## Generated SQL
 
@@ -31,11 +31,13 @@ For standard auto-incrementing primary keys, `column.id()` provides `bigint` + `
 
 ## Portability rules
 
-MySQL InnoDB imposes strict requirements on `AUTO_INCREMENT` columns. `buildSchema` checks them before any SQL executes (**`invalid_auto_increment_column`**):
+MySQL InnoDB imposes strict requirements on `AUTO_INCREMENT` columns. `buildSchema` enforces these requirements before any SQL executes (`invalid_auto_increment_column`):
 
-- **At most one per table:** A table cannot declare two `autoIncrement` columns (**`invalid_auto_increment_column`**).
-- **Must lead a key:** The column must be the first primary-key column, marked `.unique()`, or the first column of a table-level `index()` or `unique()`.
-- **Integer types only:** Using `autoIncrement` on any type other than `id`, `integer`, or `bigint` fails with **`invalid_auto_increment_type`**.
+| Rule                  | Requirement                                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| At most one per table | A table cannot declare two `autoIncrement` columns (`invalid_auto_increment_column`).                                              |
+| Must lead a key       | The column must be the first primary-key column, marked `.unique()`, or the first column of a table-level `index()` or `unique()`. |
+| Integer types only    | Calling `autoIncrement` on any type other than `id`, `integer`, or `bigint` fails with `invalid_auto_increment_type`.              |
 
 ```ts title="src/schema.ts"
 import { column, defineTable, index } from "@senlys/schema";

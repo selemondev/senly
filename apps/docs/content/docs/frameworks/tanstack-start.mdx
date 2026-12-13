@@ -3,11 +3,11 @@ title: "TanStack Start"
 description: "Mount Senly in a TanStack Start server route, scaffold the checkout page, and create sessions from API handlers."
 ---
 
-Senly mounts in a TanStack Start app as a single splat server route. Other server routes and server functions import and call the same `billing` instance directly.
+Senly mounts in a TanStack Start application as a single splat server route. Other server routes and server functions import and call the same `billing` instance directly.
 
 ## Install the packages
 
-Run the CLI to install dependencies, generate the billing config, splat route, and checkout page, and populate `.env`. Pass `--framework tanstack-start` to skip framework detection.
+Run the CLI to install dependencies, generate the billing configuration, splat route, and checkout page, and populate `.env`. To skip framework detection, pass `--framework tanstack-start`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next init --framework tanstack-start
@@ -25,7 +25,7 @@ yarn dlx @senlys/cli@next init --framework tanstack-start
 bunx @senlys/cli@next init --framework tanstack-start
 ```
 
-To install manually instead, add the packages imported by the billing config and checkout page:
+To install manually instead, add the packages that the billing configuration and checkout page import:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
@@ -47,11 +47,11 @@ bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg iored
 bun add -d @types/pg
 ```
 
-By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli/init) for all flags).
+By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
 
 ## Create the billing instance
 
-Create `src/lib/billing.ts` to export the shared Senly instance used across your server routes and handlers.
+Create `src/lib/billing.ts` to export the shared Senly instance for your server routes and handlers.
 
 ```ts title="src/lib/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -72,7 +72,7 @@ export const billing = createSenly({
 });
 ```
 
-The CLI sets `appName` from the `name` field in `package.json`. `trustedIpHeaders` loads the last IP in `x-forwarded-for`, since server routes do not expose a raw socket address. Update `trustedIpHeaders` if your proxy sets a different header such as `x-real-ip`.
+The CLI sets `appName` from the `name` field in `package.json`. `trustedIpHeaders` loads the last IP in `x-forwarded-for` because server routes do not expose a raw socket address. If your proxy sets a different header such as `x-real-ip`, update `trustedIpHeaders`.
 
 ## Mount the handler
 
@@ -96,15 +96,15 @@ export const Route = createFileRoute("/api/billing/$")({
 });
 ```
 
-Projects using `@tanstack/solid-start` import `createFileRoute` from `@tanstack/solid-router` instead.
+Projects that use `@tanstack/solid-start` import `createFileRoute` from `@tanstack/solid-router` instead.
 
-`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
+`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
 
-For React projects, the CLI also creates `src/routes/checkout.$token.tsx` rendering `Checkout` from **`@senlys/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles. Solid projects do not receive a generated checkout page.
+For React projects, the CLI also creates `src/routes/checkout.$token.tsx` to render `Checkout` from `@senlys/react` for `session.url`. It adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles. Solid projects do not receive a generated checkout page.
 
 ## Set the environment
 
-`init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`.
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
@@ -113,17 +113,17 @@ SENLY_SECRET=
 SENLY_URL=http://localhost:3000
 ```
 
-With `--redis upstash`, `.env` also includes **`UPSTASH_REDIS_REST_URL`** and **`UPSTASH_REDIS_REST_TOKEN`** (see [Redis](/docs/redis)).
+With `--redis upstash`, `.env` also includes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. See [Redis](/docs/redis) for details.
 
-The Vite dev server sets `NODE_ENV=development` automatically. Startup checks depend on **`NODE_ENV`**:
+The Vite dev server sets `NODE_ENV=development` automatically. Startup behavior depends on `NODE_ENV`:
 
-| **`NODE_ENV`**            | Behavior                                                                                                                                                  |
+| `NODE_ENV`                | Behavior                                                                                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`             | Turns on test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
-| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
-| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
+| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
 
-Once environment variables are set, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
+After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
 
 ## Call Senly from server code
 
@@ -162,7 +162,7 @@ export const Route = createFileRoute("/api/checkout")({
 });
 ```
 
-In production, load `customerId` from the authenticated user session rather than accepting it from the request body. Pass a unique `attemptId` per checkout attempt so retries with the same `idempotencyKey` return the same session, then redirect the buyer to `session.url`.
+In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
 
 ## Next steps
 

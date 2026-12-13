@@ -1,15 +1,15 @@
 ---
 title: "License Keys"
-description: "Issue a software license key on purchase, validate it from a desktop app or CLI, and manage activations and usage."
+description: "Issue a software license key on purchase, test it from a desktop application or CLI, and manage activations and usage."
 ---
 
-A **`LICENSE_KEYS`** benefit issues one license key per grant. Your software sends the key to the public validate route, which checks validity and can record a device activation.
+A `LICENSE_KEYS` benefit issues one license key per grant. Your software sends the key to the public `/license_keys/validate` route, which tests the key and can record a device activation.
 
 ## What the customer gets
 
 - A key such as `ACME-7KQ2MX-R4TB9H-WN3PZC`: the prefix followed by three groups of six characters.
 - An optional cap on device activations, a cap on usage units, and an expiry date.
-- A key that stays valid while the grant is live and is revoked when the grant is revoked.
+- A key that stays usable while the grant is live. Revoking the grant revokes the key.
 
 Key generation skips `I`, `L`, `O`, `0`, and `1` so typed keys are hard to misread.
 
@@ -46,16 +46,16 @@ All properties are optional. Passing `properties: {}` issues keys with the `SENL
 
 ## Grant and revoke
 
-| Event                                | Result                                                                  |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| Grant                                | One new key is issued with status `GRANTED`.                            |
-| Subscription renews                  | The same key remains active. Renewal does not extend `expires_at`.      |
-| Revoke                               | The key turns `REVOKED`. Validation returns **`LICENSE_KEY_REVOKED`**.  |
-| The same grant turns `GRANTED` again | The revoked key returns to `GRANTED`, and its expiry restarts from now. |
+| Event                                | Result                                                                           |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| Grant                                | Senly issues one new key with status `GRANTED`.                                  |
+| Subscription renews                  | The same key remains active. Renewal does not extend `expires_at`.               |
+| Revoke                               | The key turns `REVOKED`. `/license_keys/validate` returns `LICENSE_KEY_REVOKED`. |
+| The same grant turns `GRANTED` again | The revoked key returns to `GRANTED`, and its expiry restarts from now.          |
 
 ## Show the key to the customer
 
-The customer state and [Customer Portal](/docs/customer-portal) expose only `display_key`, a masked form such as `ACME-7KQ2MX-••••••-••••••`. Fetch the full key on your server with `billing.licenseKeys.list()` or `billing.licenseKeys.retrieve()`, and show it only to the signed-in customer who owns it.
+The customer state and [Customer Portal](/docs/customer-portal) expose only `display_key`, a masked form such as `ACME-7KQ2MX-••••••-••••••`. Fetch the full key on your server with `billing.licenseKeys.list()` or `billing.licenseKeys.retrieve()`. Show it only to the signed-in owner.
 
 ```ts title="src/routes/license.ts"
 import { billing } from "../billing";
@@ -71,7 +71,7 @@ export async function licenseKeyFor(customerId: string) {
 
 ## Validate a key
 
-`POST /license_keys/validate` is public, so your desktop app or CLI can call it without a server key. The default mount path is `/api/billing`.
+`POST /license_keys/validate` is public, so your desktop application or CLI can call it without a server key. The default mount path is `/api/billing`.
 
 ```bash title="Terminal"
 curl -X POST https://acme.com/api/billing/license_keys/validate \
@@ -85,44 +85,44 @@ curl -X POST https://acme.com/api/billing/license_keys/validate \
 | `activation_label` | `string`  | No       | Names a device. Repeating the same label returns the same activation. |
 | `increment_usage`  | `integer` | No       | Units to add to the key's usage. Defaults to `0`.                     |
 
-A valid key returns `valid: true`, `code: "VALID"`, the key's `display_key`, `status`, `usage`, `limit_usage`, `limit_activations`, `expires_at`, and the activation record when a label was sent. The response never includes the full key.
+A usable key returns `valid: true`, `code: "VALID"`, `display_key`, `status`, `usage`, `limit_usage`, `limit_activations`, `expires_at`, and the activation record when you send a label. The response never includes the full key.
 
 An unusable key returns `200` with `valid: false` and one of these codes:
 
-| Code                          | Meaning                                                |
-| ----------------------------- | ------------------------------------------------------ |
-| **`LICENSE_KEY_INVALID`**     | No key matches.                                        |
-| **`LICENSE_KEY_REVOKED`**     | The key or its grant was revoked.                      |
-| **`LICENSE_KEY_DISABLED`**    | The key was disabled through the API.                  |
-| **`LICENSE_KEY_EXPIRED`**     | `expires_at` has passed.                               |
-| **`LICENSE_KEY_USAGE_LIMIT`** | `increment_usage` would push usage past `limit_usage`. |
+| Code                      | Meaning                                            |
+| ------------------------- | -------------------------------------------------- |
+| `LICENSE_KEY_INVALID`     | No key matches.                                    |
+| `LICENSE_KEY_REVOKED`     | The key or its grant was revoked.                  |
+| `LICENSE_KEY_DISABLED`    | The key was disabled through the API.              |
+| `LICENSE_KEY_EXPIRED`     | `expires_at` passed.                               |
+| `LICENSE_KEY_USAGE_LIMIT` | `increment_usage` pushes usage past `limit_usage`. |
 
-A new label past `limit_activations` returns `409` **`LICENSE_KEY_ACTIVATION_LIMIT`**. The route allows 1,000 requests per minute per client IP by default.
+A new label past `limit_activations` returns `409` `LICENSE_KEY_ACTIVATION_LIMIT`. The route allows 1,000 requests per minute per client IP by default.
 
 ## Manage keys
 
 | Call                                                                             | Effect                                                                       |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `billing.licenseKeys.update({ id, status: "DISABLED" })`                         | Stops validation until the key is set back to `GRANTED`.                     |
+| `billing.licenseKeys.update({ id, status: "DISABLED" })`                         | Blocks key tests until you set the key back to `GRANTED`.                    |
 | `billing.licenseKeys.update({ id, limit_activations, limit_usage, expires_at })` | Changes one key's limits. Pass `null` to remove a limit.                     |
 | `billing.licenseKeys.reissue({ id })`                                            | Revokes the key and issues a new one on the same grant with the same limits. |
 | `billing.licenseKeys.listActivations({ id })`                                    | Lists the key's activations.                                                 |
 | `billing.licenseKeys.deactivateActivation({ id, activationId })`                 | Frees one device slot.                                                       |
 
-- Setting `status: "REVOKED"` is permanent for that key. Later updates and reissues return `409` **`LICENSE_KEY_REVOKED_IMMUTABLE`**.
+- Setting `status: "REVOKED"` is permanent for that key. Later updates and reissues return `409` `LICENSE_KEY_REVOKED_IMMUTABLE`.
 - Every status change sends `license_key.updated`.
 
-Keys are sealed with the instance secret. Rotating **`SENLY_SECRET`** stops existing keys from validating.
+Senly seals keys with `SENLY_SECRET`. Do not rotate `SENLY_SECRET` unless you plan to reissue keys. Rotating that secret stops existing keys from passing `/license_keys/validate`.
 
 ## Errors and limits
 
-| Code                                        | Status | Meaning                                     |
-| ------------------------------------------- | ------ | ------------------------------------------- |
-| **`LICENSE_KEY_ACTIVATION_LIMIT`**          | 409    | The key has used all of its activations.    |
-| **`LICENSE_KEY_NOT_FOUND`**                 | 404    | No key has this ID.                         |
-| **`LICENSE_KEY_ACTIVATION_NOT_FOUND`**      | 404    | No activation has this ID on the key.       |
-| **`LICENSE_KEY_REVOKED_IMMUTABLE`**         | 409    | The key is revoked and cannot change.       |
-| **`LICENSE_KEY_INVALID_STATUS_TRANSITION`** | 400    | The requested status change is not allowed. |
+| Code                                    | Status | Meaning                                     |
+| --------------------------------------- | ------ | ------------------------------------------- |
+| `LICENSE_KEY_ACTIVATION_LIMIT`          | 409    | The key reached its activation limit.       |
+| `LICENSE_KEY_NOT_FOUND`                 | 404    | No key has this ID.                         |
+| `LICENSE_KEY_ACTIVATION_NOT_FOUND`      | 404    | No activation has this ID on the key.       |
+| `LICENSE_KEY_REVOKED_IMMUTABLE`         | 409    | The key is revoked and cannot change.       |
+| `LICENSE_KEY_INVALID_STATUS_TRANSITION` | 400    | The requested status change is not allowed. |
 
 ## Next steps
 

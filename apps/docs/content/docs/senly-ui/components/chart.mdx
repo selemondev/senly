@@ -5,7 +5,7 @@ description: Themed container, tooltip, and legend primitives for data visualiza
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`ChartContainer` maps a `ChartConfig` object to CSS custom properties (**`--color-<key>`**) so series colors stay aligned with your theme tokens across light and dark modes. `ChartTooltipContent` and `ChartLegendContent` format series labels and values in the same visual style as the rest of Senly UI.
+`ChartContainer` maps a `ChartConfig` object to `--color-<key>` CSS custom properties so series colors match your theme tokens in light and dark modes. `ChartTooltipContent` and `ChartLegendContent` format series labels and values in the same visual style as the rest of Senly UI.
 
 <Callout type="info">
 	React projects require `recharts` as a peer dependency for `ChartContainer`,
@@ -156,7 +156,7 @@ const legendItems = [
 
 ### ChartContainer
 
-| Prop                  | Type          | Default     | Description                                                        |
-| --------------------- | ------------- | ----------- | ------------------------------------------------------------------ |
-| `config`              | `ChartConfig` | Required    | Map of series keys to `{ label, color }` entries.                  |
-| `className` / `class` | `string`      | `undefined` | Extra classes for sizing the chart container (for example height). |
+| Prop                  | Type          | Default     | Description                                                   |
+| --------------------- | ------------- | ----------- | ------------------------------------------------------------- |
+| `config`              | `ChartConfig` | Required    | Map of series keys to `{ label, color }` entries.             |
+| `className` / `class` | `string`      | `undefined` | Extra classes for sizing the chart container, such as height. |

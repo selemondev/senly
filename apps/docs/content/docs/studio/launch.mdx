@@ -1,15 +1,15 @@
 ---
 title: "Launch Studio"
-description: "Start the local Studio connector from your terminal, pick a port or billing file, and configure read-only or dev-UI options."
+description: "Start the local Studio connector from your terminal, pick a port or billing file, and set read-only or dev-UI options."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Studio boots a local connector process around your `createSenly` instance and opens the Studio web interface in your browser. It connects directly to your configured database, Redis job queues, and runtime event streams without deploying a separate service.
+Senly Studio starts a local connector process around your `createSenly` instance and opens the Studio web interface in your browser. It connects directly to your database, Redis job queues, and runtime event streams without a separate deployed service.
 
 ## Start the connector
 
-Run **`@senlys/studio`** with **`NODE_ENV`** set to `development` (or `dev`):
+Set `NODE_ENV` to `development` or `dev`, then start `@senlys/studio`:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
@@ -28,15 +28,15 @@ NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 ```
 
 <Callout type="warn">
-	Studio refuses to start if **`NODE_ENV`** is unset, `test`, `staging`, or
-	`production`. Only `development` and `dev` are allowed.
+	Set `NODE_ENV` to `development` or `dev` before starting Studio. Studio
+	refuses to start when `NODE_ENV` is unset, `test`, `staging`, or `production`.
 </Callout>
 
-When Studio starts, it sets `SENLY_STUDIO=1` in the process environment, loads your billing module, and prints the local and hosted pairing URLs in your terminal.
+When Studio starts, it sets `SENLY_STUDIO=1` in the process environment. It loads your billing module and prints the local and hosted pairing URLs in your terminal.
 
 ## Billing file discovery
 
-If you omit `[instance-path]` and `--instance`, Studio searches the current working directory for the first matching file in this order (trying `.ts` then `.js` for each stem):
+If you omit `[instance-path]` and `--instance`, Studio searches the current working directory in this order. For each stem, it tries `.ts` before `.js`:
 
 1. `src/billing`
 2. `lib/billing`
@@ -46,26 +46,26 @@ If you omit `[instance-path]` and `--instance`, Studio searches the current work
 6. `src/lib/server/billing`
 7. `app/lib/billing.server`
 
-The target module must export an instance created by `createSenly` (an object with both `handler` and `options.database`). If your file lives elsewhere, pass its path as the first positional argument or via `--instance <path>`.
+The target module must export an instance created by `createSenly` (an object with both `handler` and `options.database`). If your file lives elsewhere, pass its path as the first positional argument or with `--instance <path>`.
 
 ## CLI flags
 
-| Flag                | Default                     | Description                                                                        |
-| ------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| `[instance-path]`   | Auto-detected               | Positional path to the module exporting your Senly instance.                       |
-| `--instance <path>` | Auto-detected               | Explicit path to the billing module (used if no positional path is given).         |
-| `--port <number>`   | First free in `4983`–`4993` | Preferred port for the local connector server. Must be between `4983` and `4993`.  |
-| `--host <host>`     | `127.0.0.1`                 | Host interface to bind. Supports IPv4 and IPv6 addresses.                          |
-| `--no-open`         | Opens browser               | Prints the pairing URLs to the terminal without launching a browser tab.           |
-| `--read-only`       | `false`                     | Allows inspecting data, logs, and schemas while refusing every write and mutation. |
-| `--dev-ui [port]`   | `4400` (when passed)        | Pairs with a local Studio UI dev server instead of the bundled local shell.        |
-| `--help`, `-h`      | `false`                     | Prints usage information and exits.                                                |
+| Flag                | Default                        | Description                                                                                |
+| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `[instance-path]`   | Auto-detected                  | Positional path to the module that exports your Senly instance.                            |
+| `--instance <path>` | Auto-detected                  | Explicit path to the billing module. Studio uses this flag when no positional path exists. |
+| `--port <number>`   | First free in `4983` to `4993` | Preferred port for the local connector server. Must be between `4983` and `4993`.          |
+| `--host <host>`     | `127.0.0.1`                    | Host interface to bind. Supports IPv4 and IPv6 addresses.                                  |
+| `--no-open`         | Opens browser                  | Prints the pairing URLs to the terminal without opening a browser tab.                     |
+| `--read-only`       | `false`                        | Lets you inspect data, logs, and schemas while refusing every write and mutation.          |
+| `--dev-ui [port]`   | `4400` (when passed)           | Pairs with a local Studio UI dev server instead of the bundled local shell.                |
+| `--help`, `-h`      | `false`                        | Prints usage information and exits.                                                        |
 
 ## Port range and local binding
 
-By default, Studio binds to `127.0.0.1` on the first available port from `4983` to `4993`. If you pass `--port` outside that range, or if all eleven ports are already in use by other processes, startup fails with a port error.
+By default, Studio binds to `127.0.0.1` on the first free port from `4983` to `4993`. If you pass `--port` outside that range, startup fails with a port error. Startup also fails if other processes already occupy all eleven ports.
 
-If you pass a non-loopback `--host` (such as `0.0.0.0` or a LAN IP), Studio prints a warning because other machines on that network can reach the connector. See [Access tokens](/docs/studio/access) for how pairing tokens and origin checks protect requests.
+Do not bind a non-loopback `--host` (such as `0.0.0.0` or a LAN IP) on an untrusted network. Studio prints a warning because other machines on that network can reach the connector. See [Access tokens](/docs/studio/access) for how pairing tokens and origin rules protect requests.
 
 ## Related
 

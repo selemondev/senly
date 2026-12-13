@@ -3,7 +3,7 @@ title: Progress
 description: Linear progress bar for quotas, uploads, and multi-step workflows.
 ---
 
-`Progress` displays completion along a horizontal track using **`--senly-muted`** for the track and **`--senly-primary`** for the indicator fill.
+`Progress` displays completion along a horizontal track. It uses `--senly-muted` for the track and `--senly-primary` for the indicator fill.
 
 <ComponentPlayground name="progress" />
 
@@ -101,9 +101,9 @@ import { Progress } from "@senlys/ui/svelte/progress";
 | ---------------------- | ---------------- | ----------- | ------------------------------------------------------------- |
 | `value` / `modelValue` | `number \| null` | `null`      | Current progress value. Pass `null` for an indeterminate bar. |
 | `max`                  | `number`         | `100`       | Maximum value corresponding to 100% completion.               |
-| `aria-label`           | `string`         | `undefined` | Accessible name describing what is progressing.               |
+| `aria-label`           | `string`         | `undefined` | Accessible name that describes what progresses.               |
 
 ## Accessibility
 
 - Renders `role="progressbar"` with `aria-valuenow`, `aria-valuemin`, and `aria-valuemax`.
-- Always provide an `aria-label` or `aria-labelledby` so assistive technologies announce what the bar measures.
+- Provide an `aria-label` or `aria-labelledby` so assistive technologies announce what the bar measures.

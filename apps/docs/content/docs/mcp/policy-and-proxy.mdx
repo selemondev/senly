@@ -3,7 +3,7 @@ title: Policy gate & credential proxy
 description: Execution modes, per-currency integer minor-unit spend caps, dry-run previews, egress credential injection, and recursive secret redaction.
 ---
 
-Every outbound API call and operational mutation in **`@senlys/mcp`** passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
+Every outbound API call and operational mutation in `@senlys/mcp` passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
 
 ## Execution modes (`PolicyGate`)
 
@@ -17,15 +17,15 @@ Every outbound API call and operational mutation in **`@senlys/mcp`** passes thr
 
 The server matches the HTTP method and path against a reviewed list of operations. In `dev` and `operate` mode, only the requests in the table below can use a spend cap. Deleting optional reporting metadata from a credit note, invoice, payment intent, payout, or refund without a request body counts as non-monetary.
 
-All other mutations require human approval, including entitlement changes, webhook replays, test clock changes, CLI event triggers, and new plugin or versioned routes. An unrecognized request still requires approval when its body contains an amount and currency. If the client cannot request approval, the action remains blocked. Read-only mode blocks all mutations.
+All other mutations require human approval. Examples are entitlement changes, webhook replays, test clock changes, CLI event triggers, and new plugin or versioned routes. An unrecognized request still requires approval when its body contains an amount and currency. If the client cannot request approval, the action remains blocked. Read-only mode blocks all mutations.
 
 ### Per-request currency caps
 
 A per-request cap applies independently to every operation. Five requests can each use the full cap unless you also configure a daily budget.
 
-Following Senly's core currency invariant, spend caps are strictly **integer minor units per ISO-4217 currency**. **`@senlys/mcp`** never fetches exchange rates and never converts between currencies.
+Following Senly's core currency invariant, spend caps use integer minor units per ISO-4217 currency. `@senlys/mcp` never fetches exchange rates and never converts between currencies.
 
-Caps never trust an amount the agent declares. The server works out what a request moves from the request itself:
+Caps never trust an amount the agent declares. The server calculates what a request moves from the request itself:
 
 | Request                                                                                       | Amount and currency come from                                                                          |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -37,40 +37,40 @@ Caps never trust an amount the agent declares. The server works out what a reque
 | `POST /refunds/:id/process`, `POST /payouts/:id/process`, `POST /payment_intents/:id/confirm` | The stored refund, payout, or payment intent                                                           |
 | `POST /customers/:id/balance_transactions`                                                    | The absolute body `amount` and its `currency`                                                          |
 
-- If `USD` has a cap of `50000` ($500.00), a `USD` refund of `10000` is allowed.
+- If `USD` has a cap of `50000` ($500.00), `PolicyGate` allows a `USD` refund of `10000`.
 - A `USD` refund of `60000` returns `approval_required`.
-- An `EUR` refund when no `EUR` cap is configured returns `approval_required` immediately.
-- A request whose amount or currency cannot be worked out (a missing record, an approval of a held operator action, or a payment receipt resolution) returns `approval_required`.
-- Optional caller-supplied `monetaryImpact` acts only as a cross-check: if it disagrees with the server-resolved amount or currency, `PolicyGate` rejects the request with `blocked_mismatch`. Supplying `monetaryImpact` on a non-monetary route where the server cannot confirm an amount returns `approval_required`.
-- Amounts in different currencies are checked against their own caps and never added together.
+- An `EUR` refund without a configured `EUR` cap returns `approval_required` immediately.
+- When the server cannot determine the amount or currency, it returns `approval_required`. This covers a missing record, an operator action approval, or a payment receipt resolution.
+- Optional caller-supplied `monetaryImpact` acts only as a cross-reference. If it disagrees with the server-resolved amount or currency, `PolicyGate` rejects the request with `blocked_mismatch`. Supplying `monetaryImpact` on a non-monetary route without a server-resolved amount returns `approval_required`.
+- The server compares amounts in different currencies against their own caps and never adds them together.
 
 ### Daily authorization budgets
 
-[Enable a daily budget](/docs/mcp/installation#optional-daily-budget) to cap **gross authorizations** per principal, UTC calendar day, and currency. All sessions on the server share its configured principal. The server controls both the principal and the clock, and the agent cannot select either in a tool call.
+[Enable a daily budget](/docs/mcp/installation#optional-daily-budget) to cap gross authorizations per principal, UTC calendar day, and currency. All sessions on the server share its configured principal. The server controls both the principal and the clock, and the agent cannot select either in a tool call.
 
 - All monetary operations above draw from the same daily allowance within each currency. Creation and confirmation count as separate authorizations. Refunds and reversals consume their own amounts and never replenish the allowance.
-- A human can approve a request above its per-request cap. The daily ceiling still applies. Execution is blocked with `blocked_budget` when a daily currency is missing, the monetary impact is unknown (including plugin mutations and `senly_trigger_event`), the budget is exhausted, or the store is unavailable. Use a separately authorized operator workflow for unpriced operations.
-- Reads, non-monetary operations, declined approvals, and dry runs consume no budget. A dry run neither reserves capacity nor guarantees that a later request will fit.
-- After approval and before dispatch, one SQLite transaction reserves all currencies together. Committed authorizations count against capacity immediately, including in-flight, failed, cancelled, and uncertain outcomes. If a crash happens after the reservation commits and dispatch never starts, the reserved amount still counts against available capacity. Each authorization counts toward the UTC day of its authorization time, and capacity resets at midnight UTC.
-- Each principal can authorize an idempotency key only once, including across restarts and UTC day boundaries. A repeated key is blocked without another budget debit or dispatch. Check the original outcome in Senly before using a new key, because a new key consumes fresh capacity. The file retains key hashes, days, and per-currency amounts, so protect it and back it up with the service configuration.
+- A human can approve a request above its per-request cap, while the daily ceiling still applies. Execution fails with `blocked_budget` if a daily currency is missing, the monetary impact is unknown, the budget is exhausted, or the store is unavailable. Plugin mutations and `senly_trigger_event` have unknown monetary impact. Use a separately authorized operator workflow for unpriced operations.
+- Reads, non-monetary operations, declined approvals, and dry-run requests consume no budget. A dry run neither reserves capacity nor guarantees that a later request will fit.
+- After approval and before dispatch, one SQLite transaction reserves all currencies together. Committed authorizations count against capacity immediately, whether the request stays in flight, fails, cancels, or ends uncertainly. If a crash happens after reservation commits and before dispatch starts, the reserved amount still counts against capacity. Each authorization counts toward the UTC day of its authorization time, and capacity resets at midnight UTC.
+- Each principal can authorize an idempotency key once, even across restarts and UTC day boundaries. A repeated key blocks without another budget debit or dispatch. Inspect the original outcome in Senly before using a new key, because a new key consumes fresh capacity. The SQLite file retains key hashes, days, and per-currency amounts. Protect it and back it up with your service configuration.
 
-Configure identical limits, the same principal, and the same local file for all workers serving one authority, and keep time synchronized. Replacing the file or changing the principal starts a separate history. For multiple hosts or callers that can also access the billing API directly, enforce a shared budget at the billing boundary. The MCP budget covers only requests sent through the configured runtime.
+Configure identical limits, the same principal, and the same local file for all workers serving one authority, and keep time synchronized. Replacing the file or changing the principal starts a separate history. For multiple hosts or callers that also access the billing API directly, enforce a shared budget at the billing boundary. The MCP budget covers only requests sent through the configured runtime.
 
 ### What the billing server enforces
 
-MCP resolves the terms once and displays the resulting request to the operator whenever approval is required. The billing API enforces the submitted terms. Use one trusted Senly deployment for both reads and writes, and ensure every instance behind the same URL supports the same preconditions.
+MCP resolves the terms once and displays the resulting request to the operator whenever approval is required. The billing API enforces the submitted terms. Use one trusted Senly deployment for both reads and writes. Make sure that every instance behind the same URL supports the same preconditions.
 
-| Operation                  | Binding at execution                                                                                                                                                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Confirm a payment intent   | Provide a payment method or phone number. MCP adds `expected_money` with the stored amount and currency, and the database update checks both fields before opening a payment attempt. A change returns `409 PAYMENT_INTENT_AMOUNT_STALE`. |
-| Create a payout            | MCP reads the customer's phone and sends it as `expected_phone_number`. The API compares the normalized number and stores that same recipient on the payout. A change returns `409 PAYOUT_RECIPIENT_CHANGED`.                             |
-| Pay an invoice             | MCP sends the exact amount and payment method ID. Provide a method if the invoice has none. A higher balance cannot increase the charge, and a lower balance can cause the API to reject it.                                              |
-| Create a refund            | MCP sends the exact amount. For a partially refunded payment, specify the remaining amount to refund. The billing API checks the refundable balance under lock.                                                                           |
-| Process a refund or payout | The ID names an existing record with a fixed amount, currency, and destination. Processing updates its status.                                                                                                                            |
+| Operation                               | Binding at execution                                                                                                                                                                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run `POST /payment_intents/:id/confirm` | Provide a payment method or phone number. MCP adds `expected_money` with the stored amount and currency. The database update compares both fields before opening a payment attempt. A change returns `409 PAYMENT_INTENT_AMOUNT_STALE`. |
+| Create a payout                         | MCP reads the customer's phone and sends it as `expected_phone_number`. The API compares the normalized number and stores that recipient on the payout. A change returns `409 PAYOUT_RECIPIENT_CHANGED`.                                |
+| Pay an invoice                          | MCP sends the exact amount and payment method ID. Provide a method if the invoice has none. A higher balance cannot increase the charge, and a lower balance can cause the API to reject it.                                            |
+| Create a refund                         | MCP sends the exact amount. For a partially refunded payment, specify the remaining amount to refund. The billing API inspects the refundable balance under lock.                                                                       |
+| Process a refund or payout              | The ID names an existing record with a fixed amount, currency, and destination. Processing updates its status.                                                                                                                          |
 
-MCP refuses to confirm an intent or create a payout if the read response does not advertise support for the matching precondition. Human approval cannot override a missing precondition or an unreadable amount on these financial routes.
+MCP refuses `POST /payment_intents/:id/confirm` or payout creation if the read response does not advertise support for the matching precondition. Human approval cannot override a missing precondition or an unreadable amount on these financial routes.
 
-When retrying a request, keep the original idempotency key. Reusing a completed key with different terms can return `IDEMPOTENCY_KEY_REUSE`, so check the first result before authorizing a new operation. For requests outside the spend-cap table, including plugin operations, separate operator authorization is required, and their API handlers are responsible for validating any referenced state.
+When retrying a request, keep the original idempotency key. Reusing a completed key with different terms can return `IDEMPOTENCY_KEY_REUSE`. Inspect the first result before authorizing a new operation. Requests outside the spend-cap table, such as plugin operations, require separate operator authorization. Their API handlers are responsible for inspecting any referenced state.
 
 ### Dry-run previews
 
@@ -78,38 +78,38 @@ Pass `dryRun: true` on `senly_call_api`, `senly_test_clock`, `senly_webhooks`, o
 
 ### Interactive human approvals (MCP Elicitation)
 
-When a `senly_call_api` request returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senlys/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
+When a `senly_call_api` request returns `approval_required` and `dryRun` is `false`, `@senlys/mcp` inspects whether the connected client supports MCP `elicitation`. This applies when a request exceeds a currency cap or targets an unconfigured currency.
 
 - The approval form displays the method, full target URL, query parameters, idempotency key, resolved amounts and currencies, complete JSON body, and reason. The server captures a private copy before looking up amounts and uses that copy for execution.
-- The server returns `humanApproval.status: "incomplete"` if the JSON body exceeds 2,000 characters, if the complete prompt exceeds 8,192 characters, or if showing the request would expose a recognized secret or a private portal or payment token. The server sends no partial prompt and performs no mutation.
-- The request executes only when the operator explicitly accepts with `approved: true` (recorded as `approved_by_human` on a `2xx` response, or `failed` on a non-`2xx` or network error).
-- If the operator declines or cancels the prompt, the request is blocked and recorded in the audit log with `outcome: "declined_by_human"`.
-- If the client does not advertise elicitation support, or the request arrives over stateless HTTP, **`@senlys/mcp`** records `outcome: "blocked"` and returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.
-- Elicitation requires a channel from the server back to the client. `stdio` and stateful HTTP sessions (`--stateful`) have one; stateless HTTP requests do not, so over stateless HTTP an over-cap action is always blocked.
+- The server returns `humanApproval.status: "incomplete"` if the JSON body exceeds 2,000 characters or the complete prompt exceeds 8,192 characters. It also returns that status if showing the request exposes a recognized secret, private portal token, or payment token. In those cases, the server sends no partial prompt and performs no mutation.
+- The request executes only when the operator explicitly accepts with `approved: true`. The audit log records `approved_by_human` on a `2xx` response, or `failed` on a non-`2xx` or network error.
+- If the operator declines or cancels the prompt, the server blocks the request and records `outcome: "declined_by_human"` in the audit log.
+- If the client does not advertise elicitation support, or the request arrives over stateless HTTP, `@senlys/mcp` records `outcome: "blocked"`. It returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.
+- Elicitation requires a channel from the server back to the client. `stdio` and stateful HTTP sessions (`--stateful`) have one. Stateless HTTP requests do not, so stateless HTTP always blocks over-cap actions.
 
 ## Tamper-evident audit log (`AuditLog`)
 
-Every mutating request (including blocked, dry-run, and failed ones), approval decision, event trigger, and schema diff preview is recorded in a SHA-256 hash-chained `AuditLog`:
+Every mutating request (blocked, dry-run, failed, or succeeded), approval decision, event trigger, and schema diff preview records in a SHA-256 hash-chained `AuditLog`:
 
 - Each entry hashes its redacted payload together with the previous entry's `entryHash`.
-- Pass `--audit-log <file>` (or set `SENLY_MCP_AUDIT_LOG`) to persist append-only JSONL records with `0600` permissions. A restart continues the chain stored in the file, and a stateless HTTP server shares one chain across all requests.
-- `senly_audit_log` verifies the entries in memory and, with a file, the whole file from its first entry.
-- Inspect recent activity and verify cryptographic chain integrity at any time with `senly_audit_log`.
+- Pass `--audit-log <file>` or set `SENLY_MCP_AUDIT_LOG` to persist append-only JSONL records with `0600` permissions. A restart continues the chain stored in the file. A stateless HTTP server shares one chain across all requests.
+- `senly_audit_log` inspects the entries in memory and, when you configure a file, the whole file from its first entry.
+- Use `senly_audit_log` at any time to inspect recent activity and test cryptographic chain integrity.
 
 ## Egress `CredentialProxy`
 
 `CredentialProxy` prevents credential exfiltration to untrusted hosts:
 
-- Resolves every relative path strictly inside the configured `SENLY_URL` base path, and rejects `.` or `..` segments (including percent-encoded forms), empty segments, encoded slashes, backslashes, `?`, `#`, and control characters.
+- Resolves every relative path strictly inside the configured `SENLY_URL` base path. Rejects `.` or `..` segments (and percent-encoded forms), empty segments, encoded slashes, backslashes, `?`, `#`, and control characters.
 - Rejects caller-supplied `Authorization`, `Cookie`, `Host`, `X-Api-Key`, `X-Senly-Secret`, and `Proxy-Authorization` headers.
-- Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and an `Idempotency-Key` (`mcp_<sha256>` of the request) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`). An identical retry reuses the key so it cannot move money twice; the response returns the key, and a caller can pass a new `idempotencyKey` to repeat a request intentionally.
+- Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and an `Idempotency-Key` (`mcp_<sha256>` of the request) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`). An identical retry reuses the key so it cannot move money twice. The response returns the key, and a caller can pass a new `idempotencyKey` to repeat a request intentionally.
 - Enforces a 15-second default timeout (`requestTimeoutMilliseconds`, default `15000`).
 - Does not follow redirects (`redirect: "manual"`), so a redirect cannot carry the token to another host.
 
 ## Recursive `SecretRedactor`
 
-Before any response leaves **`@senlys/mcp`**, `SecretRedactor` recursively scrubs:
+Before any response leaves `@senlys/mcp`, `SecretRedactor` recursively scrubs sensitive data:
 
-- Every `@sensitive` environment variable value, the value of any variable whose name looks secret (such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`), and any URL that carries an inline password, in raw, URL-encoded, and base64-encoded forms. Literal redaction skips values shorter than 6 characters to avoid corrupting short text.
-- PEM private keys, connection strings with embedded credentials (`postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `redis://`, `rediss://`, `mongodb://`, `mongodb+srv://`, `amqp://`, `amqps://`), `Bearer` and `Basic` headers, JWTs, and prefixed tokens (`whsec_*`, `sk_live_*`, `sk_test_*`, `rk_live_*`, `rk_test_*`, `pk_live_*`, `senly_sk_*`, `re_*`).
+- Every `@sensitive` environment variable value, any variable whose name looks secret (such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`), and any URL with an inline password. Redaction covers raw, URL-encoded, and base64-encoded forms. Literal redaction skips values shorter than 6 characters to avoid corrupting short text.
+- PEM private keys, `Bearer` and `Basic` headers, JWTs, and connection strings with embedded credentials (`postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `redis://`, `rediss://`, `mongodb://`, `mongodb+srv://`, `amqp://`, `amqps://`). It also scrubs prefixed tokens (`whsec_*`, `sk_live_*`, `sk_test_*`, `rk_live_*`, `rk_test_*`, `pk_live_*`, `senly_sk_*`, `re_*`).
 - Any object property, response header, or SQL column whose name indicates a secret (`secret`, `password`, `token`, `api_key`, `signing_secret`, `private_key`, `authorization`, `cookie`).

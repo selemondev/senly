@@ -1,13 +1,13 @@
 ---
 title: "isNull and isNotNull"
-description: "Test column nullability in checks and partial unique indexes with isNull() and isNotNull()."
+description: "Test column nullability in CHECK constraints and partial unique indexes with isNull() and isNotNull()."
 ---
 
-`isNull()` and `isNotNull()` emit `IS NULL` and `IS NOT NULL` predicates. Both functions are exported from **`@senlys/schema`** and available as `.isNull()` and `.isNotNull()` methods on every `ColumnRef`.
+`isNull()` and `isNotNull()` emit `IS NULL` and `IS NOT NULL` predicates. `@senlys/schema` exports both functions. Every `ColumnRef` also exposes `.isNull()` and `.isNotNull()` methods.
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type {
 	AnyColumnRef,
 	ExpressionIR,
@@ -24,7 +24,7 @@ declare function isNotNull(
 
 ## Usage
 
-Use `isNotNull()` in partial unique indexes so only rows with a populated external key participate in uniqueness, and use `isNull()` in `check()` rules for conditional fields.
+Use `isNotNull()` in partial unique indexes so only rows with a populated external key participate in uniqueness. Use `isNull()` in `check()` rules for conditional fields.
 
 ```ts title="src/schema.ts"
 import {
@@ -64,9 +64,9 @@ export const paymentAttempts = defineTable(
 
 ## MySQL partial-unique optimization
 
-On MySQL, if a partial unique index predicate includes `.isNotNull()` on one of the indexed columns, the MySQL planner omits redundant `IS NOT NULL` terms from the generated emulation column because MySQL already treats `NULL` values as distinct in unique indexes.
+On MySQL, a partial unique index predicate can include `.isNotNull()` on one of the indexed columns. In that case, the MySQL planner omits redundant `IS NOT NULL` terms from the generated emulation column. MySQL already treats `NULL` values as distinct in unique indexes.
 
 ## Next steps
 
-- [Check helpers](/docs/schema/tables/check-helpers) documents `requiredWhen()`, `exclusiveFields()`, and `atLeastOne()`, which build on `isNull` and `isNotNull`.
+- [`check()` helpers](/docs/schema/tables/check-helpers) documents `requiredWhen()`, `exclusiveFields()`, and `atLeastOne()`, which build on `isNull` and `isNotNull`.
 - [Partial indexes](/docs/schema/tables/partial-indexes) documents partial unique index behavior.

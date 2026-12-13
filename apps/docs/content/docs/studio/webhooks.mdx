@@ -3,29 +3,33 @@ title: "Webhook deliveries"
 description: "Inspect webhook endpoints, reveal or rotate signing secrets, send test events, and replay failed webhook deliveries in Studio."
 ---
 
-The **Webhooks** section (`G` then `W`) combines endpoint health and delivery debugging in two views: **Endpoints** (`/webhooks`) and **Deliveries** (`/webhook-deliveries`).
+The Webhooks section (`G` then `W`) combines endpoint health and delivery debugging in two views: Endpoints (`/webhooks`) and Deliveries (`/webhook-deliveries`).
 
 ## Inspect webhook endpoints
 
-In the **Endpoints** tab, each row shows the endpoint host, status, last delivery result, 24-hour failure ratio (`failed / total`), and pending retry count. Open an endpoint (`/webhooks/$id`) to see:
+In the Endpoints tab, each row shows the endpoint host, status, last delivery result, 24-hour failure ratio (`failed / total`), and pending retry count. Open an endpoint (`/webhooks/$id`) to inspect four areas:
 
-- **Status & disable reason:** Shows whether the endpoint is active, throttled, failing, or disabled (`410 Gone`, repeated delivery failures, or manual disable). Click **Enable** to reactivate a disabled endpoint.
-- **Signing secret:** Reveal or copy the endpoint's `whsec_...` secret, or click **Rotate secret** to issue a new secret while keeping the previous secret valid until its grace window expires.
-- **Subscribed events & deliveries:** Review which event types the endpoint listens to and filter its recent delivery attempts.
-- **Send test event:** Trigger a test delivery directly to the endpoint URL to verify connectivity and signature checks.
+| Area                             | Details                                                                                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status and disable reason        | Shows whether the endpoint is active, throttled, failing, or disabled (`410 Gone`, repeated delivery failures, or manual disable). Click Enable to reactivate a disabled endpoint. |
+| Signing secret                   | Reveal or copy the `whsec_...` secret. Click Rotate secret to issue a new secret while keeping the old secret valid until its grace window ends.                                   |
+| Subscribed events and deliveries | Review which event types the endpoint listens to and filter its recent delivery attempts.                                                                                          |
+| Send test event                  | Trigger a test delivery to the endpoint URL to test connectivity and signature inspection.                                                                                         |
 
 ## Debug and replay deliveries
 
-Open **Deliveries** or select a delivery ID (`whd_...`) to inspect the delivery at `/webhook-deliveries/$id`.
+Open Deliveries or select a delivery ID (`whd_...`) to inspect the delivery at `/webhook-deliveries/$id`:
 
-- **Request headers** shows the latest recorded headers, including after a failed HTTP request. The `webhook-id` identifies the delivery and `senly-attempt` identifies the attempt. Each new request replaces the previous headers.
-- **Response** shows the HTTP status, duration, and failure details when available.
-- **Payload** shows the JSON body sent to the receiver.
-- **Copy as cURL** copies a command to reproduce the request locally.
-- **Retry delivery** queues a manual replay immediately and restarts the attempt count. This action is disabled in read-only mode.
+| Section or action | Behavior                                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Request headers   | Shows the latest recorded headers, even after a failed HTTP request. `webhook-id` identifies the delivery and `senly-attempt` identifies the attempt. Each new request replaces the previous headers. |
+| Response          | Shows the HTTP status, duration, and failure details when available.                                                                                                                                  |
+| Payload           | Shows the JSON body sent to the receiver.                                                                                                                                                             |
+| Copy as cURL      | Copies a command to reproduce the request locally.                                                                                                                                                    |
+| Retry delivery    | Queues a manual replay immediately and restarts the attempt count. Studio disables this action in read-only mode.                                                                                     |
 
 ## Related
 
-- [Webhooks](/docs/webhooks): Verify **Standard Webhooks** signatures and process retries in code.
+- [Webhooks](/docs/webhooks): Inspect Standard Webhooks signatures and process retries in code.
 - [Events](/docs/studio/events): Trace which endpoints received or skipped each event.
 - [CLI listen](/docs/cli/listen): Forward webhook events to a local route from the terminal.

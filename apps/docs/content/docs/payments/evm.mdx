@@ -3,19 +3,19 @@ title: "EVM Chains"
 description: "Accept USDC and USDT on Ethereum, Base, Arbitrum, Optimism, and Polygon."
 ---
 
-Senly accepts USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon, and USDT on Ethereum. Payments settle directly in the merchant's wallet; Senly stores no private key.
+Senly accepts USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon. Senly also accepts USDT on Ethereum. Payments settle directly in the merchant's wallet, and Senly stores no private key.
 
 ## RPC verification
 
-Senly uses finalized EVM blocks. A single RPC URL is allowed in development and production, though retrying against that URL still relies on one provider for both the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
+Senly reads finalized EVM blocks. Development and production both allow one RPC URL. With one URL, retries still rely on one provider for both the transfer and its finality. In that setup, `senly doctor` reports a `STABLECOIN_VERIFY_SOURCE_UNSET` warning.
 
-For production, set two URLs operated by different providers in the network's `_RPC_URLS` variable. With two or more configured sources, Senly requires two matching final observations. Extra URLs provide failover. Check who operates each endpoint, because two URLs can still share infrastructure.
+For production, set two URLs from different operators in the network's `_RPC_URLS` variable. With two or more sources, Senly requires two matching final observations. Extra URLs provide failover. Inspect who operates each endpoint because two URLs can still share infrastructure.
 
-If one source lags, scanning stops at the lower finalized height. If sources disagree on the block or transfers, or if a second source cannot confirm a lookup, Senly withholds final confirmation. Check each endpoint's chain, finalized head, history, and rate limits, then restore service and rerun `senly doctor`. Removing the second URL changes the trust policy.
+If one source lags, scanning stops at the lower finalized block height. If two sources disagree on a block or transfer, Senly withholds final settlement. Senly also withholds final settlement when a second source cannot answer a lookup. To recover, inspect each endpoint's chain, finalized head, history, and rate limits. Restore the failing endpoint and run `senly doctor` again. Do not remove the second URL unless you accept a single-provider trust policy.
 
 ## Networks
 
-Each network becomes active once its address and RPC variables are set and `viem` is installed. No extra code is needed.
+Set the address variable, set the RPC variable, and install `viem` to activate a network. You need no extra code.
 
 | Network          | Slug               | Chain ID   | Assets     | Mode |
 | ---------------- | ------------------ | ---------- | ---------- | ---- |
@@ -31,7 +31,7 @@ Each network becomes active once its address and RPC variables are set and `viem
 | Polygon Amoy     | `polygon_amoy`     | `80002`    | USDC       | Test |
 | Local EVM        | `evm_local`        | `31337`    | USDC       | Test |
 
-A test network stays inactive on a live instance with **`test_network_on_live_instance`**.
+A live instance keeps every test network inactive with `test_network_on_live_instance`.
 
 ## Install
 
@@ -63,14 +63,14 @@ SENLY_BASE_RPC_URLS=https://base-mainnet.example-rpc.com/v2/KEY,https://base.oth
 SENLY_BASE_ASSETS=USDC
 ```
 
-| Variable                      | Secret | Meaning                                                                                                |
-| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `SENLY_<SLUG>_ADDRESS`        | No     | The **EIP-55** checksummed address that receives payments. Lower-case and zero addresses are refused.  |
-| `SENLY_<SLUG>_RPC_URLS`       | Yes    | `http` or `https` RPC URLs separated by commas, with no duplicates.                                    |
-| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Unset accepts every asset the network supports.                               |
-| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Extra checksummed addresses that send [recorded refunds](/docs/payments/refunds), separated by commas. |
+| Variable                      | Secret | Meaning                                                                                             |
+| ----------------------------- | ------ | --------------------------------------------------------------------------------------------------- |
+| `SENLY_<SLUG>_ADDRESS`        | No     | The EIP-55 checksummed address that receives payments. Senly refuses lower-case and zero addresses. |
+| `SENLY_<SLUG>_RPC_URLS`       | Yes    | Comma-separated `http` or `https` RPC URLs with no duplicates.                                      |
+| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Leave this variable unset to accept every asset the network supports.      |
+| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Comma-separated extra checksummed addresses that send [recorded refunds](/docs/payments/refunds).   |
 
-Senly loads token contracts from its registry, so contract addresses are not environment variables.
+Senly loads token contracts from its registry, so you do not set contract addresses in environment variables.
 
 | Network  | Asset | Contract                                     |
 | -------- | ----- | -------------------------------------------- |
@@ -83,16 +83,18 @@ Senly loads token contracts from its registry, so contract addresses are not env
 
 ## Limits and rules
 
-- **Prices in USD:** USDC and USDT count as USD at one to one; Senly never converts from another currency. Each price paid on an EVM chain needs a USD price or a USD entry in `currency_options`.
-- **Per transaction:** USD 1.00 minimum and USD 10,000 maximum, in steps of USD 0.01.
-- **Confirmations:** A transfer settles once its block is finalized on the chain.
-- **Public RPC hosts:** Live networks refuse public hosts such as `mainnet.base.org` or `rpc.ankr.com` with **`STABLECOIN_RPC_URL_PUBLIC`**. Test networks accept them.
-- **High value:** A refund or a `paymentReceipts.resolve` call of USD 1,000 or more waits for approval through the [approvals API](/docs/api/operator-approvals).
-- **Address change:** A changed address puts the network in **`account_pending`** until the change is confirmed.
+| Rule             | Behavior                                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prices in USD    | USDC and USDT equal USD at one to one. Senly never converts from another currency. Each EVM price needs a USD price or a USD entry in `currency_options`. |
+| Per transaction  | Minimum is USD 1.00 and maximum is USD 10,000, in steps of USD 0.01.                                                                                      |
+| Finality         | A transfer settles once its block reaches finality on the chain.                                                                                          |
+| Public RPC hosts | Live networks refuse public hosts such as `mainnet.base.org` or `rpc.ankr.com` with `STABLECOIN_RPC_URL_PUBLIC`. Test networks accept public hosts.       |
+| High value       | A refund or `paymentReceipts.resolve` call of USD 1,000 or more waits for approval through the [approvals API](/docs/api/operator-approvals).             |
+| Address change   | Changing the receiving address puts the network in `account_pending` until an operator approves the change.                                               |
 
 ## Local EVM
 
-`senly dev` starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, and funds test buyers. It prints the `.env` lines to uncomment.
+`senly dev` starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, and funds test buyers. The command prints the `.env` lines to uncomment.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next dev --only evm
@@ -115,11 +117,11 @@ SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 ```
 
-`dev fund <address>` mints test USDC to an address, and `dev pay <attempt>` sends the transfer for a `pat_…` attempt. See [`dev`](/docs/cli/dev).
+`dev fund <address>` mints test USDC to an address. `dev pay <attempt>` sends the transfer for a `pat_…` attempt. See [`dev`](/docs/cli/dev).
 
 ## Browser wallets
 
-By default the buyer sends the amount manually. `evmWallets` lets the buyer approve the transfer in a browser wallet inside `Checkout`. Vue and Svelte use **`@senlys/vue/wallets/evm`** and **`@senlys/svelte/wallets/evm`**.
+By default, the buyer sends the amount manually. `evmWallets` lets the buyer approve the transfer in a browser wallet inside `Checkout`. Vue and Svelte use `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @walletconnect/universal-provider
@@ -149,31 +151,35 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 );
 ```
 
-- **Wallet list:** Shows the wallets the browser announces through **EIP-6963**, or `window.ethereum` as "Browser wallet".
-- **`provider`:** An already-connected **EIP-1193** provider (such as wagmi's) replaces the wallet list.
-- **WalletConnect:** Optional. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project.
+| Feature       | Behavior                                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wallet list   | Shows the wallets the browser announces through EIP-6963, or `window.ethereum` as "Browser wallet".                                                 |
+| `provider`    | Pass an already-connected EIP-1193 provider (such as wagmi's) to replace the wallet list.                                                           |
+| WalletConnect | Optional. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project. |
 
 ## Doctor checks
 
-[`doctor`](/docs/cli/doctor) checks each active network:
+[`doctor`](/docs/cli/doctor) inspects each active network:
 
-| Code                                       | Meaning                                                  |
-| ------------------------------------------ | -------------------------------------------------------- |
-| **`STABLECOIN_CHAIN_MISMATCH`**            | The RPC URL serves another chain ID.                     |
-| **`STABLECOIN_FINALIZED_TAG_UNSUPPORTED`** | The RPC URL does not serve finalized blocks.             |
-| **`PAYMENT_NETWORK_STALLED`**              | The latest block is too old. Local EVM skips this check. |
-| **`STABLECOIN_HISTORY_UNAVAILABLE`**       | The RPC URL does not serve older logs.                   |
-| **`STABLECOIN_CONTRACT_NOT_DEPLOYED`**     | The token contract is missing on this chain.             |
-| **`STABLECOIN_TOKEN_PAUSED`**              | The token contract is paused.                            |
-| **`STABLECOIN_ADDRESS_BLACKLISTED`**       | The token blocks the receiving address.                  |
-| **`STABLECOIN_USDT_FEE_ENABLED`**          | USDT charges a transfer fee.                             |
+| Code                                   | Meaning                                                 |
+| -------------------------------------- | ------------------------------------------------------- |
+| `STABLECOIN_CHAIN_MISMATCH`            | The RPC URL serves a different chain ID.                |
+| `STABLECOIN_FINALIZED_TAG_UNSUPPORTED` | The RPC URL does not serve finalized blocks.            |
+| `PAYMENT_NETWORK_STALLED`              | The latest block is too old. Local EVM skips this test. |
+| `STABLECOIN_HISTORY_UNAVAILABLE`       | The RPC URL does not serve older logs.                  |
+| `STABLECOIN_CONTRACT_NOT_DEPLOYED`     | The token contract is missing on this chain.            |
+| `STABLECOIN_TOKEN_PAUSED`              | The token contract is paused.                           |
+| `STABLECOIN_ADDRESS_BLACKLISTED`       | The token blocks the receiving address.                 |
+| `STABLECOIN_USDT_FEE_ENABLED`          | USDT charges a transfer fee.                            |
 
 ## Custody and compliance
 
-- **No keys:** Senly stores no private key and never moves funds. Payments land on the merchant's address.
-- **Refunds:** The merchant sends each refund from a wallet. Senly records the refund and verifies the transfer on-chain.
-- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) use M-PESA B2C only.
-- **Screening and licensing:** Sanctions screening, tax, and money-transmission licences belong to the merchant.
+| Area                    | Responsibility                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Private keys            | Senly stores no private key and never moves funds. Payments land on the merchant's address.                |
+| Refunds                 | The merchant sends each refund from a wallet. Senly records the refund and inspects the transfer on-chain. |
+| Payouts                 | Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) use M-PESA B2C only.                |
+| Screening and licensing | Sanctions screening, tax, and money-transmission licenses belong to the merchant.                          |
 
 ## Next steps
 

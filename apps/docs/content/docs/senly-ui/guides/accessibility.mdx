@@ -3,31 +3,33 @@ title: Accessibility
 description: Keyboard navigation, focus management, contrast tokens, and ARIA practices in Senly UI.
 ---
 
-Senly UI builds every interactive component on headless primitives (`@base-ui/react` for React, `reka-ui` for Vue, and `bits-ui` for Svelte 5) so focus trapping, roving tabindex, Escape-key dismissal, and ARIA attributes work consistently across frameworks.
+Senly UI builds every interactive component on headless primitives: `@base-ui/react` for React, `reka-ui` for Vue, and `bits-ui` for Svelte 5. These primitives give every framework consistent focus trapping, roving tabindex, Escape-key dismissal, and ARIA attributes.
 
 ## Keyboard patterns
 
-| Component group                                                | Keys                                                                                                                                |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Dialog`, `AlertDialog`, `Sheet`, `Drawer`                     | `Tab` cycles within the panel; `Escape` closes (except blocking confirmation flows when disabled) and returns focus to the trigger. |
-| `Select`, `Combobox`, `DropdownMenu`, `ContextMenu`, `Menubar` | `ArrowUp` and `ArrowDown` move highlight; `Enter` or `Space` selects; typing jumps to matching items; `Escape` closes.              |
-| `Tabs`, `RadioGroup`, `ToggleGroup`, `Toolbar`                 | Arrow keys move between items using roving tabindex; `Home` and `End` jump to the first and last item.                              |
-| `Slider`, `NumberField`                                        | Arrow keys step by `step`; `PageUp` / `PageDown` step faster; `Home` and `End` jump to `min` and `max`.                             |
-| `Calendar`, `DatePicker`, `DateRangePicker`                    | Arrow keys move day by day; `PageUp` and `PageDown` change months.                                                                  |
+| Component group                                                | Keys                                                                                                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `Dialog`, `AlertDialog`, `Sheet`, `Drawer`                     | `Tab` cycles inside the panel. `Escape` closes the panel and returns focus to the trigger, unless a blocking confirmation disables it. |
+| `Select`, `Combobox`, `DropdownMenu`, `ContextMenu`, `Menubar` | `ArrowUp` and `ArrowDown` move the highlight. `Enter` or `Space` selects an item. Typing jumps to matching items, and `Escape` closes. |
+| `Tabs`, `RadioGroup`, `ToggleGroup`, `Toolbar`                 | Arrow keys move between items with roving tabindex. `Home` and `End` jump to the first and last item.                                  |
+| `Slider`, `NumberField`                                        | Arrow keys change the value by `step`. `PageUp` and `PageDown` step faster. `Home` and `End` jump to `min` and `max`.                  |
+| `Calendar`, `DatePicker`, `DateRangePicker`                    | Arrow keys move day by day. `PageUp` and `PageDown` change months.                                                                     |
 
 ## Focus visibility
 
-Every interactive control renders a high-contrast focus ring on `:focus-visible` using **`--senly-ring`**. Mouse clicks do not trigger a permanent ring, while keyboard navigation always shows where focus sits.
+Every interactive control renders a high-contrast focus ring on `:focus-visible` with `--senly-ring`. Mouse clicks do not trigger a permanent ring, while keyboard navigation always shows focus.
 
-If you customize **`--senly-ring`** or **`--senly-surface`**, keep at least a 3:1 non-text contrast ratio between the focus ring and the adjacent surface.
+If you customize `--senly-ring` or `--senly-surface`, keep at least a 3:1 non-text contrast ratio between the focus ring and the adjacent surface.
 
 ## Reduced motion
 
-Animations in `Dialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, `Accordion`, `Collapsible`, `Toast`, and `Skeleton` respect `@media (prefers-reduced-motion: reduce)`. When a user turns on reduced motion in their OS settings, transitions shorten or disable automatically.
+Animations in `Dialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, `Accordion`, `Collapsible`, `Toast`, and `Skeleton` respect `@media (prefers-reduced-motion: reduce)`. If a user turns on reduced motion in OS settings, transitions shorten or turn off.
 
 ## Checklist when composing pages
 
-- **Label icon-only buttons:** Whenever a `Button`, `Toggle`, or `CopyButton` contains only an icon, pass an `aria-label`.
-- **Pair inputs with labels:** Connect every `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, and `DateTimePicker` to a `FieldLabel` (via `id` and `htmlFor` / `for`) or an `aria-label`.
-- **Keep headings ordered:** Use `DialogTitle`, `SheetTitle`, `AlertTitle`, and `CardTitle` rather than generic styled text so screen reader users can navigate by heading and region.
-- **Announce async updates:** Use `Toast` for transient confirmations and `Alert` for inline errors that must stay visible until resolved.
+| Practice                | Guidance                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Label icon-only buttons | If a `Button`, `Toggle`, or `CopyButton` contains only an icon, pass an `aria-label`.                                                      |
+| Pair inputs with labels | Connect every `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, and `DateTimePicker` to a `FieldLabel` or `aria-label`.                 |
+| Keep headings ordered   | Use `DialogTitle`, `SheetTitle`, `AlertTitle`, and `CardTitle` instead of styled text. Screen readers then navigate by heading and region. |
+| Announce async updates  | Use `Toast` for brief confirmations and `Alert` for inline errors that must stay visible until resolved.                                   |

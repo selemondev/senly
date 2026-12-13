@@ -3,21 +3,21 @@ title: Checkout Sessions
 description: Create checkout sessions for one-time payments, subscriptions, guest buyers, and promo codes.
 ---
 
-A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server for one buyer to purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00` (or `24.00 USDC`) or a `SUBSCRIPTION` session for a monthly plan, then redirects the buyer to `session.url`.
+A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server so one buyer can purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00` (or `24.00 USDC`). It can also create a `SUBSCRIPTION` session for a monthly plan, then redirect the buyer to `session.url`.
 
-Checkout sessions calculate totals, discounts, and tax, switch currencies, and collect payments through mobile money prompts and stablecoin transfers on the application's own `/checkout/<token>` route. Fulfillment starts from verified [webhooks](/docs/webhooks) (`checkout_session.completed`), since payments settle asynchronously. Late payments on expired or currency-switched sessions are refunded or credited automatically.
+Checkout sessions calculate totals, discounts, and tax, switch currencies, and collect payments through mobile money prompts and stablecoin transfers on your `/checkout/<token>` route. Payments settle asynchronously, so start fulfillment only from signed [webhooks](/docs/webhooks) (`checkout_session.completed`). Senly refunds or credits late payments on expired or currency-switched sessions automatically.
 
-Session totals use integer minor units paired with **ISO 4217** currency codes with no automatic conversion. Creation accepts idempotency keys (`idempotencyKey`) to prevent duplicate sessions on retries, and public session endpoints return `Cache-Control: no-store`.
+Session totals use integer minor units paired with ISO 4217 currency codes with no automatic conversion. Creation accepts idempotency keys (`idempotencyKey`) to prevent duplicate sessions on retries. Public session endpoints return `Cache-Control: no-store`.
 
 ## Session lifecycle
 
 A checkout session moves through `CheckoutSessionStatus` values: `OPEN` to either `COMPLETE` or `EXPIRED` (both final).
 
-1. The merchant server calls `billing.checkout.sessions.create()` in `PAYMENT` or `SUBSCRIPTION` mode. Senly creates the session in **`OPEN`** status (expiring after `expires_in_minutes`, default `1440` minutes) and emits `checkout_session.created`.
-2. The buyer opens `session.url`, loading `GET /checkout/sessions/public/{token}`. While **`OPEN`**, applying a promotion code or switching to a currency in `alternate_currencies` re-prices the session and emits `checkout_session.updated`.
-3. Submitting payment (`POST /checkout/sessions/public/{token}/pay`) starts a payment attempt (and for `SUBSCRIPTION` mode, creates the subscription in **`INCOMPLETE`** or **`TRIALING`**). If the total due is `0`, the session completes immediately without a payment prompt.
-4. When payment settles (or a zero-due checkout finishes), the session transitions from **`OPEN`** to **`COMPLETE`**, emits `checkout_session.completed`, records discount redemptions, and grants entitled benefits.
-5. If the expiry time passes, the API expires the session, a discount is exhausted at settlement, or its test clock is deleted, the session transitions from **`OPEN`** to **`EXPIRED`** and emits `checkout_session.expired`.
+1. The merchant server calls `billing.checkout.sessions.create()` in `PAYMENT` or `SUBSCRIPTION` mode. Senly creates the session in `OPEN` status (expiring after `expires_in_minutes`, default `1440` minutes) and emits `checkout_session.created`.
+2. The buyer opens `session.url`, which loads `GET /checkout/sessions/public/{token}`. While `OPEN`, applying a promotion code or switching to a currency in `alternate_currencies` re-prices the session and emits `checkout_session.updated`.
+3. Submitting payment (`POST /checkout/sessions/public/{token}/pay`) starts a payment attempt. For `SUBSCRIPTION` mode, it also creates the subscription in `INCOMPLETE` or `TRIALING`. If the total due is `0`, the session completes immediately without a payment prompt.
+4. When payment settles or a zero-due checkout finishes, the session moves from `OPEN` to `COMPLETE`. Senly emits `checkout_session.completed`, records discount redemptions, and grants entitled benefits.
+5. A session moves from `OPEN` to `EXPIRED` and emits `checkout_session.expired` when its expiry time passes or the API expires it. It also expires if a discount is exhausted at settlement or you delete its test clock.
 
 ## Modes and alternatives
 
@@ -26,9 +26,9 @@ A checkout session moves through `CheckoutSessionStatus` values: `OPEN` to eithe
 | `PAYMENT`      | One-time prices. Completes once payment settles (or at `0` due) and grants attached one-time benefits.                         |
 | `SUBSCRIPTION` | Recurring and metered prices with optional trials. Saves the payment method, finalizes the first invoice, and starts renewals. |
 
-- **Checkout sessions** fit backend-initiated purchases (such as a signed-in user clicking Upgrade).
-- **[Payment links](/docs/payment-links)** provide reusable shareable URLs without backend session creation.
-- **[Invoices](/docs/invoices)** send bills for net-7 or net-30 manual payment.
+- Checkout sessions fit backend-initiated purchases, such as a signed-in user clicking Upgrade.
+- [Payment links](/docs/payment-links) provide reusable shareable URLs without backend session creation.
+- [Invoices](/docs/invoices) send bills for net-7 or net-30 manual payment.
 
 ## Creating a checkout session
 
@@ -50,14 +50,14 @@ const session = await billing.checkout.sessions.create(
 );
 ```
 
-- `mode` must match `line_items`: `PAYMENT` accepts one-time prices and `SUBSCRIPTION` accepts recurring and metered prices. Mixing price types returns **`400`** **`PRICE_TYPE_MISMATCH`**.
-- `customer_id` links an existing customer (`cus_...`), applying their balance and saving their payment method. Guest checkouts supply `customer_email` instead.
+- `mode` must match `line_items`: `PAYMENT` accepts one-time prices and `SUBSCRIPTION` accepts recurring and metered prices. Mixing price types returns `400` `PRICE_TYPE_MISMATCH`.
+- `customer_id` links an existing customer (`cus_...`), applies their balance, and saves their payment method. Guest checkouts supply `customer_email` instead.
 - `line_items` holds `1` to `100` `{ price_id, quantity }` entries.
 - `success_url` and `cancel_url` are application-relative paths starting with `/`.
 - `checkout.base_url` sets the application's origin. [`senly init`](/docs/cli/init) scaffolds `/checkout/<token>`, which reads `GET /checkout/sessions/public/{token}` and pays via `POST /checkout/sessions/public/{token}/pay`.
 - `idempotencyKey` prevents retries or double clicks from creating duplicate sessions.
 
-Order fulfillment and feature grants trigger only from verified `checkout_session.completed` [webhooks](/docs/webhooks), never from visits to `success_url`:
+Trigger order fulfillment and feature grants only from signed `checkout_session.completed` [webhooks](/docs/webhooks), never from visits to `success_url`:
 
 ```ts title="src/routes/webhooks.ts"
 import type { SenlyWebhookEvent } from "@senlys/core/schemas";
@@ -89,10 +89,10 @@ const session = await billing.checkout.sessions.create(
 ```
 
 - The first pay call starts the subscription, saves the payment method, and finalizes the first invoice (applying any [customer balance](/docs/customer-balance) first).
-- Until that payment succeeds, the subscription stays **`INCOMPLETE`**, and retries charge the same open invoice.
-- Omitting `trial_period_days` uses the longest `trial_period_days` among the session's prices. A trial starts the subscription in **`TRIALING`** immediately with nothing due today.
-- Every price in a `SUBSCRIPTION` session must share the same billing interval (**`400`** **`PRICE_BILLING_INTERVAL_MISMATCH`**), and `trial_period_days` is refused on `PAYMENT` sessions (**`400`** **`CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`**).
-- Applying a promotion code after the subscription starts returns **`409`** **`CHECKOUT_SESSION_CHANGED`**. If a price, meter, or limit prevents starting, checkout returns **`409`** **`CHECKOUT_SUBSCRIPTION_NOT_STARTABLE`**.
+- Until that payment succeeds, the subscription stays `INCOMPLETE`, and retries charge the same open invoice.
+- Omitting `trial_period_days` uses the longest `trial_period_days` among the session's prices. A trial starts the subscription in `TRIALING` immediately with nothing due today.
+- Every price in a `SUBSCRIPTION` session must share the same billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). `PAYMENT` sessions refuse `trial_period_days` (`400` `CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`).
+- Applying a promotion code after the subscription starts returns `409` `CHECKOUT_SESSION_CHANGED`. If a price, meter, or limit prevents starting, checkout returns `409` `CHECKOUT_SUBSCRIPTION_NOT_STARTABLE`.
 
 ## Guest checkout, discounts, and zero-due sessions
 
@@ -115,9 +115,9 @@ const session = await billing.checkout.sessions.create(
 );
 ```
 
-- Each guest session creates a new customer record (even if another customer holds that email) and populates `session.customer_id` immediately. If the session expires with no payment and no other session, Senly deletes the guest customer.
-- Requests supply exactly one of `customer_id` or `customer_email` (both or neither returns **`400`** **`VALIDATION_ERROR`**). Passing `payment_method_id` without `customer_id` returns **`400`** **`CHECKOUT_SESSION_CUSTOMER_REQUIRED`**.
-- `discounts: [{ discount_id: "di_..." }]` pre-applies discounts (up to `discounts.maxStacked`, default `1`), and `allow_promotion_codes: true` shows a code input (see [Discounts & Promo Codes](/docs/catalog/promotion-codes)). Public sessions expose `amount_discount`, `discount`, and `discounts`.
+- Each guest session creates a new customer record, even if another customer holds that email, and populates `session.customer_id` immediately. If the session expires with no payment and no other session, Senly deletes the guest customer.
+- Requests supply exactly one of `customer_id` or `customer_email` (both or neither returns `400` `VALIDATION_ERROR`). Passing `payment_method_id` without `customer_id` returns `400` `CHECKOUT_SESSION_CUSTOMER_REQUIRED`.
+- `discounts: [{ discount_id: "di_..." }]` pre-applies discounts up to `discounts.maxStacked` (default `1`). `allow_promotion_codes: true` shows a code input (see [Discounts & Promo Codes](/docs/catalog/promotion-codes)). Public sessions expose `amount_discount`, `discount`, and `discounts`.
 - When a trial, 100% discount, or customer balance brings the amount due to `0`, `POST /checkout/sessions/public/{token}/pay` completes immediately with `200`, `status: "not_required"`, and `checkout_session_status: "COMPLETE"`.
 
 ## Request fields and validation
@@ -132,38 +132,38 @@ const session = await billing.checkout.sessions.create(
 | `customer_email`        | Buyer's email for a guest checkout, in place of `customer_id`.                                        |
 | `customer_name`         | Buyer's name for a guest checkout.                                                                    |
 | `checkout`              | `{ base_url, path }`. Link is `base_url` + `path` (default `/checkout`) + `/` + `public_token`.       |
-| `currency`              | Three-letter **ISO 4217** code. Defaults to the shared currency of `line_items`.                      |
+| `currency`              | Three-letter ISO 4217 code. Defaults to the shared currency of `line_items`.                          |
 | `trial_period_days`     | Trial days for a `SUBSCRIPTION` session, from `1` to `730`.                                           |
-| `days_until_due`        | Days until invoice due date for **`SEND_INVOICE`** subscriptions started from checkout (default `7`). |
-| `expires_in_minutes`    | Minutes the session stays **`OPEN`**, from `5` to `10080` (default `1440`, 1 day).                    |
+| `days_until_due`        | Days until invoice due date for `SEND_INVOICE` subscriptions started from checkout (default `7`).     |
+| `expires_in_minutes`    | Minutes the session stays `OPEN`, from `5` to `10080` (default `1440`, 1 day).                        |
 | `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/catalog/promotion-codes). Default `false`.       |
 | `discounts`             | Preset discounts `[{ discount_id: "di_..." }]`, up to `discounts.maxStacked` (default `1`, max `10`). |
 | `metadata`              | Key-value pairs stored on the session.                                                                |
 
-- Inactive products (`active: false`) fail new checkouts with **`400`** **`PRODUCT_NOT_ACTIVE`**; existing **`OPEN`** sessions remain payable.
+- Inactive products (`active: false`) fail new checkouts with `400` `PRODUCT_NOT_ACTIVE`. Existing `OPEN` sessions remain payable.
 - Sessions created from a [Payment Link](/docs/payment-links) store its ID in `payment_link_id`.
-- For currencies whose payment provider requires whole units (such as `KES`), `amount_total` must be a multiple of `100` minor units (**`400`** **`INVALID_AMOUNT`**). See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
+- For currencies whose payment provider requires whole units (such as `KES`), `amount_total` must be a multiple of `100` minor units (`400` `INVALID_AMOUNT`). See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
 
 ## Currency switching
 
-Every checkout session exposes `currency` and `alternate_currencies` (other currencies where every line item has a configured price option and any applied discount still qualifies). Senly never converts amounts between currencies.
+Every checkout session exposes `currency` and `alternate_currencies`. `alternate_currencies` lists other currencies where every line item has a configured price option and any applied discount still qualifies. Senly never converts amounts between currencies.
 
-- At creation, `currency` defaults to the shared currency of `line_items`. Mixed currencies without an explicit `currency` return **`400`** **`CURRENCY_MISMATCH`**.
-- The checkout page switches currencies via `POST /checkout/sessions/public/{token}/currency` with `{ "currency": "USD" }`, returning the re-priced session with `Cache-Control: no-store`.
-- A session allows up to **4 switches**. Passing the current currency is a `200` no-op; the 5th switch returns **`409`** **`CURRENCY_SWITCH_LIMIT_EXCEEDED`**.
-- Switching cancels the unpaid payment intent in the old currency (`cancellation_reason: "currency_switched"`), creates a new **`REQUIRES_CONFIRMATION`** intent in the target currency, and updates any session-owned discount redemption in the same transaction.
-- Switches fail with **`409`** **`transaction_in_progress`** once a payment receipt exists or while a **`PUSH_PROMPT`** attempt is **`STARTED`**, **`PENDING`**, or **`OUTCOME_UNKNOWN`**. A **`PAYER_TRANSFER`** attempt with no payment yet is replaced.
-- If a late payment settles on a switch-canceled intent, the session stays **`OPEN`** in its new currency while the late payment is refunded or credited.
-- Payment link sessions support currency switching; invoice pay links (`/pay/{token}`) do not.
-- A `SUBSCRIPTION` session completed in a currency without `PUSH_PROMPT` support (such as `USD`) creates a **`SEND_INVOICE`** subscription using `days_until_due` (default `7`).
+- At creation, `currency` defaults to the shared currency of `line_items`. Mixed currencies without an explicit `currency` return `400` `CURRENCY_MISMATCH`.
+- The checkout page switches currencies via `POST /checkout/sessions/public/{token}/currency` with `{ "currency": "USD" }`. The endpoint returns the re-priced session with `Cache-Control: no-store`.
+- A session allows up to 4 switches. Passing the current currency is a `200` no-op. The 5th switch returns `409` `CURRENCY_SWITCH_LIMIT_EXCEEDED`.
+- Switching cancels the unpaid payment intent in the old currency (`cancellation_reason: "currency_switched"`). In the same transaction, Senly creates a new `REQUIRES_CONFIRMATION` intent in the target currency and updates any session-owned discount redemption.
+- Switches fail with `409` `transaction_in_progress` once a payment receipt exists or while a `PUSH_PROMPT` attempt is `STARTED`, `PENDING`, or `OUTCOME_UNKNOWN`. Senly replaces a `PAYER_TRANSFER` attempt that has no payment yet.
+- If a late payment settles on a switch-canceled intent, the session stays `OPEN` in its new currency. Senly refunds or credits the late payment.
+- Payment link sessions support currency switching. Invoice pay links (`/pay/{token}`) do not.
+- A `SUBSCRIPTION` session completed in a currency without `PUSH_PROMPT` support (such as `USD`) creates a `SEND_INVOICE` subscription using `days_until_due` (default `7`).
 
 ## Late payments
 
-A payment that settles after its `PAYMENT` session expired, or after the session moved to a new payment intent, is returned once automatically:
+If a payment settles after its `PAYMENT` session expires, or after the session moves to a new payment intent, Senly returns it once automatically:
 
 - With provider refunds configured, Senly issues an automatic refund of the remaining refundable amount.
-- Without provider refunds configured, the remaining refundable amount and its VAT are credited to the [customer balance](/docs/customer-balance), reducing the payment's refundable balance by that credit.
-- If the customer no longer exists (for example, a guest removed at expiry), the payment receives a **`PENDING`** refund for the merchant to process or cancel. On a recorded-refund provider, the pending refund is processed with `external_transfer` once sent (or canceled and recreated with `destination` and `destination_override: true` if no paying address is on record).
+- Without provider refunds configured, Senly credits the remaining refundable amount and its VAT to the [customer balance](/docs/customer-balance). That credit reduces the payment's refundable balance.
+- If the customer no longer exists (for example, a guest removed at expiry), Senly creates a `PENDING` refund for the merchant to process or cancel. On a recorded-refund provider, process the pending refund with `external_transfer` once sent. If no paying address is on record, cancel and recreate it with `destination` and `destination_override: true`.
 - Repeated success callbacks never create a second refund, credit, or pending refund.
 
 ## Events
@@ -179,10 +179,11 @@ A payment that settles after its `PAYMENT` session expired, or after the session
 
 ## Hardening the checkout route
 
-The checkout component renders inside the merchant's application ([UI Components](/docs/ui)). Production `/checkout/*` routes require strict headers, zero third-party scripts, token-free analytics URLs, and webhook-only fulfillment:
+The checkout component renders inside the merchant's application ([UI Components](/docs/ui)). Production `/checkout/*` routes require strict headers, zero third-party scripts, token-free analytics URLs, and webhook-only fulfillment.
 
-- **Merchant domain and HTTPS:** `checkout.base_url` uses an `https://` URL on the merchant's own domain (`http://` is for local development only), never a shared domain, URL shortener, or third-party page builder. The checkout route sends `Strict-Transport-Security: max-age=63072000; includeSubDomains`.
-- **CSP, framing, and referrer headers:** `/checkout/*` excludes third-party scripts (tag managers, analytics loaders, chat widgets, session recorders, A/B scripts) so external scripts cannot read `public_token`, alter totals, or capture contact fields. Responses send a per-request cryptographic nonce with no `'unsafe-inline'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`:
+Use an `https://` URL on your own domain for `checkout.base_url` (`http://` is for local development only). Never use a shared domain, URL shortener, or third-party page builder. Send `Strict-Transport-Security: max-age=63072000; includeSubDomains` from the checkout route.
+
+Exclude third-party scripts from `/checkout/*`, such as tag managers, analytics loaders, chat widgets, session recorders, and A/B scripts. External scripts can read `public_token`, alter totals, or capture contact fields. Send a per-request cryptographic nonce with no `'unsafe-inline'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`:
 
 ```http title="Response headers"
 Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-<request-nonce>'; style-src 'self' 'nonce-<request-nonce>'; frame-ancestors 'none'
@@ -190,7 +191,7 @@ Referrer-Policy: no-referrer
 X-Frame-Options: DENY
 ```
 
-Passing the same nonce to `<Checkout />` (and `<AnimatedNumber />` when rendered standalone) attaches `nonce` to server-rendered and runtime `<style>` tags in React, Vue, and Svelte:
+Pass the same nonce to `<Checkout />` (and `<AnimatedNumber />` when rendered standalone). React, Vue, and Svelte attach `nonce` to server-rendered and runtime `<style>` tags:
 
 ```tsx title="src/checkout-page.tsx"
 import { Checkout, type CheckoutClient } from "@senlys/react";
@@ -200,7 +201,7 @@ declare const cspNonce: string;
 <Checkout client={client} merchant={{ name: "Acme" }} nonce={cspNonce} />;
 ```
 
-- **Analytics token stripping:** Checkout URLs carry `public_token` in the path (`/checkout/cs_pub_...`). Analytics calls strip tokens before logging page views:
+Checkout URLs carry `public_token` in the path (`/checkout/cs_pub_...`). Strip tokens in your analytics code before you log page views:
 
 ```ts title="src/analytics.ts"
 const CHECKOUT_TOKEN_PATH = /^(\/checkout)\/[^/?#]+/;
@@ -215,4 +216,4 @@ export function trackPageView(href: string): void {
 }
 ```
 
-- **Webhook-only fulfillment:** When `<Checkout />` receives a `client` store, it ignores a bare `status="succeeded"` prop and renders the receipt only after the server confirms completion. The receipt view is buyer display state only; order fulfillment triggers strictly from verified `checkout_session.completed` webhooks.
+When `<Checkout />` receives a `client` store, it ignores a bare `status="succeeded"` prop. It renders the receipt only after the server reports completion. The receipt view is buyer display state only. Trigger order fulfillment strictly from signed `checkout_session.completed` webhooks.

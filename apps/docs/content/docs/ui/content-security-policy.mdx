@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Security"
 	headline="Lock down checkout routes with nonces and strict headers"
-	summary="`Checkout` renders on your own origin, so a third-party script or clickjacking iframe on `/checkout/*` could read the session token or alter what the buyer sees. Serve checkout with strict CSP headers, a per-request nonce, and no third-party scripts."
+	summary="`Checkout` renders on your own origin. Without strict headers, a third-party script or clickjacking iframe on `/checkout/*` can read the session token or alter what the buyer sees. Serve checkout with strict CSP headers, a per-request nonce, and no third-party scripts."
 />
 
 ## Recommended response headers
@@ -23,15 +23,17 @@ X-Frame-Options: DENY
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 ```
 
-- **`frame-ancestors 'none'` and `X-Frame-Options: DENY`:** Block external sites from embedding your checkout page in an iframe.
-- **`Referrer-Policy: no-referrer`:** Prevent outbound links or block-explorer links from leaking the checkout token in the `Referer` header.
-- **No `'unsafe-inline'`:** Require a fresh cryptographic nonce per HTTP response in both `script-src` and `style-src`.
+| Header rule                                          | Purpose                                                                                               |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `frame-ancestors 'none'` and `X-Frame-Options: DENY` | Blocks external sites from embedding your checkout page in an iframe.                                 |
+| `Referrer-Policy: no-referrer`                       | Stops outbound links or block-explorer links from leaking the checkout token in the `Referer` header. |
+| No `'unsafe-inline'`                                 | Requires a fresh cryptographic nonce for each HTTP response in both `script-src` and `style-src`.     |
 
-If you add browser wallets or WalletConnect inside `Checkout`, allow your configured RPC endpoints and WalletConnect relay origins in `connect-src`, plus `data:` in `img-src` for inline wallet icons (`data:image/`).
+If you add browser wallets or WalletConnect inside `Checkout`, allow your RPC endpoints and WalletConnect relay origins in `connect-src`. Allow `data:` in `img-src` for inline wallet icons (`data:image/`).
 
 ## Pass `nonce` to components
 
-`Checkout` and `AnimatedNumber` render inline `<style>` elements during SSR and digit animations. Pass your request nonce so those tags pass strict `style-src 'nonce-...'` checks:
+`Checkout` and `AnimatedNumber` render inline `<style>` elements during SSR and digit animations. Pass your request nonce so those tags satisfy strict `style-src 'nonce-...'` rules:
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -95,9 +97,9 @@ defineProps<{ client: CheckoutClient; cspNonce: string }>();
 
 ## Avoid third-party scripts and token leaks
 
-Do not load tag managers, session recorders, chat widgets, or A/B testing scripts on `/checkout/*`. Any third-party script executing in the same origin can read form inputs or submit requests using the checkout token.
+Do not load tag managers, session recorders, chat widgets, or A/B testing scripts on `/checkout/*`. Any third-party script on the same origin can read form inputs or submit requests with the checkout token.
 
-Before logging page views to first-party analytics, strip the public token from `/checkout/:token` URLs:
+Before you log page views to first-party analytics, strip the public token from `/checkout/:token` URLs:
 
 ```ts title="src/analytics.ts"
 const CHECKOUT_TOKEN_PATH = /^(\/checkout)\/[^/?#]+/;
@@ -111,12 +113,12 @@ export function sanitizeCheckoutUrl(rawUrl: string): string {
 ## Webhook-only fulfillment
 
 <Callout type="warn">
-	Grant access and fulfill orders only from verified [webhooks](/docs/webhooks)
+	Grant access and fulfill orders only from signed [webhooks](/docs/webhooks)
 	(`checkout_session.completed`). Client-side receipt views and `success_url`
-	redirects are buyer display state only.
+	redirects show buyer display state only and do not prove payment.
 </Callout>
 
-When `Checkout` receives a `client` store, it ignores bare `status="succeeded"` props and shows the receipt only after the server confirms completion.
+When `Checkout` receives a `client` store, it ignores bare `status="succeeded"` props. It shows the receipt only after the server reports completion.
 
 ## Next steps
 
@@ -128,7 +130,7 @@ When `Checkout` receives a `client` store, it ignores bare `status="succeeded"` 
 	/>
 	<Card
 		title="Hardening the checkout route"
-		description="Server-side origin checks, token redaction, and webhook verification."
+		description="Server-side origin rules, token redaction, and webhook signature inspection."
 		href="/docs/checkout#hardening-the-checkout-route"
 	/>
 </Cards>

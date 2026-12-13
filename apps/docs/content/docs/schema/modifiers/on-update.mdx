@@ -1,6 +1,6 @@
 ---
 title: "runtimeOnUpdateNow"
-description: "Mark a timestamp or timestamptz column to be updated to the current timestamp by your runtime adapter on row updates."
+description: "Mark a timestamp or timestamptz column so your runtime adapter sets the current timestamp on row updates."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -27,12 +27,14 @@ You can also pass `{ onUpdate: { kind: "runtime_now" } }` in the options argumen
 
 ## Why runtime instead of SQL `ON UPDATE`
 
-MySQL supports `ON UPDATE CURRENT_TIMESTAMP`, while PostgreSQL requires a separate trigger to achieve the same behavior. To keep generated DDL clean and identical in semantics across both targets:
+MySQL supports `ON UPDATE CURRENT_TIMESTAMP`, while PostgreSQL requires a separate trigger for the same behavior. Senly Schema keeps generated DDL clean and identical across both targets:
 
-- **No SQL `ON UPDATE` clause:** `generateSQL` does not emit `ON UPDATE CURRENT_TIMESTAMP` on MySQL or a trigger on PostgreSQL.
-- **Adapter responsibility:** Your query adapter or data-access layer inspects `column.onUpdate?.kind === "runtime_now"` and sets the field to the current timestamp whenever a row is updated.
+| Aspect                    | Behavior                                                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No SQL `ON UPDATE` clause | `generateSQL` does not emit `ON UPDATE CURRENT_TIMESTAMP` on MySQL or a trigger on PostgreSQL.                                                                    |
+| Adapter responsibility    | Your query adapter or data-access layer inspects `column.onUpdate?.kind === "runtime_now"` and sets the field to the current timestamp whenever it updates a row. |
 
 <Callout type="info">
-	If you execute raw `UPDATE` statements outside an adapter that checks
+	If you execute raw `UPDATE` statements outside an adapter that reads
 	`onUpdate`, set `updated_at` explicitly in your query.
 </Callout>

@@ -3,16 +3,16 @@ title: Customer Credits & Balance
 description: Store per-currency credit balances for goodwill grants, proration credits, and overpayments applied to future invoices.
 ---
 
-A customer balance is store credit held on a customer record per currency in minor units. For example, granting KES 500.00 (`50000` minor units) or 4.00 USDC (`400` `USD` minor units) of goodwill credit, or keeping an overpayment on a customer, automatically lowers the next invoice in that same currency by that amount.
+A customer balance is store credit held on a customer record per currency in minor units. For example, you can grant KES 500.00 (`50000` minor units) or 4.00 USDC (`400` `USD` minor units) of goodwill credit. You can also keep an overpayment on a customer. That credit lowers the next invoice in the same currency automatically.
 
-Asynchronous reference transfers, partial payments, downgrade prorations, and credit notes can leave funds that belong to a customer outside an active charge. Spending available balance first settles future invoices automatically without sending another payment prompt, and every movement appends an immutable balance transaction (`cbt_...`) while customer responses expose the current `balance`.
+Asynchronous reference transfers, partial payments, downgrade prorations, and credit notes can leave funds that belong to a customer outside an active charge. Spending available balance first settles future invoices automatically without sending another payment prompt. Every movement appends an immutable balance transaction (`cbt_...`), and customer responses expose the current `balance`.
 
-Balances are stored as integer minor units per **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) and are never combined or converted across currencies. Creating manual adjustments, resolving unmatched transfers, and reassigning credited receipts require an `Idempotency-Key` header.
+Senly stores balances as integer minor units per ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly never combines or converts balances across currencies. Manual adjustments, unmatched transfer resolution, and receipt credit reassignment require an `Idempotency-Key` header.
 
 ## Balance flow
 
 1. Credit enters the balance from a manual adjustment, proration credit, credit note, payment receipt, or returned invoice, refund, or payout. Senly writes an immutable `cbt_...` transaction and emits `customer_balance_transaction.created`.
-2. When an invoice in the same currency finalizes, or an expired payment attempt closes, Senly spends available balance automatically with `INVOICE_APPLIED`, lowering `amount_due` or settling the invoice as `PAID`.
+2. When an invoice in the same currency finalizes, or an expired payment attempt closes, Senly spends available balance automatically with `INVOICE_APPLIED`. This lowers `amount_due` or settles the invoice as `PAID`.
 3. Calling `billing.invoices.applyBalance()` spends available balance on an existing `OPEN` or `UNCOLLECTIBLE` invoice immediately when no payment is in progress.
 4. Credit leaves the balance through a negative `ADJUSTMENT`, a `CREDIT_NOTE_VOID`, a balance `REFUND` (or `REFUND_RECLAIMED`), or a `from_balance` `PAYOUT` (or `PAYOUT_RECLAIMED`).
 
@@ -51,7 +51,7 @@ const invoice = await billing.invoices.applyBalance({
 - Voided partial invoices: voiding an open invoice partially paid by balance returns that credit (`INVOICE_VOID_RETURNED`).
 - Overpayments and unmatched payments: partial payments, overpayments, or payments credited with `paymentReceipts.credit` (`PAYMENT_RECEIPT`). See [Reference transfers](#reference-transfers).
 
-Balance never expires, and amounts in different currencies are never combined or converted. Deleting a customer who still holds a balance, an in-flight balance refund, or an in-flight payout returns `409` `CUSTOMER_HAS_BALANCE` with per-currency totals in `context`.
+Balance never expires, and Senly never combines or converts amounts in different currencies. Deleting a customer who still holds a balance, an in-flight balance refund, or an in-flight payout returns `409` `CUSTOMER_HAS_BALANCE` with per-currency totals in `context`.
 
 ## Balance transactions
 
@@ -65,7 +65,7 @@ Transaction types: `ADJUSTMENT`, `PRORATION_CREDIT`, `PAYMENT_RECEIPT`, `INVOICE
 
 ## Reference transfers
 
-Incoming transfers start as payment receipts (`rcpt_...`) in `DETECTED` and move to `SETTLED`, `HELD`, `UNMATCHED`, `NEEDS_REVIEW`, `IGNORED`, or `DROPPED` based on verification and matching. When a manual reference transfer references an open invoice:
+Incoming transfers start as payment receipts (`rcpt_...`) in `DETECTED`. They move to `SETTLED`, `HELD`, `UNMATCHED`, `NEEDS_REVIEW`, `IGNORED`, or `DROPPED` based on matching and review. When a manual reference transfer references an open invoice:
 
 - An exact amount pays the invoice in full.
 - A partial payment credits the customer's balance and applies it to the invoice.
@@ -82,7 +82,7 @@ const receipt = await billing.paymentReceipts.credit({
 });
 ```
 
-Pass `apply_to_invoice` to also settle an `OPEN` or `UNCOLLECTIBLE` invoice immediately. Crediting emits `payment_receipt.credited` and `customer_balance_transaction.created`. Unverified receipts return `409` `PAYMENT_RECEIPT_UNVERIFIED`, and already-applied receipts return `409` `PAYMENT_RECEIPT_ALREADY_APPLIED`.
+Pass `apply_to_invoice` to also settle an `OPEN` or `UNCOLLECTIBLE` invoice immediately. Crediting emits `payment_receipt.credited` and `customer_balance_transaction.created`. Unsettled receipts return `409` `PAYMENT_RECEIPT_UNVERIFIED`, and already-applied receipts return `409` `PAYMENT_RECEIPT_ALREADY_APPLIED`.
 
 ### Resolve an unmatched transfer
 
@@ -108,7 +108,7 @@ const receipt = await billing.paymentReceipts.resolve(
 
 ## External reversals
 
-If a payment is reversed outside Senly (for example, directly by the payment provider), record it without making a provider call:
+If a payment provider reverses a payment outside Senly, record it without making a provider call:
 
 ```ts title="src/reversals.ts"
 const refund = await billing.paymentIntents.externalReversals.create({
@@ -118,12 +118,12 @@ const refund = await billing.paymentIntents.externalReversals.create({
 });
 ```
 
-- Records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"`, emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed), and debits customer balance down to `0` if the payment was credited to balance.
+- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). If the payment credited customer balance, Senly debits that balance down to `0`.
 - Senly also records an external reversal found at the provider when no refund is in progress.
 
 ## Reference
 
-- Studio shows balance history and supports granting or debiting credits on the customer screen, filtering receipts by `Credited` or `Unverified`, and crediting unmatched receipts directly.
+- Studio shows balance history and lets you grant or debit credits on the customer screen. You can also filter receipts by `Credited` or `Unverified` and credit unmatched receipts directly.
 - Webhooks: `customer_balance_transaction.created`, `payment_receipt.unmatched`, `payment_receipt.credited`, `payment_receipt.linked`, `invoice.paid`, `invoice.updated`, and `transaction.reversed`.
 
 | Code                                                                   | Status | Meaning                                                                     |
@@ -132,10 +132,10 @@ const refund = await billing.paymentIntents.externalReversals.create({
 | `INVOICE_PAYMENT_IN_PROGRESS`                                          | `409`  | Wait for the active payment intent (`context.payment_intent_id`).           |
 | `CUSTOMER_HAS_BALANCE`                                                 | `409`  | Customer still holds balance, in-flight balance refunds, or payouts.        |
 | `PAYMENT_RECEIPT_ALREADY_APPLIED`                                      | `409`  | Receipt already paid an invoice or was credited to a customer.              |
-| `PAYMENT_RECEIPT_UNVERIFIED`                                           | `409`  | Receipt is not yet confirmed by the provider.                               |
+| `PAYMENT_RECEIPT_UNVERIFIED`                                           | `409`  | The provider did not settle the receipt yet.                                |
 | `PAYMENT_RECEIPT_CONFLICTING`                                          | `409`  | Provider confirmations disagree on account, amount, or payer.               |
 | `REFUND_PROVIDER_REFERENCE_IN_USE`                                     | `409`  | Reversal reference is already used by another refund.                       |
 | `PAYMENT_INTENT_ALREADY_REVERSED`                                      | `409`  | Full payment already reversed.                                              |
 | `PAYMENT_INTENT_AMOUNT_STALE`                                          | `409`  | Balance was applied after the payment intent was created. Re-fetch invoice. |
-| `REFUND_REVERSAL_UNCONFIRMED`                                          | `409`  | Provider has not yet confirmed the failed reversal.                         |
+| `REFUND_REVERSAL_UNCONFIRMED`                                          | `409`  | The provider did not report the failed reversal yet.                        |
 | `CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND` / `PAYMENT_RECEIPT_NOT_FOUND` | `404`  | Unknown ID.                                                                 |

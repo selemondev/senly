@@ -3,22 +3,22 @@ title: Refunds
 description: Issue full or partial refunds, process provider reversals or recorded transfers, and manage retries and approvals.
 ---
 
-A refund (`ref_...`) returns all or part of a succeeded [payment intent](/docs/concepts#4-checkout-sessions-payment-intents-and-invoices) (`pi_...`) to the buyer. For example, refunding `50000` minor units (KES 500.00) on a KES 2,000.00 payment—or `400` `USD` minor units (4.00 USDC) on a 16.00 USDC payment—creates a `PENDING` refund that returns that amount once processed.
+A refund (`ref_...`) returns all or part of a succeeded [payment intent](/docs/concepts#4-checkout-sessions-payment-intents-and-invoices) (`pi_...`) to the buyer. For example, refunding `50000` minor units (KES 500.00) on a KES 2,000.00 payment creates a `PENDING` refund for that amount. Refunding `400` `USD` minor units (4.00 USDC) on a 16.00 USDC payment works the same way. Processing the refund returns the funds.
 
-Mobile money reversals and merchant-sent stablecoin transfers settle asynchronously and cannot be undone once confirmed. Splitting every refund into create and process lets an application review, gate for approval, or cancel before money leaves the merchant's account, and a full refund revokes one-time benefits automatically.
+Mobile money reversals and merchant-sent stablecoin transfers settle asynchronously and cannot be reversed once settled. Splitting each refund into create and process gives your application a pause before money leaves the merchant's account. During that pause, your application can review, gate for approval, or cancel the refund. A full refund revokes one-time benefits automatically.
 
-Every refund amount is an integer in minor units in the payment intent's **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), with no cross-currency conversion. Creating a refund requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`), valid for 24 hours (see [Idempotency keys](/docs/logging-and-errors#idempotency-keys)).
+Every refund amount uses an integer in minor units in the payment intent's ISO 4217 currency. `USD` covers `USDC` and `USDT` at one to one, and Senly never converts across currencies. Creating a refund requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) that stays valid for 24 hours. See [Idempotency keys](/docs/logging-and-errors#idempotency-keys).
 
 ## Refund lifecycle
 
 1. `billing.refunds.create()` reserves the refund amount on a `SUCCEEDED` payment intent and creates the refund in `PENDING` (`refund.created`). On recorded-refund providers, `transfer_status` starts in `awaiting_transfer` or `awaiting_approval`.
-2. `billing.refunds.process()` moves a `PENDING` refund to `PROCESSING` (`refund.processing`) and submits the reversal to the payment provider, or attaches the merchant's on-chain transfer (`checking`).
-3. When the provider confirms the reversal or the attached transfer passes verification (`verified`), the refund moves to `SUCCEEDED` (a final state, `refund.succeeded`), sets `succeeded_at`, and revokes one-time benefits on fully refunded payments.
-4. If the reversal fails or the transfer becomes `rejected` or `missing`, the refund moves to `FAILED` (`refund.failed`) with `failed_at` and `last_error` (see [Errors](/docs/errors)). A `FAILED` refund can retry back to `PROCESSING` or move to `SUCCEEDED` on late confirmation. A `PENDING` or `FAILED` refund can move to `CANCELED` (a final state, `refund.canceled`).
+2. `billing.refunds.process()` moves a `PENDING` refund to `PROCESSING` (`refund.processing`). It then submits the reversal to the payment provider or attaches the merchant's on-chain transfer (`checking`).
+3. When the provider settles the reversal or the transfer passes inspection (`verified`), the refund moves to `SUCCEEDED` (`refund.succeeded`). That state is final. Senly sets `succeeded_at` and revokes one-time benefits on fully refunded payments.
+4. If the reversal fails or the transfer becomes `rejected` or `missing`, the refund moves to `FAILED` (`refund.failed`). Senly records `failed_at` and `last_error` (see [Errors](/docs/errors)). A `FAILED` refund can retry back to `PROCESSING` or move to `SUCCEEDED` on late settlement. A `PENDING` or `FAILED` refund can move to `CANCELED`, a final state (`refund.canceled`).
 
 ## Create and process a refund
 
-Create a `PENDING` refund with an `idempotencyKey` (omit `amount` to refund the full remaining refundable balance):
+Create a `PENDING` refund with an `idempotencyKey`. Omit `amount` to refund the full remaining refundable balance:
 
 ```ts title="src/refund.ts"
 const refund = await billing.refunds.create(
@@ -43,15 +43,15 @@ If the provider outcome is unknown, the refund stays `PROCESSING` with `last_err
 
 ## Partial refunds, retries, and cancellation
 
-- Partial refunds accept an `amount` smaller than the remaining refundable balance, which subtracts `PENDING`, `PROCESSING`, `SUCCEEDED`, unconfirmed `FAILED` reversals, and credited late checkout payments. Exceeding the refundable balance returns `409` `REFUND_AMOUNT_EXCEEDS_PAYMENT`.
-- Retrying a `FAILED` refund uses another call to `billing.refunds.process({ id })`.
-- Canceling uses `POST /refunds/:id/cancel` (with optional `cancellation_reason`) on a `PENDING` or `FAILED` refund, or on a `PROCESSING` refund whose `last_error.code` is `reversal_claimed_by_another_refund`.
-- One payment intent allows at most one `PENDING` or `PROCESSING` refund at a time (`409` `REFUND_ALREADY_IN_FLIGHT`, or `409` `REFUND_REVERSAL_UNCONFIRMED` if a prior failed reversal is still unconfirmed).
-- Partial refunds on whole-unit currencies (such as `KES`) must be multiples of `100` minor units (`400` `REFUND_AMOUNT_OFF_STEP`). Refunding the entire remaining refundable balance is accepted as-is.
+- Partial refunds accept an `amount` smaller than the remaining refundable balance. The remaining balance subtracts `PENDING`, `PROCESSING`, `SUCCEEDED`, unsettled `FAILED` reversals, and credited late checkout payments. Requests above that balance fail with `409` `REFUND_AMOUNT_EXCEEDS_PAYMENT`.
+- To retry a `FAILED` refund, call `billing.refunds.process({ id })` again.
+- To cancel a `PENDING` or `FAILED` refund, call `POST /refunds/:id/cancel` with an optional `cancellation_reason`. You can also cancel a `PROCESSING` refund whose `last_error.code` is `reversal_claimed_by_another_refund`.
+- One payment intent allows at most one `PENDING` or `PROCESSING` refund at a time (`409` `REFUND_ALREADY_IN_FLIGHT`). If an earlier failed reversal is still unsettled, Senly returns `409` `REFUND_REVERSAL_UNCONFIRMED`.
+- Partial refunds on whole-unit currencies (such as `KES`) must be multiples of `100` minor units (`400` `REFUND_AMOUNT_OFF_STEP`). Senly accepts a refund of the entire remaining refundable balance as-is.
 
 ## Recorded refunds
 
-On providers where the merchant sends the refund transfer directly (`refunds: "recorded"`), Senly holds no private key and never builds, signs, or sends the transfer. The merchant sends the transfer from a wallet, and Senly records the refund and verifies the transfer on-chain. Creating a recorded refund requires `actor` (3 to 64 characters), `reason`, and `destination` (never defaulted):
+On providers where the merchant sends the refund transfer directly (`refunds: "recorded"`), Senly holds no private key. Senly never builds, signs, or sends the transfer. The merchant sends the transfer from a wallet, and Senly records the refund and inspects the transfer on-chain. Creating a recorded refund requires `actor` (3 to 64 characters), `reason`, and `destination`, which has no default:
 
 ```ts title="src/refund.ts"
 const refund = await billing.refunds.create(
@@ -66,7 +66,7 @@ const refund = await billing.refunds.create(
 );
 ```
 
-After sending the transfer, attach its transaction reference to verify it on-chain:
+After sending the transfer, attach its transaction reference so Senly can inspect it on-chain:
 
 ```ts title="src/refund.ts"
 await billing.refunds.process({
@@ -75,11 +75,11 @@ await billing.refunds.process({
 });
 ```
 
-- Sending to an address other than the payer requires `destination_override: true` and always needs approval. Invalid addresses, bad checksums, zero addresses, token contracts, the server's receiving account, and look-alike addresses (matching the first 4 and last 4 characters) are refused with `400` `REFUND_DESTINATION_REFUSED`.
+- Sending to an address other than the payer requires `destination_override: true` and always needs approval. Senly refuses invalid addresses, bad checksums, zero addresses, token contracts, and the receiving account with `400` `REFUND_DESTINATION_REFUSED`. Senly also refuses look-alike addresses that match the first 4 and last 4 characters.
 - Setting `screenTransfer` in `createSenly()` (`clear` or `review`, 5-second timeout) pauses flagged or unavailable destinations in `awaiting_approval`.
-- High-value refunds (`>= high_value_from`), destination overrides, and screening reviews return `202` (`transfer_status: "awaiting_approval"`). A second team member, or the same one after 24 hours, approves it through the [approvals API](/docs/api/operator-approvals).
-- On-chain verification checks `network`, `asset`, `destination`, `source` (the receiving account or `SENLY_<SLUG>_REFUND_SOURCES` with `source_override`), `time` (within 120 seconds before the request unless `transfer_predates_refund: true`), and exact `amount` (sub-cent dust dropped). Failed checks set `refund_transfer_invalid` (`last_error.details.field`), reverted transfers set `refund_transfer_reverted`, and transfers still absent after 24 hours set `refund_transfer_not_found`.
-- If a settled transfer later goes missing from the chain, record the loss with `POST /payment_intents/:id/external_reversals` (`actor`, `note`, `Idempotency-Key`, no `amount`). That call requires approval (`transfer_missing`) and reverses the payment and any balance credit.
+- High-value refunds (`>= high_value_from`), destination overrides, and screening reviews return `202` (`transfer_status: "awaiting_approval"`). A second team member, or the same one after 24 hours, approves the refund through the [approvals API](/docs/api/operator-approvals).
+- On-chain inspection compares `network`, `asset`, `destination`, `source`, `time`, and exact `amount` (sub-cent dust dropped). Valid sources are the receiving account or `SENLY_<SLUG>_REFUND_SOURCES` with `source_override`. Transfers must land within 120 seconds before the request unless `transfer_predates_refund: true`. A mismatch sets `refund_transfer_invalid` (`last_error.details.field`), a reverted transfer sets `refund_transfer_reverted`, and a transfer missing after 24 hours sets `refund_transfer_not_found`.
+- If a settled transfer later disappears from the chain, record the loss with `POST /payment_intents/:id/external_reversals` (`actor`, `note`, `Idempotency-Key`, no `amount`). That call requires approval (`transfer_missing`) and reverses the payment and any balance credit.
 
 ## Reference
 
@@ -97,11 +97,11 @@ await billing.refunds.process({
 
 Query refunds with `GET /refunds/:id` or `GET /refunds`.
 
-| Event                    | Sent when                                                    | `data`                                   |
-| ------------------------ | ------------------------------------------------------------ | ---------------------------------------- |
-| `refund.created`         | The refund is created.                                       | `refund`                                 |
-| `refund.processing`      | The refund is processed or retried.                          | `refund`, `previous_attributes.status`   |
-| `refund.succeeded`       | Reversal or transfer is confirmed.                           | `refund`                                 |
-| `refund.failed`          | Reversal or transfer check fails.                            | `refund`, `error` (`action` and `agent`) |
-| `refund.canceled`        | The refund is canceled.                                      | `refund`                                 |
-| `refund.review_required` | A late confirmation or spent credit needs a review decision. | `refund`, `review`                       |
+| Event                    | Sent when                                                  | `data`                                   |
+| ------------------------ | ---------------------------------------------------------- | ---------------------------------------- |
+| `refund.created`         | You create the refund.                                     | `refund`                                 |
+| `refund.processing`      | You process or retry the refund.                           | `refund`, `previous_attributes.status`   |
+| `refund.succeeded`       | The reversal or transfer settles.                          | `refund`                                 |
+| `refund.failed`          | The reversal or transfer inspection fails.                 | `refund`, `error` (`action` and `agent`) |
+| `refund.canceled`        | You cancel the refund.                                     | `refund`                                 |
+| `refund.review_required` | A late settlement or spent credit needs a review decision. | `refund`, `review`                       |

@@ -3,8 +3,6 @@ title: "Agent identities"
 description: "Create, retrieve, list, and revoke identities for autonomous agents in Senly."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Identities"
 	headline="Register and revoke autonomous buyer identities"
@@ -25,13 +23,13 @@ const agent = await billing.agents.identities.create({
 });
 ```
 
-| Field         | Required | Meaning                                                      |
-| ------------- | -------- | ------------------------------------------------------------ |
-| `name`        | Yes      | Display name for the agent, 1 to 255 characters.             |
-| `external_id` | No       | Unique external identifier in your app, 1 to 255 characters. |
-| `metadata`    | No       | Key-value metadata stored on the identity.                   |
+| Field         | Required | Meaning                                                              |
+| ------------- | -------- | -------------------------------------------------------------------- |
+| `name`        | Yes      | Display name for the agent, 1 to 255 characters.                     |
+| `external_id` | No       | Unique external identifier in your application, 1 to 255 characters. |
+| `metadata`    | No       | Key-value metadata stored on the identity.                           |
 
-Passing an `external_id` that another identity already uses fails with `409` `AGENT_IDENTITY_ALREADY_EXISTS`.
+If you pass an `external_id` that another identity already uses, Senly fails with `409` `AGENT_IDENTITY_ALREADY_EXISTS`.
 
 ## Retrieve and list identities
 
@@ -65,7 +63,7 @@ await billing.agents.identities.update({
 });
 ```
 
-While an identity is `REVOKED`, Senly refuses new policies, new quotes, new orders, checkout session creation on approved orders, and new x402 route charges with `409` `AGENT_IDENTITY_NOT_ACTIVE`. You can reactivate the identity later by setting `status: "ACTIVE"`.
+While an identity is `REVOKED`, Senly refuses new policies, quotes, orders, checkout sessions, and x402 route charges. Each refusal returns `409` `AGENT_IDENTITY_NOT_ACTIVE`. You can reactivate the identity later by setting `status: "ACTIVE"`.
 
 ## Next steps
 

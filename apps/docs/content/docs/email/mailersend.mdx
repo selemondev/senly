@@ -3,7 +3,7 @@ title: "MailerSend"
 description: "Send Senly billing, invoice, dunning, and benefit emails through MailerSend."
 ---
 
-Use **`@senlys/email/mailersend-adapter`** to send customer billing emails through [MailerSend](https://www.mailersend.com).
+Use `@senlys/email/mailersend-adapter` to send customer billing emails through [MailerSend](https://www.mailersend.com).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next mailersend
 
 ## Configure
 
-Set **`MAILERSEND_API_KEY`** in your environment:
+Set `MAILERSEND_API_KEY` in your environment:
 
 ```bash title=".env"
 MAILERSEND_API_KEY=mlsn...
@@ -55,12 +55,12 @@ export const billing = createSenly({
 
 ## Options
 
-| Option    | Required | Meaning                                                                  |
-| --------- | -------- | ------------------------------------------------------------------------ |
-| `apiKey`  | Yes      | MailerSend API token.                                                    |
-| `from`    | Yes      | Verified sender address.                                                 |
-| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.             |
-| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails. |
+| Option    | Required | Meaning                                                                         |
+| --------- | -------- | ------------------------------------------------------------------------------- |
+| `apiKey`  | Yes      | MailerSend API token.                                                           |
+| `from`    | Yes      | Registered sender address.                                                      |
+| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
 ## Next steps
 

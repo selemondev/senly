@@ -3,7 +3,7 @@ title: "Theming"
 description: "Configure light and dark themes, scope themes to part of a page, and override Senly UI design tokens."
 ---
 
-Senly UI styles every component with CSS custom properties defined in **`@senlys/ui/tokens.css`**. Changing a token updates every component that uses it.
+Senly UI styles every component with CSS custom properties defined in `@senlys/ui/tokens.css`. Changing a token updates every component that uses it.
 
 ## Light and dark mode
 
@@ -28,7 +28,7 @@ Toggle dark mode on `<html>` with either a class or the data attribute:
 
 ## Scoped themes
 
-`[data-senly-theme="light"]` and `[data-senly-theme="dark"]` set `color-scheme` and all color and shadow variables on the element itself, so you can render a dark section inside a light page (or the reverse):
+`[data-senly-theme="light"]` and `[data-senly-theme="dark"]` set `color-scheme` and all color and shadow variables on the element itself. You can render a dark section inside a light page, or a light section inside a dark page:
 
 ```tsx title="src/preview.tsx"
 import { Button } from "@senlys/ui/react/button";
@@ -47,7 +47,7 @@ export function DarkCardPreview() {
 
 ## Override brand colors, radius, or fonts
 
-Import **`@senlys/ui/tokens.css`** first, then redefine any **`--senly-*`** variable in your own stylesheet:
+Import `@senlys/ui/tokens.css` first, then redefine any `--senly-*` variable in your own stylesheet:
 
 ```css title="src/app.css"
 @import "@senlys/ui/tokens.css";
@@ -73,7 +73,7 @@ Import **`@senlys/ui/tokens.css`** first, then redefine any **`--senly-*`** vari
 
 ## Override individual components
 
-Every component stylesheet wraps its base rules in `:where(...)`, which has zero CSS specificity. Any class you pass through `className` (React) or `class` (Vue and Svelte) takes precedence without `!important`.
+Every component stylesheet wraps its base rules in `:where(...)` for zero CSS specificity. Any class you pass through `className` (React) or `class` (Vue and Svelte) overrides defaults without `!important`.
 
 ### With plain CSS
 

@@ -3,8 +3,6 @@ title: "Errors and limits"
 description: "Reference for agent identity, policy, quote, order, and x402 error codes, HTTP statuses, and system limits."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Reference"
 	headline="Agent commerce and x402 error codes and limits"
@@ -19,40 +17,40 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 | `AGENT_IDENTITY_NOT_ACTIVE`              | 409    | The agent identity is `REVOKED` and cannot create policies, quotes, orders, or payments. |
 | `AGENT_IDENTITY_ALREADY_EXISTS`          | 409    | Another agent identity already uses this `external_id`.                                  |
 | `AGENT_AUTHORIZATION_POLICY_NOT_FOUND`   | 404    | No authorization policy matches the supplied ID.                                         |
-| `AGENT_AUTHORIZATION_POLICY_REQUIRED`    | 400    | An `authorization_policy_id` is required to quote or pay.                                |
+| `AGENT_AUTHORIZATION_POLICY_REQUIRED`    | 400    | You must pass `authorization_policy_id` to create a quote or pay.                        |
 | `AGENT_AUTHORIZATION_POLICY_INACTIVE`    | 409    | The policy has `active: false`.                                                          |
 | `AGENT_AUTHORIZATION_POLICY_MISMATCH`    | 400    | The policy belongs to a different `agent_identity_id`.                                   |
-| `AGENT_AUTHORIZATION_POLICY_UNAVAILABLE` | 409    | The quote's policy was removed or belongs to another identity when creating an order.    |
+| `AGENT_AUTHORIZATION_POLICY_UNAVAILABLE` | 409    | The policy on the quote no longer exists or belongs to another identity.                 |
 | `AGENT_CURRENCY_NOT_AUTHORIZED`          | 403    | The policy has no `limits` entry for the requested currency.                             |
 | `AGENT_POLICY_MAX_AMOUNT_EXCEEDED`       | 403    | The total exceeds `max_amount` for that currency.                                        |
-| `AGENT_POLICY_PROVIDER_NOT_ALLOWED`      | 400    | The provider is missing from `allowed_providers`.                                        |
+| `AGENT_POLICY_PROVIDER_NOT_ALLOWED`      | 400    | `allowed_providers` does not include the requested provider.                             |
 
 ## Quote and order errors
 
-| Code                                          | Status | Cause                                                                                         |
-| --------------------------------------------- | ------ | --------------------------------------------------------------------------------------------- |
-| `PRICE_NOT_QUOTABLE`                          | 400    | A price lacks a fixed `unit_amount` (for example `TIERED` or `VOLUME`).                       |
-| `PRICE_TYPE_MISMATCH`                         | 400    | One-time and recurring prices were mixed in the same quote.                                   |
-| `PRICE_BILLING_INTERVAL_MISMATCH`             | 400    | Recurring line items in one quote have different billing intervals.                           |
-| `SUBSCRIPTION_ITEM_DUPLICATE_PRICE`           | 409    | The same recurring `price_id` appears more than once in `line_items`.                         |
-| `AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`          | 400    | Agent quotes cannot start recurring prices that have a trial period.                          |
-| `AGENT_QUOTE_NOT_FOUND`                       | 404    | No agent quote matches the supplied ID.                                                       |
-| `AGENT_QUOTE_EXPIRED`                         | 409    | The quote passed `expires_at` before order creation.                                          |
-| `AGENT_QUOTE_NOT_OPEN`                        | 409    | The quote is already `ACCEPTED`, `EXPIRED`, or `CANCELED`.                                    |
-| `AGENT_ORDER_NOT_FOUND`                       | 404    | No agent order matches the supplied ID.                                                       |
-| `AGENT_ORDER_APPROVAL_EXPIRED`                | 409    | The order passed `approval_expires_at` and moved to `EXPIRED`.                                |
-| `AGENT_ORDER_APPROVAL_NOT_REQUIRED`           | 409    | Approval was called on an order no longer in `REQUIRES_APPROVAL`.                             |
-| `AGENT_ORDER_REJECTION_NOT_ALLOWED`           | 409    | Rejection was called outside `REQUIRES_APPROVAL` or `APPROVED`.                               |
-| `AGENT_ORDER_CANCELLATION_NOT_ALLOWED`        | 409    | Cancellation was called outside `APPROVED` or `CHECKOUT_CREATED`, or after payment completed. |
-| `AGENT_ORDER_INVALID_STATE_TRANSITION`        | 409    | The requested action is not valid for the order's current status.                             |
-| `AGENT_ORDER_NOT_APPROVED`                    | 409    | Checkout creation was requested before the order reached `APPROVED`.                          |
-| `AGENT_ORDER_TOTAL_CHANGED`                   | 409    | Live subscription prices no longer equal the approved `order.total_amount`.                   |
-| `AGENT_ORDER_PAYMENT_METHOD_REQUIRED`         | 400    | `payment_method_id` was omitted when creating a checkout session.                             |
-| `AGENT_ORDER_PROVIDER_MISMATCH`               | 400    | `payment_method_id` belongs to a different provider than `order.provider`.                    |
-| `AGENT_ORDER_PAYMENT_IN_PROGRESS`             | 409    | The existing payment intent is `PROCESSING` or `REQUIRES_ACTION`.                             |
-| `AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED`       | 409    | The order's payment intent already `SUCCEEDED`.                                               |
-| `AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION`   | 409    | Cancel the previous open payment intent before replacing an expired checkout session.         |
-| `AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED` | 409    | The previous canceled payment intent may have reached the provider before cancellation.       |
+| Code                                          | Status | Cause                                                                                   |
+| --------------------------------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `PRICE_NOT_QUOTABLE`                          | 400    | A price lacks a fixed `unit_amount` (for example `TIERED` or `VOLUME`).                 |
+| `PRICE_TYPE_MISMATCH`                         | 400    | The quote mixes one-time and recurring prices.                                          |
+| `PRICE_BILLING_INTERVAL_MISMATCH`             | 400    | Recurring line items in one quote have different billing intervals.                     |
+| `SUBSCRIPTION_ITEM_DUPLICATE_PRICE`           | 409    | The same recurring `price_id` appears more than once in `line_items`.                   |
+| `AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`          | 400    | Agent quotes cannot start recurring prices that have a trial period.                    |
+| `AGENT_QUOTE_NOT_FOUND`                       | 404    | No agent quote matches the supplied ID.                                                 |
+| `AGENT_QUOTE_EXPIRED`                         | 409    | The quote passed `expires_at` before order creation.                                    |
+| `AGENT_QUOTE_NOT_OPEN`                        | 409    | The quote is already `ACCEPTED`, `EXPIRED`, or `CANCELED`.                              |
+| `AGENT_ORDER_NOT_FOUND`                       | 404    | No agent order matches the supplied ID.                                                 |
+| `AGENT_ORDER_APPROVAL_EXPIRED`                | 409    | The order passed `approval_expires_at` and moved to `EXPIRED`.                          |
+| `AGENT_ORDER_APPROVAL_NOT_REQUIRED`           | 409    | The order is no longer in `REQUIRES_APPROVAL`.                                          |
+| `AGENT_ORDER_REJECTION_NOT_ALLOWED`           | 409    | The order is not in `REQUIRES_APPROVAL` or `APPROVED`.                                  |
+| `AGENT_ORDER_CANCELLATION_NOT_ALLOWED`        | 409    | The order is not in `APPROVED` or `CHECKOUT_CREATED`, or payment already completed.     |
+| `AGENT_ORDER_INVALID_STATE_TRANSITION`        | 409    | The requested action is not valid for the current order status.                         |
+| `AGENT_ORDER_NOT_APPROVED`                    | 409    | The order did not reach `APPROVED` before checkout creation.                            |
+| `AGENT_ORDER_TOTAL_CHANGED`                   | 409    | Live subscription prices no longer equal the approved `order.total_amount`.             |
+| `AGENT_ORDER_PAYMENT_METHOD_REQUIRED`         | 400    | The checkout session request omits `payment_method_id`.                                 |
+| `AGENT_ORDER_PROVIDER_MISMATCH`               | 400    | `payment_method_id` belongs to a different provider than `order.provider`.              |
+| `AGENT_ORDER_PAYMENT_IN_PROGRESS`             | 409    | The existing payment intent is `PROCESSING` or `REQUIRES_ACTION`.                       |
+| `AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED`       | 409    | The payment intent on the order already reached `SUCCEEDED`.                            |
+| `AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION`   | 409    | Cancel the previous open payment intent before replacing an expired checkout session.   |
+| `AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED` | 409    | The previous canceled payment intent possibly reached the provider before cancellation. |
 
 ## x402 errors
 
@@ -62,15 +60,15 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 | `X402_PAYMENT_INVALID`          | 400    | Header exceeds `16,384` bytes, payload is malformed, terms mismatch, or validity window is out of bounds.          |
 | `X402_PAYMENT_REJECTED`         | 402    | Facilitator `/verify` or `/settle` rejected the authorization.                                                     |
 | `X402_PAYMENT_ALREADY_USED`     | 409    | The payment is already closed (`DELIVERED`, `UNDELIVERED`, `VOIDED`, `DELIVERY_LOST`) or bound to another request. |
-| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | `payment-identifier` was reused on the same resource for a different payer, nonce, or method.                      |
-| `X402_SETTLEMENT_UNCONFIRMED`   | 503    | Transfer not detected on chain in time, handler aborted, or another request locked the payment.                    |
+| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | Another request on the same resource reused `payment-identifier` for a different payer, nonce, or method.          |
+| `X402_SETTLEMENT_UNCONFIRMED`   | 503    | The transfer did not appear on chain in time, the handler aborted, or another request locked the payment.          |
 | `X402_PRICE_NOT_SUPPORTED`      | 400    | Price is recurring, tiered/volume/package, taxed, or outside `USD 0.01` to `USD 10.00`.                            |
 | `X402_PAYMENT_NOT_FOUND`        | 404    | No x402 payment matches the supplied ID.                                                                           |
-| `X402_PAYMENT_NOT_UNDELIVERED`  | 409    | Only `UNDELIVERED` payments can be kept.                                                                           |
-| `X402_PAYMENT_ALREADY_KEPT`     | 409    | The x402 payment was already kept as revenue.                                                                      |
+| `X402_PAYMENT_NOT_UNDELIVERED`  | 409    | You can keep only `UNDELIVERED` payments.                                                                          |
+| `X402_PAYMENT_ALREADY_KEPT`     | 409    | You already marked the x402 payment as kept revenue.                                                               |
 | `X402_PAYMENT_REFUNDED`         | 409    | A non-failed, non-canceled refund exists on the payment.                                                           |
-| `REFUND_X402_PAYMENT_KEPT`      | 409    | Refunds are refused for an x402 payment already marked kept.                                                       |
-| `PAYMENT_NETWORK_UNAVAILABLE`   | 503    | `SENLY_X402_FACILITATOR_URL` is unset, facilitator is unreachable, or the x402 network health check failed.        |
+| `REFUND_X402_PAYMENT_KEPT`      | 409    | Senly refuses refunds for an x402 payment marked as kept.                                                          |
+| `PAYMENT_NETWORK_UNAVAILABLE`   | 503    | `SENLY_X402_FACILITATOR_URL` is unset, the facilitator is unreachable, or the x402 network health probe failed.    |
 
 ## Limits
 

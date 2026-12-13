@@ -3,7 +3,7 @@ title: Separator
 description: Horizontal or vertical hairline divider between sections of content.
 ---
 
-`Separator` draws a 1px divider using **`--senly-border`** to separate groups of content, toolbar controls, or menu items.
+`Separator` draws a 1px divider with `--senly-border` to separate groups of content, toolbar controls, or menu items.
 
 <ComponentPlayground name="separator" />
 
@@ -90,4 +90,4 @@ import { Separator } from "@senlys/ui/svelte/separator";
 ## Accessibility
 
 - Renders `role="separator"` with `aria-orientation` matching the `orientation` prop.
-- For purely visual dividers inside a single list or card, pass `aria-hidden="true"` when screen readers should skip it.
+- If a divider inside a single list or card is purely visual, pass `aria-hidden="true"` so screen readers skip it.

@@ -3,11 +3,11 @@ title: "introspect"
 description: "Load tables, columns, indexes, constraints, triggers, and enums from a live PostgreSQL or MySQL database with introspect()."
 ---
 
-`introspect()` inspects the live database schema on the connection's current schema (PostgreSQL `current_schema()`) or database (MySQL `database()`) using a query callback you provide. Senly Schema never opens or manages connections directly.
+`introspect()` inspects the live schema on the connection's current PostgreSQL schema (`current_schema()`) or MySQL database (`database()`) through your query callback. Senly Schema never opens or manages connections directly.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type { LiveSchema } from "@senlys/schema/engine";
 // ---cut---
 type QueryFn = (
@@ -66,8 +66,10 @@ export const live = await introspect({
 
 ## Dialect details
 
-- **PostgreSQL:** Executes catalog queries sequentially because `node-postgres` deprecates overlapping queries on a single client. Loads trigger function sources from `pg_proc.prosrc` so `diffSchema()` can detect changed guard definitions.
-- **MySQL:** Resolves emulated foreign-key actions from parent trigger bodies when the foreign key itself reports `NO ACTION`, and extracts partial-unique predicates from generated `case when ... then 1 else NULL end` columns.
+| Dialect    | Behavior                                                                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Executes catalog queries sequentially because `node-postgres` deprecates overlapping queries on one client. Loads trigger function sources from `pg_proc.prosrc` so `diffSchema()` detects changed guard definitions. |
+| MySQL      | Resolves emulated foreign-key actions from parent trigger bodies when the foreign key reports `NO ACTION`. Extracts partial-unique predicates from generated `case when ... then 1 else NULL end` columns.            |
 
 ## Next steps
 

@@ -3,12 +3,10 @@ title: "Pay an approved order"
 description: "Create a checkout session for an approved agent order, complete payment, and retry expired sessions."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Order checkout"
 	headline="Open checkout on an approved agent order"
-	summary="Once an order reaches `APPROVED`, call `billing.agents.orders.createCheckoutSession()` to create a checkout session and payment intent against a saved payment method."
+	summary="When an order reaches `APPROVED`, call `billing.agents.orders.createCheckoutSession()` to create a checkout session and payment intent for a saved payment method."
 />
 
 ## Create a checkout session
@@ -25,37 +23,41 @@ const { order, checkout_session } =
 	});
 ```
 
-| Field               | Required | Meaning                                                                       |
-| ------------------- | -------- | ----------------------------------------------------------------------------- |
-| `id`                | Yes      | The `APPROVED` (or `CHECKOUT_CREATED`) agent order ID.                        |
-| `payment_method_id` | Yes      | A saved payment method belonging to `order.customer_id` and `order.provider`. |
-| `success_url`       | Yes      | App-relative path starting with `/` shown after payment succeeds.             |
-| `cancel_url`        | Yes      | App-relative path starting with `/` shown if the buyer cancels.               |
-| `checkout`          | No       | Optional `{ base_url, path }` override for the generated checkout URL.        |
+| Field               | Required | Meaning                                                                            |
+| ------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `id`                | Yes      | The `APPROVED` (or `CHECKOUT_CREATED`) agent order ID.                             |
+| `payment_method_id` | Yes      | A saved payment method belonging to `order.customer_id` and `order.provider`.      |
+| `success_url`       | Yes      | Relative path in your application starting with `/`, shown after payment succeeds. |
+| `cancel_url`        | Yes      | Relative path in your application starting with `/`, shown if the buyer cancels.   |
+| `checkout`          | No       | Optional `{ base_url, path }` override for the generated checkout URL.             |
 
 ## Policy and price checks
 
-Before creating the session, Senly re-validates every guard from quote and order creation:
+Before creating the session, Senly evaluates every rule from quote and order creation again:
 
-- **Identity and policy**: The agent identity must still be `ACTIVE`, the policy must remain `active`, `allowed_providers` must include `order.provider`, and `total_amount` must fit the currency limit.
-- **Payment method match**: The payment method must belong to `order.customer_id` (`400` `PAYMENT_METHOD_MISMATCH`) and match `order.provider` (`400` `AGENT_ORDER_PROVIDER_MISMATCH`).
-- **Approval window**: If `approval_expires_at` passed while the order was still `APPROVED`, Senly expires the order and refuses with `409` `AGENT_ORDER_APPROVAL_EXPIRED`.
-- **Subscription total match**: For recurring orders, Senly starts the subscription and checks that the due invoice total matches `order.total_amount`. If catalog prices changed since approval, Senly fails with `409` `AGENT_ORDER_TOTAL_CHANGED`.
+| Rule                     | Requirement                                                                                                                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and policy      | The identity must stay `ACTIVE` and the policy must stay `active`. `allowed_providers` must include `order.provider`, and `total_amount` must fit the currency cap.                                             |
+| Payment method match     | The payment method must belong to `order.customer_id` (`400` `PAYMENT_METHOD_MISMATCH`) and match `order.provider` (`400` `AGENT_ORDER_PROVIDER_MISMATCH`).                                                     |
+| Approval window          | If `approval_expires_at` passed while the order stayed `APPROVED`, Senly expires the order and returns `409` `AGENT_ORDER_APPROVAL_EXPIRED`.                                                                    |
+| Subscription total match | For recurring orders, Senly starts the subscription and compares the due invoice total with `order.total_amount`. If catalog prices changed since approval, Senly fails with `409` `AGENT_ORDER_TOTAL_CHANGED`. |
 
 ## Order completion and retries
 
-Creating the session moves the order to `CHECKOUT_CREATED` and populates `checkout_session_id`, `payment_intent_id`, and (for subscriptions) `invoice_id`.
+Creating the session moves the order to `CHECKOUT_CREATED` and sets `checkout_session_id`, `payment_intent_id`, and `invoice_id` for subscriptions.
 
-- **Session already open**: Calling `createCheckoutSession()` again while the checkout session is `OPEN` returns the existing `{ order, checkout_session }` (`200`).
-- **Session expired unpaid**: Call `createCheckoutSession()` again to replace an expired session only after its previous payment intent is `CANCELED` from `REQUIRES_CONFIRMATION` or `FAILED`. Otherwise Senly returns `AGENT_ORDER_PAYMENT_IN_PROGRESS`, `AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED`, `AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION`, or `AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED`.
-- **Payment settled**: When the checkout session payment succeeds, Senly completes the checkout session, moves the order to `COMPLETED`, and emits `agent_order.updated`.
+| State                  | Behavior                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session already open   | If you call `createCheckoutSession()` again while the checkout session is `OPEN`, Senly returns the existing `{ order, checkout_session }` (`200`).                                                                                                                                                                                                              |
+| Session expired unpaid | Call `createCheckoutSession()` again to replace an expired session only after its previous payment intent is `CANCELED` from `REQUIRES_CONFIRMATION` or `FAILED`. Other states return `AGENT_ORDER_PAYMENT_IN_PROGRESS`, `AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED`, `AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION`, or `AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED`. |
+| Payment settled        | When the checkout session payment succeeds, Senly completes the checkout session, moves the order to `COMPLETED`, and emits `agent_order.updated`.                                                                                                                                                                                                               |
 
 ## Next steps
 
 <Cards>
 	<Card
 		title="Checkout sessions"
-		description="Confirm buyer payment and process checkout_session.completed webhooks."
+		description="Complete buyer payment and process checkout_session.completed webhooks."
 		href="/docs/checkout"
 	/>
 	<Card

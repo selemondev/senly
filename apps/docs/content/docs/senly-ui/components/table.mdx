@@ -3,7 +3,7 @@ title: Table
 description: Responsive data table with density modes and optional sticky first or last columns.
 ---
 
-`Table` wraps a semantic HTML `<table>` inside a horizontal scroll container with automatic edge-shadow detection, compact density, and optional sticky first or last columns for wide financial tables.
+`Table` wraps a semantic HTML `<table>` inside a horizontal scroll container with automatic edge-shadow detection. It also supports compact density and optional sticky first or last columns for wide financial tables.
 
 <ComponentPlayground name="table" />
 
@@ -225,4 +225,4 @@ const invoices = [
 ## Accessibility
 
 - Include a `TableCaption` or `aria-label` so screen readers can identify the table.
-- Keep tabular numbers aligned by using `font-variant-numeric: tabular-nums` on currency and quantity columns.
+- Set `font-variant-numeric: tabular-nums` on currency and quantity columns so tabular numbers stay aligned.

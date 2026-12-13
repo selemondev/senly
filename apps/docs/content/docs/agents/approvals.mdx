@@ -1,19 +1,17 @@
 ---
 title: "Approve or reject orders"
-description: "Record human approvals or reject an agent order before a checkout session is created."
+description: "Record human approvals or reject an agent order before Senly creates a checkout session."
 ---
-
-import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Approvals"
 	headline="Review agent orders before money moves"
-	summary="Every agent order waits for human approval before checkout creation. Your app authenticates the reviewer and records their decision through `billing.agents.orders`."
+	summary="Every agent order waits for human approval before checkout starts. Your application authenticates the reviewer and records the decision through `billing.agents.orders`."
 />
 
 ## Approve an order
 
-Call `billing.agents.orders.approve()` with `approved_by_type: "human"` and the reviewer identifier:
+Call `billing.agents.orders.approve()` with `approved_by_type: "human"` and the reviewer ID:
 
 ```ts title="src/approve-order.ts"
 import { billing } from "./billing";
@@ -26,14 +24,14 @@ const updated = await billing.agents.orders.approve({
 });
 ```
 
-- `approved_by_id` is trimmed and lowercased before comparison.
-- Each unique `approved_by_id` counts at most once per order. Sending a second approval from the same reviewer returns the current order without incrementing `approval_count`.
-- When `approval_count` reaches `required_approvals`, the order moves from `REQUIRES_APPROVAL` to `APPROVED` and sets `approved_at`, `approved_by_type`, and `approved_by_id`.
-- Attempting to approve an order in any other status fails with `409` `AGENT_ORDER_APPROVAL_NOT_REQUIRED`.
+- Senly trims and lowercases `approved_by_id` before comparing reviewers.
+- Each unique `approved_by_id` counts at most once per order. A second approval from the same reviewer returns the current order without increasing `approval_count`.
+- When `approval_count` reaches `required_approvals`, Senly moves the order from `REQUIRES_APPROVAL` to `APPROVED` and sets `approved_at`, `approved_by_type`, and `approved_by_id`.
+- If the order is in another status, `approve()` fails with `409` `AGENT_ORDER_APPROVAL_NOT_REQUIRED`.
 
 ## List recorded approvals
 
-Inspect the human approval attestations (`aga_...`) recorded on an order, newest first:
+Read the human approval records (`aga_...`) stored on an order, newest first:
 
 ```ts title="src/list-approvals.ts"
 import { billing } from "./billing";
@@ -45,7 +43,7 @@ const approvals = await billing.agents.orders.listApprovals({
 
 ## Reject an order
 
-Call `billing.agents.orders.reject()` with a reviewer ID and non-empty `reason` (1 to 1,000 characters):
+Call `billing.agents.orders.reject()` with a reviewer ID and a non-empty `reason` (1 to 1,000 characters):
 
 ```ts title="src/reject-order.ts"
 import { billing } from "./billing";
@@ -58,13 +56,13 @@ const rejected = await billing.agents.orders.reject({
 });
 ```
 
-Rejection is allowed while the order is `REQUIRES_APPROVAL` or `APPROVED` (before checkout creation). Repeating the same `rejected_by_id` and `reason` on a `REJECTED` order returns the order (`200`). Any other status fails with `409` `AGENT_ORDER_REJECTION_NOT_ALLOWED`.
+You can reject an order while its status is `REQUIRES_APPROVAL` or `APPROVED`, before checkout starts. If you repeat the same `rejected_by_id` and `reason` on a `REJECTED` order, Senly returns the order (`200`). Any other status fails with `409` `AGENT_ORDER_REJECTION_NOT_ALLOWED`.
 
 ## Approval window expiry
 
-Each order gets an `approval_expires_at` timestamp when created (`approval_window_minutes` from the policy, up to 7 days).
+When Senly creates an order, it sets `approval_expires_at` using `approval_window_minutes` from the policy (up to 7 days).
 
-- Calling `approve()`, `reject()`, `cancel()`, or `createCheckoutSession()` after `approval_expires_at` transitions the order to `EXPIRED` and throws `409` `AGENT_ORDER_APPROVAL_EXPIRED`.
+- If you call `approve()`, `reject()`, `cancel()`, or `createCheckoutSession()` after `approval_expires_at`, Senly moves the order to `EXPIRED` and throws `409` `AGENT_ORDER_APPROVAL_EXPIRED`.
 - A background sweep also moves overdue orders to `EXPIRED` and emits `agent_order.updated`.
 
 ## Next steps
@@ -72,7 +70,7 @@ Each order gets an `approval_expires_at` timestamp when created (`approval_windo
 <Cards>
 	<Card
 		title="Pay an approved order"
-		description="Open a checkout session once an order reaches APPROVED."
+		description="Open a checkout session after an order reaches APPROVED."
 		href="/docs/agents/pay"
 	/>
 	<Card

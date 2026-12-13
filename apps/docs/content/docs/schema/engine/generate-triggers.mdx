@@ -9,7 +9,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type { PrintResult, SchemaInput } from "@senlys/schema/engine";
 // ---cut---
 declare function generateTriggers(input: {
@@ -24,21 +24,23 @@ Every guard violation raises the same stable SQLSTATE and message prefix on both
 
 | Constant                        | Value                                                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `MUTATION_GUARD_SQLSTATE`       | **`ST001`**                                                                                                        |
+| `MUTATION_GUARD_SQLSTATE`       | `ST001`                                                                                                            |
 | `MUTATION_GUARD_MESSAGE_PREFIX` | `senly_immutability_violation`                                                                                     |
 | Message format                  | `senly_immutability_violation: table=<table> op=<UPDATE\|DELETE\|TRUNCATE> guard=<immutable\|undeletable\|freeze>` |
 
 ## PostgreSQL vs. MySQL output
 
-- **PostgreSQL:** Emits one `CREATE OR REPLACE FUNCTION senly_guard_<table>()`, `DROP TRIGGER IF EXISTS` + `CREATE TRIGGER` for `UPDATE`, `DELETE`, and `TRUNCATE` (when deletes are guarded), and `ALTER TABLE ... ENABLE ALWAYS TRIGGER` so triggers still fire under replica session roles. Each string in `sql` is a single driver-executable statement.
-- **MySQL:** Emits sentinel truncate-guard tables (`senly_truncate_<hash>`) with a foreign key pointing at the guarded table so `TRUNCATE` fails, then wraps `CREATE TRIGGER` bodies between `delimiter $$` and `delimiter ;` script directives.
+| Dialect    | Generated output                                                                                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Emits one `CREATE OR REPLACE FUNCTION senly_guard_<table>()`, `DROP TRIGGER IF EXISTS`, and `CREATE TRIGGER` for `UPDATE`, `DELETE`, and guarded `TRUNCATE`. Emits `ALTER TABLE ... ENABLE ALWAYS TRIGGER` so triggers fire under replica session roles. Each string in `sql` is one driver-executable statement. |
+| MySQL      | Emits sentinel truncate-guard tables (`senly_truncate_<hash>`) with a foreign key to the guarded table so `TRUNCATE` fails. Wraps `CREATE TRIGGER` bodies between `delimiter $$` and `delimiter ;` script directives.                                                                                             |
 
 <Callout type="warn">
-	MySQL's `sql` array from `generateTriggers()` includes `delimiter $$` and
-	`delimiter ;` directives for the `mysql` CLI client. Do not pass those
-	`delimiter` lines to a standard `mysql2` driver `.query()` call. Use
-	`diffSchema()` when applying triggers from application code, because
-	`diffSchema()` emits single driver-executable statements without `DELIMITER`.
+	Do not pass `delimiter $$` or `delimiter ;` lines from MySQL
+	`generateTriggers()` output to a `mysql2` `.query()` call. Those lines are
+	directives for the `mysql` CLI client and fail in driver queries. Use
+	`diffSchema()` when applying triggers from application code, which emits
+	driver-executable statements without `DELIMITER`.
 </Callout>
 
 ## Usage

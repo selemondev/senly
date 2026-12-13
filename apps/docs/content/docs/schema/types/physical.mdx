@@ -3,7 +3,7 @@ title: "Physical row types"
 description: "Derive TypeScript select and insert types keyed by physical SQL column names for raw drivers and Kysely."
 ---
 
-`InferPhysicalSelect<typeof table>` and `InferPhysicalInsert<typeof table>` produce row types keyed by the physical database column name (for example `customer_id` and `created_at`) instead of the TypeScript property key.
+`InferPhysicalSelect<typeof table>` and `InferPhysicalInsert<typeof table>` produce row types keyed by physical database column names (such as `customer_id` and `created_at`) instead of TypeScript property keys.
 
 ## Usage
 
@@ -39,7 +39,7 @@ export type NewInvoiceRow = InferPhysicalInsert<typeof invoices>;
 
 ## Typing a Kysely `Database` interface
 
-Map each table in your compiled schema to `InferPhysicalSelect` (or a `Kysely` table helper wrapping `InferPhysicalSelect` / `InferPhysicalInsert`) so SQL queries stay aligned with your schema definitions.
+Map each table in your compiled schema to `InferPhysicalSelect`, or wrap `InferPhysicalSelect` and `InferPhysicalInsert` in a `Kysely` table helper. That mapping keeps SQL queries aligned with your schema definitions.
 
 ```ts title="src/db-types.ts"
 import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";

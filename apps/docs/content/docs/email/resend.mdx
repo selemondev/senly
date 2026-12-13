@@ -3,7 +3,7 @@ title: "Resend"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Resend."
 ---
 
-Use **`@senlys/email/resend-adapter`** to send customer billing emails through [Resend](https://resend.com).
+Use `@senlys/email/resend-adapter` to send customer billing emails through [Resend](https://resend.com).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next resend
 
 ## Configure
 
-Set **`RESEND_API_KEY`** in your environment:
+Set `RESEND_API_KEY` in your environment:
 
 ```bash title=".env"
 RESEND_API_KEY=re_...
@@ -55,13 +55,13 @@ export const billing = createSenly({
 
 ## Options
 
-| Option    | Required       | Meaning                                                                       |
-| --------- | -------------- | ----------------------------------------------------------------------------- |
-| `apiKey`  | Without client | Resend API key. Optional when passing an existing `client`.                   |
-| `client`  | No             | Existing `Resend` SDK instance to reuse.                                      |
-| `from`    | Yes            | Verified sender address (for example, `Acme Billing <billing@acme.example>`). |
-| `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.                  |
-| `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails.      |
+| Option    | Required       | Meaning                                                                         |
+| --------- | -------------- | ------------------------------------------------------------------------------- |
+| `apiKey`  | Without client | Resend API key. Optional when you pass an existing `client`.                    |
+| `client`  | No             | Existing `Resend` SDK instance to reuse.                                        |
+| `from`    | Yes            | Registered sender address (for example, `Acme Billing <billing@acme.example>`). |
+| `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
 ## Next steps
 
