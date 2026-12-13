@@ -58,7 +58,7 @@ Complete every check below against a plugin before releasing it or deploying it 
 ## Automated tests
 
 - **Unit tests pass without external infrastructure:** All hooks, job handlers, answer calls, and error paths are covered using a fake external client and stub `SenlyPluginContext`.
-- **Integration tests pass with real PostgreSQL, Redis, and Test Clocks:** A test boots `createSenly({ plugins: [plugin], testClocks: true })` under `NODE_ENV=development`, simulates transient external failures, verifies end-to-end state and external references, and calls `await billing.close()` in teardown.
+- **Integration tests pass with real PostgreSQL, Redis, and Test Clocks:** A test boots `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true })` under `NODE_ENV=development`, simulates transient external failures, verifies end-to-end state and external references, and calls `await billing.close()` in teardown.
 
 ## Next steps
 

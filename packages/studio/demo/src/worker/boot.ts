@@ -108,6 +108,7 @@ export const bootDemo = async (
 	process.env.SENLY_SECRET = secret;
 	const devAuthorization = `Bearer ${tunnelEventsToken(secret)}`;
 	const instance = createSenly({
+		version: "2026-11-26",
 		appName: DEMO_APP_NAME,
 		baseURL: DEMO_API_ORIGIN,
 		// SAFETY: PglitePool implements the pg.Pool surface (connect, query, on, end, counts) used by Senly and Kysely in the browser demo.

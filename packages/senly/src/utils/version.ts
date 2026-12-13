@@ -31,7 +31,7 @@ export const LATEST_VERSION: ApiVersion = VERSION_ORDER.at(-1)!;
 export const DEFAULT_VERSION: ApiVersion = LATEST_VERSION;
 
 export const isValidVersion = (version: string): version is ApiVersion =>
-	Object.hasOwn(API_VERSIONS, version);
+	VERSION_ORDER.some((supported) => supported === version);
 
 export const isDeprecated = (version: ApiVersion): boolean =>
 	API_VERSIONS[version].deprecated;
@@ -39,7 +39,11 @@ export const isDeprecated = (version: ApiVersion): boolean =>
 export const assertSupportedApiVersion = (
 	version: string | undefined,
 ): ApiVersion => {
-	if (version === undefined) return DEFAULT_VERSION;
+	if (!version) {
+		throw new SenlyError(
+			`An API version is required. Set version: "${LATEST_VERSION}" in createSenly().`,
+		);
+	}
 	if (isValidVersion(version)) return version;
 	throw new SenlyError(
 		`Unsupported API version "${version}". This version of Senly serves API version "${LATEST_VERSION}" only. See the Senly upgrade guide before updating options.version to "${LATEST_VERSION}".`,

@@ -459,6 +459,7 @@ const redis = new Redis({ host: ${JSON.stringify(redis.host)}, port: ${redis.por
 await redis.connect();
 
 const senly = createSenly({
+	version: "2026-11-26",
 	appName: "packed-consumer",
 	baseURL: "https://example.test",
 	trustSocketAddress: true,

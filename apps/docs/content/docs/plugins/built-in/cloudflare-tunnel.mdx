@@ -42,6 +42,7 @@ import { createSenly } from "@senlys/core";
 import { cloudflare } from "@senlys/core/plugins";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

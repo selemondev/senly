@@ -107,6 +107,7 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 	const start = () =>
 		// SAFETY: ioredis' overloads don't fit the adapter's structural client type.
 		createSenly({
+			version: "2026-11-26",
 			appName: "readiness-route-test",
 			baseURL: "https://billing.acme.co.ke",
 			database: kit.stockPool(),

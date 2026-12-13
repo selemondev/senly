@@ -115,6 +115,7 @@ describe("init", () => {
 		expect(route).toContain("export const POST = billing.handler;");
 		const billing = await read("lib/billing.ts");
 		expect(billing).toContain("export const billing = createSenly({");
+		expect(billing).toContain('version: "2026-11-26",');
 		expect(billing).toContain('appName: "Acme Shop",');
 		expect(billing).toContain('basePath: "/api/billing",');
 		expect(billing).toContain(
@@ -1108,6 +1109,9 @@ describe("init", () => {
 				name: "shop",
 			});
 			expect(await read("shop/.env")).toMatch(/^SENLY_SECRET=/m);
+			expect(await read("shop/src/billing.ts")).toContain(
+				'version: "2026-11-26",',
+			);
 			expect(await snapshot()).not.toHaveProperty(".env");
 		});
 

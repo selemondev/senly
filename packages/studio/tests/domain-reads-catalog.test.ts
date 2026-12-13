@@ -120,6 +120,7 @@ describe.skipIf(skip !== null)(
 
 			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-catalog-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,

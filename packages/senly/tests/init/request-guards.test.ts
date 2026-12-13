@@ -42,6 +42,7 @@ const startSenly = (
 		},
 	});
 	const fullOptions: SenlyOptions = {
+		version: "2026-11-26",
 		database: partialFake<SenlyOptions["database"]>({}),
 		redis,
 		trustedIpHeaders: ["x-real-ip"],
@@ -138,6 +139,7 @@ describe("callback base URL outside development and test", () => {
 	});
 
 	const options: SenlyOptions = {
+		version: "2026-11-26",
 		database: partialFake<SenlyOptions["database"]>({}),
 		redis: partialFake<RedisClient>({}),
 		trustedIpHeaders: ["x-real-ip"],

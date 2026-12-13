@@ -12,6 +12,7 @@ import { partialFake } from "@/test-support/partial-fake";
 
 const baseOptions = (): SenlyOptions =>
 	partialFake<SenlyOptions>({
+		version: "2026-11-26",
 		database: partialFake<SenlyOptions["database"]>({}),
 		redis: partialFake<SenlyOptions["redis"]>({}),
 		baseURL: "https://example.com",

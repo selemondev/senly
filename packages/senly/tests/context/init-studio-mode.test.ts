@@ -90,6 +90,7 @@ describeRedis("studio-mode boot", () => {
 	it("boots the context without registering schedulers", async () => {
 		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
 		senly = await createSenly<SenlyOptions>({
+			version: "2026-11-26",
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
 			database: studioAdapterFactory,
@@ -116,6 +117,7 @@ describeRedis("studio-mode boot", () => {
 			expect(() =>
 				// SAFETY: the stub adapter implements only the factory shape; validation refuses before it is used.
 				createSenly<SenlyOptions>({
+					version: "2026-11-26",
 					appName: "studio-boot-test",
 					baseURL: "https://billing.example.co.ke",
 					database: studioAdapterFactory,

@@ -94,8 +94,17 @@ describe("AC 1: options.version startup validation", () => {
 		).rejects.toThrow(/2026-11-26[\s\S]*upgrade/i);
 	});
 
-	it("accepts undefined and 2026-11-26", () => {
-		expect(assertSupportedApiVersion(undefined)).toBe("2026-11-26");
+	it("rejects a missing API version before startup and names the supported pin", async () => {
+		const options = partialFake<SenlyOptions>({});
+		const required = /API version is required.*version: "2026-11-26"/;
+		expect(createSenly).toThrow(required);
+		expect(() => createSenly(options)).toThrow(required);
+		await expect(
+			createPaymentContext(partialFake({}), options),
+		).rejects.toThrow(required);
+	});
+
+	it("accepts the explicit 2026-11-26 version", () => {
 		expect(assertSupportedApiVersion("2026-11-26")).toBe("2026-11-26");
 	});
 });

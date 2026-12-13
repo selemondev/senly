@@ -392,6 +392,7 @@ Senly creates **OpenTelemetry** spans when `@opentelemetry/api` is installed and
 import { trace } from "@opentelemetry/api";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	tracing: { tracer: trace.getTracer("billing") },
 	// database, redis, ...
 });

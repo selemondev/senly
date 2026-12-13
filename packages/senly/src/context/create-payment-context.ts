@@ -44,7 +44,7 @@ import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
 import { clientIpSourceProblem } from "../utils/request-ip";
 import { baseURLFromEnvironment, getBaseURL } from "../utils/url";
-import { assertSupportedApiVersion, DEFAULT_VERSION } from "../utils/version";
+import { assertSupportedApiVersion } from "../utils/version";
 import { assertWebhookEventTypes } from "../utils/webhook-event-types";
 
 const isLoopbackHost = (value: string): boolean => {
@@ -245,11 +245,11 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			env: "SENLY_SECRET",
 		});
 	}
-	assertSupportedApiVersion(options.version);
+	const version = assertSupportedApiVersion(options.version);
 	const secret = getEnvVar("SENLY_SECRET");
 	options = {
 		...options,
-		version: options.version ?? DEFAULT_VERSION,
+		version,
 		baseURL: baseURL ? new URL(baseURL).origin : "",
 		basePath: options.basePath || "/api/billing",
 		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),
@@ -304,7 +304,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	// SAFETY: `Options extends SenlyOptions` only narrows `createSchema(options)`, which `createInternalAdapter` and transactions do not invoke.
 	const baseAdapter = adapter as DBAdapter;
 	const rawInternalAdapter = createInternalAdapter(baseAdapter, {
-		apiVersion: options.version!,
+		apiVersion: version,
 		invoiceNumberPrefix: options.invoices?.numberPrefix,
 		allowSharedMeterSubscriptions:
 			options.metering?.allowSharedMeterSubscriptions === true,
@@ -353,7 +353,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",
-		version: options.version!,
+		version,
 		options,
 		vatBasis: resolvedVatBasis,
 		dunning: resolveDunningConfig(options.dunning),

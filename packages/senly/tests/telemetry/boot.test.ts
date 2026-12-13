@@ -33,6 +33,7 @@ const redisOver = (raw: RawRedisStub) =>
 const pgPool = { connect: () => ({}), totalCount: 0 };
 
 const options = (overrides: Partial<SenlyOptions> = {}): SenlyOptions => ({
+	version: "2026-11-26",
 	database: pgPool,
 	redis: redisOver(ioredisRaw),
 	...overrides,

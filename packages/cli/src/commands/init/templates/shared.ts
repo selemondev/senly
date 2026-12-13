@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 
+import { DEFAULT_VERSION } from "@senly/core";
+
 import type { DatabaseId, RedisId } from "../stack";
 import type { TemplateContext, TemplateFile } from "./types";
 
@@ -81,6 +83,7 @@ export const billingFile = (
 		...database.imports,
 		"",
 		"export const billing = createSenly({",
+		`  version: ${JSON.stringify(DEFAULT_VERSION)},`,
 		`  appName: ${JSON.stringify(ctx.appName)},`,
 		`  basePath: ${JSON.stringify(ctx.basePath)},`,
 		`  database: ${database.value},`,

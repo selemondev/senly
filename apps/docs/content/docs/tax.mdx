@@ -127,6 +127,7 @@ export const taxService = defineSenlyPlugin({
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
+	version: "2026-11-26",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	tax: { vatBasis: "cash" },

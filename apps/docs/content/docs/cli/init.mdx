@@ -43,7 +43,7 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 
 ## What `init` creates
 
-- **Billing file**: Creates the `createSenly(...)` instance wired to **`DATABASE_URL`** and the chosen Redis client.
+- **Billing file**: Sets the required `version: "2026-11-26"` in `createSenly` and connects the database and Redis client.
 - **API route**: Mounts the Senly HTTP handler at `/api/billing`. On server frameworks, `init` updates the existing server entry point when possible.
 - **Checkout route**: Adds `/checkout/<token>` for Next.js, React Router, Remix, TanStack Start, Waku, Nuxt, and SvelteKit using `createCheckoutClient` and [`Checkout`](/docs/ui/checkout). On Vite-based React frameworks, it configures `ssr.noExternal` for the React and Senly UI packages in `vite.config`. In Nuxt, it replaces `<NuxtWelcome />` in `app.vue` with `<NuxtPage />`.
 - **Portal route**: Adds `/portal/<token>` for the same frameworks using `createCustomerPortalClient` and [`CustomerPortal`](/docs/ui/customer-portal), so the `url` from [portal sessions](/docs/ui/portal-sessions) opens a working page.

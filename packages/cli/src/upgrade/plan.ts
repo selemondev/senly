@@ -30,6 +30,9 @@ const SKIPPED_FOLDERS = new Set([
 	"out",
 ]);
 
+const referencesSenly = (source: string) =>
+	source.includes("@senly/") || source.includes("@senlys/core");
+
 export const findSourceFiles = async (root: string): Promise<string[]> => {
 	const found: string[] = [];
 	const visit = async (dir: string): Promise<void> => {
@@ -69,7 +72,7 @@ export const planUpgrade = async (
 	const changes: FileChange[] = [];
 	for (const path of paths) {
 		const before = await readFile(path, "utf8");
-		if (!before.includes("@senly/")) continue;
+		if (!referencesSenly(before)) continue;
 		const file = relative(root, path) || path;
 		let after = before;
 		let diffBefore = before;
@@ -121,7 +124,7 @@ export const collectUpgradeNotices = async (
 	const notices: CodemodNotice[] = [];
 	for (const path of paths) {
 		const content = await readFile(path, "utf8");
-		if (!content.includes("@senly/")) continue;
+		if (!referencesSenly(content)) continue;
 		const file = relative(root, path) || path;
 		for (const release of releases) {
 			for (const codemod of release.codemods) {

@@ -710,6 +710,7 @@ describe.skipIf(writeSkip !== null)(
 
 			// SAFETY: the test only reads $context, $api and $queues, which createSenly returns with these shapes.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
 				database: kit.pool,

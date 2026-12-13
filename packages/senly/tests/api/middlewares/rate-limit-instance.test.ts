@@ -60,6 +60,7 @@ const installCountingRedis = () => {
 };
 
 const baseOptions = (extra: Partial<SenlyOptions>): SenlyOptions => ({
+	version: DEFAULT_VERSION,
 	database: partialFake<SenlyOptions["database"]>({}),
 	redis: partialFake<RedisClient>({}),
 	...extra,
@@ -84,7 +85,6 @@ const fakeContext = (
 		options: {
 			...options,
 			baseURL: "http://localhost",
-			version: options.version ?? DEFAULT_VERSION,
 		},
 		baseURL: "http://localhost/api/billing",
 		secret: INSTANCE_SECRET,

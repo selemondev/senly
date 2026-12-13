@@ -69,6 +69,7 @@ describeRedis("payment provider registry per Senly instance", () => {
 		clients.push(client);
 		// SAFETY: the stub adapter answers reads with empty results, and ioredis' overloads don't fit the adapter's structural client type.
 		const senly = createSenly({
+			version: "2026-11-26",
 			appName: "registry-test",
 			baseURL,
 			database: emptyAdapterFactory,

@@ -793,6 +793,7 @@ describe.skipIf(writeSkip !== null)(
 
 			// SAFETY: createSenly accepts the pg Pool and redis adapter here and exposes $context, $api, and $queues with the declared test shapes.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-subscription-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,

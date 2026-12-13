@@ -61,6 +61,7 @@ describeRedis("queue setup from createSenly options", () => {
 	const boot = async (options: Pick<SenlyOptions, "email" | "queues">) => {
 		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
 		senly = await createSenly<SenlyOptions>({
+			version: "2026-11-26",
 			appName: "queue-boot-test",
 			baseURL: "http://127.0.0.1:0",
 			database: unusedAdapterFactory,

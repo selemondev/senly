@@ -32,6 +32,7 @@ import { createSenly } from "@senlys/core";
 import { s3StorageAdapter } from "@senlys/core/storage";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	storage: s3StorageAdapter({
@@ -109,6 +110,7 @@ import { memoryStorageAdapter } from "@senlys/core/storage";
 const storage = memoryStorageAdapter();
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	storage,

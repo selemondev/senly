@@ -13,6 +13,7 @@ const failedStart = (baseURL: string) => {
 	startup.catch(() => {});
 	const senly = initSenly(
 		partialFake<SenlyOptions>({
+			version: "2026-11-26",
 			database: {},
 			redis: {},
 			baseURL,

@@ -3,7 +3,7 @@ title: Overview
 description: Extend Senly with lifecycle hooks, retried background jobs, API endpoints, custom tables, and benefit delivery.
 ---
 
-A **plugin** is a TypeScript module built with `defineSenlyPlugin()` and passed to `createSenly({ plugins: [...] })`. Plugins execute inside the same application process as Senly and share its database adapter, structured logger, and background job queues.
+A **plugin** is a TypeScript module built with `defineSenlyPlugin()` and passed to `createSenly({ version: "2026-11-26", plugins: [...] })`. Plugins execute inside the same application process as Senly and share its database adapter, structured logger, and background job queues.
 
 ## What plugins are used for
 
@@ -63,6 +63,7 @@ import { createSenly } from "@senlys/core";
 import { auditPaid } from "./plugins/audit-paid";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

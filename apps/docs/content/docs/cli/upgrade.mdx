@@ -82,6 +82,8 @@ bunx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 
 Codemods rewrite only changes that static transforms can make safely. Review every migration guide and notice before installing the new package version.
 
+For version 2.0.0, `pin-api-version` adds `version: "2026-11-26"` to unversioned `createSenly` calls with inline options. It keeps existing pins. If the options come from a variable or a spread, check the version manually.
+
 ## JSON output
 
 With `--json`, `upgrade` emits the version range, matching releases, modified files, codemod notices, and `outcome` (`"upgraded"`, `"unchanged"`, or `"planned"`):
@@ -96,7 +98,11 @@ With `--json`, `upgrade` emits the version range, matching releases, modified fi
 			{
 				"version": "2.0.0",
 				"guide": "https://github.com/selemondev/senly/blob/main/packages/cli/upgrades/2.0.0.md",
-				"codemods": ["remove-options-secret", "flag-pinned-api-version"]
+				"codemods": [
+					"remove-options-secret",
+					"pin-api-version",
+					"flag-pinned-api-version"
+				]
 			}
 		],
 		"files": [

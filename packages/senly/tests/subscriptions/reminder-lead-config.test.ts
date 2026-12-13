@@ -10,7 +10,10 @@ type Subscriptions = NonNullable<SenlyOptions["subscriptions"]>;
 const neverInit = () => new Promise<never>(() => {});
 
 const startWith = (subscriptions: Subscriptions) =>
-	initSenly(partialFake<SenlyOptions>({ subscriptions }), neverInit);
+	initSenly(
+		partialFake<SenlyOptions>({ version: "2026-11-26", subscriptions }),
+		neverInit,
+	);
 
 const refused: [string, Subscriptions][] = [
 	["trialWillEndDays", { trialWillEndDays: 0 }],

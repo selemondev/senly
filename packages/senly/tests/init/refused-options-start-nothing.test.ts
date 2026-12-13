@@ -25,7 +25,11 @@ const createSenlyWith = (options: Fake<SenlyOptions>) => {
 	const initFn = vi.fn(
 		() => new Promise<PaymentContext<SenlyOptions>>(() => {}),
 	);
-	const start = () => initSenly(partialFake<SenlyOptions>(options), initFn);
+	const start = () =>
+		initSenly(
+			partialFake<SenlyOptions>({ version: "2026-11-26", ...options }),
+			initFn,
+		);
 	return { initFn, start };
 };
 

@@ -13,6 +13,7 @@ process.env.SENLY_SECRET ??=
 const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";
 
 export const senly = createSenly({
+	version: "2026-11-26",
 	appName: "Acme Payments",
 	testClocks: true,
 	baseURL: process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000",
