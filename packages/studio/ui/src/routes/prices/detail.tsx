@@ -408,6 +408,7 @@ export const PriceDetailPage = (): ReactElement => {
 							secondary={[
 								{
 									id: "edit",
+									tone: "info",
 									label: "Edit",
 									name: "Edit price",
 									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,

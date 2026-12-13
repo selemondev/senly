@@ -1,0 +1,5 @@
+@container (width < 20rem) {
+	.domain-rows__table .domain-cell__clip.webhook-endpoint-url {
+		max-width: 4.5rem;
+	}
+}

@@ -9,24 +9,7 @@ import {
 	physicalId,
 	reasonSentence,
 	relatedCapNote,
-	relatedCountLabel,
 } from "../src/lib/detail-copy";
-
-describe("relatedCountLabel", () => {
-	it("prints a known total over the rows shown", () => {
-		expect(relatedCountLabel({ shown: 10, limit: 10, total: 100 })).toBe("100");
-	});
-	it("says 10+ when a capped list is full and the total is unknown", () => {
-		expect(relatedCountLabel({ shown: 10, limit: 10 })).toBe("10+");
-		expect(relatedCountLabel({ shown: 10, limit: 10, total: null })).toBe(
-			"10+",
-		);
-	});
-	it("prints the row count below the cap or without one", () => {
-		expect(relatedCountLabel({ shown: 9, limit: 10 })).toBe("9");
-		expect(relatedCountLabel({ shown: 40 })).toBe("40");
-	});
-});
 
 describe("relatedCapNote", () => {
 	it("names the total when the lane has one, else only what is shown", () => {

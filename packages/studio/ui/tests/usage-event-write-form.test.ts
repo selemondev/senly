@@ -94,9 +94,9 @@ describe("validateUsageEventCreate", () => {
 				eventName: "Choose an event name",
 				properties: {
 					"0": "Give this value a key, or clear it.",
-					"1": "Give this key a value, or remove it.",
 					"3": 'The key "region" is already set above. Rename it, or remove this row.',
 				},
+				propertyValues: { "1": "Give this key a value, or remove it." },
 				timestamp: "Enter a date and time, or leave it empty to record it now",
 			},
 		});
@@ -117,6 +117,33 @@ describe("validateUsageEventCreate", () => {
 		expect(counted(" 0 ")).toMatchObject({
 			state: "ready",
 			input: { properties: { quantity: 0 } },
+		});
+	});
+
+	it("keeps long identifiers intact and refuses quantities that lose digits", () => {
+		const value = "9007199254740993";
+		const draft = (key: string) =>
+			validateUsageEventCreate(
+				{
+					...ready,
+					properties: [
+						{
+							id: "0",
+							key: "quantity",
+							value: key === "quantity" ? value : "1",
+						},
+						{ id: "1", key: "external_id", value },
+					],
+				},
+				METERS,
+			);
+		expect(draft("quantity")).toMatchObject({
+			state: "invalid",
+			errors: { propertyValues: { "0": expect.any(String) } },
+		});
+		expect(draft("external_id")).toMatchObject({
+			state: "ready",
+			input: { properties: { external_id: value } },
 		});
 	});
 
@@ -157,6 +184,18 @@ describe("withEventName", () => {
 			withEventName(emptyUsageEventForm(), "api.call", METERS).properties,
 		).toEqual([{ id: "0", key: "quantity", value: "1" }]);
 		expect(propertyPrefill(METERS, "seat.sync")).toEqual([]);
+	});
+
+	it("lists each counted property once and leaves unique identifiers blank", () => {
+		const meters = [
+			meter({}),
+			meter({ aggregation: "MAX" }),
+			meter({ aggregation: "UNIQUE_COUNT", aggregationProperty: "user_id" }),
+		];
+		expect(propertyPrefill(meters, "api.call")).toEqual([
+			{ id: "0", key: "quantity", value: "1" },
+			{ id: "1", key: "user_id", value: "" },
+		]);
 	});
 
 	it("replaces rows the reader left alone and keeps rows they edited", () => {

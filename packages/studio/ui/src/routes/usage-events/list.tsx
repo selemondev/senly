@@ -456,38 +456,41 @@ export const UsageEventsListPage = (): ReactElement => {
 
 	return (
 		<div className="domain-list">
-			<div className="domain-list__head">
-				<div className="domain-list__heading">
-					<UsageHead view="events" />
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Record usage", READ_ONLY_REASON)
-								: "Record usage"
+			<div className="usage-events__head">
+				<UsageHead view="events" />
+				<LiveControl
+					compact
+					variant="default"
+					live={live && onFirstPage}
+					state="open"
+					subject="usage events"
+					onToggle={() => {
+						if (!onFirstPage) {
+							setSearch(firstPage);
+							setLive(true);
+							return;
 						}
-						onClick={() => setRecording(true)}
-					>
-						<Plus aria-hidden="true" data-icon="inline-start" />
-						Record usage
-					</Button>
-					<LiveControl
-						live={live && onFirstPage}
-						state="open"
-						subject="usage events"
-						onToggle={() => setLive((on) => !on)}
-					/>
-				</div>
+						setLive((on) => !on);
+					}}
+				/>
+				<Button
+					disabled={handshake.readOnly}
+					focusableWhenDisabled
+					aria-label={
+						handshake.readOnly
+							? disabledActionLabel("Record usage", READ_ONLY_REASON)
+							: "Record usage"
+					}
+					onClick={() => setRecording(true)}
+				>
+					<Plus aria-hidden="true" data-icon="inline-start" />
+					Record usage
+				</Button>
 			</div>
 
 			<DataTableToolbar
 				filters={
-					<>
+					<div className="usage-events__filters">
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -519,7 +522,7 @@ export const UsageEventsListPage = (): ReactElement => {
 							errorId={dates.toError === undefined ? undefined : toErrorId}
 							onText={(text) => dates.edit("to", text)}
 						/>
-					</>
+					</div>
 				}
 				filtered={filteredEmpty !== null}
 				onReset={clearFilters}

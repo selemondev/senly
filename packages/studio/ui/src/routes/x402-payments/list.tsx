@@ -42,6 +42,7 @@ const route = getRouteApi("/x402-payments/");
 const STATUS_OPTIONS = x402PaymentStatusSchema.options.map((status) => ({
 	value: status,
 	label: X402_PAYMENT_STATUS_LABELS[status],
+	tone: X402_PAYMENT_STATUS_TONES[status],
 }));
 
 export const X402_PAYMENT_COLUMNS: ReadonlyArray<

@@ -1,6 +1,11 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { invoiceBadge } from "../src/routes/invoices/detail";
+import {
+	invoiceBadge,
+	InvoiceStatusBadge,
+} from "../src/routes/invoices/detail";
 
 const NOW = new Date("2026-10-01T12:00:00.000Z");
 
@@ -24,5 +29,20 @@ describe("invoiceBadge", () => {
 			label: "Paid",
 			tone: "positive",
 		});
+	});
+});
+
+describe("InvoiceStatusBadge", () => {
+	it.each([
+		["PAID", "positive", "Paid"],
+		["OPEN", "info", "Open"],
+		["DRAFT", "neutral", "Draft"],
+		["UNCOLLECTIBLE", "negative", "Uncollectible"],
+	] as const)("shows %s in a labeled %s badge", (status, tone, label) => {
+		const markup = renderToStaticMarkup(
+			createElement(InvoiceStatusBadge, { status, dueDate: null }),
+		);
+		expect(markup).toContain(`data-tone="${tone}"`);
+		expect(markup).toContain(`>${label}</span>`);
 	});
 });

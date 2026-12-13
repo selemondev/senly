@@ -1,3 +1,4 @@
+import { MAX_CHECKOUT_SESSION_LINE_ITEMS } from "@senly/core/schemas";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -39,6 +40,7 @@ import {
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { isStaleCheckoutSessionWrite } from "../../lib/domain-errors";
 import {
 	useCreateCheckoutSession,
@@ -46,7 +48,7 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { focusFirstInvalid, StepperField } from "../invoices/write";
+import { StepperField } from "../invoices/write";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
@@ -55,11 +57,7 @@ import {
 	withLineAdded,
 	withLineRemoved,
 } from "./write-form";
-import type {
-	CheckoutFormErrors,
-	CheckoutFormValues,
-	CheckoutLineValues,
-} from "./write-form";
+import type { CheckoutFormValues, CheckoutLineValues } from "./write-form";
 
 const TextField = ({
 	name,
@@ -102,20 +100,6 @@ const TextField = ({
 	</Field>
 );
 
-const invalidBoxes = (
-	lines: readonly CheckoutLineValues[],
-	errors: CheckoutFormErrors,
-): [name: string, error: string | undefined][] => [
-	["customer", errors.customer],
-	...lines.flatMap((_, index): [string, string | undefined][] => [
-		[`price-${index}`, errors.lines?.[index]?.price],
-		[`quantity-${index}`, errors.lines?.[index]?.quantity],
-	]),
-	["successPath", errors.successPath],
-	["cancelPath", errors.cancelPath],
-	["linkBaseUrl", errors.linkBaseUrl],
-];
-
 export const CheckoutSessionCreateSheet = ({
 	open,
 	onOpenChange,
@@ -142,11 +126,19 @@ export const CheckoutSessionCreateSheet = ({
 	const body = useRef<HTMLDivElement>(null);
 	const addLine = useRef<HTMLButtonElement>(null);
 	const linesTitle = useId();
-	const focusAfterRemove = useRef<number | "add" | null>(null);
+	const focusAfterChange = useRef<number | "add" | "price" | null>(null);
 	useLayoutEffect(() => {
-		const target = focusAfterRemove.current;
+		const target = focusAfterChange.current;
 		if (target === null) return;
-		focusAfterRemove.current = null;
+		focusAfterChange.current = null;
+		if (target === "price") {
+			body.current
+				?.querySelectorAll<HTMLInputElement>(
+					'.checkout-sheet__line [data-slot="combobox-input"]',
+				)
+				[values.lines.length - 1]?.focus();
+			return;
+		}
 		const button =
 			target === "add"
 				? addLine.current
@@ -173,7 +165,7 @@ export const CheckoutSessionCreateSheet = ({
 			),
 		}));
 	const removeLine = (id: string, index: number): void => {
-		focusAfterRemove.current =
+		focusAfterChange.current =
 			removeFocusIndex(values.lines.length - 1, index) ?? "add";
 		change((current) => withLineRemoved(current, id));
 		setErrors((current) =>
@@ -191,16 +183,10 @@ export const CheckoutSessionCreateSheet = ({
 		const verdict = validateCheckoutCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			const boxes = invalidBoxes(values.lines, verdict.errors);
-			focusFirstInvalid(
-				body,
-				boxes.map(([name]) => name),
-				Object.fromEntries(boxes),
-			);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(
 			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
 			{
@@ -231,6 +217,7 @@ export const CheckoutSessionCreateSheet = ({
 	};
 
 	const onlyLine = values.lines.length === 1;
+	const picked = values.lines.filter((line) => line.priceId !== null);
 
 	return (
 		<Sheet {...dialog.sheet}>
@@ -241,155 +228,170 @@ export const CheckoutSessionCreateSheet = ({
 						Creates a one-time payment session for a customer.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<Field
-							name="customer"
-							invalid={errors.customer !== undefined}
-							required
-						>
-							<FieldLabel>Customer</FieldLabel>
-							<CustomerSelect
+				<WriteForm submit={submit} explicit>
+					<div className="customer-sheet__body" ref={body}>
+						<div className="customer-sheet__section">
+							<Field
 								name="customer"
-								label="Customer"
-								placeholder="Search by name, email or phone"
-								value={values.customerId}
 								invalid={errors.customer !== undefined}
-								disabled={pending}
-								onValueChange={(customerId) =>
-									change((current) => ({ ...current, customerId }))
-								}
-							/>
-							<FieldError match={errors.customer !== undefined}>
-								{errors.customer}
-							</FieldError>
-						</Field>
-					</div>
-					<div
-						className="customer-sheet__section"
-						role="group"
-						aria-labelledby={linesTitle}
-					>
-						<h3 id={linesTitle} className="customer-sheet__section-title">
-							Line items
-						</h3>
-						{values.lines.map((line, index) => {
-							const lineErrors = errors.lines?.[index];
-							return (
-								<div
-									key={line.id}
-									className="checkout-sheet__line"
-									role="group"
-									aria-label={`Line item ${index + 1}`}
-								>
-									<div className="checkout-sheet__line-head">
-										<span className="checkout-sheet__line-title">
-											{`Line item ${index + 1}`}
-										</span>
-										<Button
-											variant="ghost"
-											size="icon"
-											aria-label={`Remove line item ${index + 1}`}
-											data-line-remove
-											disabled={pending || onlyLine}
-											onClick={() => removeLine(line.id, index)}
-										>
-											<X aria-hidden="true" />
-										</Button>
-									</div>
-									<Field
-										name={`price-${index}`}
-										invalid={lineErrors?.price !== undefined}
-										required
-									>
-										<FieldLabel>Price</FieldLabel>
-										<LinePricePicker
-											name={`price-${index}`}
-											priceType="ONE_TIME"
-											priceId={line.priceId}
-											disabled={pending}
-											onPick={(pick) =>
-												changeLine(line.id, { priceId: pick?.price.id ?? null })
-											}
-										/>
-										<FieldError match={lineErrors?.price !== undefined}>
-											{lineErrors?.price}
-										</FieldError>
-									</Field>
-									<StepperField
-										name={`quantity-${index}`}
-										label="Quantity"
-										required
-										min={1}
-										value={line.quantity}
-										error={lineErrors?.quantity}
-										disabled={pending}
-										onChange={(quantity) => changeLine(line.id, { quantity })}
-									/>
-								</div>
-							);
-						})}
-						<Button
-							ref={addLine}
-							variant="outline"
-							size="sm"
-							className="customer-sheet__meta-add"
-							disabled={pending}
-							onClick={() => change(withLineAdded)}
-						>
-							<Plus aria-hidden="true" data-icon="inline-start" />
-							Add line item
-						</Button>
-					</div>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Links</h3>
-						<div className="customer-sheet__grid">
-							<TextField
-								name="successPath"
-								label="Success path"
 								required
-								value={values.successPath}
-								error={errors.successPath}
-								disabled={pending}
-								onChange={(successPath) =>
-									change((current) => ({ ...current, successPath }))
-								}
-							/>
-							<TextField
-								name="cancelPath"
-								label="Cancel path"
-								required
-								value={values.cancelPath}
-								error={errors.cancelPath}
-								disabled={pending}
-								onChange={(cancelPath) =>
-									change((current) => ({ ...current, cancelPath }))
-								}
-							/>
-							<TextField
-								name="linkBaseUrl"
-								label="Checkout link base URL (optional)"
-								value={values.linkBaseUrl}
-								error={errors.linkBaseUrl}
-								hint="Leave empty for no shareable link."
-								placeholder="https://shop.example.com"
-								disabled={pending}
-								onChange={(linkBaseUrl) =>
-									change((current) => ({ ...current, linkBaseUrl }))
-								}
-							/>
+							>
+								<FieldLabel>Customer</FieldLabel>
+								<CustomerSelect
+									name="customer"
+									label="Customer"
+									placeholder="Search by name, email or phone"
+									value={values.customerId}
+									invalid={errors.customer !== undefined}
+									disabled={pending}
+									onValueChange={(customerId) =>
+										change((current) => ({ ...current, customerId }))
+									}
+								/>
+								<FieldError match={errors.customer !== undefined}>
+									{errors.customer}
+								</FieldError>
+							</Field>
 						</div>
+						<div
+							className="customer-sheet__section"
+							role="group"
+							aria-labelledby={linesTitle}
+						>
+							<h3 id={linesTitle} className="customer-sheet__section-title">
+								Line items
+							</h3>
+							{values.lines.map((line, index) => {
+								const lineErrors = errors.lines?.[index];
+								return (
+									<div
+										key={line.id}
+										className="checkout-sheet__line"
+										role="group"
+										aria-label={`Line item ${index + 1}`}
+									>
+										<div className="checkout-sheet__line-head">
+											<span className="checkout-sheet__line-title">
+												{`Line item ${index + 1}`}
+											</span>
+											<Button
+												variant="ghost"
+												size="icon"
+												aria-label={`Remove line item ${index + 1}`}
+												data-line-remove
+												disabled={pending || onlyLine}
+												onClick={() => removeLine(line.id, index)}
+											>
+												<X aria-hidden="true" />
+											</Button>
+										</div>
+										<Field
+											name={`price-${index}`}
+											invalid={lineErrors?.price !== undefined}
+											required
+										>
+											<FieldLabel>Price</FieldLabel>
+											<LinePricePicker
+												name={`price-${index}`}
+												priceType="ONE_TIME"
+												currency={
+													picked.find((item) => item.id !== line.id)
+														?.currency ?? undefined
+												}
+												priceId={line.priceId}
+												disabled={pending}
+												onPick={(pick) =>
+													changeLine(line.id, {
+														priceId: pick?.price.id ?? null,
+														currency: pick?.price.currency ?? null,
+													})
+												}
+											/>
+											<FieldError match={lineErrors?.price !== undefined}>
+												{lineErrors?.price}
+											</FieldError>
+										</Field>
+										<StepperField
+											name={`quantity-${index}`}
+											label="Quantity"
+											required
+											min={1}
+											value={line.quantity}
+											error={lineErrors?.quantity}
+											disabled={pending}
+											onChange={(quantity) => changeLine(line.id, { quantity })}
+										/>
+									</div>
+								);
+							})}
+							<Button
+								ref={addLine}
+								variant="outline"
+								size="sm"
+								className="customer-sheet__meta-add"
+								disabled={
+									pending ||
+									values.lines.length >= MAX_CHECKOUT_SESSION_LINE_ITEMS
+								}
+								onClick={() => {
+									focusAfterChange.current = "price";
+									change(withLineAdded);
+								}}
+							>
+								<Plus aria-hidden="true" data-icon="inline-start" />
+								Add line item
+							</Button>
+						</div>
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Links</h3>
+							<div className="customer-sheet__grid">
+								<TextField
+									name="successPath"
+									label="Success path"
+									required
+									value={values.successPath}
+									error={errors.successPath}
+									disabled={pending}
+									onChange={(successPath) =>
+										change((current) => ({ ...current, successPath }))
+									}
+								/>
+								<TextField
+									name="cancelPath"
+									label="Cancel path"
+									required
+									value={values.cancelPath}
+									error={errors.cancelPath}
+									disabled={pending}
+									onChange={(cancelPath) =>
+										change((current) => ({ ...current, cancelPath }))
+									}
+								/>
+								<TextField
+									name="linkBaseUrl"
+									label="Checkout link base URL (optional)"
+									value={values.linkBaseUrl}
+									error={errors.linkBaseUrl}
+									hint="Leave empty for no shareable link."
+									placeholder="https://shop.example.com"
+									disabled={pending}
+									onChange={(linkBaseUrl) =>
+										change((current) => ({ ...current, linkBaseUrl }))
+									}
+								/>
+							</div>
+						</div>
+						<SheetError error={create.error} />
 					</div>
-					<SheetError error={create.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create session
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create session
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -440,9 +442,9 @@ export const CheckoutSessionExpireDialog = ({
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
 				<AlertDialogHeader>
-					<AlertDialogTitle>Expire this session?</AlertDialogTitle>
+					<AlertDialogTitle>Expire session?</AlertDialogTitle>
 					<AlertDialogDescription>
-						Its checkout link stops working. This can't be undone.
+						The checkout link stops working. This can't be undone.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

@@ -214,15 +214,15 @@ export const majorText = (minor: number): string => {
 const countFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
 	if (trimmed === "") return undefined;
-	return Number(
-		GROUPED_COUNT.test(trimmed) ? trimmed.replaceAll(",", "") : trimmed,
-	);
+	if (GROUPED_COUNT.test(trimmed)) return Number(trimmed.replaceAll(",", ""));
+	return /^\d+$/u.test(trimmed) ? Number(trimmed) : Number.NaN;
 };
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
 export const INTEGER_MAX = 2_147_483_647;
-const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
+export const MAX_TRIAL_DAYS = 730;
+export const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
 export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
 	"en-US",
 	{ minimumFractionDigits: 2 },
@@ -256,7 +256,11 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	return {
 		currency: price.currency,
 		billing: price.type,
-		model: price.model,
+		model:
+			price.transformQuantity.divideBy !== null &&
+			(price.model === "PER_UNIT" || price.model === "FLAT")
+				? "PACKAGE"
+				: price.model,
 		amount: price.unitAmount === null ? "" : majorText(price.unitAmount),
 		taxBehavior: price.taxBehavior,
 		interval: price.billingInterval ?? empty.interval,
@@ -624,8 +628,8 @@ export const validatePriceCreate = (
 	}
 	if (visible.has("trialDays")) {
 		const days = countFrom(values.trialDays);
-		if (days !== undefined && days > INTEGER_MAX) {
-			errors.trialDays = COUNT_TOO_LARGE;
+		if (days !== undefined && days > MAX_TRIAL_DAYS) {
+			errors.trialDays = `Enter a trial of ${MAX_TRIAL_DAYS} days or fewer`;
 		} else if (days !== undefined) body.trial_period_days = days;
 	}
 	if (visible.has("meterId")) {

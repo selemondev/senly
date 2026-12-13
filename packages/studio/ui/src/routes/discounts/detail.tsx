@@ -285,6 +285,7 @@ export const DiscountDetailPage = (): ReactElement => {
 							secondary={[
 								{
 									id: "edit",
+									tone: "info",
 									label: "Edit",
 									name: "Edit discount",
 									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
@@ -293,6 +294,7 @@ export const DiscountDetailPage = (): ReactElement => {
 								},
 								{
 									id: "active",
+									tone: discount.active ? "warning" : "success",
 									label: toggle,
 									name: `${toggle} ${discount.code}`,
 									icon: discount.active ? (

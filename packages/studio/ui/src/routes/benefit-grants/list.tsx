@@ -44,7 +44,9 @@ import { useRefresh } from "../../lib/use-refresh";
 import { BenefitPicker } from "../benefits/benefit-picker";
 import {
 	BENEFIT_DELIVERY_LABELS,
+	BENEFIT_DELIVERY_TONES,
 	BENEFIT_GRANT_STATUS_LABELS,
+	BENEFIT_GRANT_STATUS_TONES,
 	BenefitDeliveryBadge,
 	BenefitGrantStatusBadge,
 } from "../benefits/state";
@@ -63,10 +65,15 @@ const route = getRouteApi("/benefit-grants/");
 const STATUS_OPTIONS = benefitGrantStatusSchema.options.map((status) => ({
 	value: status,
 	label: BENEFIT_GRANT_STATUS_LABELS[status],
+	tone: BENEFIT_GRANT_STATUS_TONES[status],
 }));
 
 const DELIVERY_OPTIONS = benefitFulfillmentStatusSchema.options.map(
-	(status) => ({ value: status, label: BENEFIT_DELIVERY_LABELS[status] }),
+	(status) => ({
+		value: status,
+		label: BENEFIT_DELIVERY_LABELS[status],
+		tone: BENEFIT_DELIVERY_TONES[status],
+	}),
 );
 
 const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [

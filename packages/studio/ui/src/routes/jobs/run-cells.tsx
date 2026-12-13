@@ -48,6 +48,7 @@ export const RunActions = ({ run }: { run: RunRow }): ReactElement | null => {
 		<>
 			{retryable ? (
 				<Button
+					data-action-tone="info"
 					variant="ghost"
 					size="xs"
 					disabled={handshake.readOnly}

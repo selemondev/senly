@@ -1,5 +1,7 @@
 import "@senly/ui/tokens.css";
 import "./styles/studio.css";
+import "./styles/actions.css";
+import "./styles/dialogs.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 

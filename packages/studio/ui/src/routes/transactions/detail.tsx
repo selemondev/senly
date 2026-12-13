@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -207,10 +206,7 @@ export const TransactionDetailPage = (): ReactElement => {
 			main={
 				<>
 					<Card className="domain-card">
-						<h2 className="domain-card__title">
-							Ledger entries
-							<Badge variant="secondary">{ledger.length}</Badge>
-						</h2>
+						<h2 className="domain-card__title">Ledger entries</h2>
 						{groups.length === 0 ? (
 							<p className="domain-related__empty">No ledger entries.</p>
 						) : (

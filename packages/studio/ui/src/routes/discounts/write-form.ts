@@ -1,6 +1,7 @@
 import {
 	discountCreateInputSchema,
 	discountUpdateInputSchema,
+	publishedCurrencySchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	DiscountCreateInput,
@@ -21,7 +22,11 @@ import {
 	NO_SEEDED_KEYS,
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
-import { toMinorUnits } from "../prices/price-form";
+import {
+	COUNT_TOO_LARGE,
+	INTEGER_MAX,
+	toMinorUnits,
+} from "../prices/price-form";
 
 export type DiscountCurrencyOptionRow = {
 	id: string;
@@ -99,6 +104,10 @@ export const discountEditForm = (
 	metadata: metadataRows(discount.metadata),
 });
 
+type CurrencyOptionErrors = Partial<
+	Record<Exclude<keyof DiscountCurrencyOptionRow, "id">, string>
+>;
+
 export type DiscountFormErrors = {
 	code?: string;
 	name?: string;
@@ -107,7 +116,7 @@ export type DiscountFormErrors = {
 	currency?: string;
 	minimumAmount?: string;
 	maximumDiscountAmount?: string;
-	currencyOptions?: string;
+	currencyOptions?: Record<string, CurrencyOptionErrors>;
 	maxUses?: string;
 	maxUsesPerCustomer?: string;
 	durationInMonths?: string;
@@ -257,6 +266,8 @@ const countFrom = (text: string, message: string): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
 	const count = wholeFrom(trimmed);
+	if (count !== null && count > INTEGER_MAX)
+		return { state: "invalid", message: COUNT_TOO_LARGE };
 	return count === null || count < 1
 		? { state: "invalid", message }
 		: { state: "ok", value: count };
@@ -373,6 +384,15 @@ const issueErrors = (
 			case "description":
 				errors.description ??= issue.message;
 				break;
+			case "product_ids":
+				errors.productIds ??= issue.message;
+				break;
+			case "price_ids":
+				errors.priceIds ??= issue.message;
+				break;
+			case "customer_ids":
+				errors.customerIds ??= issue.message;
+				break;
 			case "metadata":
 				errors.metadata ??= issue.message;
 				break;
@@ -403,7 +423,7 @@ export const validateDiscountCreate = (
 	if (description !== undefined) body.description = description;
 
 	const currency = values.currency.trim().toUpperCase();
-	let needsCurrency = false;
+	let needsCurrency = values.type === "FIXED_AMOUNT";
 
 	const value = discountValueFrom(values);
 	if (value.state === "ok") {
@@ -411,7 +431,6 @@ export const validateDiscountCreate = (
 			body.percent_off = value.value;
 		} else {
 			body.amount_off = value.value;
-			needsCurrency = true;
 		}
 	} else if (value.state === "invalid") {
 		errors.value = value.message;
@@ -428,67 +447,46 @@ export const validateDiscountCreate = (
 		if (resolved > 0) needsCurrency = true;
 	}
 
-	if (needsCurrency) {
-		if (!/^[A-Z]{3}$/.test(currency)) {
-			errors.currency = "Choose a 3-letter ISO currency code";
+	if (needsCurrency || currency !== "") {
+		if (!publishedCurrencySchema.safeParse(currency).success) {
+			errors.currency = "Choose a currency";
 		} else {
 			body.currency = currency;
 		}
-	} else if (/^[A-Z]{3}$/.test(currency)) {
-		body.currency = currency;
 	}
 
-	if (values.currencyOptions.length > 0) {
-		const options: Record<
-			string,
-			{
-				amount_off?: number;
-				minimum_amount?: number;
-				maximum_discount_amount?: number;
-			}
-		> = {};
-		for (const row of values.currencyOptions) {
-			const codeKey = row.currency.trim().toUpperCase();
-			if (
-				codeKey === "" &&
-				row.amountOff.trim() === "" &&
-				row.minimumAmount.trim() === "" &&
-				row.maximumDiscountAmount.trim() === ""
-			) {
-				continue;
-			}
-			if (!/^[A-Z]{3}$/.test(codeKey)) {
-				errors.currencyOptions =
-					"Each currency option must use a 3-letter ISO currency code";
-				continue;
-			}
-			const entry: DiscountCurrencyOptionPayload = {};
+	const options: Record<string, DiscountCurrencyOptionPayload> = {};
+	for (const row of values.currencyOptions) {
+		const codeKey = row.currency.trim().toUpperCase();
+		const rowErrors: CurrencyOptionErrors = {};
+		if (!publishedCurrencySchema.safeParse(codeKey).success) {
+			rowErrors.currency = "Choose a currency";
+		} else if (currency === codeKey || Object.hasOwn(options, codeKey)) {
+			rowErrors.currency = "Choose a different currency";
+		}
+		const entry: DiscountCurrencyOptionPayload = {};
+		if (values.type === "FIXED_AMOUNT") {
 			const off = moneyFrom(row.amountOff, AMOUNT_POSITIVE);
-			if (off.state === "invalid") {
-				errors.currencyOptions = off.message;
-			} else if (off.state === "ok" && off.value > 0) {
-				entry.amount_off = off.value;
-			}
-			const min = moneyFrom(row.minimumAmount, AMOUNT_NON_NEGATIVE);
-			if (min.state === "invalid") {
-				errors.currencyOptions = min.message;
-			} else if (min.state === "ok" && min.value > 0) {
-				entry.minimum_amount = min.value;
-			}
-			const max = moneyFrom(row.maximumDiscountAmount, AMOUNT_NON_NEGATIVE);
-			if (max.state === "invalid") {
-				errors.currencyOptions = max.message;
-			} else if (max.state === "ok" && max.value > 0) {
-				entry.maximum_discount_amount = max.value;
-			}
-			if (Object.keys(entry).length > 0) {
-				options[codeKey] = entry;
-			}
+			if (off.state === "invalid") rowErrors.amountOff = off.message;
+			else if (off.state === "empty") rowErrors.amountOff = AMOUNT_REQUIRED;
+			else if (off.value === 0) rowErrors.amountOff = AMOUNT_POSITIVE;
+			else entry.amount_off = off.value;
 		}
-		if (Object.keys(options).length > 0) {
-			body.currency_options = options;
+		for (const [field, key] of [
+			["minimumAmount", "minimum_amount"],
+			["maximumDiscountAmount", "maximum_discount_amount"],
+		] as const) {
+			const money = moneyFrom(row[field], AMOUNT_NON_NEGATIVE);
+			if (money.state === "invalid") rowErrors[field] = money.message;
+			else if (money.state === "ok") entry[key] = money.value;
 		}
+		if (Object.keys(rowErrors).length > 0) {
+			errors.currencyOptions ??= {};
+			errors.currencyOptions[row.id] = rowErrors;
+		}
+		if (rowErrors.currency === undefined) options[codeKey] = entry;
 	}
+	if (Object.keys(options).length > 0) body.currency_options = options;
 
 	for (const [field, key, message] of [
 		["maxUses", "max_uses", MAX_USES],
@@ -502,7 +500,8 @@ export const validateDiscountCreate = (
 	if (values.duration === "REPEATING") {
 		const months = countFrom(values.durationInMonths, MONTHS);
 		if (months.state === "empty") errors.durationInMonths = MONTHS_REQUIRED;
-		else if (months.state === "invalid") errors.durationInMonths = MONTHS;
+		else if (months.state === "invalid")
+			errors.durationInMonths = months.message;
 		else body.duration_in_months = months.value;
 	}
 
@@ -604,10 +603,11 @@ const createTrace = (values: DiscountFormValues): string =>
 		metadataTrace(values.metadata),
 	]);
 
-const EMPTY_TRACE = createTrace(emptyDiscountForm());
-
-export const createFormDirty = (values: DiscountFormValues): boolean =>
-	createTrace(values) !== EMPTY_TRACE;
+export const createFormDirty = (
+	values: DiscountFormValues,
+	defaultCurrency = "",
+): boolean =>
+	createTrace(values) !== createTrace(emptyDiscountForm(defaultCurrency));
 
 const editTrace = (values: DiscountEditValues): string =>
 	JSON.stringify([

@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { buttonVariants } from "@senly/ui/react/button";
 import { Card, CardContent } from "@senly/ui/react/card";
 import { Skeleton } from "@senly/ui/react/skeleton";
@@ -454,9 +453,6 @@ const Attention = ({
 				<h2 id={titleId} className="jobs-overview__heading">
 					Needs attention
 				</h2>
-				<Badge variant="secondary" className="jobs-attention__count">
-					{COUNT.format(groups.length)}
-				</Badge>
 			</div>
 			<ul className="jobs-attention__rows">
 				{groups.map((group) => (

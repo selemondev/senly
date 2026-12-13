@@ -38,6 +38,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
+import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceCollectionMethod,
 	InvoiceFull,
@@ -50,6 +51,7 @@ import {
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { isStaleInvoiceWrite, toastDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
@@ -91,24 +93,6 @@ import type {
 	LineFormValues,
 } from "./write-form";
 
-const CREATE_ORDER: readonly string[] = [
-	"customer",
-	"currency",
-	"daysUntilDue",
-];
-const EDIT_ORDER: readonly string[] = ["daysUntilDue"];
-const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
-
-export const focusFirstInvalid = (
-	body: RefObject<HTMLDivElement | null>,
-	order: readonly string[],
-	errors: Readonly<Record<string, string | undefined>>,
-): void => {
-	const name = order.find((field) => errors[field] !== undefined);
-	if (name === undefined) return;
-	body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
-};
-
 export const StepperField = ({
 	name,
 	label,
@@ -140,6 +124,8 @@ export const StepperField = ({
 			value={value.trim() === "" ? null : Number(value)}
 			min={min}
 			max={max}
+			allowOutOfRange
+			format={{ maximumFractionDigits: 20 }}
 			placeholder={placeholder}
 			disabled={disabled}
 			onValueChange={(next: number | null) =>
@@ -193,12 +179,10 @@ const DescriptionField = ({
 	value,
 	disabled,
 	onChange,
-	onSubmit,
 }: {
 	value: string;
 	disabled: boolean;
 	onChange: (value: string) => void;
-	onSubmit: () => void;
 }): ReactElement => {
 	const id = useId();
 	return (
@@ -211,11 +195,6 @@ const DescriptionField = ({
 				value={value}
 				disabled={disabled}
 				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-						onSubmit();
-					}
-				}}
 			/>
 		</Field>
 	);
@@ -288,7 +267,10 @@ export const InvoiceCreateSheet = ({
 	const client = useDomainClient();
 	const report = useProviderReport(client);
 	const currencies = useMemo(
-		() => report.data?.currencies ?? [],
+		() =>
+			report.data?.currencies.filter(
+				(code) => publishedCurrencySchema.safeParse(code).success,
+			) ?? [],
 		[report.data],
 	);
 	const defaultCurrency = currencies[0] ?? "";
@@ -306,7 +288,9 @@ export const InvoiceCreateSheet = ({
 		);
 	}, [defaultCurrency]);
 	const currencyOptions = useMemo(() => {
-		const set = new Set(currencies);
+		const set = new Set<string>(
+			currencies.length ? currencies : publishedCurrencySchema.options,
+		);
 		const current = values.currency.trim().toUpperCase();
 		if (current !== "") set.add(current);
 		return [...set];
@@ -326,7 +310,6 @@ export const InvoiceCreateSheet = ({
 		clearForm: () => setValues(emptyInvoiceForm(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const change = (patch: Partial<InvoiceFormValues>): void =>
 		setValues((current) => ({ ...current, ...patch }));
@@ -336,11 +319,10 @@ export const InvoiceCreateSheet = ({
 		const verdict = validateInvoiceCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusFirstInvalid(body, CREATE_ORDER, verdict.errors);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (invoice) => {
 				toast.success({ title: "Draft invoice created" });
@@ -358,43 +340,42 @@ export const InvoiceCreateSheet = ({
 				<SheetHeader>
 					<SheetTitle>Create invoice</SheetTitle>
 					<SheetDescription>
-						Creates a draft. Add its lines on the invoice's page, then finalize
-						it.
+						Start with a draft. Add lines on the invoice page, then finalize it.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<div className="customer-sheet__grid">
-							<Field
-								name="customer"
-								invalid={errors.customer !== undefined}
-								className="customer-sheet__grid--full"
-								required
-							>
-								<FieldLabel>Customer</FieldLabel>
-								<CustomerSelect
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<div className="customer-sheet__grid">
+								<Field
 									name="customer"
-									label="Customer"
-									placeholder="Search by name, email or phone"
-									value={values.customerId}
 									invalid={errors.customer !== undefined}
-									disabled={pending}
-									onValueChange={(customerId) => change({ customerId })}
-								/>
-								<FieldError match={errors.customer !== undefined}>
-									{errors.customer}
-								</FieldError>
-							</Field>
-							<Field
-								name="currency"
-								invalid={errors.currency !== undefined}
-								required
-							>
-								<FieldLabel>Currency</FieldLabel>
-								{currencyOptions.length > 0 ? (
+									className="customer-sheet__grid--full"
+									required
+								>
+									<FieldLabel>Customer</FieldLabel>
+									<CustomerSelect
+										name="customer"
+										label="Customer"
+										placeholder="Search by name, email or phone"
+										value={values.customerId}
+										invalid={errors.customer !== undefined}
+										disabled={pending}
+										onValueChange={(customerId) => change({ customerId })}
+									/>
+									<FieldError match={errors.customer !== undefined}>
+										{errors.customer}
+									</FieldError>
+								</Field>
+								<Field
+									name="currency"
+									invalid={errors.currency !== undefined}
+									required
+								>
+									<FieldLabel>Currency</FieldLabel>
 									<Select
 										items={currencyItems}
-										value={values.currency}
+										value={values.currency || null}
 										disabled={pending}
 										onValueChange={(next) => {
 											if (next !== null) change({ currency: next });
@@ -411,46 +392,34 @@ export const InvoiceCreateSheet = ({
 											))}
 										</SelectContent>
 									</Select>
-								) : (
-									<FieldControl
-										value={values.currency}
-										placeholder="3-letter ISO code"
-										disabled={pending}
-										autoComplete="off"
-										spellCheck={false}
-										onChange={(event: ChangeEvent<HTMLInputElement>) =>
-											change({ currency: event.target.value.toUpperCase() })
-										}
-									/>
-								)}
-								<FieldError match={errors.currency !== undefined}>
-									{errors.currency}
-								</FieldError>
-							</Field>
-							<MethodFields
-								values={values}
-								errors={errors}
-								disabled={pending}
-								onChange={change}
-							/>
-							<DescriptionField
-								value={values.description}
-								disabled={pending}
-								onChange={(description) => change({ description })}
-								onSubmit={submit}
-							/>
+									<FieldError match={errors.currency !== undefined}>
+										{errors.currency}
+									</FieldError>
+								</Field>
+								<MethodFields
+									values={values}
+									errors={errors}
+									disabled={pending}
+									onChange={change}
+								/>
+								<DescriptionField
+									value={values.description}
+									disabled={pending}
+									onChange={(description) => change({ description })}
+								/>
+							</div>
 						</div>
+						<SheetError error={create.error} />
 					</div>
-					<SheetError error={create.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create invoice
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create invoice
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -494,7 +463,6 @@ export const InvoiceEditSheet = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const change = (patch: Partial<InvoiceEditValues>): void =>
 		setForm((current) => ({
@@ -511,11 +479,10 @@ export const InvoiceEditSheet = ({
 		}
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusFirstInvalid(body, EDIT_ORDER, verdict.errors);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
@@ -535,41 +502,42 @@ export const InvoiceEditSheet = ({
 				<SheetHeader>
 					<SheetTitle>Edit invoice</SheetTitle>
 					<SheetDescription>
-						Lines are added and edited on the invoice's page.
+						Add or edit lines on the invoice page.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<div className="customer-sheet__grid">
-							<MethodFields
-								values={form.values}
-								errors={errors}
-								disabled={pending}
-								onChange={change}
-							/>
-							<DescriptionField
-								value={form.values.description}
-								disabled={pending}
-								onChange={(description) => change({ description })}
-								onSubmit={submit}
-							/>
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<div className="customer-sheet__grid">
+								<MethodFields
+									values={form.values}
+									errors={errors}
+									disabled={pending}
+									onChange={change}
+								/>
+								<DescriptionField
+									value={form.values.description}
+									disabled={pending}
+									onChange={(description) => change({ description })}
+								/>
+							</div>
 						</div>
+						<SheetError error={update.error} />
 					</div>
-					<SheetError error={update.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save invoice
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save invoice
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -659,7 +627,6 @@ export const InvoiceLineSheet = ({
 	const create = useCreateInvoiceLine(client, invoice.id, surface);
 	const update = useUpdateInvoiceLine(client, invoice.id, surface);
 	const { errors, setErrors, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const change = (patch: Partial<LineFormValues>): void =>
 		setForm((current) => ({
@@ -669,7 +636,6 @@ export const InvoiceLineSheet = ({
 
 	const invalid = (next: LineFormErrors): void => {
 		setErrors(next);
-		focusFirstInvalid(body, LINE_ORDER, next);
 	};
 
 	const submit = (): void => {
@@ -682,7 +648,7 @@ export const InvoiceLineSheet = ({
 			}
 			setErrors({});
 			savedForm.current = form;
-			dialog.submitted();
+			if (!dialog.submitted()) return;
 			create.mutate(verdict.input, {
 				onSuccess: (saved) => {
 					toast.success({
@@ -707,7 +673,7 @@ export const InvoiceLineSheet = ({
 		}
 		setErrors({});
 		savedForm.current = form;
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(
 			{ lineId: line.id, patch: verdict.input },
 			{
@@ -729,90 +695,90 @@ export const InvoiceLineSheet = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>{line === null ? "Add line" : "Edit line"}</SheetTitle>
-					<SheetDescription>
-						This draft's totals are recalculated when the line is saved.
-					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Price</h3>
-						<Field name="price">
-							<FieldLabel>Price (optional)</FieldLabel>
-							<LinePricePicker
-								name="price"
-								priceId={form.values.priceId}
-								disabled={pending}
-								onPick={(pick) =>
-									setForm((current) => ({
-										...current,
-										values: withPickedPrice(current.values, pick),
-									}))
-								}
-							/>
-						</Field>
-						<LineVat priceId={form.values.priceId} />
-					</div>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Line</h3>
-						<div className="customer-sheet__grid">
-							<Field
-								name="description"
-								invalid={errors.description !== undefined}
-								className="customer-sheet__grid--full"
-								required
-							>
-								<FieldLabel>Description</FieldLabel>
-								<FieldControl
-									value={form.values.description}
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Price</h3>
+							<Field name="price">
+								<FieldLabel>Price (optional)</FieldLabel>
+								<LinePricePicker
+									name="price"
+									currency={invoice.currency}
+									priceId={form.values.priceId}
 									disabled={pending}
-									autoComplete="off"
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										change({ description: event.target.value })
+									onPick={(pick) =>
+										setForm((current) => ({
+											...current,
+											values: withPickedPrice(current.values, pick),
+										}))
 									}
 								/>
-								<FieldError match={errors.description !== undefined}>
-									{errors.description}
-								</FieldError>
 							</Field>
-							<StepperField
-								name="quantity"
-								label="Quantity"
-								required
-								min={1}
-								value={form.values.quantity}
-								error={errors.quantity}
-								disabled={pending}
-								onChange={(quantity) => change({ quantity })}
-							/>
-							<AmountField
-								name="unitAmount"
-								label={`Unit amount (${invoice.currency})`}
-								required
-								placeholder="0.00"
-								value={form.values.unitAmount}
-								error={errors.unitAmount}
-								disabled={pending}
-								onChange={(unitAmount) => change({ unitAmount })}
-							/>
+							<LineVat priceId={form.values.priceId} />
 						</div>
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Line</h3>
+							<div className="customer-sheet__grid">
+								<Field
+									name="description"
+									invalid={errors.description !== undefined}
+									className="customer-sheet__grid--full"
+									required
+								>
+									<FieldLabel>Description</FieldLabel>
+									<FieldControl
+										value={form.values.description}
+										disabled={pending}
+										autoComplete="off"
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											change({ description: event.target.value })
+										}
+									/>
+									<FieldError match={errors.description !== undefined}>
+										{errors.description}
+									</FieldError>
+								</Field>
+								<StepperField
+									name="quantity"
+									label="Quantity"
+									required
+									min={1}
+									value={form.values.quantity}
+									error={errors.quantity}
+									disabled={pending}
+									onChange={(quantity) => change({ quantity })}
+								/>
+								<AmountField
+									name="unitAmount"
+									label={`Unit amount (${invoice.currency})`}
+									required
+									placeholder="0.00"
+									value={form.values.unitAmount}
+									error={errors.unitAmount}
+									disabled={pending}
+									onChange={(unitAmount) => change({ unitAmount })}
+								/>
+							</div>
+						</div>
+						<SheetError
+							error={dialog.ownsWrite ? (create.error ?? update.error) : null}
+						/>
 					</div>
-					<SheetError
-						error={dialog.ownsWrite ? (create.error ?? update.error) : null}
-					/>
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={line !== null && !dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						{line === null ? "Add line" : "Save line"}
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={line !== null && !dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							{line === null ? "Add line" : "Save line"}
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -834,23 +800,23 @@ const FINAL_ACTIONS: Record<
 	finalize: {
 		title: (label) => `Finalize ${label}?`,
 		body: () =>
-			"Its lines and totals lock, it takes the next invoice number and it can't return to draft.",
+			"This assigns the next invoice number and locks the lines and totals. You can't return to draft.",
 		button: "Finalize invoice",
 		variant: "default",
 		done: "Invoice finalized",
 	},
 	void: {
-		title: () => "Void this invoice?",
+		title: () => "Void invoice?",
 		body: (label) =>
-			`Voiding ${label} is final: it can't be edited, finalized or paid afterwards. Nothing is charged or refunded.`,
+			`You won't be able to edit, finalize or pay ${label}. Nothing is charged or refunded. This can't be undone.`,
 		button: "Void invoice",
 		variant: "destructive",
 		done: "Invoice voided",
 	},
 	mark_uncollectible: {
-		title: () => "Mark this invoice uncollectible?",
+		title: () => "Mark invoice uncollectible?",
 		body: (label) =>
-			`Marking ${label} uncollectible records that its amount due won't be collected. It can't return to open or be finalized again; it can still be paid or voided. Nothing is charged or refunded.`,
+			`You can still pay or void ${label}, but you can't reopen or finalize it again. Nothing is charged or refunded.`,
 		button: "Mark uncollectible",
 		variant: "destructive",
 		done: "Invoice marked uncollectible",
@@ -964,7 +930,7 @@ export const InvoiceLineRemoveDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent className="domain-write">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Remove this line?</AlertDialogTitle>
+					<AlertDialogTitle>Remove line?</AlertDialogTitle>
 					<AlertDialogDescription>
 						{`Removes "${line.description}" from this draft and recalculates its totals.`}
 					</AlertDialogDescription>

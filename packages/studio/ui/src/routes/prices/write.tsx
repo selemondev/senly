@@ -46,9 +46,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import type { ChangeEvent, ReactElement, Ref } from "react";
 
-import { priceUpdateInputSchema } from "../../../../src/lanes/domain/contract";
+import {
+	priceUpdateInputSchema,
+	publishedCurrencySchema,
+} from "../../../../src/lanes/domain/contract";
 import type {
 	BillingInterval,
 	PriceCreateResult,
@@ -61,7 +64,9 @@ import type {
 import { verdictErrors } from "../../components/field-errors";
 import { MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
+import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { keepNumberText } from "../../lib/number-text";
 import {
@@ -74,11 +79,7 @@ import {
 } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import {
-	DiscardGuard,
-	MetadataEditor,
-	useInvalidFocus,
-} from "../customers/write";
+import { DiscardGuard, MetadataEditor } from "../customers/write";
 import type { MetadataErrors } from "../customers/write";
 import { metadataPatch, metadataRows } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
@@ -93,6 +94,8 @@ import {
 	boundFrom,
 	editTier,
 	emptyPriceForm,
+	INTEGER_MAX,
+	MAX_TRIAL_DAYS,
 	PRICING_MODELS,
 	priceAggregation,
 	priceCreateFailure,
@@ -154,24 +157,6 @@ const ROUNDING_ITEMS: Record<string, string> = Object.fromEntries(
 	QUANTITY_ROUNDINGS.map((option) => [option.rounding, option.label]),
 );
 
-const TIER_PARTS = ["upTo", "unitAmount", "flatAmount"] as const;
-
-export const priceFieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
-	"currency",
-	"amount",
-	...tiers.flatMap((_, index) =>
-		TIER_PARTS.map((part) => `tierRows.${index}.${part}`),
-	),
-	"tiers",
-	"packageSize",
-	"rounding",
-	"aggregation",
-	"meterId",
-	"intervalCount",
-	"interval",
-	"trialDays",
-];
-
 const TextField = ({
 	name,
 	label,
@@ -215,6 +200,8 @@ const TextField = ({
 
 const TierBox = ({
 	name,
+	inputRef,
+	required = false,
 	label,
 	value,
 	error,
@@ -223,6 +210,8 @@ const TierBox = ({
 	onChange,
 }: {
 	name: string;
+	inputRef?: Ref<HTMLInputElement>;
+	required?: boolean;
 	label: string;
 	value: string;
 	error: string | undefined;
@@ -230,9 +219,10 @@ const TierBox = ({
 	placeholder?: string;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldControl
-			inputMode="decimal"
+			ref={inputRef}
+			inputMode={name.endsWith(".upTo") ? "numeric" : "decimal"}
 			aria-label={label}
 			value={value}
 			placeholder={placeholder}
@@ -269,6 +259,7 @@ const TierEditor = ({
 	onTiers: (tiers: PriceTierRow[]) => void;
 	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
 }): ReactElement => {
+	const addedTier = useAddedRowFocus(tiers.length);
 	const unitLabel = withCurrency("Per unit", currency);
 	const flatLabel = withCurrency("Flat fee", currency);
 	return (
@@ -308,6 +299,8 @@ const TierEditor = ({
 							) : (
 								<TierBox
 									name={`tierRows.${index}.upTo`}
+									required
+									inputRef={index === tiers.length - 2 ? addedTier : undefined}
 									label={`Up to, ${named}`}
 									value={tier.upTo}
 									error={rowErrors?.upTo}
@@ -322,6 +315,7 @@ const TierEditor = ({
 							</span>
 							<TierBox
 								name={`tierRows.${index}.unitAmount`}
+								required
 								label={`Per unit amount, ${named}`}
 								value={tier.unitAmount}
 								error={rowErrors?.unitAmount}
@@ -375,7 +369,7 @@ const TierEditor = ({
 				size="sm"
 				name="tiers"
 				className="customer-sheet__meta-add"
-				disabled={disabled}
+				disabled={disabled || tiers.length >= 50}
 				onClick={() => {
 					onTiers(addTier(tiers));
 					onErrors((current) => tierErrorsAfterAdd(current, tiers.length));
@@ -428,7 +422,9 @@ export const PriceFormFields = ({
 		]),
 	);
 	const currencyOptions = useMemo(() => {
-		const set = new Set(currencies);
+		const set = new Set(
+			currencies.length ? currencies : publishedCurrencySchema.options,
+		);
 		const current = values.currency.trim().toUpperCase();
 		if (current !== "") set.add(current);
 		return [...set];
@@ -449,38 +445,25 @@ export const PriceFormFields = ({
 						required
 					>
 						<FieldLabel>Currency</FieldLabel>
-						{currencyOptions.length > 0 ? (
-							<Select
-								items={currencyItems}
-								value={values.currency}
-								disabled={disabled}
-								onValueChange={(next) => {
-									if (next !== null) onChange({ currency: next });
-								}}
-							>
-								<SelectTrigger aria-label="Currency">
-									<SelectValue placeholder="Choose currency" />
-								</SelectTrigger>
-								<SelectContent>
-									{currencyOptions.map((code) => (
-										<SelectItem key={code} value={code}>
-											{code}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						) : (
-							<FieldControl
-								value={values.currency}
-								placeholder="3-letter ISO code"
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onChange({ currency: event.target.value.toUpperCase() })
-								}
-							/>
-						)}
+						<Select
+							items={currencyItems}
+							value={values.currency || null}
+							disabled={disabled}
+							onValueChange={(next) => {
+								if (next !== null) onChange({ currency: next });
+							}}
+						>
+							<SelectTrigger aria-label="Currency">
+								<SelectValue placeholder="Choose currency" />
+							</SelectTrigger>
+							<SelectContent>
+								{currencyOptions.map((code) => (
+									<SelectItem key={code} value={code}>
+										{code}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 						<FieldError match={errors.currency !== undefined}>
 							{errors.currency}
 						</FieldError>
@@ -611,6 +594,7 @@ export const PriceFormFields = ({
 							label="Units per package"
 							required
 							min={1}
+							max={INTEGER_MAX}
 							value={values.packageSize}
 							error={errors.packageSize}
 							disabled={disabled}
@@ -619,17 +603,21 @@ export const PriceFormFields = ({
 					) : null}
 
 					{visible.has("rounding") ? (
-						<Field name="rounding" invalid={errors.rounding !== undefined}>
+						<Field
+							name="rounding"
+							invalid={errors.rounding !== undefined}
+							required
+						>
 							<FieldLabel>Partial packages</FieldLabel>
 							<Select
 								items={ROUNDING_ITEMS}
 								value={values.rounding}
 								disabled={disabled}
 								onValueChange={(next) => {
-									const rounding = QUANTITY_ROUNDINGS.find(
+									const selected = QUANTITY_ROUNDINGS.find(
 										(option) => option.rounding === next,
 									)?.rounding;
-									if (rounding !== undefined) onChange({ rounding });
+									if (selected !== undefined) onChange({ rounding: selected });
 								}}
 							>
 								<SelectTrigger aria-label="Partial packages">
@@ -736,6 +724,7 @@ export const PriceFormFields = ({
 								label="Bill every"
 								required
 								min={1}
+								max={INTEGER_MAX}
 								value={values.intervalCount}
 								error={errors.intervalCount}
 								disabled={disabled}
@@ -774,6 +763,7 @@ export const PriceFormFields = ({
 							<StepperField
 								name="trialDays"
 								label="Trial days"
+								max={MAX_TRIAL_DAYS}
 								min={0}
 								placeholder="None"
 								value={values.trialDays}
@@ -902,9 +892,7 @@ export const PriceCreateSheet = ({
 	);
 	const failure = dialog.ownsWrite ? create.error : null;
 	const refusal = failure === null ? null : priceCreateFailure(failure);
-	const [body, focusInvalid] = useInvalidFocus(
-		priceFieldOrder(form.values.tiers),
-	);
+
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
@@ -914,12 +902,11 @@ export const PriceCreateSheet = ({
 		const verdict = validatePriceCreate(form.values, productId);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		setErrors({});
 		savedForm.current = form;
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (result) => {
 				if ("price" in result) {
@@ -942,43 +929,46 @@ export const PriceCreateSheet = ({
 					<SheetTitle>
 						{prefill === undefined ? "Create price" : "Duplicate price"}
 					</SheetTitle>
-					<SheetDescription>
-						{prefill === undefined
-							? "Adds a price to this product."
-							: "A new price with this one's settings. Once it's live, archive the price it replaces."}
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<PriceFormFields
-						values={form.values}
-						errors={errors}
-						disabled={pending}
-						currencies={currencies}
-						onChange={(patch) =>
-							setForm((current) => ({
-								...current,
-								values: { ...current.values, ...patch },
-							}))
-						}
-						onErrors={setErrors}
-					/>
-					{refusal === null ? (
-						<SheetError error={failure} />
-					) : (
-						<Alert variant="destructive" ref={revealFailure}>
-							<TriangleAlert aria-hidden="true" />
-							<AlertDescription>{refusal}</AlertDescription>
-						</Alert>
+					{prefill !== undefined && (
+						<SheetDescription>
+							Copies this price's settings. Archive the old price once the new
+							one is live.
+						</SheetDescription>
 					)}
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create price
-					</Button>
-				</SheetFooter>
+				</SheetHeader>
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<PriceFormFields
+							values={form.values}
+							errors={errors}
+							disabled={pending}
+							currencies={currencies}
+							onChange={(patch) =>
+								setForm((current) => ({
+									...current,
+									values: { ...current.values, ...patch },
+								}))
+							}
+							onErrors={setErrors}
+						/>
+						{refusal === null ? (
+							<SheetError error={failure} />
+						) : (
+							<Alert variant="destructive" ref={revealFailure}>
+								<TriangleAlert aria-hidden="true" />
+								<AlertDescription>{refusal}</AlertDescription>
+							</Alert>
+						)}
+					</div>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create price
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -1055,14 +1045,12 @@ export const PriceEditSheet = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus([]);
 
 	const submit = (): void => {
 		if (pending) return;
 		const verdict = editVerdict(form);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		if (verdict.state === "unchanged") {
@@ -1070,7 +1058,7 @@ export const PriceEditSheet = ({
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
@@ -1090,53 +1078,55 @@ export const PriceEditSheet = ({
 					<SheetTitle>Edit price</SheetTitle>
 					<SheetDescription>{EDIT_NOTE}</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Availability</h3>
-						<label className="price-sheet__check">
-							<Switch
-								checked={form.values.active}
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Availability</h3>
+							<label className="price-sheet__check">
+								<Switch
+									checked={form.values.active}
+									disabled={pending}
+									onCheckedChange={(active: boolean) =>
+										setForm((current) => ({
+											...current,
+											values: { ...current.values, active },
+										}))
+									}
+								/>
+								Active
+							</label>
+						</div>
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Metadata</h3>
+							<MetadataEditor
+								rows={form.values.metadata}
+								errors={errors}
 								disabled={pending}
-								onCheckedChange={(active: boolean) =>
+								onMetadata={(rows) =>
 									setForm((current) => ({
 										...current,
-										values: { ...current.values, active },
+										values: { ...current.values, metadata: rows },
 									}))
 								}
+								onErrors={setErrors}
 							/>
-							Active
-						</label>
+						</div>
+						<SheetError error={update.error} />
 					</div>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Metadata</h3>
-						<MetadataEditor
-							rows={form.values.metadata}
-							errors={errors}
-							disabled={pending}
-							onMetadata={(rows) =>
-								setForm((current) => ({
-									...current,
-									values: { ...current.values, metadata: rows },
-								}))
-							}
-							onErrors={setErrors}
-						/>
-					</div>
-					<SheetError error={update.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save price
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save price
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -1171,10 +1161,10 @@ export const PriceArchiveDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent className="domain-write">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Archive this price?</AlertDialogTitle>
+					<AlertDialogTitle>Archive price?</AlertDialogTitle>
 					<AlertDialogDescription>
-						Archived prices can't be used for new purchases or subscriptions.
-						Existing subscriptions on this price keep running.
+						This blocks new purchases and subscriptions at this price. Existing
+						subscriptions keep running.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

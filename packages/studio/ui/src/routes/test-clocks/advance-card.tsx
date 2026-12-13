@@ -135,6 +135,7 @@ export const AdvanceCard = ({
 		const parsed = parseAdvanceTo(to, clock.frozenTime);
 		if (!parsed.ok) {
 			setToError(parsed.message);
+			document.getElementById(toId)?.focus();
 			return;
 		}
 		setToError(undefined);
@@ -174,6 +175,7 @@ export const AdvanceCard = ({
 					<form className="test-clock-advance__to" onSubmit={submit}>
 						<Field
 							name="to"
+							required
 							invalid={toError !== undefined}
 							className="test-clock-advance__field"
 						>

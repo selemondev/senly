@@ -36,6 +36,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { useFieldErrors } from "../../components/use-field-errors";
+import { WriteForm } from "../../components/write-form";
 import { isStaleSubscriptionWrite } from "../../lib/domain-errors";
 import { formatMoney } from "../../lib/domain-format";
 import {
@@ -67,16 +68,16 @@ const ActionDialog = ({
 	description,
 	children,
 	confirm,
-	destructive,
+	variant,
 	mutation,
 	onConfirm,
 }: Omit<DialogProps, "subscription"> & {
 	moved: RefObject<boolean>;
 	title: string;
-	description: string;
+	description?: string;
 	children?: ReactNode;
 	confirm: string;
-	destructive: boolean;
+	variant: "default" | "destructive" | "success" | "pause";
 	mutation: Pending;
 	onConfirm: () => void;
 }): ReactElement => {
@@ -85,30 +86,43 @@ const ActionDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent
 				className="domain-write"
-				initialFocus={destructive ? closeRef : undefined}
+				initialFocus={variant === "destructive" ? closeRef : undefined}
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
-				<AlertDialogHeader>
-					<AlertDialogTitle>{title}</AlertDialogTitle>
-					<AlertDialogDescription>{description}</AlertDialogDescription>
-				</AlertDialogHeader>
-				{children}
-				<AlertDialogFooter>
-					<AlertDialogClose
-						ref={closeRef}
-						render={<Button variant="outline" size="sm" />}
-					>
-						Cancel
-					</AlertDialogClose>
-					<Button
-						variant={destructive ? "destructive" : "default"}
-						size="sm"
-						pending={mutation.isPending}
-						onClick={onConfirm}
-					>
-						{confirm}
-					</Button>
-				</AlertDialogFooter>
+				<WriteForm submit={onConfirm} explicit>
+					<div className="domain-write__scroll">
+						<AlertDialogHeader>
+							<AlertDialogTitle>{title}</AlertDialogTitle>
+							{description && (
+								<AlertDialogDescription aria-live="polite">
+									{description}
+								</AlertDialogDescription>
+							)}
+						</AlertDialogHeader>
+						{children}
+					</div>
+					<AlertDialogFooter>
+						<AlertDialogClose
+							ref={closeRef}
+							render={<Button variant="outline" size="sm" />}
+						>
+							Cancel
+						</AlertDialogClose>
+						<Button
+							variant={variant === "destructive" ? "destructive" : "default"}
+							data-action-tone={
+								variant === "pause" || variant === "success"
+									? variant
+									: undefined
+							}
+							size="sm"
+							pending={mutation.isPending}
+							type="submit"
+						>
+							{confirm}
+						</Button>
+					</AlertDialogFooter>
+				</WriteForm>
 			</AlertDialogContent>
 		</AlertDialog>
 	);
@@ -228,17 +242,15 @@ export const SubscriptionCancelDialog = ({
 			open={open}
 			onOpenChange={onOpenChange}
 			title={
-				immediateOnly
-					? "Cancel this subscription now?"
-					: "Cancel this subscription?"
+				immediateOnly ? "Cancel subscription now?" : "Cancel subscription?"
 			}
 			description={
-				immediateOnly
-					? "It ends straight away, and that can't be undone."
-					: "At period end, it runs to the end of the current period and can be kept until then. Now ends it straight away, and that can't be undone."
+				now
+					? "The subscription ends now. This can't be undone."
+					: "You can undo the cancellation until the billing period ends."
 			}
 			confirm={now ? "Cancel now" : "Cancel at period end"}
-			destructive
+			variant="destructive"
 			mutation={cancel}
 			onConfirm={submit}
 		>
@@ -318,10 +330,10 @@ export const SubscriptionKeepDialog = ({
 			moved={moved}
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Keep this subscription?"
-			description="Removes the scheduled cancel, so it no longer ends when the current period ends."
+			title="Keep subscription?"
+			description="The subscription will renew at the end of this billing period."
 			confirm="Keep subscription"
-			destructive={false}
+			variant="success"
 			mutation={keep}
 			onConfirm={submit}
 		/>
@@ -361,10 +373,10 @@ export const SubscriptionCancelChangeDialog = ({
 			moved={moved}
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Cancel the scheduled change?"
-			description="The subscription keeps its current items and renews at its current prices."
+			title="Cancel scheduled change?"
+			description="The subscription renews with its current items and prices."
 			confirm="Cancel change"
-			destructive
+			variant="destructive"
 			mutation={cancelChange}
 			onConfirm={submit}
 		/>
@@ -433,8 +445,8 @@ export const SubscriptionPauseDialog = ({
 			moved={moved}
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Pause this subscription?"
-			description="It stays paused until it is resumed; nothing resumes it on its own."
+			title="Pause subscription?"
+			description="It won't resume automatically."
 			confirm={
 				invoices === "void"
 					? "Pause and void invoices"
@@ -442,7 +454,7 @@ export const SubscriptionPauseDialog = ({
 						? "Pause and mark uncollectible"
 						: "Pause subscription"
 			}
-			destructive={invoices !== "draft"}
+			variant={invoices === "draft" ? "pause" : "destructive"}
 			mutation={pause}
 			onConfirm={submit}
 		>
@@ -516,10 +528,10 @@ export const SubscriptionResumeDialog = ({
 			moved={moved}
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Resume this subscription?"
-			description="It becomes active again."
+			title="Resume subscription?"
+
 			confirm="Resume subscription"
-			destructive={false}
+			variant="success"
 			mutation={resume}
 			onConfirm={submit}
 		>
@@ -613,9 +625,9 @@ export const SubscriptionThresholdDialog = ({
 			open={open}
 			onOpenChange={onOpenChange}
 			title="Billing threshold"
-			description="Unbilled metered usage at this amount gets its own invoice before the period ends. An empty amount removes the threshold."
+			description="Usage gets a separate invoice when it reaches this amount. Leave it blank to remove the threshold."
 			confirm="Save threshold"
-			destructive={false}
+			variant="default"
 			mutation={save}
 			onConfirm={submit}
 		>

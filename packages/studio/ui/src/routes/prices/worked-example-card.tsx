@@ -74,7 +74,7 @@ export const PriceWorkedExample = ({
 	const [text, setText] = useState(() =>
 		String(defaultExampleQuantity(price, tiers)),
 	);
-	const quantity = text === "" ? Number.NaN : Number(text);
+	const quantity = /^\d+$/u.test(text) ? Number(text) : Number.NaN;
 	const example = workedExample(price, tiers, quantity);
 	const graduated = price.model === "TIERED";
 	const summary =
@@ -90,7 +90,7 @@ export const PriceWorkedExample = ({
 			columns={stepColumns(price.currency, graduated)}
 			rows={example?.kind === "priced" ? example.steps : []}
 			empty="No quantity."
-			summary={summary}
+			summary={<span id={`${inputId}-summary`}>{summary}</span>}
 			actions={
 				<label className="price-example__field" htmlFor={inputId}>
 					<span className="price-example__label">Units</span>
@@ -102,6 +102,7 @@ export const PriceWorkedExample = ({
 						spellCheck={false}
 						value={text}
 						aria-invalid={example === null}
+						aria-describedby={`${inputId}-summary`}
 						onChange={(event) => setText(keepNumberText(event.target))}
 					/>
 				</label>

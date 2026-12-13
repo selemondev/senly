@@ -1,4 +1,7 @@
-import { CREDIT_NOTE_MEMO_MAX } from "../../../../src/lanes/domain/contract";
+import {
+	CREDIT_NOTE_LINES_MAX,
+	CREDIT_NOTE_MEMO_MAX,
+} from "../../../../src/lanes/domain/contract";
 import type {
 	CreditNoteCreateInput,
 	CreditNoteOutcome,
@@ -49,7 +52,13 @@ export const emptyCreditNoteForm = (
 	memo: "",
 });
 
-export const creditNoteFormDirty = (values: CreditNoteFormValues): boolean =>
+export const creditNoteFormDirty = (
+	values: CreditNoteFormValues,
+	defaultOutcome: CreditNoteOutcome,
+): boolean =>
+	values.mode !== "amount" ||
+	values.reason !== "OTHER" ||
+	values.outcome !== defaultOutcome ||
 	values.amount.trim() !== "" ||
 	Object.values(values.lines).some((amount) => amount.trim() !== "") ||
 	values.memo.trim() !== "";
@@ -113,8 +122,8 @@ const amountError = (
 	currency: string,
 ): { error: string } | { minor: number } => {
 	const minor = toMinorUnits(text);
+	if (text.startsWith("-") || minor === 0) return { error: AMOUNT_ZERO };
 	if (minor === null) return { error: AMOUNT_FORMAT };
-	if (minor === 0) return { error: AMOUNT_ZERO };
 	if (minor > INTEGER_MAX) return { error: AMOUNT_TOO_LARGE };
 	if (cap !== null && minor > cap) {
 		return { error: `Enter at most ${formatMoney(cap, currency)}` };
@@ -162,6 +171,7 @@ export const validateCreditNote = (
 		const lineErrors: Record<string, string> = {};
 		const entered: Array<{ invoiceLineId: string; amount: number }> = [];
 		for (const line of lines) {
+			if (line.remaining === 0) continue;
 			const text = (values.lines[line.id] ?? "").trim();
 			if (text === "") continue;
 			const verdict = amountError(text, line.remaining, currency);
@@ -172,6 +182,8 @@ export const validateCreditNote = (
 			errors.lines = lineErrors;
 		} else if (entered.length === 0) {
 			errors.linesTotal = LINE_REQUIRED;
+		} else if (entered.length > CREDIT_NOTE_LINES_MAX) {
+			errors.linesTotal = `Credit at most ${CREDIT_NOTE_LINES_MAX} lines at once`;
 		} else if (
 			left !== null &&
 			entered.reduce((total, line) => total + line.amount, 0) > left

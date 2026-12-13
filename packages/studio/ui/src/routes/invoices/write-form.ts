@@ -1,4 +1,7 @@
-import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
+import {
+	invoiceLineCreateInputSchema,
+	publishedCurrencySchema,
+} from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceCollectionMethod,
 	InvoiceCreateInputDraft,
@@ -147,7 +150,8 @@ export const invoiceUpdatePatch = (
 	const input: InvoiceUpdateInput = {};
 	const methodChanged = values.collectionMethod !== shown.collectionMethod;
 	if (methodChanged) input.collection_method = values.collectionMethod;
-	const daysChanged = values.daysUntilDue.trim() !== shown.daysUntilDue.trim();
+	const daysChanged =
+		positiveWhole(values.daysUntilDue) !== positiveWhole(shown.daysUntilDue);
 	if (
 		values.collectionMethod === "SEND_INVOICE" &&
 		(methodChanged || daysChanged)
@@ -261,6 +265,13 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 	const errors: LineFormErrors = {};
 	const description = values.description.trim();
 	if (description === "") errors.description = DESCRIPTION_REQUIRED;
+	else {
+		const checked =
+			invoiceLineCreateInputSchema.shape.description.safeParse(description);
+		if (!checked.success)
+			errors.description =
+				checked.error.issues[0]?.message ?? DESCRIPTION_REQUIRED;
+	}
 	const quantity = positiveWhole(values.quantity);
 	if (quantity === null) errors.quantity = QUANTITY;
 	const unit = unitAmountFrom(values.unitAmount);
@@ -269,7 +280,7 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 		errors.quantity = LINE_TOO_LARGE;
 	}
 	if (
-		description === "" ||
+		errors.description !== undefined ||
 		quantity === null ||
 		!unit.ok ||
 		errors.quantity !== undefined

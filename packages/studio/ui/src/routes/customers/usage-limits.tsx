@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Card } from "@senly/ui/react/card";
 import { Skeleton } from "@senly/ui/react/skeleton";
 import { Link } from "@tanstack/react-router";
@@ -134,10 +133,7 @@ export const UsageLimitsCard = ({
 	return (
 		<Card className="domain-card" aria-busy={loading}>
 			<div className="domain-related__head">
-				<h2 className="domain-card__title">
-					{TITLE}
-					<Badge variant="secondary">{COUNT.format(alerts.length)}</Badge>
-				</h2>
+				<h2 className="domain-card__title">{TITLE}</h2>
 			</div>
 			{alerts.length > 0 && note !== null ? (
 				<p className="domain-related__summary">{note}</p>

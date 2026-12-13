@@ -260,7 +260,7 @@ describe("receipt review and resolve UI", () => {
 		const host = await mount(
 			<ReceiptResolveCard
 				detail={detail}
-				selectedAttemptId={ATTEMPT_A}
+				selectedAttemptId={` ${ATTEMPT_A} `}
 				onSelectAttempt={() => {}}
 				readOnly={null}
 			/>,
@@ -296,6 +296,13 @@ describe("receipt review and resolve UI", () => {
 			host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
 		);
 		expect(checkboxes).toHaveLength(3);
+		await act(async () => {
+			submit.click();
+		});
+		expect(requests).toHaveLength(0);
+		expect(host.textContent).toContain(
+			"Confirm the screening override to continue.",
+		);
 		for (const box of checkboxes) {
 			await act(async () => {
 				box.click();
@@ -419,6 +426,9 @@ describe("receipt review and resolve UI", () => {
 			/>,
 		);
 
+		expect(
+			host.querySelector('[data-slot="badge"][data-tone="info"]')?.textContent,
+		).toBe("Pending");
 		const claim = host.querySelector(
 			`[data-testid="receipt-payer-claim-${ATTEMPT_A}"]`,
 		);

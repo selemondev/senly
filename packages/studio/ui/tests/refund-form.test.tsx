@@ -31,6 +31,8 @@ import {
 	EXCHANGE_WARNING,
 	lookAlikeRefunds,
 	RefundCreateSheet,
+	refundDisabledReason,
+	RefundTransferSheet,
 	validateRefundForm,
 } from "../src/routes/refunds/write";
 import type { RefundFormValues } from "../src/routes/refunds/write";
@@ -284,6 +286,38 @@ afterEach(async () => {
 });
 
 describe("refund create form", () => {
+	it("prevents opening a refund for an unsupported or fully refunded payment", () => {
+		expect(refundDisabledReason({ ...USDC, mode: "none" })).toBeTruthy();
+		expect(refundDisabledReason({ ...MPESA, refundable: 0 })).toBeTruthy();
+		expect(refundDisabledReason(USDC)).toBeNull();
+	});
+
+	it("preserves an unsaved transfer reference until discard is confirmed", async () => {
+		const onOpenChange = vi.fn();
+		await mount(
+			<RefundTransferSheet
+				refund={
+					detail({
+						mode: "recorded",
+						destination: OTHER,
+						transferStatus: "awaiting_transfer",
+					}).refund
+				}
+				open
+				onOpenChange={onOpenChange}
+			/>,
+		);
+		const reference = inputLabelled("Transaction reference");
+		await type(reference, "transfer-345");
+		await settle(() => button("Cancel").click());
+		expect(onOpenChange).not.toHaveBeenCalled();
+		await settle(() => button("Keep editing").click());
+		expect(reference.value).toBe("transfer-345");
+		await settle(() => button("Cancel").click());
+		await settle(() => button("Discard changes").click());
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+
 	it("creates a KES 1,500 M-PESA refund as PENDING and starts it through the process call", async () => {
 		const requests = stubLane(detail());
 		await mount(
@@ -334,6 +368,27 @@ describe("refund create form", () => {
 				context,
 			).state,
 		).toBe("ready");
+	});
+
+	it("flags an oversized description and destination together", () => {
+		const context = {
+			paymentIntentId: INTENT_ID,
+			currency: "USD",
+			target: USDC,
+			existingRefunds: [],
+		};
+		expect(
+			validateRefundForm(
+				form({ description: "a".repeat(501), destination: "b".repeat(256) }),
+				context,
+			),
+		).toMatchObject({
+			state: "invalid",
+			errors: {
+				description: expect.any(String),
+				destination: expect.any(String),
+			},
+		});
 	});
 
 	it("blocks a USD recorded refund to an address other than the payer until the override is ticked", async () => {
@@ -393,9 +448,16 @@ describe("refund create form", () => {
 			"Tick this to send the refund to an address other than the one that paid.",
 		);
 		expect(requests).toHaveLength(0);
-		expect(
-			checkbox("Send to an address other than the one that paid"),
-		).toBeDefined();
+		const override = checkbox(
+			"Send to an address other than the one that paid",
+		);
+		await settle(() => override.click());
+		await type(destination, OTHER + "1");
+		await settle(() => button("Create refund").click());
+		expect(document.body.textContent).toContain(
+			"Tick this to send the refund to an address other than the one that paid.",
+		);
+		expect(requests).toHaveLength(0);
 	});
 
 	it("lists look-alike refunds that are not FAILED or CANCELED and blocks submit until they are ticked as checked", async () => {
@@ -449,6 +511,11 @@ describe("refund create form", () => {
 			/>,
 		);
 		expect(document.body.textContent).toContain("Possible repeat");
+		expect(
+			document.querySelector(
+				'[aria-label="Refunds like this one"] [data-tone="positive"]',
+			)?.textContent,
+		).toBe("Succeeded");
 		await settle(() => button("Start refund").click());
 		expect(document.body.textContent).toContain(
 			"Tick this after checking the refunds above.",

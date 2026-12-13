@@ -55,6 +55,7 @@ export const MeterPicker = ({
 			<div className="price-sheet__notice" role="status">
 				<span>Couldn't load this instance's meters.</span>
 				<Button
+					data-action-tone="info"
 					variant="outline"
 					size="sm"
 					onClick={() => {
@@ -147,6 +148,7 @@ export const EventNamePicker = ({
 			<div className="price-sheet__notice" role="status">
 				<span>Couldn't load this instance's meters.</span>
 				<Button
+					data-action-tone="info"
 					variant="outline"
 					size="sm"
 					onClick={() => {

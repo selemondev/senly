@@ -28,7 +28,6 @@ import {
 	LinkedRecordCell,
 	TextCell,
 } from "../../components/cells";
-import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
 import {
@@ -45,11 +44,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import {
-	DomainPager,
-	listTotal,
-	pagerTotal,
-} from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { moneyTitle, shortId } from "../../lib/domain-format";
@@ -85,7 +80,7 @@ const TYPE_LABELS: Record<PriceType, string> = {
 
 const STATUS_OPTIONS = priceStatusSchema.options.map((status) => ({
 	value: status,
-	label: PRICE_STATUSES[status].label,
+	...PRICE_STATUSES[status],
 }));
 
 const TYPE_OPTIONS = priceTypeSchema.options.map((type) => ({
@@ -383,12 +378,6 @@ export const PricesListPage = (): ReactElement => {
 		{ counts: typeCounts, selected: search.type },
 		{ counts: modelCounts, selected: search.model },
 	]);
-	const headerCount =
-		filtered === null
-			? total
-			: list.isPending
-				? undefined
-				: pagerTotal(pager, filteredTotal);
 	const clearFilters = (): void => {
 		setSearch({
 			product: undefined,
@@ -404,9 +393,6 @@ export const PricesListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Prices</h1>
-					{overview.error === null ? (
-						<ListCountBadge count={headerCount} filtered={filtered !== null} />
-					) : null}
 				</div>
 			</div>
 

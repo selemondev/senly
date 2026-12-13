@@ -189,6 +189,11 @@ describe("provider-neutral per-currency Studio views", () => {
 		);
 
 		expect(host.textContent).toContain("outcome_unknown");
+		expect(
+			host.querySelector(
+				'[data-testid="refund-status-badge"][data-tone="warning"]',
+			)?.textContent,
+		).toBe("Outcome unknown");
 		const buttonLabels = [...host.querySelectorAll("button")].map(
 			(button) => button.textContent?.trim() ?? "",
 		);

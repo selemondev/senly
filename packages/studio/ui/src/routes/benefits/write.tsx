@@ -1,5 +1,14 @@
 import { Button } from "@senly/ui/react/button";
 import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@senly/ui/react/dialog";
+import {
 	Field,
 	FieldControl,
 	FieldDescription,
@@ -25,7 +34,7 @@ import {
 import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { benefitTypeSchema } from "../../../../src/lanes/domain/contract";
@@ -40,6 +49,7 @@ import {
 import { ACTIVE_METERS, MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useAttachBenefitProduct,
@@ -54,7 +64,6 @@ import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
-	useInvalidFocus,
 } from "../customers/write";
 import type { ForgetRowError } from "../customers/write";
 import {
@@ -85,28 +94,6 @@ import { BENEFIT_TYPE_LABELS } from "./state";
 type Benefit = BenefitDetail["benefit"];
 
 type Patch = (patch: Partial<BenefitFormValues>) => void;
-
-const FIELD_ORDER: readonly string[] = [
-	"name",
-	"slug",
-	"description",
-	"note",
-	"meterSlug",
-	"units",
-	"prefix",
-	"limitActivations",
-	"limitUsage",
-	"expiresDays",
-	"flag",
-	"guildId",
-	"roleId",
-	"repository",
-	"permission",
-	"channelId",
-	"limitKey",
-	"limitValue",
-	"form",
-];
 
 const NO_PERMISSION = "none";
 
@@ -178,7 +165,6 @@ const LongText = ({
 	error,
 	disabled,
 	onChange,
-	onSubmit,
 }: {
 	name: string;
 	label: string;
@@ -186,7 +172,6 @@ const LongText = ({
 	error: string | undefined;
 	disabled: boolean;
 	onChange: (value: string) => void;
-	onSubmit: () => void;
 }): ReactElement => {
 	const id = useId();
 	return (
@@ -202,15 +187,13 @@ const LongText = ({
 				rows={3}
 				value={value}
 				disabled={disabled}
+				aria-describedby={error !== undefined ? `${id}-error` : undefined}
 				aria-invalid={error !== undefined}
 				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-						onSubmit();
-					}
-				}}
 			/>
-			<FieldError match={error !== undefined}>{error}</FieldError>
+			<FieldError id={`${id}-error`} match={error !== undefined}>
+				{error}
+			</FieldError>
 		</Field>
 	);
 };
@@ -305,13 +288,11 @@ const PropertyFields = ({
 	errors,
 	disabled,
 	onChange,
-	onSubmit,
 }: {
 	values: BenefitFormValues;
 	errors: BenefitFormErrors;
 	disabled: boolean;
 	onChange: Patch;
-	onSubmit: () => void;
 }): ReactElement | null => {
 	const visible = visibleFields(values.type);
 	if (visible.size === 0) return null;
@@ -346,7 +327,6 @@ const PropertyFields = ({
 						error={errors.note}
 						disabled={disabled}
 						onChange={(note) => onChange({ note })}
-						onSubmit={onSubmit}
 					/>
 				) : null}
 				{visible.has("meterSlug") ? (
@@ -486,7 +466,7 @@ export const BenefitCreateSheet = ({
 		clearForm: () => setValues(emptyBenefitForm()),
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+
 	const slugRefusal = benefitSlugRefusal(create.error);
 
 	const change: Patch = (patch) =>
@@ -497,11 +477,10 @@ export const BenefitCreateSheet = ({
 		const verdict = validateBenefitCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
 			return;
 		}
 		setErrors({});
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				toast.success({
@@ -525,109 +504,110 @@ export const BenefitCreateSheet = ({
 				<SheetHeader>
 					<SheetTitle>Create benefit</SheetTitle>
 					<SheetDescription>
-						Creates a benefit that products can include. Its type and slug can't
-						change later.
+						You can't change the type or slug later.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Benefit</h3>
-						<div className="customer-sheet__grid">
-							<Field name="type">
-								<FieldLabel>Type</FieldLabel>
-								<Select
-									items={BENEFIT_TYPE_LABELS}
-									value={values.type}
-									disabled={pending}
-									onValueChange={(next: unknown) => {
-										const type = benefitTypeSchema.safeParse(next);
-										if (type.success) change({ type: type.data });
-									}}
-								>
-									<SelectTrigger aria-label="Type">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{benefitTypeSchema.options.map((type) => (
-											<SelectItem key={type} value={type}>
-												<span className="price-sheet__option">
-													<span>{BENEFIT_TYPE_LABELS[type]}</span>
-													<span className="price-sheet__option-hint">
-														{BENEFIT_TYPE_HINTS[type]}
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Benefit</h3>
+							<div className="customer-sheet__grid">
+								<Field name="type">
+									<FieldLabel>Type</FieldLabel>
+									<Select
+										items={BENEFIT_TYPE_LABELS}
+										value={values.type}
+										disabled={pending}
+										onValueChange={(next: unknown) => {
+											const type = benefitTypeSchema.safeParse(next);
+											if (type.success) change({ type: type.data });
+										}}
+									>
+										<SelectTrigger aria-label="Type">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{benefitTypeSchema.options.map((type) => (
+												<SelectItem key={type} value={type}>
+													<span className="price-sheet__option">
+														<span>{BENEFIT_TYPE_LABELS[type]}</span>
+														<span className="price-sheet__option-hint">
+															{BENEFIT_TYPE_HINTS[type]}
+														</span>
 													</span>
-												</span>
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<FieldDescription>
-									{BENEFIT_TYPE_HINTS[values.type]}
-								</FieldDescription>
-							</Field>
-							<TextBox
-								name="name"
-								label="Name"
-								required
-								value={values.name}
-								error={errors.name}
-								disabled={pending}
-								onChange={(name) => {
-									if (slugRefusal !== undefined && !values.slugEdited) {
-										dialog.dismissFailure();
-									}
-									setValues((current) => withBenefitName(current, name));
-								}}
-							/>
-							<TextBox
-								name="slug"
-								label="Slug"
-								mono
-								required
-								description="Follows the name until edited."
-								value={values.slug}
-								error={errors.slug ?? slugRefusal}
-								disabled={pending}
-								onChange={(slug) => {
-									if (slugRefusal !== undefined) dialog.dismissFailure();
-									setValues((current) => withBenefitSlug(current, slug));
-								}}
-							/>
-							<LongText
-								name="description"
-								label="Description"
-								value={values.description}
-								error={errors.description}
-								disabled={pending}
-								onChange={(description) => change({ description })}
-								onSubmit={submit}
-							/>
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									<FieldDescription>
+										{BENEFIT_TYPE_HINTS[values.type]}
+									</FieldDescription>
+								</Field>
+								<TextBox
+									name="name"
+									label="Name"
+									required
+									value={values.name}
+									error={errors.name}
+									disabled={pending}
+									onChange={(name) => {
+										if (slugRefusal !== undefined && !values.slugEdited) {
+											dialog.dismissFailure();
+										}
+										setValues((current) => withBenefitName(current, name));
+									}}
+								/>
+								<TextBox
+									name="slug"
+									label="Slug"
+									mono
+									required
+									description="Follows the name until edited."
+									value={values.slug}
+									error={errors.slug ?? slugRefusal}
+									disabled={pending}
+									onChange={(slug) => {
+										if (slugRefusal !== undefined) dialog.dismissFailure();
+										setValues((current) => withBenefitSlug(current, slug));
+									}}
+								/>
+								<LongText
+									name="description"
+									label="Description"
+									value={values.description}
+									error={errors.description}
+									disabled={pending}
+									onChange={(description) => change({ description })}
+								/>
+							</div>
 						</div>
+						<PropertyFields
+							values={values}
+							errors={errors}
+							disabled={pending}
+							onChange={change}
+						/>
+						<MetadataSection
+							values={values}
+							errors={errors}
+							disabled={pending}
+							onChange={change}
+							onErrors={setErrors}
+						/>
+						<FormError message={errors.form} />
+						<SheetError
+							error={slugRefusal === undefined ? create.error : null}
+						/>
 					</div>
-					<PropertyFields
-						values={values}
-						errors={errors}
-						disabled={pending}
-						onChange={change}
-						onSubmit={submit}
-					/>
-					<MetadataSection
-						values={values}
-						errors={errors}
-						disabled={pending}
-						onChange={change}
-						onErrors={setErrors}
-					/>
-					<FormError message={errors.form} />
-					<SheetError error={slugRefusal === undefined ? create.error : null} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Create benefit
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create benefit
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -665,7 +645,7 @@ export const BenefitEditSheet = ({
 		clearForm: reseed,
 	});
 	const { errors, setErrors, pending } = dialog;
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+
 	const { values } = form;
 
 	const change: Patch = (patch) =>
@@ -679,7 +659,6 @@ export const BenefitEditSheet = ({
 		const verdict = benefitUpdatePatch(form);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
 			return;
 		}
 		setErrors({});
@@ -687,7 +666,7 @@ export const BenefitEditSheet = ({
 			onOpenChange(false);
 			return;
 		}
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				toast.success({
@@ -705,79 +684,77 @@ export const BenefitEditSheet = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit benefit</SheetTitle>
-					<SheetDescription>
-						The type and slug stay as created.
-					</SheetDescription>
+					<SheetDescription>The type and slug stay unchanged.</SheetDescription>
 				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<h3 className="customer-sheet__section-title">Benefit</h3>
-						<div className="customer-sheet__grid">
-							<TextBox
-								name="type"
-								label="Type"
-								value={BENEFIT_TYPE_LABELS[benefit.type]}
-								disabled={pending}
-								readOnly
-							/>
-							<TextBox
-								name="slug"
-								label="Slug"
-								mono
-								value={benefit.slug}
-								disabled={pending}
-								readOnly
-							/>
-							<TextBox
-								name="name"
-								label="Name"
-								required
-								value={values.name}
-								error={errors.name}
-								disabled={pending}
-								onChange={(name) => change({ name })}
-							/>
-							<LongText
-								name="description"
-								label="Description"
-								value={values.description}
-								error={errors.description}
-								disabled={pending}
-								onChange={(description) => change({ description })}
-								onSubmit={submit}
-							/>
+				<WriteForm submit={submit}>
+					<div className="customer-sheet__body">
+						<div className="customer-sheet__section">
+							<h3 className="customer-sheet__section-title">Benefit</h3>
+							<div className="customer-sheet__grid">
+								<TextBox
+									name="type"
+									label="Type"
+									value={BENEFIT_TYPE_LABELS[benefit.type]}
+									disabled={pending}
+									readOnly
+								/>
+								<TextBox
+									name="slug"
+									label="Slug"
+									mono
+									value={benefit.slug}
+									disabled={pending}
+									readOnly
+								/>
+								<TextBox
+									name="name"
+									label="Name"
+									required
+									value={values.name}
+									error={errors.name}
+									disabled={pending}
+									onChange={(name) => change({ name })}
+								/>
+								<LongText
+									name="description"
+									label="Description"
+									value={values.description}
+									error={errors.description}
+									disabled={pending}
+									onChange={(description) => change({ description })}
+								/>
+							</div>
 						</div>
+						<PropertyFields
+							values={values}
+							errors={errors}
+							disabled={pending}
+							onChange={change}
+						/>
+						<MetadataSection
+							values={values}
+							errors={errors}
+							disabled={pending}
+							onChange={change}
+							onErrors={setErrors}
+						/>
+						<FormError message={errors.form} />
+						<SheetError error={update.error} />
 					</div>
-					<PropertyFields
-						values={values}
-						errors={errors}
-						disabled={pending}
-						onChange={change}
-						onSubmit={submit}
-					/>
-					<MetadataSection
-						values={values}
-						errors={errors}
-						disabled={pending}
-						onChange={change}
-						onErrors={setErrors}
-					/>
-					<FormError message={errors.form} />
-					<SheetError error={update.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={!dialog.dirty}
-						pending={pending}
-						onClick={submit}
-					>
-						Save benefit
-					</Button>
-				</SheetFooter>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save benefit
+						</Button>
+					</SheetFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -812,17 +789,15 @@ export const BenefitAttachProductSheet = ({
 		clearForm: () => setProductId(null),
 	});
 	const { errors: error, setErrors: setError, pending } = dialog;
-	const body = useRef<HTMLDivElement>(null);
 
 	const submit = (): void => {
 		if (pending) return;
 		if (productId === null) {
 			setError(PICK_PRODUCT);
-			body.current?.querySelector<HTMLElement>('[name="product"]')?.focus();
 			return;
 		}
 		setError(undefined);
-		dialog.submitted();
+		if (!dialog.submitted()) return;
 		attach.mutate(
 			{ benefitId: benefit.id, productId },
 			{
@@ -843,48 +818,50 @@ export const BenefitAttachProductSheet = ({
 	};
 
 	return (
-		<Sheet {...dialog.sheet}>
-			<SheetContent side="right" className="customer-sheet">
-				<SheetHeader>
-					<SheetTitle>Attach to product</SheetTitle>
-					<SheetDescription>
+		<Dialog {...dialog.sheet}>
+			<DialogContent className="domain-write">
+				<DialogHeader>
+					<DialogTitle>Attach to product</DialogTitle>
+					<DialogDescription>
 						{`Customers who buy the chosen product receive ${benefit.name}.`}
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body" ref={body}>
-					<div className="customer-sheet__section">
-						<Field name="product" invalid={error !== undefined} required>
-							<FieldLabel>Product</FieldLabel>
-							<ProductPicker
-								name="product"
-								exclude={{
-									ids: attached,
-									none: "Every matching product already includes this benefit.",
-								}}
-								value={productId === null ? [] : [productId]}
-								invalid={error !== undefined}
-								disabled={pending}
-								onValueChange={(ids) => {
-									setProductId(ids.at(-1) ?? null);
-									setError(undefined);
-								}}
-							/>
-							<FieldError match={error !== undefined}>{error}</FieldError>
-						</Field>
+					</DialogDescription>
+				</DialogHeader>
+				<WriteForm submit={submit}>
+					<div className="domain-write__body">
+						<div className="customer-sheet__section">
+							<Field name="product" invalid={error !== undefined} required>
+								<FieldLabel>Product</FieldLabel>
+								<ProductPicker
+									name="product"
+									exclude={{
+										ids: attached,
+										none: "Every matching product already includes this benefit.",
+									}}
+									value={productId === null ? [] : [productId]}
+									invalid={error !== undefined}
+									disabled={pending}
+									onValueChange={(ids) => {
+										setProductId(ids.at(-1) ?? null);
+										setError(undefined);
+									}}
+								/>
+								<FieldError match={error !== undefined}>{error}</FieldError>
+							</Field>
+						</div>
+						<SheetError error={attach.error} />
 					</div>
-					<SheetError error={attach.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
-						Attach benefit
-					</Button>
-				</SheetFooter>
+					<DialogFooter>
+						<DialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</DialogClose>
+						<Button size="sm" pending={pending} type="submit">
+							Attach benefit
+						</Button>
+					</DialogFooter>
+				</WriteForm>
 				<DiscardGuard {...dialog.discardGuard} />
-			</SheetContent>
-		</Sheet>
+			</DialogContent>
+		</Dialog>
 	);
 };
 
@@ -916,7 +893,7 @@ export const BenefitDeleteDialog = ({
 		<ConfirmDeleteDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Delete this benefit?"
+			title="Delete benefit?"
 			description={`Deleting ${benefit.name} removes it from every list except Deleted. This can't be undone.`}
 			target={benefit.slug}
 			action="Delete benefit"

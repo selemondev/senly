@@ -441,6 +441,7 @@ export const TestClockDetailPage = (): ReactElement => {
 								</Link>
 							) : (
 								<Button
+									data-action-tone="info"
 									variant="outline"
 									size="sm"
 									disabled={blocked !== null}

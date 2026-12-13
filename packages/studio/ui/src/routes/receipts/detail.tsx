@@ -42,6 +42,7 @@ import { useReceipt } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import {
+	attemptStatusTone,
 	blockTimeDeltaText,
 	PAYER_CLAIM_TEXT,
 } from "../payment-intents/lifecycle";
@@ -132,7 +133,7 @@ export const CandidateAttemptRow = ({
 					<span className="domain-note" translate="no">
 						{candidate.attemptId}
 					</span>
-					<StatusBadge tone="neutral">
+					<StatusBadge tone={attemptStatusTone(candidate.status)}>
 						{sentenceCase(candidate.status)}
 					</StatusBadge>
 					{shortfallText === null ? null : (
@@ -147,7 +148,8 @@ export const CandidateAttemptRow = ({
 				{selectable ? (
 					<Button
 						size="xs"
-						variant={selected ? "secondary" : "outline"}
+						variant="outline"
+						aria-pressed={selected}
 						onClick={onSelect}
 					>
 						{selected ? "Selected" : "Select"}
@@ -257,6 +259,10 @@ export const CandidateAttemptRow = ({
 
 export const ReceiptDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
+	return <ReceiptView key={id} id={id} />;
+};
+
+const ReceiptView = ({ id }: { id: string }): ReactElement => {
 	const client = useDomainClient();
 	const detail = useReceipt(client, id);
 	const { handshake } = useConnection();
@@ -299,14 +305,9 @@ export const ReceiptDetailPage = (): ReactElement => {
 	} = detail.data;
 	const amount = formatMoney(receipt.amount, receipt.currency);
 
-	const reviewable =
-		receipt.status === "UNMATCHED" ||
-		receipt.status === "NEEDS_REVIEW" ||
-		receipt.match === "unmatched" ||
-		receipt.match === "needs_review" ||
-		receipt.match === "unverified";
+	const status = receipt.status.toUpperCase();
 	const open =
-		reviewable &&
+		(status === "UNMATCHED" || status === "NEEDS_REVIEW") &&
 		receipt.match !== "matched" &&
 		receipt.match !== "credited" &&
 		receipt.match !== "ignored";

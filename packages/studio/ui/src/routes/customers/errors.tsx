@@ -284,7 +284,12 @@ export const DomainErrorPanel = ({
 					<div className="domain-error__actions">
 						{back}
 						{retry === undefined ? null : (
-							<Button variant="outline" size="sm" onClick={retry}>
+							<Button
+								data-action-tone="info"
+								variant="outline"
+								size="sm"
+								onClick={retry}
+							>
 								Try again
 							</Button>
 						)}
