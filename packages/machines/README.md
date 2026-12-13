@@ -5,22 +5,22 @@
 <h1 align="center">Senly State Machines</h1>
 
 <p align="center">
-  Private package defining XState lifecycle rules for invoices, payments, and subscriptions.
+  Private workspace package defining XState lifecycle rules for invoices, payments, and subscriptions.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/invoices"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/machines"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/machines">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-**Private workspace** · `@senly/machines` · [Source files](https://github.com/selemondev/senly/tree/dev/packages/machines/src)
+This private workspace package is bundled into public Senly packages and is not published to npm.
 
-## Validate invoice state transitions
+## Guard invoice state transitions
 
-Check transition eligibility with `canTransitionInvoice` before moving an invoice to the next state.
+Inspect transition eligibility with `canTransitionInvoice` before moving an invoice to the next state.
 
 ```ts
 import { canTransitionInvoice, transitionInvoice } from "@senly/machines";
@@ -33,9 +33,7 @@ if (canTransitionInvoice(current, { type: "FINALIZE" })) {
 }
 ```
 
-Valid transitions return the next state, and invalid transitions fail validation. Verify eligibility before writing state changes.
-
-When a lifecycle rule changes, test both allowed and rejected transitions and keep all rules inside these machines.
+Allowed transitions return the next state, and disallowed transitions fail before persistence. Make sure that a transition is allowed before writing state changes. When a lifecycle rule changes, test both allowed and rejected transitions and keep all rules inside these machines.
 
 ## Source files
 
@@ -52,4 +50,4 @@ When a lifecycle rule changes, test both allowed and rejected transitions and ke
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/machines/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/machines/LICENSE). © 2026 Senly.

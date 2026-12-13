@@ -5,20 +5,20 @@
 <h1 align="center">Senly UI</h1>
 
 <p align="center">
-  Render billing interface components for React, Vue, and Svelte apps.
+  Render accessible interface primitives for React, Vue, and Svelte applications.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ui/installation"><strong>Documentation</strong></a>
+  <a href="https://beta.senly.dev/docs/senly-ui"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/ui"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/ui">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/ui`
-
 ## Quick start
+
+UI supports React, Vue, and Svelte with shared markup and CSS custom properties.
 
 | Package manager | Install                       |
 | --------------- | ----------------------------- |
@@ -27,9 +27,9 @@
 | `Yarn`          | `yarn add @senlys/ui@next`    |
 | `Bun`           | `bun add @senlys/ui@next`     |
 
-## Render a save button
+## Render a button
 
-Import the React button from `@senlys/ui/react/button` to render a Save action.
+Import the React button component to render a submit action.
 
 ```tsx
 import { Button } from "@senlys/ui/react/button";
@@ -39,9 +39,7 @@ export function SaveButton() {
 }
 ```
 
-Each component loads scoped styles automatically with no separate stylesheet import. Import only the entry point matching the active framework.
-
-When using Vite server-side rendering, add `@senlys/ui` to `ssr.noExternal` so Vite processes component stylesheets during server builds.
+Each component loads scoped styles with no separate stylesheet import. Import only the entry point that matches the active framework. If an application uses Vite server-side rendering, add the UI package to `ssr.noExternal` so Vite processes component stylesheets during server builds.
 
 ## Framework entry points
 
@@ -63,10 +61,11 @@ When using Vite server-side rendering, add `@senlys/ui` to `ssr.noExternal` so V
 
 ## Documentation
 
+- [Senly UI overview](https://beta.senly.dev/docs/senly-ui)
 - [Theming](https://beta.senly.dev/docs/ui/theming)
 - [Stylesheets](https://beta.senly.dev/docs/ui/styles)
 - [Server rendering](https://beta.senly.dev/docs/ui/server-rendering)
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/ui/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/ui/LICENSE). © 2026 Senly.

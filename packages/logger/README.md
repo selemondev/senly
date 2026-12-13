@@ -5,20 +5,20 @@
 <h1 align="center">Senly Logger</h1>
 
 <p align="center">
-  Write structured application logs with event fields and buffered flushing.
+  Write structured application logs with event fields, secret redaction, and buffered flushing.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/logging-and-errors"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/logger"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/logger">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/logger` · Node.js 24+
-
 ## Quick start
+
+Logger requires Node.js 24 or later (or Bun). Deno is not supported.
 
 | Package manager | Install                           |
 | --------------- | --------------------------------- |
@@ -29,7 +29,7 @@
 
 ## Initialize structured logs
 
-Call `initRuntimeLogger` once before handling requests, then log a checkout event.
+Call `initRuntimeLogger` once before processing requests, then log a checkout event.
 
 ```ts
 import {
@@ -53,9 +53,7 @@ log.info("Checkout started", {
 await log.flush();
 ```
 
-The output includes the message with the customer and payment intent IDs. Before process exit, await flush to drain buffered records.
-
-Omit API keys, tokens, passwords, and webhook secrets from log fields. Log only non-sensitive IDs and statuses.
+The output includes the message with the customer and payment intent IDs. Before process exit, await `log.flush()` to drain buffered records. Omit API keys, tokens, passwords, and webhook secrets from log fields, and log only non-sensitive IDs and statuses.
 
 ## Log processing
 
@@ -75,4 +73,4 @@ Omit API keys, tokens, passwords, and webhook secrets from log fields. Log only 
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/logger/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/logger/LICENSE). © 2026 Senly.

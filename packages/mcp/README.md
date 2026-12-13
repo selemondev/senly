@@ -5,20 +5,20 @@
 <h1 align="center">Senly MCP</h1>
 
 <p align="center">
-  Expose Senly API discovery and error definitions to code editors over the Model Context Protocol.
+  Expose documentation search, API discovery, error lookup, and policy-gated billing tools to code editors over the Model Context Protocol.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/mcp/installation"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/mcp` · Node.js 24+
-
 ## Quick start
+
+MCP requires Node.js 24 or later (or Bun). Deno is not supported.
 
 | Package manager | Install                           |
 | --------------- | --------------------------------- |
@@ -48,19 +48,17 @@ Register the server over `stdio` in read-only mode inside the editor configurati
 }
 ```
 
-Call the discovery and error tools to inspect endpoints and error codes while read-only mode blocks writes.
+Call the discovery and error tools to inspect endpoints and error codes while read-only mode blocks writes. Keep credentials, API keys, and database URLs out of workspace configuration files, and store only launch arguments.
 
-Keep credentials, API keys, and database URLs out of workspace MCP files, and store only launch arguments.
+## Server flags
 
-## Server options
-
-| Flag          | Values                          |
-| ------------- | ------------------------------- |
-| `--transport` | `stdio` (default) or `http`     |
-| `--mode`      | `read-only`, `dev` or `operate` |
-| `--host`      | HTTP host, default `127.0.0.1`  |
-| `--port`      | HTTP port, default `3845`       |
-| `--path`      | HTTP path, default `/mcp`       |
+| Flag          | Values                           |
+| ------------- | -------------------------------- |
+| `--transport` | `stdio` (default) or `http`      |
+| `--mode`      | `read-only`, `dev`, or `operate` |
+| `--host`      | HTTP host, default `127.0.0.1`   |
+| `--port`      | HTTP port, default `3845`        |
+| `--path`      | HTTP path, default `/mcp`        |
 
 ## Documentation
 
@@ -72,4 +70,4 @@ Keep credentials, API keys, and database URLs out of workspace MCP files, and st
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/mcp/LICENSE). © 2026 Senly.

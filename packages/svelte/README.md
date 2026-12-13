@@ -5,20 +5,20 @@
 <h1 align="center">Senly Svelte</h1>
 
 <p align="center">
-  Render pricing tables, checkout forms, and customer portals in Svelte 5 apps.
+  Render pricing tables, checkout screens, customer portals, invoices, and usage charts in Svelte 5 applications.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/ui/svelte"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/svelte"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/svelte">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/svelte` · Svelte 5.57+
-
 ## Quick start
+
+Svelte billing components require Svelte 5.57 or later.
 
 | Package manager | Install                           |
 | --------------- | --------------------------------- |
@@ -37,12 +37,20 @@ Render `PricingTable` and store the chosen plan ID and interval in reactive stat
 	import "@senlys/svelte/styles.css";
 
 	let selection = $state("");
-	const plans = [{
-		id: "pro",
-		name: "Pro",
-		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
-		features: ["Usage reports", "Team access"],
-	}];
+	const plans = [
+		{
+			id: "starter-usd",
+			name: "Starter (USD)",
+			price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
+			features: ["Usage reports", "Team access"],
+		},
+		{
+			id: "pro-kes",
+			name: "Pro (KES)",
+			price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
+			features: ["Usage reports", "Team access"],
+		},
+	];
 
 	function select(id: string, interval: string) {
 		selection = id + " · " + interval;
@@ -53,9 +61,7 @@ Render `PricingTable` and store the chosen plan ID and interval in reactive stat
 <p aria-live="polite">{selection}</p>
 ```
 
-Picking a tier updates the active selection. Pass only the plan ID and billing interval to a server checkout endpoint.
-
-Import the stylesheet once in the root layout, and validate plan prices on the server before creating checkout.
+Picking a tier updates the active selection. Pass only the plan ID and billing interval to a server checkout endpoint. Import the stylesheet once in the root layout, and make sure that the server resolves plan prices before creating a checkout session.
 
 ## Billing components
 
@@ -74,4 +80,4 @@ Import the stylesheet once in the root layout, and validate plan prices on the s
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/senly/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/svelte/LICENSE). © 2026 Senly.

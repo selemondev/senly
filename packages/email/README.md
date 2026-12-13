@@ -11,14 +11,14 @@
 <p align="center">
   <a href="https://beta.senly.dev/docs/email"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/email"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/email">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/email` · Node.js 24+
-
 ## Quick start
+
+Email requires Node.js 24 or later (or Bun). Deno is not supported.
 
 | Package manager | Install                          |
 | --------------- | -------------------------------- |
@@ -52,9 +52,7 @@ await adapter.send({
 console.log(inbox[0]?.subject);
 ```
 
-The adapter stores a copy of each message in a test array without sending mail. Inspect the captured `subject` in assertions.
-
-Choose a bundled adapter subpath, install the corresponding SDK for production and keep keys server-side.
+The adapter stores a copy of each message in a test array without sending mail. Inspect the captured `subject` in tests. For production delivery, choose a bundled adapter subpath, install its SDK, and keep keys on the server. Custom HTML email templates also work through `emailWriters` with engines such as [Mailemon](https://mailemon.senly.dev/).
 
 ## Delivery adapters
 
@@ -74,4 +72,4 @@ Choose a bundled adapter subpath, install the corresponding SDK for production a
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/email/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/email/LICENSE). © 2026 Senly.

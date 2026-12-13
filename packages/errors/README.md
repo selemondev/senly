@@ -5,18 +5,18 @@
 <h1 align="center">Senly Errors</h1>
 
 <p align="center">
-  Private package defining typed API errors and provider error codes.
+  Private workspace package defining typed API errors and provider error codes.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/errors"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/errors"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/errors">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-**Private workspace** · `@senly/errors` · [Source files](https://github.com/selemondev/senly/tree/dev/packages/errors/src)
+This private workspace package is bundled into public Senly packages and is not published to npm.
 
 ## Create a typed API error
 
@@ -32,9 +32,7 @@ export function customerNotFound(customerId: string) {
 }
 ```
 
-The error carries a machine-readable code and HTTP status for route handlers. Keep published error codes stable without renaming them.
-
-Omit API keys, tokens, passwords, and credentials from error context, and attach only non-sensitive diagnostic IDs.
+The error carries a machine-readable code and HTTP status for route handlers. Keep published error codes stable without renaming them. Omit API keys, tokens, passwords, and credentials from error context, and attach only non-sensitive diagnostic IDs.
 
 ## Source files
 
@@ -49,4 +47,4 @@ Omit API keys, tokens, passwords, and credentials from error context, and attach
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/errors/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/errors/LICENSE). © 2026 Senly.

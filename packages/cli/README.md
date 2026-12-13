@@ -5,22 +5,20 @@
 <h1 align="center">Senly CLI</h1>
 
 <p align="center">
-  Initialize billing configuration, check workspace health, and run database migrations from the terminal.
+  Initialize billing configuration, inspect workspace health, and apply database migrations from the terminal.
 </p>
 
 <p align="center">
   <a href="https://beta.senly.dev/docs/cli/installation"><strong>Documentation</strong></a>
   ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/cli"><strong>Source</strong></a>
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/cli">Source</a>
   ·
-  <a href="https://github.com/selemondev/senly/issues/new"><strong>Report a bug</strong></a>
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-`@senlys/cli` · Node.js 24+
+## Quick start
 
-## Preview and initialize billing
-
-From an application directory containing `package.json`, run `senly init --dry-run --no-migrate` to inspect planned package installs and file changes.
+The CLI requires Node.js 24 or later (or Bun). Deno is not supported. From an application directory with `package.json`, run `senly init --dry-run --no-migrate` to inspect planned package installs and file changes.
 
 | Package manager | Install                           | Run                                           |
 | --------------- | --------------------------------- | --------------------------------------------- |
@@ -29,14 +27,14 @@ From an application directory containing `package.json`, run `senly init --dry-r
 | `Yarn`          | `yarn add -D @senlys/cli@next`    | `yarn senly init --dry-run --no-migrate`      |
 | `Bun`           | `bun add -D @senlys/cli@next`     | `bun run senly init --dry-run --no-migrate`   |
 
-After reviewing the planned changes, run `senly init --no-migrate` and then `senly doctor`. Preview pending migrations with `senly migrate --dry-run`.
+After reading the planned diff, run `senly init --no-migrate` and then `senly doctor`. Preview pending database changes with `senly migrate --dry-run`.
 
 ## Project commands
 
 | Command                      | Purpose                                                                            |
 | ---------------------------- | ---------------------------------------------------------------------------------- |
 | `senly init --no-migrate`    | [Set up billing without applying migrations](https://beta.senly.dev/docs/cli/init) |
-| `senly doctor`               | [Check project configuration](https://beta.senly.dev/docs/cli/doctor)              |
+| `senly doctor`               | [Inspect project configuration](https://beta.senly.dev/docs/cli/doctor)            |
 | `senly migrate --dry-run`    | [Preview database changes](https://beta.senly.dev/docs/cli/migrate)                |
 | `senly studio`               | [Open the local dashboard](https://beta.senly.dev/docs/cli/studio)                 |
 | `senly listen`               | [Listen for webhook deliveries](https://beta.senly.dev/docs/cli/listen)            |
@@ -51,4 +49,4 @@ After reviewing the planned changes, run `senly init --no-migrate` and then `sen
 
 ## License
 
-[MIT](https://github.com/selemondev/senly/blob/dev/packages/cli/LICENSE)
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/cli/LICENSE). © 2026 Senly.
