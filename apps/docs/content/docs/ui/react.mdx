@@ -1,6 +1,6 @@
 ---
 title: "React"
-description: "Install and configure @senly/react billing components in React 18.2+ and React 19 apps."
+description: "Install and configure @senlys/react billing components in React 18.2+ and React 19 apps."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="React"
 	headline="Use Senly billing components in React 18.2+ and React 19"
-	summary="`@senly/react` exports all 17 billing components built on `@base-ui/react`, `recharts`, and `xstate`. Every interactive component carries the `use client` directive for React Server Component frameworks."
+	summary="`@senlys/react` exports all 17 billing components built on `@base-ui/react`, `recharts`, and `xstate`. Every interactive component carries the `use client` directive for React Server Component frameworks."
 />
 
 ## Install and load styles
@@ -16,25 +16,25 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 Requires React `>= 18.2.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/react
+npm install @senlys/react@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/react
+pnpm add @senlys/react@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/react
+yarn add @senlys/react@next
 ```
 
 ```bash tab="bun"
-bun add @senly/react
+bun add @senlys/react@next
 ```
 
 Import the stylesheet once in your root entry file (`src/main.tsx` in Vite or `app/layout.tsx` in Next.js):
 
 ```tsx title="src/main.tsx"
-import "@senly/react/styles.css";
+import "@senlys/react/styles.css";
 ```
 
 ## Checkout client lifecycle
@@ -50,7 +50,7 @@ Create `createCheckoutClient` in a `useEffect` hook and call `destroy()` in the 
 - **Controlled props:** Controlled inputs and tabs use standard pairs such as `interval` + `onIntervalChange` on `PricingTable`, `section` + `onSectionChange` on `CustomerPortal`, and `email` + `onEmailChange` on `Checkout`.
 - **Action visibility:** In `CustomerPortal`, action buttons (cancel, resume, pay invoice) render only when their `on*` callback prop is passed.
 - **Class overrides:** Pass custom or Tailwind utility classes via `className`. Base rules sit inside `:where(...)` so overrides apply without `!important`.
-- **Vite SSR:** Add **`@senly/react`** and **`@senly/ui`** to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+- **Vite SSR:** Add **`@senlys/react`** and **`@senlys/ui`** to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
 
 ## Package exports
 
@@ -58,7 +58,7 @@ Create `createCheckoutClient` in a `useEffect` hook and call `destroy()` in the 
 - **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
 - **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
 - **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
-- **Wallet subpaths:** **`@senly/react/wallets/evm`**, **`@senly/react/wallets/solana`**, **`@senly/react/wallets/tron`**, and **`@senly/react/wallets/walletconnect`**.
+- **Wallet subpaths:** **`@senlys/react/wallets/evm`**, **`@senlys/react/wallets/solana`**, **`@senlys/react/wallets/tron`**, and **`@senlys/react/wallets/walletconnect`**.
 
 ## Next steps
 

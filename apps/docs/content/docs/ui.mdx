@@ -30,57 +30,57 @@ Each component renders the billing data you pass in and reports user actions thr
 <CodeBlockTab value="react">
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/react
+npm install @senlys/react@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/react
+pnpm add @senlys/react@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/react
+yarn add @senlys/react@next
 ```
 
 ```bash tab="bun"
-bun add @senly/react
+bun add @senlys/react@next
 ```
 
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/vue
+npm install @senlys/vue@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/vue
+pnpm add @senlys/vue@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/vue
+yarn add @senlys/vue@next
 ```
 
 ```bash tab="bun"
-bun add @senly/vue
+bun add @senlys/vue@next
 ```
 
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/svelte
+npm install @senlys/svelte@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/svelte
+pnpm add @senlys/svelte@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/svelte
+yarn add @senlys/svelte@next
 ```
 
 ```bash tab="bun"
-bun add @senly/svelte
+bun add @senlys/svelte@next
 ```
 
 </CodeBlockTab>
@@ -96,15 +96,15 @@ React requires `18.2.0` or later, Vue requires `3.5.0` or later, and Svelte requ
 Import the stylesheet once at your app root. It loads the Senly UI design tokens and base styles used by every billing component.
 
 ```ts tab="react" tab-group="senly-fw" title="src/main.tsx"
-import "@senly/react/styles.css";
+import "@senlys/react/styles.css";
 ```
 
 ```ts tab="vue" title="src/main.ts"
-import "@senly/vue/styles.css";
+import "@senlys/vue/styles.css";
 ```
 
 ```ts tab="svelte" title="src/routes/+layout.ts"
-import "@senly/svelte/styles.css";
+import "@senlys/svelte/styles.css";
 ```
 
 </Step>
@@ -114,11 +114,11 @@ import "@senly/svelte/styles.css";
 
 Billing components import CSS files from JavaScript modules, so plain Node cannot execute them directly. Server rendering requires a bundler or runtime that supports CSS imports, such as Bun or Vite.
 
-Vite SSR externalizes `node_modules` to Node by default. Add the billing package and **`@senly/ui`** to `ssr.noExternal` so Vite bundles their CSS imports:
+Vite SSR externalizes `node_modules` to Node by default. Add the billing package and **`@senlys/ui`** to `ssr.noExternal` so Vite bundles their CSS imports:
 
 ```ts title="vite.config.ts"
 export default defineConfig({
-	ssr: { noExternal: ["@senly/react", "@senly/ui"] },
+	ssr: { noExternal: ["@senlys/react", "@senlys/ui"] },
 });
 ```
 
@@ -161,9 +161,9 @@ bun add viem @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { evmWallets } from "@senly/react/wallets/evm";
-import { walletConnect } from "@senly/react/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
 
 const wallets = [
 	evmWallets({
@@ -178,7 +178,7 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 );
 ```
 
-Vue and Svelte expose the same imports under `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
+Vue and Svelte expose the same imports under `@senlys/vue/wallets/*` and `@senlys/svelte/wallets/*`.
 
 - `evmWallets` discovers installed wallets over **EIP-6963** and falls back to `window.ethereum` as `"Browser wallet"` after `400` ms.
 - Pass an existing connected **EIP-1193** provider (such as wagmi's) via `evmWallets({ provider })`.
@@ -275,7 +275,7 @@ Add `.dark` or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers 
 <Cards>
 	<Card
 		title="Installation"
-		description="Install @senly/react, @senly/vue, or @senly/svelte and optional wallet peers."
+		description="Install @senlys/react, @senlys/vue, or @senlys/svelte and optional wallet peers."
 		href="/docs/ui/installation"
 	/>
 	<Card

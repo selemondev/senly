@@ -27,7 +27,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## 2. Database and migrations
 
-- **Apply migrations in CI/CD before deploying:** Run `npx @senly/cli migrate --dry-run` on pull requests and `npx @senly/cli migrate` during deployment so schema changes apply before new application containers receive traffic.
+- **Apply migrations in CI/CD before deploying:** Run `npx @senlys/cli@next migrate --dry-run` on pull requests and `npx @senlys/cli@next migrate` during deployment so schema changes apply before new application containers receive traffic.
 - **Verify the database mode lock:** Production databases lock to **`live`** mode so sandbox credentials can never write into live tables. See [Environments](/docs/concepts/environments).
 - **Turn on Redis persistence and TLS:** Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
 
@@ -49,7 +49,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 Before opening traffic, run `doctor` with your production environment injected:
 
 ```bash title="Terminal"
-infisical run --env=prod -- npx @senly/cli doctor
+infisical run --env=prod -- npx @senlys/cli@next doctor
 ```
 
 Confirm every check exits `0`:
@@ -61,7 +61,7 @@ Confirm every check exits `0`:
 - Zero **`plaintext_secret_tracked`** or **`dockerignore_missing_keys`** findings
 
 <Callout type="info">
-	Add `npx @senly/cli doctor --json` to your deployment smoke test so
+	Add `npx @senlys/cli@next doctor --json` to your deployment smoke test so
 	misconfigured environment variables fail the release before routing user
 	traffic.
 </Callout>

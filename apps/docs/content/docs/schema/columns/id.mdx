@@ -8,7 +8,7 @@ description: "Define an auto-incrementing 64-bit surrogate primary key column wi
 ## Signature
 
 ```ts
-import type { ColumnBuilder } from "@senly/schema";
+import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function id(name?: string): ColumnBuilder;
 ```
@@ -29,7 +29,7 @@ import {
 	defineTable,
 	type InferInsert,
 	type InferSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const auditLogs = defineTable("audit_logs", {
 	id: column.id(),
@@ -48,7 +48,7 @@ export type NewAuditLog = InferInsert<typeof auditLogs>;
 Foreign keys targeting a `column.id()` column must use `column.bigint()` for the referencing column, not `column.integer()`. MySQL rejects foreign keys whose integer widths differ with **`ER_FK_INCOMPATIBLE_COLUMNS`**, so `buildSchema` rejects mismatched widths with **`unportable_foreign_key_width`**.
 
 ```ts title="src/schema.ts"
-import { column, defineTable, foreignKey } from "@senly/schema";
+import { column, defineTable, foreignKey } from "@senlys/schema";
 
 export const batches = defineTable("batches", {
 	id: column.id(),

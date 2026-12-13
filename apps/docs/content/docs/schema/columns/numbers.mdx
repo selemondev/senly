@@ -10,7 +10,7 @@ Senly Schema provides three numeric column builders: `column.integer()`, `column
 ## Signatures
 
 ```ts
-import type { ColumnBuilder } from "@senly/schema";
+import type { ColumnBuilder } from "@senlys/schema";
 // ---cut---
 declare function integer(
 	name: string,
@@ -39,7 +39,7 @@ declare function decimal(
 Senly records money as integer minor units paired with an ISO currency code and never converts between currencies. Use `column.bigint()` (or `column.integer()` when bounded) for amounts and `column.string("currency", { length: 3 })` for the currency code, keeping totals and caps separate per currency.
 
 ```ts title="src/schema.ts"
-import { column, defineTable, nonNegative } from "@senly/schema";
+import { column, defineTable, nonNegative } from "@senlys/schema";
 
 export const invoiceLines = defineTable(
 	"invoice_lines",

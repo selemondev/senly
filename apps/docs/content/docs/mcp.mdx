@@ -9,7 +9,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 <DocsHero
 	eyebrow="MCP"
 	headline="Connect AI agents to Senly without exposing a single secret"
-	summary="`@senly/mcp` is a zero-secret Model Context Protocol server built on the official `@modelcontextprotocol/sdk`. Agents can audit Varlock `.env.schema` files, discover core and plugin OpenAPI routes, diagnose billing issues, verify double-entry ledgers, and execute read-only redacted SQL without ever seeing raw credentials."
+	summary="`@senlys/mcp` is a zero-secret Model Context Protocol server built on the official `@modelcontextprotocol/sdk`. Agents can audit Varlock `.env.schema` files, discover core and plugin OpenAPI routes, diagnose billing issues, verify double-entry ledgers, and execute read-only redacted SQL without ever seeing raw credentials."
 	ctaHref="/docs/mcp/installation"
 	ctaLabel="Installation"
 	secondaryHref="/docs/mcp/zero-secret-env"
@@ -20,7 +20,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 **MCP (Model Context Protocol)** is an open standard that lets AI coding editors and assistants (such as **Zed**, **Grok Build**, **Claude Code**, and **Codex**) connect directly to external tools, live APIs, and documentation through a structured interface. Instead of relying on outdated training data or pasting error logs into chat, the assistant calls verified tools on demand.
 
-**`@senly/mcp`** is Senly's official MCP server. An AI assistant connected to **`@senly/mcp`** can:
+**`@senlys/mcp`** is Senly's official MCP server. An AI assistant connected to **`@senlys/mcp`** can:
 
 - **Read the latest Senly documentation** and canonical error codes directly in context.
 - **Discover and inspect live OpenAPI routes**, including custom plugin routes.
@@ -29,22 +29,22 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## Quick start
 
-Start **`@senly/mcp`** directly through a package manager in `read-only` mode:
+Start **`@senlys/mcp`** directly through a package manager in `read-only` mode:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
+npx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/billing
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
+pnpm dlx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/billing
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
+yarn dlx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/billing
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
+bunx @senlys/mcp@next --mode read-only --base-url http://127.0.0.1:3000/api/billing
 ```
 
 ## Typical workflow
@@ -73,7 +73,7 @@ Use `senly_diagnose`, `senly_ledger_audit`, `senly_webhooks`, and `senly_query_s
 </Step>
 </Steps>
 
-## Explore **`@senly/mcp`**
+## Explore **`@senlys/mcp`**
 
 <Cards>
 	<Card

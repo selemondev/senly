@@ -10,40 +10,40 @@ Senly mounts in a TanStack Start app as a single splat server route. Other serve
 Run the CLI to install dependencies, generate the billing config, splat route, and checkout page, and populate `.env`. Pass `--framework tanstack-start` to skip framework detection.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework tanstack-start
+npx @senlys/cli@next init --framework tanstack-start
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework tanstack-start
+pnpm dlx @senlys/cli@next init --framework tanstack-start
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework tanstack-start
+yarn dlx @senlys/cli@next init --framework tanstack-start
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework tanstack-start
+bunx @senlys/cli@next init --framework tanstack-start
 ```
 
 To install manually instead, add the packages imported by the billing config and checkout page:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/react
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
 bun add -d @types/pg
 ```
 
@@ -54,8 +54,8 @@ By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to
 Create `src/lib/billing.ts` to export the shared Senly instance used across your server routes and handlers.
 
 ```ts title="src/lib/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -99,7 +99,7 @@ Projects using `@tanstack/solid-start` import `createFileRoute` from `@tanstack/
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-For React projects, the CLI also creates `src/routes/checkout.$token.tsx` rendering `Checkout` from **`@senly/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles. Solid projects do not receive a generated checkout page.
+For React projects, the CLI also creates `src/routes/checkout.$token.tsx` rendering `Checkout` from **`@senlys/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles. Solid projects do not receive a generated checkout page.
 
 ## Set the environment
 

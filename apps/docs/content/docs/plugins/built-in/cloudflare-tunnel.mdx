@@ -20,26 +20,26 @@ The `cloudflare` plugin assigns your local app a public HTTPS hostname on a Clou
 Run `init --tunnel` to register the plugin in your billing file and add the required variables to `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --tunnel
+npx @senlys/cli@next init --tunnel
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --tunnel
+pnpm dlx @senlys/cli@next init --tunnel
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --tunnel
+yarn dlx @senlys/cli@next init --tunnel
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --tunnel
+bunx @senlys/cli@next init --tunnel
 ```
 
 To add the plugin manually, pass `cloudflare()` to the `plugins` array. It takes no options.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { cloudflare } from "@senly/core/plugins";
+import { createSenly } from "@senlys/core";
+import { cloudflare } from "@senlys/core/plugins";
 
 export const billing = createSenly({
 	appName: "Acme",

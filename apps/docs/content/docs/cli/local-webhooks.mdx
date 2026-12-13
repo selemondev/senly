@@ -22,19 +22,19 @@ Start the application with **`NODE_ENV`** set to `development` and **`SENLY_SECR
 In Terminal 1, point `listen --forward-to` at the local webhook route:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen --forward-to http://localhost:3000/senly
+npx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli listen --forward-to http://localhost:3000/senly
+pnpm dlx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli listen --forward-to http://localhost:3000/senly
+yarn dlx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli listen --forward-to http://localhost:3000/senly
+bunx @senlys/cli@next listen --forward-to http://localhost:3000/senly
 ```
 
 When `--secret` is omitted, `listen` derives a `whsec_` signing secret from **`SENLY_SECRET`** (never **`SENLY_SECRET`** itself) and prints it:
@@ -51,7 +51,7 @@ To verify against a stored endpoint secret from the database, pass `--secret whs
 
 ### Verify the signature in the route
 
-Pass the original `Request` and the signing secret printed by the CLI to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senly/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
+Pass the original `Request` and the signing secret printed by the CLI to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senlys/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
 
 </Step>
 <Step>
@@ -61,19 +61,19 @@ Pass the original `Request` and the signing secret printed by the CLI to [`verif
 In Terminal 2, generate a billing event through the active dev server:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger invoice.paid
+npx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli trigger invoice.paid
+pnpm dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli trigger invoice.paid
+yarn dlx @senlys/cli@next trigger invoice.paid
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli trigger invoice.paid
+bunx @senlys/cli@next trigger invoice.paid
 ```
 
 Terminal 1 prints each delivered event, its HTTP status code, and latency:

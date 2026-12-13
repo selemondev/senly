@@ -18,8 +18,8 @@ Switch turns a single setting on or off. Use Switch when a change applies right 
 <CodeBlockTab value="react">
 
 ```tsx title="src/dunning-switch.tsx"
-import { Label } from "@senly/ui/react/label";
-import { Switch } from "@senly/ui/react/switch";
+import { Label } from "@senlys/ui/react/label";
+import { Switch } from "@senlys/ui/react/switch";
 
 export function DunningToggle() {
 	return (
@@ -37,8 +37,8 @@ export function DunningToggle() {
 ```vue title="src/components/DunningToggle.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Label } from "@senly/ui/vue/label";
-import { Switch } from "@senly/ui/vue/switch";
+import { Label } from "@senlys/ui/vue/label";
+import { Switch } from "@senlys/ui/vue/switch";
 
 const enabled = ref(true);
 </script>
@@ -54,8 +54,8 @@ const enabled = ref(true);
 
 ```svelte title="src/lib/DunningToggle.svelte"
 <script lang="ts">
-	import { Label } from "@senly/ui/svelte/label";
-	import { Switch } from "@senly/ui/svelte/switch";
+	import { Label } from "@senlys/ui/svelte/label";
+	import { Switch } from "@senlys/ui/svelte/switch";
 
 	let enabled = $state(true);
 </script>

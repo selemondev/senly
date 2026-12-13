@@ -1,6 +1,6 @@
-import { createSenly } from "@senly/core";
-import { createConsoleDrain, createEnricher } from "@senly/core/logger";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { createConsoleDrain, createEnricher } from "@senlys/core/logger";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 

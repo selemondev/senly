@@ -10,7 +10,7 @@ Use `.unique()` and `.index()` on a column builder for single-column keys withou
 ## Usage
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const apiKeys = defineTable("api_keys", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

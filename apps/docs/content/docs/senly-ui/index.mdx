@@ -18,20 +18,20 @@ Most apps already have a UI library, often shadcn/ui. You do not have to replace
 
 ## How it works
 
-- **One package, three frameworks:** Import from `@senly/ui/react/<name>`, `@senly/ui/vue/<name>`, or `@senly/ui/svelte/<name>`.
+- **One package, three frameworks:** Import from `@senlys/ui/react/<name>`, `@senlys/ui/vue/<name>`, or `@senlys/ui/svelte/<name>`.
 - **Subpath imports only:** Import only the components you use. Each entry point loads its own stylesheet automatically.
 - **No Tailwind required:** Components use plain CSS with **`--senly-*`** custom properties. Every component selector is wrapped in `:where(...)` so your own CSS or Tailwind classes override styles with zero specificity fights.
 - **Accessible by default:** React builds on `@base-ui/react`, Vue on `reka-ui`, and Svelte 5 on `bits-ui`, with keyboard navigation, focus management, and ARIA attributes tested with `axe-core`.
-- **Light and dark themes:** Load **`@senly/ui/tokens.css`** once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.
+- **Light and dark themes:** Load **`@senlys/ui/tokens.css`** once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.
 
 ## Quick example
 
-Import **`@senly/ui/tokens.css`** once at your app root, then import any component from your framework subpath:
+Import **`@senlys/ui/tokens.css`** once at your app root, then import any component from your framework subpath:
 
 ```tsx title="src/app.tsx"
-import "@senly/ui/tokens.css";
-import { Button } from "@senly/ui/react/button";
-import { Card, CardFooter, CardHeader, CardTitle } from "@senly/ui/react/card";
+import "@senlys/ui/tokens.css";
+import { Button } from "@senlys/ui/react/button";
+import { Card, CardFooter, CardHeader, CardTitle } from "@senlys/ui/react/card";
 
 export function SaveActions() {
 	return (
@@ -50,10 +50,10 @@ export function SaveActions() {
 
 ## Difference from billing components
 
-| Package                                                   | What it gives you                                                                                              |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **`@senly/ui`**                                           | General UI building blocks: buttons, dialogs, forms, tables, tabs, toasts, calendars, and sidebars.            |
-| **`@senly/react`**, **`@senly/vue`**, **`@senly/svelte`** | Billing screens wired to Senly's API: checkout, pricing tables, customer portal, invoices, and billing charts. |
+| Package                                                      | What it gives you                                                                                              |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **`@senlys/ui`**                                             | General UI building blocks: buttons, dialogs, forms, tables, tabs, toasts, calendars, and sidebars.            |
+| **`@senlys/react`**, **`@senlys/vue`**, **`@senlys/svelte`** | Billing screens wired to Senly's API: checkout, pricing tables, customer portal, invoices, and billing charts. |
 
 You can use Senly UI on its own or alongside Senly's [billing components](/docs/ui).
 

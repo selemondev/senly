@@ -18,7 +18,7 @@ Dialog renders a modal window above the page, traps keyboard focus inside the di
 <CodeBlockTab value="react">
 
 ```tsx title="src/create-product-dialog.tsx"
-import { Button } from "@senly/ui/react/button";
+import { Button } from "@senlys/ui/react/button";
 import {
 	Dialog,
 	DialogClose,
@@ -28,8 +28,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
-} from "@senly/ui/react/dialog";
-import { Input } from "@senly/ui/react/input";
+} from "@senlys/ui/react/dialog";
+import { Input } from "@senlys/ui/react/input";
 
 export function CreateProductDialog() {
 	return (
@@ -59,7 +59,7 @@ export function CreateProductDialog() {
 ```vue title="src/components/CreateProductDialog.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Button } from "@senly/ui/vue/button";
+import { Button } from "@senlys/ui/vue/button";
 import {
 	Dialog,
 	DialogClose,
@@ -69,8 +69,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
-} from "@senly/ui/vue/dialog";
-import { Input } from "@senly/ui/vue/input";
+} from "@senlys/ui/vue/dialog";
+import { Input } from "@senlys/ui/vue/input";
 
 const open = ref(false);
 </script>
@@ -104,7 +104,7 @@ const open = ref(false);
 
 ```svelte title="src/lib/CreateProductDialog.svelte"
 <script lang="ts">
-	import { Button } from "@senly/ui/svelte/button";
+	import { Button } from "@senlys/ui/svelte/button";
 	import {
 		Dialog,
 		DialogClose,
@@ -114,8 +114,8 @@ const open = ref(false);
 		DialogHeader,
 		DialogTitle,
 		DialogTrigger,
-	} from "@senly/ui/svelte/dialog";
-	import { Input } from "@senly/ui/svelte/input";
+	} from "@senlys/ui/svelte/dialog";
+	import { Input } from "@senlys/ui/svelte/input";
 
 	let open = $state(false);
 </script>

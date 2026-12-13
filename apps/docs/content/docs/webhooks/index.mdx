@@ -23,19 +23,19 @@ Start on your **orders service**, which runs separately from your billing server
 Install the standalone verifier on your orders service.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/webhooks
+npm install @senlys/webhooks@next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senly/webhooks
+pnpm add @senlys/webhooks@next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senly/webhooks
+yarn add @senlys/webhooks@next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senly/webhooks
+bun add @senlys/webhooks@next
 ```
 
 Set `SENLY_WEBHOOK_SECRET` on your orders service to the `whsec_` secret returned during [endpoint registration](#endpoint-registration). This Next.js route receives `POST https://hooks.example.com/senly`. Pass the original `Request` to `verifyWebhookFromRequest` before calling `request.json()` or `request.text()`. The helper checks the signature and timestamp against the raw body before parsing JSON.
@@ -217,10 +217,10 @@ On success, `verifyWebhookFromRequest` returns `{ ok: true, event, body, headers
 
 If your handler previously checked `result.error` for `SyntaxError` or `TypeError`, check `result.error.code` for `INVALID_JSON` or `BODY_UNREADABLE`.
 
-If your framework already gives you the raw body string and lowercase headers, import `verify` from `@senly/webhooks` and call `verify(body, headers, secret, tolerance?)`. This helper checks the signature and timestamp without parsing JSON and throws a `WebhookVerificationError` on failure.
+If your framework already gives you the raw body string and lowercase headers, import `verify` from `@senlys/webhooks` and call `verify(body, headers, secret, tolerance?)`. This helper checks the signature and timestamp without parsing JSON and throws a `WebhookVerificationError` on failure.
 
 ```ts
-import { verify } from "@senly/webhooks";
+import { verify } from "@senlys/webhooks";
 
 export async function verifyDelivery(
 	rawBody: string,
@@ -238,31 +238,31 @@ Design your handler for **at-least-once delivery**. Duplicate deliveries can hap
 - Each event carries `created_at` (Unix seconds) and `sequence` (a per-object counter, or `null` when no object applies). When an older event arrives after a newer one, fetch the latest record with `object_type` and `object_id`.
 - Nested arrays in `event.data` (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` flag such as `has_more_lines`. Fetch the full record when that flag is `true`.
 
-The PostgreSQL and Redis patterns below are optional alternatives for your orders service. Pick the one that matches your stack, or wire your own storage layer. Both keep verification limited to `@senly/webhooks`.
+The PostgreSQL and Redis patterns below are optional alternatives for your orders service. Pick the one that matches your stack, or wire your own storage layer. Both keep verification limited to `@senlys/webhooks`.
 
 ### Save events in your own database
 
 An inbox table stores each verified `event.id` once in your **orders database**. A primary key on `event_id` stops repeated deliveries of the same `invoice.paid` event from creating duplicate rows and lets a worker apply order changes inside a database transaction.
 
-Install `@senly/webhooks` and `pg` on your orders service, plus `@types/pg` as a development dependency for TypeScript.
+Install `@senlys/webhooks` and `pg` on your orders service, plus `@types/pg` as a development dependency for TypeScript.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/webhooks pg
+npm install @senlys/webhooks@next pg
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senly/webhooks pg
+pnpm add @senlys/webhooks@next pg
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senly/webhooks pg
+yarn add @senlys/webhooks@next pg
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senly/webhooks pg
+bun add @senlys/webhooks@next pg
 bun add -D @types/pg
 ```
 
@@ -277,7 +277,7 @@ CREATE TABLE webhook_inbox (
 );
 ```
 
-Set `DATABASE_URL` to your orders database connection string. This standalone version of the [receiver](#verify-the-delivery) uses the standard `pg` driver. Verification still uses only `@senly/webhooks` and `SENLY_WEBHOOK_SECRET`.
+Set `DATABASE_URL` to your orders database connection string. This standalone version of the [receiver](#verify-the-delivery) uses the standard `pg` driver. Verification still uses only `@senlys/webhooks` and `SENLY_WEBHOOK_SECRET`.
 
 <include meta='twoslash title="app/senly/route.ts"'>
 	../../../snippets/webhook-receiver.ts
@@ -313,24 +313,24 @@ A database rollback cannot undo an external shipment. When calling a shipping AP
 
 ### Deduplicate deliveries with Redis
 
-If your orders service uses Redis, `processWebhookOnce` from `@senly/webhooks` coordinates concurrent workers and retries. It acquires a short lock keyed by `webhook-id` (`result.id`) and writes a receipt after your handler finishes so retries skip a completed delivery while that receipt exists.
+If your orders service uses Redis, `processWebhookOnce` from `@senlys/webhooks` coordinates concurrent workers and retries. It acquires a short lock keyed by `webhook-id` (`result.id`) and writes a receipt after your handler finishes so retries skip a completed delivery while that receipt exists.
 
-Install `@senly/webhooks` and `ioredis` on your orders service.
+Install `@senlys/webhooks` and `ioredis` on your orders service.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/webhooks ioredis
+npm install @senlys/webhooks@next ioredis
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senly/webhooks ioredis
+pnpm add @senlys/webhooks@next ioredis
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senly/webhooks ioredis
+yarn add @senlys/webhooks@next ioredis
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senly/webhooks ioredis
+bun add @senlys/webhooks@next ioredis
 ```
 
 Set `REDIS_URL` on your receiving server. First, create a `WebhookReceiptStore` with your `ioredis` client. Redis `SET ... PX ... NX` lets one worker claim the delivery for a limited lease window. The Lua script releases the claim only if that worker still owns the lock token.
@@ -395,12 +395,12 @@ By default, your **billing server** signs deliveries with HMAC-SHA256, waits up 
 
 ### Event types on the billing server
 
-Typed webhook helpers live on your **billing server** so TypeScript can check event names and payload shapes at compile time while your orders service stays independent and installs only `@senly/webhooks`.
+Typed webhook helpers live on your **billing server** so TypeScript can check event names and payload shapes at compile time while your orders service stays independent and installs only `@senlys/webhooks`.
 
-`SenlyWebhookEvent<T>` from **`@senly/core/schemas`** narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When your billing server uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events.
+`SenlyWebhookEvent<T>` from **`@senlys/core/schemas`** narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When your billing server uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events.
 
 ```ts title="src/senly-events.ts"
-import type { InferWebhookEvents } from "@senly/core";
+import type { InferWebhookEvents } from "@senlys/core";
 
 import { billing } from "./billing";
 
@@ -417,7 +417,7 @@ Asymmetric [Standard Webhooks Ed25519](https://github.com/standard-webhooks/stan
 Generate one [Standard Webhooks Ed25519 key pair](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md#asymmetric-signatures) per environment on your billing server during provisioning with `await webhooks.generateSigningKeyPair()`. Store the returned `privateKey` (`whsk_…`) in a secret manager for workers as `WEBHOOK_SIGNING_KEY`. Give your orders service the `publicKey` (`whpk_…`) and its own endpoint ID (`we_…`) through a trusted channel.
 
 ```ts title="src/generate-ed25519-key.ts"
-import * as webhooks from "@senly/webhooks";
+import * as webhooks from "@senlys/webhooks";
 
 const { privateKey, publicKey } = await webhooks.generateSigningKeyPair();
 ```
@@ -425,17 +425,17 @@ const { privateKey, publicKey } = await webhooks.generateSigningKeyPair();
 To enable signing on your billing server, import the private key with `await webhooks.importSigningKey(process.env.WEBHOOK_SIGNING_KEY!)` and pass it as `webhooks.ed25519` in `createSenly()`.
 
 ```ts title="src/billing.ts"
-import * as webhooks from "@senly/webhooks";
+import * as webhooks from "@senlys/webhooks";
 
 const ed25519 = await webhooks.importSigningKey(
 	process.env.WEBHOOK_SIGNING_KEY!,
 );
 ```
 
-On your receiving server, call `verifyWebhookFromRequest(request, { endpointId, publicKeys })` from `@senly/webhooks` with the configured endpoint ID and trusted public keys. For a raw body string, call `verifyWithOptions(body, headers, { endpointId, publicKeys })` from the same package.
+On your receiving server, call `verifyWebhookFromRequest(request, { endpointId, publicKeys })` from `@senlys/webhooks` with the configured endpoint ID and trusted public keys. For a raw body string, call `verifyWithOptions(body, headers, { endpointId, publicKeys })` from the same package.
 
 ```ts title="app/senly/route.ts"
-import { verifyWebhookFromRequest } from "@senly/webhooks";
+import { verifyWebhookFromRequest } from "@senlys/webhooks";
 
 export async function verifyDelivery(request: Request) {
 	return verifyWebhookFromRequest(request, {

@@ -83,19 +83,19 @@ With multiple URLs, settlement requires two matching finalized observations, so 
 `senly dev --only solana` starts `solana-test-validator` on port `8899`, loads a test USDC mint, and funds test buyers. It prints the receiving address and the `.env` lines for `SENLY_SOLANA_LOCAL_ADDRESS` and `SENLY_SOLANA_LOCAL_RPC_URLS` using the [Agave CLI](https://docs.anza.xyz/cli/install).
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli dev --only solana
+npx @senlys/cli@next dev --only solana
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli dev --only solana
+pnpm dlx @senlys/cli@next dev --only solana
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli dev --only solana
+yarn dlx @senlys/cli@next dev --only solana
 ```
 
 ```bash tab="bun"
-bunx @senly/cli dev --only solana
+bunx @senlys/cli@next dev --only solana
 ```
 
 `dev fund <address>` mints test USDC to a Solana address. `dev pay <attempt>` sends the transfer for a `pat_…` attempt with its reference (see [`dev`](/docs/cli/dev)). `solana_local` and `solana_devnet` stay inactive on a live instance with **`test_network_on_live_instance`**.
@@ -118,7 +118,7 @@ A check that fails with **`STABLECOIN_RECEIVING_ADDRESS_BLOCKED`** pauses settle
 
 ## Browser wallets
 
-By default the buyer sends the amount manually. `solanaWallets` from **`@senly/react/wallets/solana`** lets the buyer approve the transfer in a browser wallet. Vue and Svelte use **`@senly/vue/wallets/solana`** and **`@senly/svelte/wallets/solana`**.
+By default the buyer sends the amount manually. `solanaWallets` from **`@senlys/react/wallets/solana`** lets the buyer approve the transfer in a browser wallet. Vue and Svelte use **`@senlys/vue/wallets/solana`** and **`@senlys/svelte/wallets/solana`**.
 
 The wallet entry requires three more packages (`@solana-mobile/wallet-standard-mobile` lists the wallets on the same Android phone):
 
@@ -139,9 +139,9 @@ bun add @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wal
 ```
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { solanaWallets } from "@senly/react/wallets/solana";
-import { walletConnect } from "@senly/react/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { solanaWallets } from "@senlys/react/wallets/solana";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
 
 const wallets = [
 	solanaWallets({
@@ -160,7 +160,7 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 
 - **RPC URL per network:** `rpcUrls` maps a CAIP-2 chain ID to the JSON-RPC URL the browser uses to fetch a recent blockhash. Solana mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) has no default since the public endpoint refuses browser traffic; without an entry, the transfer fails with **`wallet_unavailable`** before prompting the wallet. Solana Devnet defaults to `https://api.devnet.solana.com` and Local Solana to `http://127.0.0.1:8899`.
 - **Browser-safe URL:** The `rpcUrls` value ships in the page bundle. Use a URL from your own RPC provider restricted to the checkout origin, not the secret `SENLY_SOLANA_RPC_URLS` value.
-- **WalletConnect:** **`@senly/react/wallets/walletconnect`** is optional and requires `@walletconnect/universal-provider`. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project whose domain matches the checkout origin.
+- **WalletConnect:** **`@senlys/react/wallets/walletconnect`** is optional and requires `@walletconnect/universal-provider`. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project whose domain matches the checkout origin.
 - **Checkout only:** The wallet flow exists only inside `Checkout`.
 - **Approval only:** The wallet approves the transfer. Senly never asks it to sign a message.
 

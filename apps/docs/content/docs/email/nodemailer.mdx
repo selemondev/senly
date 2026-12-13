@@ -3,24 +3,24 @@ title: "Nodemailer"
 description: "Send Senly billing, invoice, dunning, and benefit emails over SMTP using Nodemailer."
 ---
 
-Use **`@senly/email/nodemailer-adapter`** to send customer billing emails over any SMTP server with [Nodemailer](https://nodemailer.com).
+Use **`@senlys/email/nodemailer-adapter`** to send customer billing emails over any SMTP server with [Nodemailer](https://nodemailer.com).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email nodemailer
+npm install @senlys/email@next nodemailer
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email nodemailer
+pnpm add @senlys/email@next nodemailer
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email nodemailer
+yarn add @senlys/email@next nodemailer
 ```
 
 ```bash tab="bun"
-bun add @senly/email nodemailer
+bun add @senlys/email@next nodemailer
 ```
 
 ## Configure
@@ -37,8 +37,8 @@ SMTP_PASS=...
 Pass `nodemailerAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { nodemailerAdapter } from "@senly/email/nodemailer-adapter";
+import { createSenly } from "@senlys/core";
+import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
 
 export const billing = createSenly({
 	database: pool,

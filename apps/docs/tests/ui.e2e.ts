@@ -54,14 +54,14 @@ test("the framework tabs switch the install command and code, and survive a relo
 		await tabs.getByRole("tab", framework, { exact: true }).tap();
 		await expect(
 			screen.getByRole("region", framework + " checkout example"),
-		).toContainText("@senly/" + framework.toLowerCase());
+		).toContainText("@senlys/" + framework.toLowerCase());
 	}
 	await expect(tabs.getByRole("tab", "Vue", { exact: true })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senly/vue"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
 	).toBeVisible();
 	await expect(
 		screen.getByRole("region", "Vue checkout example"),
@@ -74,6 +74,6 @@ test("the framework tabs switch the install command and code, and survive a relo
 			.getByRole("tab", "Vue", { exact: true }),
 	).toHaveAttribute("aria-selected", "true");
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senly/vue"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
 	).toBeVisible();
 });

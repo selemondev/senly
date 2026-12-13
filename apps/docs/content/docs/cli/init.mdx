@@ -8,19 +8,19 @@ The `init` command inspects the project, detects the framework, package manager,
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init
+npx @senlys/cli@next init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init
+pnpm dlx @senlys/cli@next init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init
+yarn dlx @senlys/cli@next init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init
+bunx @senlys/cli@next init
 ```
 
 Run `init` in an empty directory without a `package.json` to scaffold a new application first. See [Start a new app](/docs/cli/new-app). It also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
@@ -50,7 +50,7 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 - **`.env` and `.env.example`**: Adds **`DATABASE_URL`**, Redis keys, a generated **`SENLY_SECRET`**, **`SENLY_URL`** (matching the framework's local dev URL), and optional tunnel keys, plus commented-out blocks for each payment provider. Existing values are never overwritten, and diff previews mask values as `•••`.
 - **`.gitignore` and secrets guardrails**: Appends `.env*`, `!.env.example`, `.env.keys*`, and `.senly/` to `.gitignore`, adds a `## Secrets (Senly)` section to `AGENTS.md`, and writes deny rules for Claude Code (`.claude/settings.json`) and Grok Build (Cursor) (`.cursorignore`) when selected.
 - **Coding agent rules**: Writes the same rule and skill files as [`senly agents add`](/docs/cli/agents) and stores the selection in `senly.json`.
-- **Packages**: Installs **`@senly/core`**, **`@senly/schema`**, `bullmq`, and the adapter packages imported by the billing file.
+- **Packages**: Installs **`@senlys/core`**, **`@senlys/schema`**, `bullmq`, and the adapter packages imported by the billing file.
 
 ## Redis environment keys
 
@@ -96,19 +96,19 @@ With `--yes`, `init` applies detected values, defaults to PostgreSQL and `ioredi
 Pass every required choice alongside `--yes` when invoking from a script or CI pipeline:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+npx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+pnpm dlx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+yarn dlx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+bunx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 Common failure codes:
@@ -178,7 +178,7 @@ With `--json`, the output includes `framework`, `database`, `redis`, `billing`, 
 		"empty": []
 	},
 	"install": {
-		"command": "pnpm add @senly/core @senly/schema bullmq pg ioredis @senly/react && pnpm add -D @types/pg",
+		"command": "pnpm add @senlys/core@next @senlys/schema@next bullmq pg ioredis @senlys/react@next && pnpm add -D @types/pg",
 		"ran": true
 	},
 	"agents": ["CLAUDE.md", ".claude/skills/senly/SKILL.md", "senly.json"],

@@ -10,7 +10,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 ## Usage
 
 ```ts title="src/schema.ts"
-import { column, defineTable, type InferInsert } from "@senly/schema";
+import { column, defineTable, type InferInsert } from "@senlys/schema";
 
 export const payments = defineTable("payments", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

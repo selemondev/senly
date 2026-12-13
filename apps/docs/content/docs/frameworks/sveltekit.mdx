@@ -10,40 +10,40 @@ Senly mounts in a SvelteKit app as a single catch-all `+server` endpoint. Other 
 Run the CLI to install dependencies, generate the billing config, server route, and Svelte checkout page, and populate `.env`. Pass `--framework sveltekit` to skip framework detection.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework sveltekit
+npx @senlys/cli@next init --framework sveltekit
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework sveltekit
+pnpm dlx @senlys/cli@next init --framework sveltekit
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework sveltekit
+yarn dlx @senlys/cli@next init --framework sveltekit
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework sveltekit
+bunx @senlys/cli@next init --framework sveltekit
 ```
 
 To install manually instead, add the packages imported by the billing config and checkout page:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/svelte
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/svelte
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/svelte
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @senly/svelte
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
 bun add -d @types/pg
 ```
 
@@ -54,8 +54,8 @@ By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to
 Create `src/lib/server/billing.ts` to export the shared Senly instance used across your server routes and form actions.
 
 ```ts title="src/lib/server/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -97,7 +97,7 @@ Importing `billing` dynamically inside `fallback` lets `vite build` complete wit
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also generates `src/routes/checkout/[token]/+page.svelte`, rendering `Checkout` from **`@senly/svelte`** for `session.url`.
+The CLI also generates `src/routes/checkout/[token]/+page.svelte`, rendering `Checkout` from **`@senlys/svelte`** for `session.url`.
 
 ## Set the environment
 

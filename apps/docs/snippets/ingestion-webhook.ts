@@ -1,4 +1,4 @@
-import { CounterStrategy, Ingestion } from "@senly/ingestion";
+import { CounterStrategy, Ingestion } from "@senlys/ingestion";
 
 import { billing } from "./billing";
 import { redis } from "./db";

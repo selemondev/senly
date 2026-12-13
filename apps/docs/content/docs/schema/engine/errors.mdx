@@ -1,6 +1,6 @@
 ---
 title: "SchemaError"
-description: "Inspect structured validation and portability errors thrown by @senly/schema/engine using SchemaError."
+description: "Inspect structured validation and portability errors thrown by @senlys/schema/engine using SchemaError."
 ---
 
 `SchemaError` is thrown by [`buildSchema()`](/docs/schema/engine/build-schema), `toSchemaIR()`, and generators when schema compilation or expression rendering encounters one or more error-level `SchemaIssue` entries.
@@ -8,7 +8,7 @@ description: "Inspect structured validation and portability errors thrown by @se
 ## Shape
 
 ```ts
-import type { SchemaIssue } from "@senly/schema/engine";
+import type { SchemaIssue } from "@senlys/schema/engine";
 // ---cut---
 declare class SchemaError extends Error {
 	readonly issues: SchemaIssue[];
@@ -20,8 +20,8 @@ declare class SchemaError extends Error {
 ## Catching SchemaError
 
 ```ts title="scripts/validate.ts"
-import { column, defineTable } from "@senly/schema";
-import { buildSchema, SchemaError } from "@senly/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, SchemaError } from "@senlys/schema/engine";
 
 const badTable = defineTable("bad_table", {
 	id: column.uuid("id").primaryKey(),

@@ -13,7 +13,7 @@ Go from an empty TypeScript file to compiled PostgreSQL and MySQL DDL in four st
 
 ### Define tables and row types
 
-Import `column`, `defineTable`, and constraints from **`@senly/schema`**. Each object key is the TypeScript property name, and the string passed to each column builder is the physical SQL column name.
+Import `column`, `defineTable`, and constraints from **`@senlys/schema`**. Each object key is the TypeScript property name, and the string passed to each column builder is the physical SQL column name.
 
 ```ts title="src/schema.ts"
 import {
@@ -25,7 +25,7 @@ import {
 	unique,
 	type InferInsert,
 	type InferSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const customers = defineTable(
 	"customers",
@@ -67,11 +67,11 @@ export type NewLedgerEntry = InferInsert<typeof ledgerEntries>;
 
 ### Compile the schema once
 
-Pass your tables to `buildSchema` from **`@senly/schema/engine`**. Compiling resolves foreign keys, checks identifier limits, and validates cross-dialect rules.
+Pass your tables to `buildSchema` from **`@senlys/schema/engine`**. Compiling resolves foreign keys, checks identifier limits, and validates cross-dialect rules.
 
 ```ts title="src/compiled.ts"
 // @filename: src/schema.ts
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 });
@@ -80,7 +80,7 @@ export const ledgerEntries = defineTable("ledger_entries", {
 });
 // @filename: src/compiled.ts
 // ---cut---
-import { buildSchema } from "@senly/schema/engine";
+import { buildSchema } from "@senlys/schema/engine";
 
 import { customers, ledgerEntries } from "./schema";
 
@@ -100,8 +100,8 @@ Pass the compiled schema to `generateSQL` and `generateTriggers`. Both are pure 
 
 ```ts title="scripts/generate-ddl.ts"
 // @filename: src/compiled.ts
-import { buildSchema } from "@senly/schema/engine";
-import { column, defineTable } from "@senly/schema";
+import { buildSchema } from "@senlys/schema/engine";
+import { column, defineTable } from "@senlys/schema";
 export const schema = buildSchema({
 	tables: {
 		customers: defineTable("customers", {
@@ -111,7 +111,7 @@ export const schema = buildSchema({
 });
 // @filename: scripts/generate-ddl.ts
 // ---cut---
-import { generateSQL, generateTriggers } from "@senly/schema/engine";
+import { generateSQL, generateTriggers } from "@senlys/schema/engine";
 
 import { schema } from "../src/compiled";
 
@@ -134,8 +134,8 @@ Use `introspect` to inspect your live database and `diffSchema` to compute an or
 
 ```ts title="scripts/migrate.ts"
 // @filename: src/compiled.ts
-import { buildSchema } from "@senly/schema/engine";
-import { column, defineTable } from "@senly/schema";
+import { buildSchema } from "@senlys/schema/engine";
+import { column, defineTable } from "@senlys/schema";
 export const schema = buildSchema({
 	tables: {
 		customers: defineTable("customers", {
@@ -145,7 +145,7 @@ export const schema = buildSchema({
 });
 // @filename: scripts/migrate.ts
 // ---cut---
-import { diffSchema, introspect } from "@senly/schema/engine";
+import { diffSchema, introspect } from "@senlys/schema/engine";
 import { Pool } from "pg";
 
 import { schema } from "../src/compiled";

@@ -5,80 +5,80 @@ description: "Rewrite application source files for breaking changes between two 
 
 The `upgrade` command applies automated codemods for breaking changes between two Senly versions, prints links to release migration guides, and lists follow-up notices for manual updates.
 
-Execute `upgrade` before installing the target **`@senly/core`** version. By default, `upgrade` reads the installed **`@senly/core`** version from `node_modules` as the starting version and uses the **`@senly/cli`** package version as the target version.
+Execute `upgrade` before installing the target **`@senlys/core`** version. By default, `upgrade` reads the installed **`@senlys/core`** version from `node_modules` as the starting version and uses the **`@senlys/cli`** package version as the target version.
 
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli upgrade
+npx @senlys/cli@next upgrade
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli upgrade
+pnpm dlx @senlys/cli@next upgrade
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli upgrade
+yarn dlx @senlys/cli@next upgrade
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli upgrade
+bunx @senlys/cli@next upgrade
 ```
 
 Preview planned diffs without modifying files:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli upgrade --dry-run
+npx @senlys/cli@next upgrade --dry-run
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli upgrade --dry-run
+pnpm dlx @senlys/cli@next upgrade --dry-run
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli upgrade --dry-run
+yarn dlx @senlys/cli@next upgrade --dry-run
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli upgrade --dry-run
+bunx @senlys/cli@next upgrade --dry-run
 ```
 
 Apply codemods non-interactively with explicit version bounds:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli upgrade --from 1.2.0 --to 2.0.0 --yes
+npx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli upgrade --from 1.2.0 --to 2.0.0 --yes
+pnpm dlx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli upgrade --from 1.2.0 --to 2.0.0 --yes
+yarn dlx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli upgrade --from 1.2.0 --to 2.0.0 --yes
+bunx @senlys/cli@next upgrade --from 1.2.0 --to 2.0.0 --yes
 ```
 
 `upgrade` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--json`, and `--non-interactive`.
 
 ## Flags
 
-| Flag               | Short | Default                 | Description                                                              |
-| ------------------ | ----- | ----------------------- | ------------------------------------------------------------------------ |
-| `--from <VERSION>` |       | Installed `@senly/core` | Set the `major.minor.patch` version the application code is written for. |
-| `--to <VERSION>`   |       | Installed `@senly/cli`  | Set the target `major.minor.patch` version to upgrade to.                |
-| `--dry-run`        |       | `false`                 | Show planned diffs and notices without writing changes to disk.          |
-| `--yes`            | `-y`  | `false`                 | Rewrite files without prompting. Required in non-interactive mode.       |
+| Flag               | Short | Default                  | Description                                                              |
+| ------------------ | ----- | ------------------------ | ------------------------------------------------------------------------ |
+| `--from <VERSION>` |       | Installed `@senlys/core` | Set the `major.minor.patch` version the application code is written for. |
+| `--to <VERSION>`   |       | Installed `@senlys/cli`  | Set the target `major.minor.patch` version to upgrade to.                |
+| `--dry-run`        |       | `false`                  | Show planned diffs and notices without writing changes to disk.          |
+| `--yes`            | `-y`  | `false`                  | Rewrite files without prompting. Required in non-interactive mode.       |
 
 ## How `upgrade` works
 
-1. Resolves the starting version (`--from` or installed **`@senly/core`**) and the target version (`--to` or the CLI version).
+1. Resolves the starting version (`--from` or installed **`@senlys/core`**) and the target version (`--to` or the CLI version).
 2. Collects breaking releases between the two versions and displays the migration guide URL for each release.
 3. Scans project source files and plans codemod transforms alongside follow-up notices.
 4. Prints file diffs and notices. With `--dry-run`, exits without modifying files (`outcome: "planned"`).
-5. Prompts for confirmation in an interactive terminal, or requires `--yes` in non-interactive mode, then writes the rewritten files and prints the install command for the target **`@senly/core`** release.
+5. Prompts for confirmation in an interactive terminal, or requires `--yes` in non-interactive mode, then writes the rewritten files and prints the install command for the target **`@senlys/core`** release.
 
 Codemods rewrite only changes that static transforms can make safely. Review every migration guide and notice before installing the new package version.
 
@@ -124,7 +124,7 @@ Each entry in `notices` includes `codemod`, `level` (`"info"` or `"warn"`), `fil
 
 | Code                        | Exit  | Cause                                                                             |
 | --------------------------- | ----- | --------------------------------------------------------------------------------- |
-| **`core_not_found`**        | `1`   | **`@senly/core`** was not found in `node_modules` and `--from` was omitted.       |
+| **`core_not_found`**        | `1`   | **`@senlys/core`** was not found in `node_modules` and `--from` was omitted.      |
 | **`invalid_version`**       | `2`   | `--from` or `--to` is not written as `major.minor.patch`.                         |
 | **`confirmation_required`** | `2`   | Non-interactive invocation tried to rewrite files without `--yes` or `--dry-run`. |
 | **`canceled`**              | `130` | Interactive confirmation prompt was declined or interrupted.                      |

@@ -3,7 +3,7 @@
 		PricingTable,
 		type PricingInterval,
 		type PricingPlan,
-	} from "@senly/svelte";
+	} from "@senlys/svelte";
 
 	const plans: PricingPlan[] = [
 		{

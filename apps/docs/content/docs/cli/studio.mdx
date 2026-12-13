@@ -1,30 +1,30 @@
 ---
 title: "studio"
-description: "Launch @senly/studio against the project billing file from the Senly CLI."
+description: "Launch @senlys/studio against the project billing file from the Senly CLI."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The `studio` command discovers the project billing file, resolves the project's **`@senly/studio`** installation, and launches Studio in the application's configured JavaScript runtime (`node` or `bun`).
+The `studio` command discovers the project billing file, resolves the project's **`@senlys/studio`** installation, and launches Studio in the application's configured JavaScript runtime (`node` or `bun`).
 
 ## Prerequisites
 
-Install **`@senly/studio`** in the project before invoking `senly studio`:
+Install **`@senlys/studio`** in the project before invoking `senly studio`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install -D @senly/studio
+npm install -D @senlys/studio@next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add -D @senly/studio
+pnpm add -D @senlys/studio@next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add -D @senly/studio
+yarn add -D @senlys/studio@next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add -D @senly/studio
+bun add -D @senlys/studio@next
 ```
 
 <Callout type="warn">
@@ -35,49 +35,49 @@ bun add -D @senly/studio
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/cli studio
+NODE_ENV=development npx @senlys/cli@next studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/cli studio
+NODE_ENV=development pnpm dlx @senlys/cli@next studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/cli studio
+NODE_ENV=development yarn dlx @senlys/cli@next studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/cli studio
+NODE_ENV=development bunx @senlys/cli@next studio
 ```
 
 Start Studio in read-only mode on a specific port without opening a browser tab:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development npx @senlys/cli@next studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development pnpm dlx @senlys/cli@next studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development yarn dlx @senlys/cli@next studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development bunx @senlys/cli@next studio --read-only --port 4985 --no-open
 ```
 
 `studio` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
 
 ## Flags
 
-| Flag                    | Default         | Description                                                                                     |
-| ----------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                      |
-| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senly/studio` binds within `4983`–`4993`). |
-| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.       |
-| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                         |
+| Flag                    | Default         | Description                                                                                      |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                       |
+| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senlys/studio` binds within `4983`–`4993`). |
+| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.        |
+| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                          |
 
 ## Lifecycle and output
 
@@ -101,15 +101,15 @@ When Studio exits with a non-zero code, `senly studio` exits with code `1`.
 
 | Code                    | Exit | Cause                                                                                     |
 | ----------------------- | ---- | ----------------------------------------------------------------------------------------- |
-| **`command_not_found`** | `1`  | **`@senly/studio`** is not installed in the project.                                      |
+| **`command_not_found`** | `1`  | **`@senlys/studio`** is not installed in the project.                                     |
 | **`production_app`**    | `1`  | **`NODE_ENV`** is not `development` or `dev`. Studio refuses startup outside development. |
 | **`invalid_arguments`** | `2`  | `--port` is not a whole number from `1` to `65535`.                                       |
 | **`config_not_found`**  | `1`  | No billing file matched default paths and `--config` was omitted.                         |
 | **`invalid_config`**    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.          |
-| **`spawn_failed`**      | `1`  | The runtime failed to spawn the **`@senly/studio`** binary.                               |
+| **`spawn_failed`**      | `1`  | The runtime failed to spawn the **`@senlys/studio`** binary.                              |
 
 ## Related
 
-- [Launch Studio](/docs/studio/launch): Connector port range, pairing URLs, host binding, and direct `@senly/studio` flags.
+- [Launch Studio](/docs/studio/launch): Connector port range, pairing URLs, host binding, and direct `@senlys/studio` flags.
 - [Access tokens](/docs/studio/access): Pairing tokens, origin checks, and read-only enforcement.
 - [Local workflow](/docs/studio/local-workflow): Using Studio alongside CLI commands.

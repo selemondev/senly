@@ -18,7 +18,7 @@ Invoices follow the same tax and [Splits](/docs/plugins/built-in/splits) rules a
 
 ### 1. Set Environment Variables
 
-All Meta credentials load from the environment through `@senly/std-env`. Plugin startup throws an error when a required variable is missing.
+All Meta credentials load from the environment. Plugin startup throws an error when a required variable is missing.
 
 | Variable                        | Required | Default | Purpose                                                                     |
 | ------------------------------- | -------- | ------- | --------------------------------------------------------------------------- |
@@ -38,12 +38,12 @@ WHATSAPP_API_VERSION=v21.0
 
 ### 2. Register the Plugin
 
-Import `whatsapp` from `@senly/core/plugins` and pass it in the `plugins` array of `createSenly()`.
+Import `whatsapp` from `@senlys/core/plugins` and pass it in the `plugins` array of `createSenly()`.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { whatsapp } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { whatsapp } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -75,19 +75,19 @@ export const billing = createSenly({
 Run the Senly migration command after adding `whatsapp()` so the database creates the `whatsapp_customer_links`, `whatsapp_deliveries`, and `whatsapp_inbound_events` tables.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash title="Terminal" tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash title="Terminal" tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash title="Terminal" tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 ### 4. Start Plugin Workers
@@ -142,9 +142,9 @@ Before sending any queued message to Meta, the outbound worker checks the curren
 
 ```ts title="src/whatsapp-links.ts"
 // @filename: billing-whatsapp.ts
-import { createSenly } from "@senly/core";
-import { whatsapp } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { whatsapp } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Store",
@@ -199,9 +199,9 @@ If a finalized invoice has `amount_due <= 0`, `promptPayment` skips the mobile m
 
 ```ts title="src/whatsapp-checkout.ts"
 // @filename: billing-whatsapp-checkout.ts
-import { createSenly } from "@senly/core";
-import { whatsapp } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { whatsapp } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Store",
@@ -270,9 +270,9 @@ Senly uses the latest valid message timestamp from Meta to set `lastInboundAt`. 
 
 ```ts title="src/whatsapp-messages.ts"
 // @filename: billing-whatsapp-messages.ts
-import { createSenly } from "@senly/core";
-import { whatsapp } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { whatsapp } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Store",
@@ -357,7 +357,7 @@ When the buyer taps the button, the webhook verifies the HMAC signature, checks 
 
 ## Error Codes
 
-`WHATSAPP_ERROR_CODES` exports all ten typed error codes from `@senly/core/plugins`.
+`WHATSAPP_ERROR_CODES` exports all ten typed error codes from `@senlys/core/plugins`.
 
 | Code                                  | HTTP  | Meaning                                                                |
 | ------------------------------------- | ----- | ---------------------------------------------------------------------- |

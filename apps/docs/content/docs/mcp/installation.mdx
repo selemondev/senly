@@ -1,16 +1,16 @@
 ---
 title: Installation & clients
-description: Configure @senly/mcp in Zed, Grok Build (prev. Cursor), Claude Code, and Codex with a one-click copyable prompt or manual stdio and Streamable HTTP configs.
+description: Configure @senlys/mcp in Zed, Grok Build (prev. Cursor), Claude Code, and Codex with a one-click copyable prompt or manual stdio and Streamable HTTP configs.
 ---
 
-**`@senly/mcp`** ships as a standalone CLI binary (`senly-mcp`) and as a programmatic TypeScript library. It requires Node.js `24+` or Bun, and supports both local `stdio` and remote Streamable HTTP (`--transport http`).
+**`@senlys/mcp`** ships as a standalone CLI binary (`senly-mcp`) and as a programmatic TypeScript library. It requires Node.js `24+` or Bun, and supports both local `stdio` and remote Streamable HTTP (`--transport http`).
 
 ## Quick setup prompt (copy & paste)
 
-Copy this prompt into **Zed**, **Grok Build (prev. Cursor)**, **Claude Code**, or **Codex** to configure **`@senly/mcp`** automatically:
+Copy this prompt into **Zed**, **Grok Build (prev. Cursor)**, **Claude Code**, or **Codex** to configure **`@senlys/mcp`** automatically:
 
 ```text title="Copy into an AI editor"
-Configure the @senly/mcp server for this project in read-only mode so you have access to Senly's live docs, OpenAPI routes, error codes, and zero-secret Varlock env auditing.
+Configure the @senlys/mcp server for this project in read-only mode so you have access to Senly's live docs, OpenAPI routes, error codes, and zero-secret Varlock env auditing.
 
 Rules:
 1. Never inspect, read, copy, or paste raw values from .env, .env.*, or .env.keys.
@@ -19,7 +19,7 @@ Rules:
    - Grok Build (prev. Cursor): add under "mcpServers" in .cursor/mcp.json
    - Claude Code: add under "mcpServers" in .mcp.json
    - Codex: add [mcp_servers.senly] in ~/.codex/config.toml
-3. Use command "npx" with args ["-y", "@senly/mcp", "--mode", "read-only"]. If a local Senly base URL is already configured in non-sensitive project config, append "--base-url", "<url>".
+3. Use command "npx" with args ["-y", "@senlys/mcp@next", "--mode", "read-only"]. If a local Senly base URL is already configured in non-sensitive project config, append "--base-url", "<url>".
 4. After configuring, verify the connection by calling senly_env_check and senly_search_docs with query "subscriptions".
 ```
 
@@ -45,7 +45,7 @@ Zed registers MCP servers under `context_servers` in `.zed/settings.json` (proje
 			"command": "npx",
 			"args": [
 				"-y",
-				"@senly/mcp",
+				"@senlys/mcp@next",
 				"--mode",
 				"read-only",
 				"--base-url",
@@ -80,7 +80,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 			"command": "npx",
 			"args": [
 				"-y",
-				"@senly/mcp",
+				"@senlys/mcp@next",
 				"--mode",
 				"read-only",
 				"--base-url",
@@ -113,7 +113,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 			"command": "npx",
 			"args": [
 				"-y",
-				"@senly/mcp",
+				"@senlys/mcp@next",
 				"--mode",
 				"read-only",
 				"--base-url",
@@ -143,35 +143,35 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 ```toml
 [mcp_servers.senly]
 command = "npx"
-args = ["-y", "@senly/mcp", "--mode", "read-only", "--base-url", "http://127.0.0.1:3000/api/billing"]
+args = ["-y", "@senlys/mcp@next", "--mode", "read-only", "--base-url", "http://127.0.0.1:3000/api/billing"]
 ```
 
 ## Package installation
 
-Add **`@senly/mcp`** as a dev dependency to pin the version in a repository or embed the HTTP handler programmatically:
+Add **`@senlys/mcp`** as a dev dependency to pin the version in a repository or embed the HTTP handler programmatically:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install -D @senly/mcp
+npm install -D @senlys/mcp@next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add -D @senly/mcp
+pnpm add -D @senlys/mcp@next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add -D @senly/mcp
+yarn add -D @senlys/mcp@next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add -d @senly/mcp
+bun add -d @senlys/mcp@next
 ```
 
 ## Controlled mutations with per-request caps
 
-In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code (`KES`, `USD`, and similar codes). **`@senly/mcp`** matches those 3-letter currency codes directly against request payloads and never converts between currency codes (Senly bills `USDC` and `USDT` in `USD` at 1:1). A monetary request for a currency without a configured cap, or above its cap, returns `approval_required`, which prompts a human operator through MCP elicitation over `stdio` or `--stateful` HTTP when the client supports elicitation, and blocks otherwise:
+In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code (`KES`, `USD`, and similar codes). **`@senlys/mcp`** matches those 3-letter currency codes directly against request payloads and never converts between currency codes (Senly bills `USDC` and `USDT` in `USD` at 1:1). A monetary request for a currency without a configured cap, or above its cap, returns `approval_required`, which prompts a human operator through MCP elicitation over `stdio` or `--stateful` HTTP when the client supports elicitation, and blocks otherwise:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/mcp \
+npx @senlys/mcp@next \
   --mode operate \
   --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
@@ -179,7 +179,7 @@ npx @senly/mcp \
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/mcp \
+pnpm dlx @senlys/mcp@next \
   --mode operate \
   --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
@@ -187,7 +187,7 @@ pnpm dlx @senly/mcp \
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/mcp \
+yarn dlx @senlys/mcp@next \
   --mode operate \
   --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
@@ -195,7 +195,7 @@ yarn dlx @senly/mcp \
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/mcp \
+bunx @senlys/mcp@next \
   --mode operate \
   --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
@@ -210,7 +210,7 @@ Each `--cap` flag limits a single request. To limit total daily authorizations, 
 umask 077
 mkdir -p "$HOME/.senly"
 touch "$HOME/.senly/agent-budget.sqlite"
-npx @senly/mcp --mode operate \
+npx @senlys/mcp@next --mode operate \
   --base-url https://billing.example.com/api/billing \
   --cap KES=50000 --daily-cap KES=150000 \
   --budget-principal merchant-support \

@@ -18,7 +18,12 @@ Tabs organizes related views under a horizontal tab list where one panel is visi
 <CodeBlockTab value="react">
 
 ```tsx title="src/customer-tabs.tsx"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@senlys/ui/react/tabs";
 
 export function CustomerTabs() {
 	return (
@@ -44,7 +49,7 @@ export function CustomerTabs() {
 ```vue title="src/components/CustomerTabs.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/vue/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
 
 const activeTab = ref("invoices");
 </script>
@@ -68,7 +73,7 @@ const activeTab = ref("invoices");
 
 ```svelte title="src/lib/CustomerTabs.svelte"
 <script lang="ts">
-	import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/svelte/tabs";
+	import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs";
 
 	let activeTab = $state("invoices");
 </script>

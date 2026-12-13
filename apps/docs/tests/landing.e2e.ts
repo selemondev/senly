@@ -175,6 +175,6 @@ test("the CLI terminal loads on approach and shows the selected command", async 
 	await expect(terminal).toBeVisible({ timeout: 15000 });
 	await screen.getByRole("button", "doctor").tap();
 	await expect(
-		browser.locator('#cli [aria-label="npx @senly/cli doctor"]'),
+		browser.locator('#cli [aria-label="npx @senlys/cli@next doctor"]'),
 	).toBeVisible();
 });

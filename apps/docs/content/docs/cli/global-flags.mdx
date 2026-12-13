@@ -76,41 +76,41 @@ The CLI includes a `help` command for inspecting command usage without network a
 Run `doctor` inside a monorepo package and emit JSON:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor --cwd apps/web --json
+npx @senlys/cli@next doctor --cwd apps/web --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli doctor --cwd apps/web --json
+pnpm dlx @senlys/cli@next doctor --cwd apps/web --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli doctor --cwd apps/web --json
+yarn dlx @senlys/cli@next doctor --cwd apps/web --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli doctor --cwd apps/web --json
+bunx @senlys/cli@next doctor --cwd apps/web --json
 ```
 
 Run `migrate --dry-run` against a custom billing file:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate --config src/server/senly.ts --dry-run
+npx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli migrate --config src/server/senly.ts --dry-run
+pnpm dlx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli migrate --config src/server/senly.ts --dry-run
+yarn dlx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli migrate --config src/server/senly.ts --dry-run
+bunx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
 ```
 
 Inspect resolved flags and command metadata in JSON:
 
 ```bash
-npx @senly/cli migrate --help --json
+npx @senlys/cli@next migrate --help --json
 ```

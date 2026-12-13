@@ -3,7 +3,7 @@ title: Dynamic API discovery
 description: Search, inspect, and invoke any core or custom plugin OpenAPI 3.x route without bloating the agent context window.
 ---
 
-Instead of registering hundreds of static MCP tools that bloat every prompt, **`@senly/mcp`** uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex`.
+Instead of registering hundreds of static MCP tools that bloat every prompt, **`@senlys/mcp`** uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex`.
 
 `OperationIndex` reads the OpenAPI document served by the Senly application at `GET /openapi.json` (relative to `baseURL`, or the relative route set with `--openapi-path`). Senly serves that document outside production only, like `/reference`. For a production application, save a copy of the document and pass `--openapi-file <file>` (or set `SENLY_MCP_OPENAPI_FILE`).
 
@@ -48,7 +48,7 @@ Executes the discovered endpoint through `PolicyGate` and `CredentialProxy`.
 
 ## `senly_lookup_error`
 
-Searches Senly's canonical **`@senly/errors`** catalog by exact code or partial keyword so agents immediately understand error semantics before querying live endpoints.
+Searches Senly's canonical error catalog by exact code or partial keyword so agents immediately understand error semantics before querying live endpoints.
 
 ## `senly_search_docs` and `senly_read_doc`
 

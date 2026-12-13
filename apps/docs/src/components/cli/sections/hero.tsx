@@ -6,7 +6,7 @@ import { CommandChip } from "@/components/landing/kit";
 import { highlightRunCommands } from "@/components/landing/kit/highlight";
 import { ArrowLink } from "@/components/studio/window";
 
-export const CLI_PACKAGE = "@senly/cli";
+export const CLI_PACKAGE = "@senlys/cli@next";
 export const CLI_DOCS_URL = "/docs/cli";
 export const CLI_LEDE =
 	"The CLI sets up billing in an application, migrates its database, checks the setup and triggers test payments.";

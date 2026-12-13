@@ -15,7 +15,7 @@ import {
 	defineTable,
 	type InferInsert,
 	type InferSelect,
-} from "@senly/schema";
+} from "@senlys/schema";
 
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

@@ -68,10 +68,10 @@ Create a checkout session on your server and redirect the buyer to `session.url`
 
 ### Client: render the checkout page
 
-Mount `<Checkout />` from **`@senly/react`**, **`@senly/vue`**, or **`@senly/svelte`** on your `/checkout/[token]` route:
+Mount `<Checkout />` from **`@senlys/react`**, **`@senlys/vue`**, or **`@senlys/svelte`** on your `/checkout/[token]` route:
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
+import { Checkout, type CheckoutClient } from "@senlys/react";
 
 export function CheckoutPage({ client }: { client: CheckoutClient }) {
 	return <Checkout client={client} merchant={{ name: "Acme" }} />;
@@ -106,10 +106,10 @@ See [Subscriptions](/docs/subscriptions) for trials, billing cycles, and prorati
 
 ### Server: enforce feature flags, limits, and usage caps
 
-Fetch the customer's live state and pass it to `limit()` or `checkUsage()` from **`@senly/core`**:
+Fetch the customer's live state and pass it to `limit()` or `checkUsage()` from **`@senlys/core`**:
 
 ```ts title="src/routes/projects.ts"
-import { checkUsage, limit } from "@senly/core";
+import { checkUsage, limit } from "@senlys/core";
 
 import { billing } from "../billing";
 
@@ -139,19 +139,19 @@ See [Entitlements & Seats](/docs/entitlements) and [Usage Alerts & Caps](/docs/u
 A webhook lets another service respond to billing events. Install the verifier on the server that receives the request.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/webhooks
+npm install @senlys/webhooks@next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senly/webhooks
+pnpm add @senlys/webhooks@next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senly/webhooks
+yarn add @senlys/webhooks@next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senly/webhooks
+bun add @senlys/webhooks@next
 ```
 
 Store the [endpoint signing secret](/docs/webhooks#endpoint-registration) as `SENLY_WEBHOOK_SECRET`. This Next.js route verifies the signature and timestamp before logging the event for local testing.

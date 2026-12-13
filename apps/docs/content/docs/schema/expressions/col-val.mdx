@@ -8,7 +8,7 @@ description: "Construct explicit column and literal value expression nodes with 
 ## Signatures
 
 ```ts
-import type { ExpressionIR } from "@senly/schema";
+import type { ExpressionIR } from "@senlys/schema";
 // ---cut---
 declare function col(name: string, table?: string): ExpressionIR;
 declare function val(
@@ -26,7 +26,7 @@ declare function val(
 Use `col()` and `val()` when building reusable check factories or serialized `TableIR` structures outside a `defineTable()` callback, where a typed `table` reference is not yet in scope.
 
 ```ts title="src/checks.ts"
-import { check, col, column, defineTable, eq, gte, val } from "@senly/schema";
+import { check, col, column, defineTable, eq, gte, val } from "@senlys/schema";
 
 const nonNegativeColumn = (constraintName: string, columnName: string) =>
 	check(constraintName, gte(col(columnName), val(0n)));

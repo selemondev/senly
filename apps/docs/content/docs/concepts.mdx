@@ -93,12 +93,12 @@ Payment settles money, while **entitlements** grant application access.
 
 - Attach [benefits](/docs/benefits) (feature flags, seat limits, usage quotas, or license keys) to a product.
 - Senly grants benefits on payment settlement and revokes them when a subscription cancels or expires.
-- Call `check()`, `checkUsage()`, or `limit()` from **`@senly/core`** in your server code instead of writing custom invoice-status checks. See [Entitlements](/docs/entitlements).
+- Call `check()`, `checkUsage()`, or `limit()` from **`@senlys/core`** in your server code instead of writing custom invoice-status checks. See [Entitlements](/docs/entitlements).
 
 ```ts title="src/gate.ts"
 declare const customerId: string;
 // ---cut---
-import { checkUsage, limit } from "@senly/core";
+import { checkUsage, limit } from "@senlys/core";
 
 const state = await billing.customers.state({ id: customerId });
 

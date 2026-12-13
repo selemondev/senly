@@ -1,26 +1,26 @@
 ---
 title: "mcp"
-description: Start @senly/mcp auto-configured from the project billing file or print ready-to-paste editor configs for Zed, Grok Build (Cursor), and Claude Code.
+description: Start @senlys/mcp auto-configured from the project billing file or print ready-to-paste editor configs for Zed, Grok Build (Cursor), and Claude Code.
 ---
 
-Use `senly mcp` as a zero-config shortcut to launch **`@senly/mcp`** with the project's discovered `baseURL` and workspace path, or print a ready-to-paste MCP configuration for an editor. `mcp` accepts [global flags](/docs/cli/global-flags) including `--cwd`, `--config`, `--runtime <node|bun>`, and `--json`.
+Use `senly mcp` as a zero-config shortcut to launch **`@senlys/mcp`** with the project's discovered `baseURL` and workspace path, or print a ready-to-paste MCP configuration for an editor. `mcp` accepts [global flags](/docs/cli/global-flags) including `--cwd`, `--config`, `--runtime <node|bun>`, and `--json`.
 
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli mcp
+npx @senlys/cli@next mcp
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli mcp
+pnpm dlx @senlys/cli@next mcp
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli mcp
+yarn dlx @senlys/cli@next mcp
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli mcp
+bunx @senlys/cli@next mcp
 ```
 
 ## Print ready-to-paste editor configs
@@ -28,44 +28,44 @@ bunx @senly/cli mcp
 Generate an editor config pre-filled with the project's package manager and resolved `baseURL`. `--print-config <zed|cursor|claude>` always emits a `read-only` `stdio` configuration regardless of `--mode` or `--transport`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli mcp --print-config zed
-npx @senly/cli mcp --print-config cursor
-npx @senly/cli mcp --print-config claude
+npx @senlys/cli@next mcp --print-config zed
+npx @senlys/cli@next mcp --print-config cursor
+npx @senlys/cli@next mcp --print-config claude
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli mcp --print-config zed
-pnpm dlx @senly/cli mcp --print-config cursor
-pnpm dlx @senly/cli mcp --print-config claude
+pnpm dlx @senlys/cli@next mcp --print-config zed
+pnpm dlx @senlys/cli@next mcp --print-config cursor
+pnpm dlx @senlys/cli@next mcp --print-config claude
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli mcp --print-config zed
-yarn dlx @senly/cli mcp --print-config cursor
-yarn dlx @senly/cli mcp --print-config claude
+yarn dlx @senlys/cli@next mcp --print-config zed
+yarn dlx @senlys/cli@next mcp --print-config cursor
+yarn dlx @senlys/cli@next mcp --print-config claude
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli mcp --print-config zed
-bunx @senly/cli mcp --print-config cursor
-bunx @senly/cli mcp --print-config claude
+bunx @senlys/cli@next mcp --print-config zed
+bunx @senlys/cli@next mcp --print-config cursor
+bunx @senlys/cli@next mcp --print-config claude
 ```
 
 ## Flags
 
-| Flag                        | Default     | Description                                                                                                                                                                                                                                           |
-| --------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--mode <MODE>`             | `read-only` | Execution mode: `read-only`, `dev`, or `operate`.                                                                                                                                                                                                     |
-| `--transport <TRANSPORT>`   | `stdio`     | Transport: `stdio` or `http`.                                                                                                                                                                                                                         |
-| `--base-url <URL>`          | Auto        | Override the API base URL. Falls back to `baseURL` from the discovered billing file, then **`SENLY_BASE_URL`**.                                                                                                                                       |
-| `--host <HOST>`             | `127.0.0.1` | Bind host in HTTP mode.                                                                                                                                                                                                                               |
-| `--port <PORT>`             | `3845`      | Bind port in HTTP mode.                                                                                                                                                                                                                               |
-| `--path <PATH>`             | `/mcp`      | Endpoint path in HTTP mode.                                                                                                                                                                                                                           |
-| `--stateful`                | `false`     | Enable `mcp-session-id` session tracking in HTTP mode.                                                                                                                                                                                                |
-| `--audit-log <FILE>`        | None        | Append SHA-256 hash-chained JSONL audit entries to a file.                                                                                                                                                                                            |
-| `--openapi-file <FILE>`     | None        | Read the Senly OpenAPI document from a JSON file. Production applications do not serve `/openapi.json`.                                                                                                                                               |
-| `--allowed-origin <ORIGIN>` | None        | Single browser `Origin` allowed to call the HTTP transport, such as an MCP inspector. Invoke **`@senly/mcp`** directly for repeatable `--allowed-origin`, `--allowed-host`, `--cap`, `--openapi-path`, `--docs-dir`, or custom `--workspace` options. |
-| `--print-config <EDITOR>`   | None        | Print copyable `read-only` `stdio` MCP JSON for `zed`, `cursor`, or `claude`.                                                                                                                                                                         |
+| Flag                        | Default     | Description                                                                                                                                                                                                                                            |
+| --------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--mode <MODE>`             | `read-only` | Execution mode: `read-only`, `dev`, or `operate`.                                                                                                                                                                                                      |
+| `--transport <TRANSPORT>`   | `stdio`     | Transport: `stdio` or `http`.                                                                                                                                                                                                                          |
+| `--base-url <URL>`          | Auto        | Override the API base URL. Falls back to `baseURL` from the discovered billing file, then **`SENLY_BASE_URL`**.                                                                                                                                        |
+| `--host <HOST>`             | `127.0.0.1` | Bind host in HTTP mode.                                                                                                                                                                                                                                |
+| `--port <PORT>`             | `3845`      | Bind port in HTTP mode.                                                                                                                                                                                                                                |
+| `--path <PATH>`             | `/mcp`      | Endpoint path in HTTP mode.                                                                                                                                                                                                                            |
+| `--stateful`                | `false`     | Enable `mcp-session-id` session tracking in HTTP mode.                                                                                                                                                                                                 |
+| `--audit-log <FILE>`        | None        | Append SHA-256 hash-chained JSONL audit entries to a file.                                                                                                                                                                                             |
+| `--openapi-file <FILE>`     | None        | Read the Senly OpenAPI document from a JSON file. Production applications do not serve `/openapi.json`.                                                                                                                                                |
+| `--allowed-origin <ORIGIN>` | None        | Single browser `Origin` allowed to call the HTTP transport, such as an MCP inspector. Invoke **`@senlys/mcp`** directly for repeatable `--allowed-origin`, `--allowed-host`, `--cap`, `--openapi-path`, `--docs-dir`, or custom `--workspace` options. |
+| `--print-config <EDITOR>`   | None        | Print copyable `read-only` `stdio` MCP JSON for `zed`, `cursor`, or `claude`.                                                                                                                                                                          |
 
 ## JSON output
 
@@ -76,15 +76,15 @@ With `--json`, `mcp` prints `{ mode, transport, baseUrl, config }`. `config` con
 	"mode": "read-only",
 	"transport": "stdio",
 	"baseUrl": "http://localhost:3000/api/billing",
-	"config": "{\n  \"mcpServers\": {\n    \"senly\": {\n      \"command\": \"npx\",\n      \"args\": [\"@senly/mcp\", \"--mode\", \"read-only\", \"--base-url\", \"http://localhost:3000/api/billing\"]\n    }\n  }\n}\n"
+	"config": "{\n  \"mcpServers\": {\n    \"senly\": {\n      \"command\": \"npx\",\n      \"args\": [\"@senlys/mcp@next\", \"--mode\", \"read-only\", \"--base-url\", \"http://localhost:3000/api/billing\"]\n    }\n  }\n}\n"
 }
 ```
 
 ## Common errors
 
-| Code                    | Exit | Cause                                                                  |
-| ----------------------- | ---- | ---------------------------------------------------------------------- |
-| **`invalid_arguments`** | `2`  | Unrecognized `--mode`, `--transport`, or `--print-config` value.       |
-| **`spawn_failed`**      | `1`  | The **`@senly/mcp`** child process exited with a non-zero status code. |
+| Code                    | Exit | Cause                                                                   |
+| ----------------------- | ---- | ----------------------------------------------------------------------- |
+| **`invalid_arguments`** | `2`  | Unrecognized `--mode`, `--transport`, or `--print-config` value.        |
+| **`spawn_failed`**      | `1`  | The **`@senlys/mcp`** child process exited with a non-zero status code. |
 
 See the [MCP documentation](/docs/mcp) for the full 17-tool reference, Varlock env auditing, and interactive human approvals.

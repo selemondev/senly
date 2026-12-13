@@ -5,14 +5,14 @@ description: "Generate an OpenAPI 3.1 document from your configured Senly instan
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-**`@senly/core/openapi`** exports `buildOpenApiDocument` and `listApiVersions` to generate an **OpenAPI** 3.1.0 specification from your configured Senly instance, including any registered plugin routes and webhook schemas.
+**`@senlys/core/openapi`** exports `buildOpenApiDocument` and `listApiVersions` to generate an **OpenAPI** 3.1.0 specification from your configured Senly instance, including any registered plugin routes and webhook schemas.
 
 ## Generate an OpenAPI document
 
 Pass your initialized context (`await billing.$context`) to `buildOpenApiDocument`:
 
 ```ts title="scripts/openapi.ts"
-import { buildOpenApiDocument } from "@senly/core/openapi";
+import { buildOpenApiDocument } from "@senlys/core/openapi";
 
 import { billing } from "../src/billing";
 
@@ -37,7 +37,7 @@ The returned `OpenApiDocument` contains `openapi: "3.1.0"`, `info`, `servers`, `
 Call `listApiVersions()` to inspect active (non-deprecated) API versions and the current release:
 
 ```ts title="scripts/versions.ts"
-import { listApiVersions } from "@senly/core/openapi";
+import { listApiVersions } from "@senlys/core/openapi";
 
 const { versions, current } = listApiVersions();
 console.log({ versions, current });

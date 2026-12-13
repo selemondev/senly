@@ -21,9 +21,9 @@ A **`SLACK_CONNECT`** benefit sends the customer a Slack Connect invitation to o
 ## Configure the plugin
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { slack } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { slack } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -89,8 +89,8 @@ Senly cannot remove a Slack Connect member automatically. When `benefit_grant.ma
 export declare function notifySupport(customerId: string): Promise<void>;
 // @filename: webhooks/slack.ts
 // ---cut---
-import { webhooks } from "@senly/core";
-import type { SenlyWebhookEvent } from "@senly/core/schemas";
+import { webhooks } from "@senlys/core";
+import type { SenlyWebhookEvent } from "@senlys/core/schemas";
 
 import { notifySupport } from "../support";
 
@@ -117,7 +117,7 @@ If the same grant turns `GRANTED` again, the plugin sends a new invitation and t
 The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. For Slack, `linked` is always `true` because no account connection is needed.
 
 ```ts title="src/routes/community.ts"
-import { check } from "@senly/core";
+import { check } from "@senlys/core";
 
 import { billing } from "../billing";
 

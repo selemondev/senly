@@ -1,9 +1,9 @@
 ---
 title: "Overview"
-description: "Compile tables and plugins, emit PostgreSQL and MySQL DDL, inspect live databases, and plan safe migrations with @senly/schema/engine."
+description: "Compile tables and plugins, emit PostgreSQL and MySQL DDL, inspect live databases, and plan safe migrations with @senlys/schema/engine."
 ---
 
-**`@senly/schema/engine`** contains the compiler, SQL and trigger generators, database introspector, and migration planner. Authoring code imports builders from **`@senly/schema`**, while build scripts, CLIs, and deployment tools import engine functions from **`@senly/schema/engine`**.
+**`@senlys/schema/engine`** contains the compiler, SQL and trigger generators, database introspector, and migration planner. Authoring code imports builders from **`@senlys/schema`**, while build scripts, CLIs, and deployment tools import engine functions from **`@senlys/schema/engine`**.
 
 ## Exports
 
@@ -23,12 +23,12 @@ description: "Compile tables and plugins, emit PostgreSQL and MySQL DDL, inspect
 Compile once at module load or build time, then pass the resulting `SchemaIR` to generators and migration tools without re-validating on every call.
 
 ```ts title="scripts/pipeline.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 import {
 	buildSchema,
 	generateSQL,
 	generateTriggers,
-} from "@senly/schema/engine";
+} from "@senlys/schema/engine";
 
 const projects = defineTable("projects", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),

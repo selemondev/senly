@@ -13,7 +13,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Available wallet adapters
 
-Import each chain adapter from its `/wallets/*` subpath in **`@senly/react`**, **`@senly/vue`**, or **`@senly/svelte`**:
+Import each chain adapter from its `/wallets/*` subpath in **`@senlys/react`**, **`@senlys/vue`**, or **`@senlys/svelte`**:
 
 | Entry point                 | Export          | Chain family | Peer dependencies                                                                                                                           |
 | --------------------------- | --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,11 +29,11 @@ If the server returns a network whose family has no adapter in `wallets`, `Check
 Install only the peer packages for the chains you accept, then pass an array of family adapters to `Checkout`:
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
-import { evmWallets } from "@senly/react/wallets/evm";
-import { solanaWallets } from "@senly/react/wallets/solana";
-import { tronWallets } from "@senly/react/wallets/tron";
-import { walletConnect } from "@senly/react/wallets/walletconnect";
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { solanaWallets } from "@senlys/react/wallets/solana";
+import { tronWallets } from "@senlys/react/wallets/tron";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
 
 const wc = walletConnect({
 	app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
@@ -56,7 +56,7 @@ export function CheckoutPage({ client }: { client: CheckoutClient }) {
 }
 ```
 
-Vue and Svelte expose the same factory functions from `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
+Vue and Svelte expose the same factory functions from `@senlys/vue/wallets/*` and `@senlys/svelte/wallets/*`.
 
 ## Discovery and ordering
 

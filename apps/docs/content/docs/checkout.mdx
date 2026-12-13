@@ -60,7 +60,7 @@ const session = await billing.checkout.sessions.create(
 Order fulfillment and feature grants trigger only from verified `checkout_session.completed` [webhooks](/docs/webhooks), never from visits to `success_url`:
 
 ```ts title="src/routes/webhooks.ts"
-import type { SenlyWebhookEvent } from "@senly/core/schemas";
+import type { SenlyWebhookEvent } from "@senlys/core/schemas";
 declare const event: SenlyWebhookEvent;
 // ---cut---
 if (event.type === "checkout_session.completed") {
@@ -193,7 +193,7 @@ X-Frame-Options: DENY
 Passing the same nonce to `<Checkout />` (and `<AnimatedNumber />` when rendered standalone) attaches `nonce` to server-rendered and runtime `<style>` tags in React, Vue, and Svelte:
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout, type CheckoutClient } from "@senly/react";
+import { Checkout, type CheckoutClient } from "@senlys/react";
 declare const client: CheckoutClient;
 declare const cspNonce: string;
 // ---cut---

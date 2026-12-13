@@ -74,7 +74,7 @@ await billing.customers.update({
 `customers.state` returns what a customer can access right now: active benefit grants, enforced limits with current counts, and metered usage limits for the active period.
 
 ```ts title="src/access.ts"
-import { checkFlag } from "@senly/core";
+import { checkFlag } from "@senlys/core";
 
 const state = await billing.customers.stateByExternalId({
 	external_id: "user_42",

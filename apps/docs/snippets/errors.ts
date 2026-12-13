@@ -1,4 +1,4 @@
-import { isApiError } from "@senly/core/errors";
+import { isApiError } from "@senlys/core/errors";
 
 import { billing } from "./billing";
 

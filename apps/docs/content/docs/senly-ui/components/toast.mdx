@@ -18,8 +18,8 @@ Toast displays brief status messages in a stacked viewport. Mount `<Toaster />` 
 <CodeBlockTab value="react">
 
 ```tsx title="src/toast-example.tsx"
-import { Button } from "@senly/ui/react/button";
-import { Toaster, toast } from "@senly/ui/react/toast";
+import { Button } from "@senlys/ui/react/button";
+import { Toaster, toast } from "@senlys/ui/react/toast";
 
 export function RefundToastExample() {
 	return (
@@ -43,8 +43,8 @@ export function RefundToastExample() {
 
 ```vue title="src/components/RefundToastExample.vue"
 <script setup lang="ts">
-import { Button } from "@senly/ui/vue/button";
-import { Toaster, toast } from "@senly/ui/vue/toast";
+import { Button } from "@senlys/ui/vue/button";
+import { Toaster, toast } from "@senlys/ui/vue/toast";
 
 function issueRefund() {
 	toast.success("Refund queued", {
@@ -64,8 +64,8 @@ function issueRefund() {
 
 ```svelte title="src/lib/RefundToastExample.svelte"
 <script lang="ts">
-	import { Button } from "@senly/ui/svelte/button";
-	import { Toaster, toast } from "@senly/ui/svelte/toast";
+	import { Button } from "@senlys/ui/svelte/button";
+	import { Toaster, toast } from "@senlys/ui/svelte/toast";
 
 	function issueRefund() {
 		toast.success("Refund queued", {

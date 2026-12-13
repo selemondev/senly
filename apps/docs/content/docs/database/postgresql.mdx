@@ -44,8 +44,8 @@ DATABASE_URL=postgres://localhost:5432/acme
 ```
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -67,19 +67,19 @@ export const billing = createSenly({
 Create Senly's tables before starting the server:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 The CLI loads the `database` pool from your billing file. See [Migrations](/docs/database/migrations) for dry runs, SQL generation, and deploy ordering.
@@ -110,7 +110,7 @@ Money and decimal columns must reach Senly as strings. Calling `types.setTypePar
 ## Production
 
 - Connect every server instance and the CLI to the same PostgreSQL database, and run `senly migrate` before starting a new release.
-- Run `npx @senly/cli doctor` to verify connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
+- Run `npx @senlys/cli@next doctor` to verify connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
 
 ## Next steps
 

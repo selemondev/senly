@@ -10,7 +10,7 @@ Pass `metadata` in column options or call `.metadata(...)` on table-level indexe
 Column builders that accept an options object (`uuid`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, and `json`) accept `metadata?: Record<string, unknown>`:
 
 ```ts title="src/schema.ts"
-import { column, defineTable } from "@senly/schema";
+import { column, defineTable } from "@senlys/schema";
 
 export const customers = defineTable("customers", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -28,7 +28,7 @@ You can also pass `metadata` to `createColumn(name, type, { metadata })` for any
 Table-level `index()` and `unique()` builders expose `.metadata(record)` after `.on(...)`:
 
 ```ts title="src/schema.ts"
-import { column, defineTable, index, unique } from "@senly/schema";
+import { column, defineTable, index, unique } from "@senlys/schema";
 
 export const invoices = defineTable(
 	"invoices",

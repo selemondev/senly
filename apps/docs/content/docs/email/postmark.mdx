@@ -3,24 +3,24 @@ title: "Postmark"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Postmark."
 ---
 
-Use **`@senly/email/postmark-adapter`** to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
+Use **`@senlys/email/postmark-adapter`** to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email postmark
+npm install @senlys/email@next postmark
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email postmark
+pnpm add @senlys/email@next postmark
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email postmark
+yarn add @senlys/email@next postmark
 ```
 
 ```bash tab="bun"
-bun add @senly/email postmark
+bun add @senlys/email@next postmark
 ```
 
 ## Configure
@@ -34,8 +34,8 @@ POSTMARK_SERVER_TOKEN=...
 Pass `postmarkAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { postmarkAdapter } from "@senly/email/postmark-adapter";
+import { createSenly } from "@senlys/core";
+import { postmarkAdapter } from "@senlys/email/postmark-adapter";
 
 export const billing = createSenly({
 	database: pool,

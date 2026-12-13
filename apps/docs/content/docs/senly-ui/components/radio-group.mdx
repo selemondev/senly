@@ -18,8 +18,8 @@ Radio Group lets the user pick one option from a short list of visible choices.
 <CodeBlockTab value="react">
 
 ```tsx title="src/billing-interval.tsx"
-import { Label } from "@senly/ui/react/label";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
+import { Label } from "@senlys/ui/react/label";
+import { RadioGroup, RadioGroupItem } from "@senlys/ui/react/radio-group";
 
 export function BillingInterval() {
 	return (
@@ -39,8 +39,8 @@ export function BillingInterval() {
 ```vue title="src/components/BillingInterval.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Label } from "@senly/ui/vue/label";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/vue/radio-group";
+import { Label } from "@senlys/ui/vue/label";
+import { RadioGroup, RadioGroupItem } from "@senlys/ui/vue/radio-group";
 
 const interval = ref("monthly");
 </script>
@@ -60,8 +60,8 @@ const interval = ref("monthly");
 
 ```svelte title="src/lib/BillingInterval.svelte"
 <script lang="ts">
-	import { Label } from "@senly/ui/svelte/label";
-	import { RadioGroup, RadioGroupItem } from "@senly/ui/svelte/radio-group";
+	import { Label } from "@senlys/ui/svelte/label";
+	import { RadioGroup, RadioGroupItem } from "@senlys/ui/svelte/radio-group";
 
 	let interval = $state("monthly");
 </script>

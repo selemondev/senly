@@ -28,12 +28,12 @@ Core payout tables and routes stay separate from the plugin. Applications that n
 
 ## Register and migrate
 
-Import `splits` from `@senly/core/plugins` and pass it in the `plugins` array of `createSenly()`.
+Import `splits` from `@senlys/core/plugins` and pass it in the `plugins` array of `createSenly()`.
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
 
@@ -59,19 +59,19 @@ export const billing = createSenly({
 Run `senly migrate` after adding `splits()` and before starting upgraded workers. Existing installations need the new `split_refund_receipts` and `split_outbox` tables and the nullable `explicit_amount` flag on `split_payouts`. The migration leaves existing balances and payouts unchanged. It cannot reconstruct past zero offsets or missed jobs that left no record.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
+npx @senlys/cli@next migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
+pnpm dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli migrate
+yarn dlx @senlys/cli@next migrate
 ```
 
 ```bash tab="bun"
-bunx @senly/cli migrate
+bunx @senlys/cli@next migrate
 ```
 
 ## Configuration options
@@ -95,9 +95,9 @@ A split recipient (`spr_...`) represents a seller, creator, or partner who recei
 
 ```ts title="src/sellers.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -144,9 +144,9 @@ A split rule (`spru_...`) defines how a payment or line item divides among one o
 
 ```ts title="src/rules.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -216,9 +216,9 @@ Every recipient balance is derived from an append-only ledger (`split_ledger_ent
 
 ```ts title="src/balances.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -275,9 +275,9 @@ To release held funds before `availableAt` (for example, when a buyer marks an o
 
 ```ts title="src/release.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -312,9 +312,9 @@ Recipients in `"instant"` mode trigger an automatic payout whenever an allocatio
 
 ```ts title="src/payouts.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -382,9 +382,9 @@ All six split events declare `webhook: true`. Webhook endpoints can subscribe to
 
 ```ts title="src/webhook-handler.ts"
 // @filename: billing-splits.ts
-import { createSenly } from "@senly/core";
-import { splits } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { splits } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 export const billing = createSenly({
 	appName: "Acme Marketplace",
@@ -394,7 +394,7 @@ export const billing = createSenly({
 });
 // @filename: webhook-handler.ts
 // ---cut---
-import type { InferWebhookEvents } from "@senly/core";
+import type { InferWebhookEvents } from "@senlys/core";
 
 import type { billing } from "./billing-splits";
 
@@ -440,7 +440,7 @@ The ledger determines recipient balances. Refund receipts remain available for r
 
 ## Errors
 
-The plugin exports `SPLIT_ERROR_CODES` from `@senly/core/plugins` and throws structured `SenlyPluginError` instances for domain failures:
+The plugin exports `SPLIT_ERROR_CODES` from `@senlys/core/plugins` and throws structured `SenlyPluginError` instances for domain failures:
 
 | Code                                   | HTTP status | Cause                                                                           |
 | -------------------------------------- | ----------- | ------------------------------------------------------------------------------- |

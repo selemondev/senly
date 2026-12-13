@@ -18,7 +18,7 @@ Toggle is a button that switches between pressed (`aria-pressed="true"`) and unp
 <CodeBlockTab value="react">
 
 ```tsx title="src/live-filter-toggle.tsx"
-import { Toggle } from "@senly/ui/react/toggle";
+import { Toggle } from "@senlys/ui/react/toggle";
 
 export function LiveFilterToggle() {
 	return (
@@ -35,7 +35,7 @@ export function LiveFilterToggle() {
 ```vue title="src/components/LiveFilterToggle.vue"
 <script setup lang="ts">
 import { ref } from "vue";
-import { Toggle } from "@senly/ui/vue/toggle";
+import { Toggle } from "@senlys/ui/vue/toggle";
 
 const pressed = ref(false);
 </script>
@@ -52,7 +52,7 @@ const pressed = ref(false);
 
 ```svelte title="src/lib/LiveFilterToggle.svelte"
 <script lang="ts">
-	import { Toggle } from "@senly/ui/svelte/toggle";
+	import { Toggle } from "@senlys/ui/svelte/toggle";
 
 	let pressed = $state(false);
 </script>

@@ -40,7 +40,7 @@ export type CliMediaNodes = {
 	scripts: ReactNode;
 };
 
-const PREFIX = "npx @senly/cli ";
+const PREFIX = "npx @senlys/cli@next ";
 
 // Keep the highlights tied to the captured CLI output, even when line numbers change.
 function demo(
@@ -156,7 +156,7 @@ async function build(): Promise<CliMediaNodes> {
 		]),
 		checks: demo(
 			captures.doctor,
-			"Start Redis or check REDIS_URL in .env, then rerun npx @senly/cli doctor",
+			"Start Redis or check REDIS_URL in .env, then rerun npx @senlys/cli@next doctor",
 			[
 				["Detecting runtime", "Runtime", "ok"],
 				["Loading configuration", "Config", "ok"],

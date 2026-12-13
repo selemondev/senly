@@ -3,24 +3,24 @@ title: "SendGrid"
 description: "Send Senly billing, invoice, dunning, and benefit emails through SendGrid."
 ---
 
-Use **`@senly/email/sendgrid-adapter`** to send customer billing emails through [SendGrid](https://sendgrid.com).
+Use **`@senlys/email/sendgrid-adapter`** to send customer billing emails through [SendGrid](https://sendgrid.com).
 
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/email @sendgrid/mail
+npm install @senlys/email@next @sendgrid/mail
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/email @sendgrid/mail
+pnpm add @senlys/email@next @sendgrid/mail
 ```
 
 ```bash tab="yarn"
-yarn add @senly/email @sendgrid/mail
+yarn add @senlys/email@next @sendgrid/mail
 ```
 
 ```bash tab="bun"
-bun add @senly/email @sendgrid/mail
+bun add @senlys/email@next @sendgrid/mail
 ```
 
 ## Configure
@@ -34,8 +34,8 @@ SENDGRID_API_KEY=SG...
 Pass `sendgridAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
-import { sendgridAdapter } from "@senly/email/sendgrid-adapter";
+import { createSenly } from "@senlys/core";
+import { sendgridAdapter } from "@senlys/email/sendgrid-adapter";
 
 export const billing = createSenly({
 	database: pool,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CustomerPortal, createCustomerPortalClient } from "@senly/vue";
+import { CustomerPortal, createCustomerPortalClient } from "@senlys/vue";
 import { onBeforeUnmount, shallowRef, watch } from "vue";
 
 const props = defineProps<{ token: string }>();

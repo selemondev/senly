@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Checkout, createCheckoutClient } from "@senly/svelte";
+	import { Checkout, createCheckoutClient } from "@senlys/svelte";
 
 	let { token }: { token: string } = $props();
 	const client = $derived(

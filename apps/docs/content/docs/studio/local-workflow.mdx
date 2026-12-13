@@ -10,10 +10,10 @@ Studio connects directly to the same database and Redis instance as your local a
 Start your application, Studio, and the Senly CLI side by side during active development:
 
 1. **Terminal 1 (Your app):** Start your framework dev server with `NODE_ENV=development` so billing routes and test clocks are active.
-2. **Terminal 2 (Studio):** Run `NODE_ENV=development npx @senly/studio ./src/billing.ts` to inspect records, advance test clocks, and browse tables.
-3. **Terminal 3 (Senly CLI):** Run `npx @senly/cli listen` to stream webhook events or `npx @senly/cli trigger invoice.paid` to generate realistic test activity.
+2. **Terminal 2 (Studio):** Run `NODE_ENV=development npx @senlys/studio@next ./src/billing.ts` to inspect records, advance test clocks, and browse tables.
+3. **Terminal 3 (Senly CLI):** Run `npx @senlys/cli@next listen` to stream webhook events or `npx @senlys/cli@next trigger invoice.paid` to generate realistic test activity.
 
-If you test local on-chain or provider callbacks, you can also execute `npx @senly/cli dev` to start local development chains and pay open attempts automatically.
+If you test local on-chain or provider callbacks, you can also execute `npx @senlys/cli@next dev` to start local development chains and pay open attempts automatically.
 
 ## Command palette and shortcuts
 

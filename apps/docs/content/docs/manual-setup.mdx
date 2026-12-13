@@ -13,52 +13,46 @@ Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the s
 ### Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senly/core @senly/redis pg ioredis better-auth
-npm install -D @senly/schema @senly/studio
+npm install @senlys/core@next @senlys/redis@next pg ioredis better-auth
+npm install -D @senlys/schema@next @senlys/studio@next
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/redis pg ioredis better-auth
-pnpm add -D @senly/schema @senly/studio
+pnpm add @senlys/core@next @senlys/redis@next pg ioredis better-auth
+pnpm add -D @senlys/schema@next @senlys/studio@next
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/redis pg ioredis better-auth
-yarn add -D @senly/schema @senly/studio
+yarn add @senlys/core@next @senlys/redis@next pg ioredis better-auth
+yarn add -D @senlys/schema@next @senlys/studio@next
 ```
 
 ```bash tab="bun"
-bun add @senly/core @senly/redis pg ioredis better-auth
-bun add -d @senly/schema @senly/studio
+bun add @senlys/core@next @senlys/redis@next pg ioredis better-auth
+bun add -d @senlys/schema@next @senlys/studio@next
 ```
 
-No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
+No `@senlys/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
-Senly publishes these 21 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
+Set up billing manually by choosing from the 15 public Senly packages. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
 
-| Package                   | Contents                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| **`@senly/core`**         | Billing server, API routes, schema tools, and webhooks                                |
-| **`@senly/cli`**          | Setup, migrations, checks, and debugging from the terminal                            |
-| **`@senly/mcp`**          | Zero-secret Model Context Protocol server for AI editors and operational agents       |
-| **`@senly/sandbox`**      | Local, stateful payment sandbox with test scenarios, control API, and real callbacks  |
-| **`@senly/studio`**       | Local Studio dashboard and its connector                                              |
-| **`@senly/ingestion`**    | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams |
-| **`@senly/react`**        | React billing components                                                              |
-| **`@senly/vue`**          | Vue billing components                                                                |
-| **`@senly/svelte`**       | Svelte 5 billing components                                                           |
-| **`@senly/ui`**           | React primitives for Senly UI used by **`@senly/react`**                              |
-| **`@senly/billing-core`** | Labels, formatting, and styles shared by billing components                           |
-| **`@senly/redis`**        | Redis adapters for ioredis and Upstash                                                |
-| **`@senly/schema`**       | Database schemas and DDL for PostgreSQL and MySQL                                     |
-| **`@senly/email`**        | Email contracts and provider adapters                                                 |
-| **`@senly/webhooks`**     | Webhook signing, verification, and delivery headers                                   |
-| **`@senly/errors`**       | Error classes, error codes, and the provider error registry                           |
-| **`@senly/logger`**       | Structured logging with redaction and sampling                                        |
-| **`@senly/machines`**     | Payment, subscription, and invoice status rules                                       |
-| **`@senly/telemetry`**    | Anonymous usage telemetry with opt-out                                                |
-| **`@senly/std-env`**      | Environment, configuration, and terminal helpers                                      |
-| **`@senly/shared`**       | Types and utilities shared across Senly packages                                      |
+| Package                 | Contents                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| **`@senlys/core`**      | Billing server, API routes, schema tools, and webhooks                                   |
+| **`@senlys/cli`**       | Setup, migrations, checks, and debugging from the terminal                               |
+| **`@senlys/mcp`**       | Zero-secret Model Context Protocol server for AI editors and operational agents          |
+| **`@senlys/sandbox`**   | Simulate local payment flows across Daraja, EVM, Solana and Tron with the Senly sandbox. |
+| **`@senlys/studio`**    | Local Studio dashboard and its connector                                                 |
+| **`@senlys/ingestion`** | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams    |
+| **`@senlys/react`**     | React billing components                                                                 |
+| **`@senlys/vue`**       | Vue billing components                                                                   |
+| **`@senlys/svelte`**    | Svelte 5 billing components                                                              |
+| **`@senlys/ui`**        | Provides billing UI components for React, Vue and Svelte.                                |
+| **`@senlys/redis`**     | Redis adapters for ioredis and Upstash                                                   |
+| **`@senlys/schema`**    | Database schemas and DDL for PostgreSQL and MySQL                                        |
+| **`@senlys/email`**     | Email contracts and provider adapters                                                    |
+| **`@senlys/webhooks`**  | Webhook signing, verification, and delivery headers                                      |
+| **`@senlys/logger`**    | Structured logging with redaction and sampling                                           |
 
 Add these variables to `.env`. Generate the instance secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
 
@@ -106,7 +100,7 @@ The `betterAuth` plugin links each signed-in user to a billing customer:
 Apply the Senly and Better Auth migrations once:
 
 ```ts twoslash title="src/migrate.ts"
-import { generateSQL } from "@senly/schema/engine";
+import { generateSQL } from "@senlys/schema/engine";
 import { getMigrations } from "better-auth/db/migration";
 
 import { auth } from "./auth";
@@ -207,19 +201,19 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 Studio starts only when **`NODE_ENV`** is `development` or `dev`:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="pnpm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="yarn"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
 ```
 
 ```bash tab="bun"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts
+NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
 ```
 
 Studio opens in your browser with customers, subscriptions, and checkouts loaded directly from your database.
@@ -271,7 +265,7 @@ Payment providers stay dormant until their required environment variables are se
 
 Provider network variables use the upper-case network slug, as in `SENLY_<SLUG>_ASSETS`. Reserved suffixes include `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT`, and `FX`.
 
-With `NODE_ENV=production`, the callback base URL must use `https://` via `baseURL` or **`SENLY_URL`**. Run `npx @senly/cli doctor` to validate every configured provider variable before taking live traffic.
+With `NODE_ENV=production`, the callback base URL must use `https://` via `baseURL` or **`SENLY_URL`**. Run `npx @senlys/cli@next doctor` to validate every configured provider variable before taking live traffic.
 
 ## Local EVM (`evm_local`)
 

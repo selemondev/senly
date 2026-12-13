@@ -30,28 +30,28 @@ See [`agents run`](/docs/cli/ai) for handing tasks to a coding agent, and [Codin
 ## Add or update rules (`agents add`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli agents add --agent claude,codex
+npx @senlys/cli@next agents add --agent claude,codex
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli agents add --agent claude,codex
+pnpm dlx @senlys/cli@next agents add --agent claude,codex
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli agents add --agent claude,codex
+yarn dlx @senlys/cli@next agents add --agent claude,codex
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli agents add --agent claude,codex
+bunx @senlys/cli@next agents add --agent claude,codex
 ```
 
-| Flag              | Value   | Description                                                                                                                                                                                                       |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--agent <AGENT>` | id list | Comma-separated agent IDs (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`).                                                                                                                              |
-| `--mcp`           | boolean | Configure **`@senly/mcp`** in `read-only` mode: writes `.mcp.json` for `claude`, `codex`, `gemini`, and `copilot`; `.cursor/mcp.json` when `cursor` is selected; and `.zed/settings.json` when `zed` is selected. |
-| `--yes`, `-y`     | boolean | Write rule and skill files without prompting. Required in non-interactive mode.                                                                                                                                   |
+| Flag              | Value   | Description                                                                                                                                                                                                        |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--agent <AGENT>` | id list | Comma-separated agent IDs (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`).                                                                                                                               |
+| `--mcp`           | boolean | Configure **`@senlys/mcp`** in `read-only` mode: writes `.mcp.json` for `claude`, `codex`, `gemini`, and `copilot`; `.cursor/mcp.json` when `cursor` is selected; and `.zed/settings.json` when `zed` is selected. |
+| `--yes`, `-y`     | boolean | Write rule and skill files without prompting. Required in non-interactive mode.                                                                                                                                    |
 
-When `--agent` is omitted, `agents add` uses the selection saved in `senly.json` or detects existing agent files in the repository. Selected agent IDs are saved to `senly.json`, and command examples inside the generated rules match the project's package manager (for example, `bunx @senly/cli migrate` in a Bun project).
+When `--agent` is omitted, `agents add` uses the selection saved in `senly.json` or detects existing agent files in the repository. Selected agent IDs are saved to `senly.json`, and command examples inside the generated rules match the project's package manager (for example, `bunx @senlys/cli@next migrate` in a Bun project).
 
 In shared instruction files such as `CLAUDE.md` and `AGENTS.md`, Senly writes rules inside `<!-- senly:start -->` and `<!-- senly:end -->` markers. Invoking `agents add` again updates only that block and preserves existing instructions.
 
@@ -73,19 +73,19 @@ With `--json`, `agents add` prints the affected files and outcome (**`created`**
 ## List configured agents (`agents list`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli agents list
+npx @senlys/cli@next agents list
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli agents list
+pnpm dlx @senlys/cli@next agents list
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli agents list
+yarn dlx @senlys/cli@next agents list
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli agents list
+bunx @senlys/cli@next agents list
 ```
 
 Prints a table with each agent's ID, name, status (**`added`** or **`not added`**), and rule file paths:
@@ -100,19 +100,19 @@ cursor    Grok Build (Cursor)  not added
 ## Remove rules (`agents remove`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli agents remove --agent codex --yes
+npx @senlys/cli@next agents remove --agent codex --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli agents remove --agent codex --yes
+pnpm dlx @senlys/cli@next agents remove --agent codex --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli agents remove --agent codex --yes
+yarn dlx @senlys/cli@next agents remove --agent codex --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli agents remove --agent codex --yes
+bunx @senlys/cli@next agents remove --agent codex --yes
 ```
 
 | Flag              | Value   | Description                                                                     |
@@ -131,4 +131,4 @@ bunx @senly/cli agents remove --agent codex --yes
 | **`confirmation_required`** | `2`  | Non-interactive `agents add` or `agents remove` without `--yes`.                     |
 | **`broken_markers`**        | `1`  | An instruction file contains `<!-- senly:start -->` without `<!-- senly:end -->`.    |
 | **`invalid_config`**        | `1`  | `senly.json` is not a valid JSON object.                                             |
-| **`skill_missing`**         | `1`  | Bundled Senly skill file is missing from **`@senly/cli`**.                           |
+| **`skill_missing`**         | `1`  | Bundled Senly skill file is missing from **`@senlys/cli`**.                          |

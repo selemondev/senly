@@ -24,19 +24,19 @@ mkdir billing-app && cd billing-app
 Run `init` interactively to pick options from prompts, or pass `--framework` and `--name`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework next --name billing-app
+npx @senlys/cli@next init --framework next --name billing-app
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init --framework next --name billing-app
+pnpm dlx @senlys/cli@next init --framework next --name billing-app
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init --framework next --name billing-app
+yarn dlx @senlys/cli@next init --framework next --name billing-app
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init --framework next --name billing-app
+bunx @senlys/cli@next init --framework next --name billing-app
 ```
 
 If `--name` is omitted in non-interactive mode, the folder and package name default to `my-app`.
@@ -55,7 +55,7 @@ For `express` and `elysia` (outside Bun), `init` writes a minimal TypeScript sta
 
 ### Configure database, Redis, and billing
 
-Once the new folder contains `package.json`, `init` switches into it and completes billing setup: writing the billing file, mounting `/api/billing`, adding hosted `/checkout/<token>` and `/portal/<token>` pages across the seven full-stack UI frameworks (`next`, `nuxt`, `sveltekit`, `react-router`, `remix`, `tanstack-start`, and `waku`, with new Remix projects starting on `react-router`), updating `.gitignore` and adding `AGENTS.md` secrets guardrails, writing `.env` and `.env.example` (including **`SENLY_SECRET`**, **`SENLY_URL`**, **`DATABASE_URL`**, and Redis keys), installing `@senly/*` packages, and invoking [`migrate`](/docs/cli/migrate) if **`DATABASE_URL`** is set.
+Once the new folder contains `package.json`, `init` switches into it and completes billing setup: writing the billing file, mounting `/api/billing`, adding hosted `/checkout/<token>` and `/portal/<token>` pages across the seven full-stack UI frameworks (`next`, `nuxt`, `sveltekit`, `react-router`, `remix`, `tanstack-start`, and `waku`, with new Remix projects starting on `react-router`), updating `.gitignore` and adding `AGENTS.md` secrets guardrails, writing `.env` and `.env.example` (including **`SENLY_SECRET`**, **`SENLY_URL`**, **`DATABASE_URL`**, and Redis keys), installing `@senlys/*` packages, and invoking [`migrate`](/docs/cli/migrate) if **`DATABASE_URL`** is set.
 
 </Step>
 </Steps>
@@ -81,19 +81,19 @@ Once the new folder contains `package.json`, `init` switches into it and complet
 In scripts or CI, pass `--framework` and `--yes` together:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+npx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+pnpm dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+yarn dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+bunx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 With `--json`, the result includes a `scaffolded` object alongside the generated files:
@@ -131,7 +131,7 @@ With `--json`, the result includes a `scaffolded` object alongside the generated
 		"empty": ["DATABASE_URL"]
 	},
 	"install": {
-		"command": "pnpm add @senly/core @senly/schema bullmq pg ioredis && pnpm add -D @types/pg",
+		"command": "pnpm add @senlys/core@next @senlys/schema@next bullmq pg ioredis && pnpm add -D @types/pg",
 		"ran": true
 	},
 	"agents": [],

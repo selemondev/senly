@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Checkout, createCheckoutClient } from "@senly/vue";
+import { Checkout, createCheckoutClient } from "@senlys/vue";
 import { onBeforeUnmount, shallowRef, watch } from "vue";
 
 const props = defineProps<{ token: string }>();

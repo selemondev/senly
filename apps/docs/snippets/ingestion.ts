@@ -1,6 +1,6 @@
-import { shared } from "@senly/core";
-import { CounterStrategy, Ingestion } from "@senly/ingestion";
-import { subscribe } from "@senly/ingestion/mqtt";
+import { shared } from "@senlys/core";
+import { CounterStrategy, Ingestion } from "@senlys/ingestion";
+import { subscribe } from "@senlys/ingestion/mqtt";
 import mqtt from "mqtt";
 
 import { billing } from "./billing";

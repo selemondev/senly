@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CustomerPortal, createCustomerPortalClient } from "@senly/svelte";
+	import { CustomerPortal, createCustomerPortalClient } from "@senlys/svelte";
 
 	let { token }: { token: string } = $props();
 	const client = $derived(

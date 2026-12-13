@@ -33,7 +33,7 @@ This mechanism applies to new finalization and resume events. Upgrade the API an
 Passing `lines`, `finalize: true`, and `send: true` to `POST /invoices` with an `Idempotency-Key` header creates, numbers, and emails an invoice in one atomic transaction:
 
 ```ts title="src/routes/invoices.ts"
-import type { InvoiceResponse } from "@senly/core/schemas";
+import type { InvoiceResponse } from "@senlys/core/schemas";
 // ---cut---
 const response = await fetch("http://localhost:3000/api/billing/invoices", {
 	method: "POST",
@@ -101,7 +101,7 @@ The public receipt masks sensitive contact details such as phone numbers and inc
 Business details and a custom invoice number prefix are configured in `createSenly()`:
 
 ```ts title="src/billing.ts"
-import { createSenly } from "@senly/core";
+import { createSenly } from "@senlys/core";
 
 export const billing = createSenly({
 	appName: "Acme",
@@ -142,7 +142,7 @@ A product's `tax` field sets a whole-percent VAT rate (`0` to `100`). A price's 
 To replace both rules with custom logic, register a synchronous `calculateLineTax` hook in one [plugin](/docs/plugins):
 
 ```ts title="src/plugins/vat.ts"
-import { defineSenlyPlugin } from "@senly/core";
+import { defineSenlyPlugin } from "@senlys/core";
 // ---cut---
 const vatInclusive = defineSenlyPlugin({
 	id: "vat-inclusive",
