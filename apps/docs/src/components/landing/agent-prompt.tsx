@@ -51,16 +51,19 @@ export function AgentPrompt() {
 	const copied = state === "copied";
 	const failed = state === "failed";
 	const copyButton = (
-		<Button size="lg" onClick={() => copy(billingPrompt())}>
-			<span className="agent-prompt__swap">
-				<span aria-hidden={copied}>
-					<Copy aria-hidden="true" /> Copy prompt
+		<div className="agent-prompt__action" data-copied={copied}>
+			<Button size="lg" onClick={() => copy(billingPrompt())}>
+				<span className="agent-prompt__swap">
+					<span aria-hidden={copied}>
+						<Copy aria-hidden="true" /> Copy prompt
+					</span>
+					<span className="agent-prompt__success" aria-hidden={!copied}>
+						<Check className="size-6" strokeWidth={2.5} aria-hidden="true" />
+						<span className="sr-only">Copied</span>
+					</span>
 				</span>
-				<span aria-hidden={!copied}>
-					<Check aria-hidden="true" /> Copied
-				</span>
-			</span>
-		</Button>
+			</Button>
+		</div>
 	);
 
 	return (
