@@ -14,8 +14,10 @@ import { join, resolve } from "node:path";
 
 import { OFFICIAL_PACKAGES } from "../../packages/cli/src/core/official-packages.ts";
 import {
+	archiveName,
 	type Manifest,
 	type PackageExport,
+	publicScope,
 	REPO_ROOT,
 	workspacePackages,
 } from "./packages.ts";
@@ -35,16 +37,22 @@ const localModules = ["@senly/shared", "@senly/std-env"];
 
 const internalPath = (name: string) => `internal/${name.split("/")[1]}`;
 
-function rewriteImports(dir: string) {
+function rewriteImports(dir: string, publish: boolean) {
 	for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
-		if (!/\.(?:[cm]?[jt]sx?|svelte|vue|css|map)$/.test(file)) continue;
+		if (file === "package.json") continue;
+		if (
+			!/\.(?:[cm]?[jt]sx?|svelte|vue|css|map)$/.test(file) &&
+			!(publish && /\.(json|md)$/.test(file))
+		)
+			continue;
 		const path = join(dir, file);
 		const source = readFileSync(path, "utf8");
-		const next = source.replace(/@senly\/[\w-]+/g, (name) => {
+		const linked = source.replace(/@senly\/[\w-]+/g, (name) => {
 			if (localModules.includes(name)) return `#${internalPath(name)}`;
 			const owner = owners.get(name);
 			return owner ? `${owner}/${internalPath(name)}` : name;
 		});
+		const next = publish ? publicScope(linked) : linked;
 		if (next !== source) writeFileSync(path, next);
 	}
 }
@@ -101,7 +109,11 @@ function embed(
 	}
 }
 
-export function packWorkspaces(destination: string, root = REPO_ROOT) {
+export function packWorkspaces(
+	destination: string,
+	root = REPO_ROOT,
+	target: "workspace" | "npm" = "workspace",
+) {
 	const out = resolve(destination);
 	mkdirSync(out, { recursive: true });
 	const packages = workspacePackages(root);
@@ -177,10 +189,34 @@ export function packWorkspaces(destination: string, root = REPO_ROOT) {
 						throw new Error(`${name} depends on private workspace ${dep}`);
 				}
 			}
-			rewriteImports(dir);
-			writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n");
-			execFileSync("tar", ["-czf", join(out, archive), "-C", stage, "package"]);
-			return { dir: pkg.dir, file: archive, manifest };
+			const publish = target === "npm";
+			rewriteImports(dir, publish);
+			const json = JSON.stringify(manifest, null, 2) + "\n";
+			const contents = publish ? publicScope(json) : json;
+			writeFileSync(path, contents);
+			const file = publish
+				? archiveName(publicScope(name), manifest.version)
+				: archive;
+			const metadata =
+				publish && process.platform === "linux"
+					? [
+							"--sort=name",
+							"--mtime=@0",
+							"--owner=0",
+							"--group=0",
+							"--numeric-owner",
+						]
+					: [];
+			execFileSync("tar", [
+				...metadata,
+				"-czf",
+				join(out, file),
+				"-C",
+				stage,
+				"package",
+			]);
+			const packedManifest: Manifest = JSON.parse(contents);
+			return { dir: pkg.dir, file, manifest: packedManifest };
 		} finally {
 			rmSync(stage, { recursive: true, force: true });
 		}

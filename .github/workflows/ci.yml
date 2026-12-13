@@ -570,7 +570,11 @@ jobs:
           path: packages
 
       - name: List and check every package tarball
-        run: bun tools/release/check-pack.ts --list
+        run: |
+          version=$(jq -r .version package.json)
+          bun tools/release/pack-all.ts --out "$RUNNER_TEMP/pack" --version "$version"
+          bun tools/release/check-pack.ts --tarballs "$RUNNER_TEMP/pack" --list
+          bun test tools/release/supply-chain.test.ts
 
   commitlint:
     name: Commitlint

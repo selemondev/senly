@@ -1,14 +1,19 @@
-import { writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { packWorkspaces } from "./pack-workspaces.ts";
-import type { Manifest } from "./packages.ts";
+import { type Manifest, REPO_ROOT } from "./packages.ts";
 
 export interface PublishEntry {
 	name: string;
 	version: string;
 	file: string;
+	integrity: string;
 }
+
+export const archiveIntegrity = (path: string) =>
+	`sha512-${createHash("sha512").update(readFileSync(path)).digest("base64")}`;
 
 const argument = (name: string): string | undefined => {
 	const index = process.argv.indexOf(name);
@@ -43,7 +48,7 @@ const main = (): void => {
 
 	const entries: PublishEntry[] = [];
 
-	for (const { file, manifest } of packWorkspaces(outDir)) {
+	for (const { file, manifest } of packWorkspaces(outDir, REPO_ROOT, "npm")) {
 		if (manifest.version !== expectedVersion) {
 			throw new Error(
 				`Packed ${manifest.name ?? file} has version ${manifest.version ?? "missing"}; expected ${expectedVersion}`,
@@ -57,6 +62,7 @@ const main = (): void => {
 			name: manifest.name!,
 			version: expectedVersion,
 			file,
+			integrity: archiveIntegrity(join(outDir, file)),
 		});
 		console.log(`pack  ${manifest.name}@${expectedVersion} -> ${file}`);
 	}

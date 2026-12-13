@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
+import { installScriptProblems } from "./check-package-manifests.ts";
 import { packWorkspaces } from "./pack-workspaces.ts";
+import { archiveName, type Manifest, REPO_ROOT } from "./packages.ts";
 
 export const FORBIDDEN_PATHS: [RegExp, string][] = [
 	[
@@ -58,8 +60,6 @@ export const contentProblems = (file: string, content: string): PackProblem[] =>
 		pattern.test(content) ? [{ file, reason: `contains ${reason}` }] : [],
 	);
 
-const MAX_SCANNED_BYTES = 8 * 1024 * 1024;
-
 const scanTarball = (tarball: string) => {
 	const extracted = mkdtempSync(join(tmpdir(), "senly-pack-check-"));
 	try {
@@ -73,9 +73,24 @@ const scanTarball = (tarball: string) => {
 			.map((line) => line.slice("package/".length))
 			.sort();
 		const problems = pathProblems(files);
+		const manifest: Manifest = JSON.parse(
+			readFileSync(join(extracted, "package", "package.json"), "utf8"),
+		);
+		if (
+			!manifest.name?.startsWith("@senlys/") ||
+			!manifest.version ||
+			basename(tarball) !== archiveName(manifest.name, manifest.version)
+		) {
+			problems.push({
+				file: "package.json",
+				reason: "package name or version does not match the public tarball",
+			});
+		}
+		for (const reason of installScriptProblems({ dir: "package", manifest })) {
+			problems.push({ file: "package.json", reason });
+		}
 		for (const file of files) {
 			const buffer = readFileSync(join(extracted, "package", file));
-			if (buffer.length > MAX_SCANNED_BYTES || buffer.includes(0)) continue;
 			problems.push(...contentProblems(file, buffer.toString("utf8")));
 		}
 		return { files, problems };
@@ -95,7 +110,7 @@ const main = (): void => {
 	try {
 		const tarballs = given
 			? readdirSync(given).filter((file) => file.endsWith(".tgz"))
-			: packWorkspaces(destination).map(({ file }) => file);
+			: packWorkspaces(destination, REPO_ROOT, "npm").map(({ file }) => file);
 		if (tarballs.length === 0) {
 			console.error(`No tarballs in ${destination}.`);
 			process.exit(2);

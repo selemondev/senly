@@ -10,7 +10,7 @@ export const senlyDependencyEntries = (
 		([name]) => optional[name]?.optional !== true,
 	);
 	return [...Object.entries(manifest.dependencies ?? {}), ...peers].filter(
-		([name]) => name.startsWith("@senly/"),
+		([name]) => name.startsWith("@senly/") || name.startsWith("@senlys/"),
 	);
 };
 
