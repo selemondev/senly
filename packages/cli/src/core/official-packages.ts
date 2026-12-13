@@ -1,26 +1,26 @@
 export const OFFICIAL_PACKAGES = [
-	"@senly/billing-core",
 	"@senly/cli",
 	"@senly/core",
 	"@senly/email",
-	"@senly/errors",
 	"@senly/ingestion",
 	"@senly/logger",
-	"@senly/machines",
 	"@senly/mcp",
 	"@senly/react",
 	"@senly/redis",
 	"@senly/sandbox",
 	"@senly/schema",
-	"@senly/shared",
-	"@senly/std-env",
 	"@senly/studio",
 	"@senly/svelte",
-	"@senly/telemetry",
 	"@senly/ui",
 	"@senly/vue",
 	"@senly/webhooks",
 ];
+
+const legacyPackages = new Set(
+	["billing-core", "errors", "machines", "shared", "std-env", "telemetry"].map(
+		(name) => `@senly/${name}`,
+	),
+);
 
 const distance = (a: string, b: string): number => {
 	const rows = Array.from({ length: a.length + 1 }, (_, i) =>
@@ -65,7 +65,12 @@ export const unofficialPackages = (
 	names: Iterable<string>,
 ): UnofficialPackages => {
 	const unofficial = [...new Set(names)]
-		.filter((name) => looksLikeSenly(name) && !OFFICIAL_PACKAGES.includes(name))
+		.filter(
+			(name) =>
+				looksLikeSenly(name) &&
+				!OFFICIAL_PACKAGES.includes(name) &&
+				!legacyPackages.has(name),
+		)
 		.sort();
 	return {
 		imitations: unofficial.filter(imitates),

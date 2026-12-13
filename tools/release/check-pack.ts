@@ -1,15 +1,9 @@
 import { execFileSync } from "node:child_process";
-import {
-	existsSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { publishablePackages, REPO_ROOT } from "./packages.ts";
+import { packWorkspaces } from "./pack-workspaces.ts";
 
 export const FORBIDDEN_PATHS: [RegExp, string][] = [
 	[
@@ -90,43 +84,9 @@ const scanTarball = (tarball: string) => {
 	}
 };
 
-const missingBuild = (dir: string, files: string[] = []): string[] =>
-	files
-		.filter((entry) => /(^|\/)dist$/.test(entry))
-		.filter((entry) => !existsSync(join(REPO_ROOT, dir, entry)));
-
 const argument = (name: string): string | undefined => {
 	const index = process.argv.indexOf(name);
 	return index === -1 ? undefined : process.argv[index + 1];
-};
-
-const packAll = (destination: string): string[] => {
-	const missing = publishablePackages(REPO_ROOT).flatMap(({ dir, manifest }) =>
-		missingBuild(dir, manifest.files).map(
-			(entry) => `${manifest.name}: ${dir}/${entry}`,
-		),
-	);
-	if (missing.length > 0) {
-		console.error(
-			`These "files" entries do not exist. Build the packages first:\n  ${missing.join("\n  ")}`,
-		);
-		process.exit(2);
-	}
-	for (const { dir } of publishablePackages(REPO_ROOT)) {
-		execFileSync(
-			"bun",
-			[
-				"pm",
-				"pack",
-				"--ignore-scripts",
-				"--quiet",
-				"--destination",
-				destination,
-			],
-			{ cwd: join(REPO_ROOT, dir), stdio: ["ignore", "ignore", "inherit"] },
-		);
-	}
-	return readdirSync(destination).filter((file) => file.endsWith(".tgz"));
 };
 
 const main = (): void => {
@@ -135,7 +95,7 @@ const main = (): void => {
 	try {
 		const tarballs = given
 			? readdirSync(given).filter((file) => file.endsWith(".tgz"))
-			: packAll(destination);
+			: packWorkspaces(destination).map(({ file }) => file);
 		if (tarballs.length === 0) {
 			console.error(`No tarballs in ${destination}.`);
 			process.exit(2);

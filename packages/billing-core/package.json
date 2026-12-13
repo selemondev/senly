@@ -1,6 +1,7 @@
 {
   "name": "@senly/billing-core",
   "version": "0.0.0",
+  "private": true,
   "description": "Framework-free logic, labels, formatting and styles shared by the Senly billing components.",
   "keywords": [
     "billing",
@@ -101,9 +102,6 @@
       "default": "./dist/styles.css"
     },
     "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",

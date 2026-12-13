@@ -1,6 +1,7 @@
 {
   "name": "@senly/shared",
   "version": "0.0.0",
+  "private": true,
   "description": "Shared types and utilities for Senly packages.",
   "keywords": [
     "senly",
@@ -48,9 +49,6 @@
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
