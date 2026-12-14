@@ -169,12 +169,13 @@ afterAll(async () => {
 });
 
 describe("build output of @senly/core", () => {
-	test("node bundle never loads viem, @solana/kit or @solana-program/token through a static import or require", async () => {
+	test("node entry points load without BullMQ or the optional chain clients", async () => {
 		expect(nodeEntries.length).toBeGreaterThan(0);
 		const loaded = await staticallyLoaded(nodeEntries, nodeOutdir);
 		const offenders = lazyPeerOffenders(loaded);
 
 		expect(loaded.has("@senly/shared")).toBe(true);
+		expect(loaded.get("bullmq")).toBeUndefined();
 		expect(offenders).toEqual([]);
 	});
 

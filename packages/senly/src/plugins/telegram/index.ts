@@ -1,5 +1,4 @@
 import { BenefitGrantStatus, isCurrency } from "@senly/shared";
-import { UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -10,6 +9,7 @@ import {
 	defineSenlyPlugin,
 	type SenlyPluginContext,
 } from "@/core/plugins";
+import { unrecoverableError } from "@/core/queue/bullmq";
 
 import {
 	emitChatCheckoutPrompted,
@@ -556,7 +556,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 									? { status: "invited", inviteUrl: createdInviteUrl }
 									: grant,
 							);
-							throw new UnrecoverableError(error.message);
+							throw unrecoverableError(error.message);
 						}
 						if (sending && createdInviteUrl) {
 							// A final failed attempt may have no successor to clean up the link.
@@ -672,7 +672,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							now(),
 						);
 						if (error instanceof TelegramBotApiError && !error.retryable)
-							throw new UnrecoverableError(error.message);
+							throw unrecoverableError(error.message);
 						throw error;
 					}
 				},
@@ -689,7 +689,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 						});
 					} catch (error) {
 						if (error instanceof TelegramBotApiError && !error.retryable) {
-							throw new UnrecoverableError(error.message);
+							throw unrecoverableError(error.message);
 						}
 						throw error;
 					}
