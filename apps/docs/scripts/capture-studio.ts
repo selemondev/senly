@@ -26,15 +26,24 @@ JOIN invoices i ON i.customer_id = c.id
 GROUP BY c.id, c.first_name, c.last_name, i.currency
 ORDER BY i.currency, paid DESC, open_balance DESC, c.id;`;
 
+const MOBILE_SQL = `SELECT c.first_name AS customer,
+       i.currency, count(*) AS invoices
+FROM customers c
+JOIN invoices i ON i.customer_id = c.id
+GROUP BY c.id, c.first_name, i.currency
+ORDER BY invoices DESC, c.id
+LIMIT 2;`;
+
 interface ShotPlan {
 	path: string;
+	viewport?: ImageSize;
 	ready: string[];
 	act?: (page: Page) => Promise<void>;
 }
 
 const app = (route: string): string => `/studio/app/index.html#${route}`;
 
-const PLANS = {
+const DESKTOP = {
 	hero: {
 		path: app("/customers"),
 		ready: ["Create customer", "sam.ortega39@vervecloud.test"],
@@ -68,7 +77,7 @@ const PLANS = {
 				.getByText(/^\d+ rows$/)
 				.first()
 				.waitFor({ timeout: READY_TIMEOUT });
-			await page.getByText("open_balance", { exact: true }).first().waitFor();
+			await page.getByText("customer", { exact: true }).first().waitFor();
 		},
 	},
 	webhooks: {
@@ -114,6 +123,45 @@ const PLANS = {
 	},
 } satisfies Record<string, ShotPlan>;
 
+function mobileViewport(width: number): ImageSize {
+	return { width, height: (width * 11) / 8 };
+}
+
+const PLANS = {
+	...DESKTOP,
+	"customers-mobile": { ...DESKTOP.customers, viewport: mobileViewport(400) },
+	"webhooks-mobile": {
+		...DESKTOP.webhooks,
+		viewport: mobileViewport(416),
+		act: async (page) => {
+			await page.getByRole("button", { name: /^View:/ }).click();
+			await page.getByRole("menuitemcheckbox", { name: "Time" }).click();
+			await page.keyboard.press("Escape");
+			await page.getByRole("heading", { name: "Webhooks" }).click();
+		},
+	},
+	"sql-mobile": {
+		...DESKTOP.sql,
+		viewport: mobileViewport(400),
+		path: app(`/database/console?sql=${encodeURIComponent(MOBILE_SQL)}`),
+	},
+	"usage-mobile": {
+		path: DESKTOP.usage.path,
+		viewport: mobileViewport(368),
+		ready: ["API calls", "Total quantity per day", "Busiest day"],
+		act: async (page) => {
+			await page.locator(".meter-usage").evaluate((chart) => {
+				chart.scrollIntoView({ block: "start" });
+			});
+		},
+	},
+	"reference-mobile": {
+		path: DESKTOP.reference.path,
+		viewport: mobileViewport(400),
+		ready: ["Create a customer", "Request Body", "Optional custom ID"],
+	},
+} satisfies Record<string, ShotPlan>;
+
 type ShotName = keyof typeof PLANS;
 
 function isShotName(name: string): name is ShotName {
@@ -126,6 +174,7 @@ async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
 	for (const text of plan.ready) {
 		await page
 			.getByText(text, { exact: false })
+			.filter({ visible: true })
 			.first()
 			.waitFor({ state: "visible", timeout: READY_TIMEOUT });
 	}
@@ -233,8 +282,10 @@ async function main(): Promise<void> {
 		);
 		for (const name of names) {
 			const plan: ShotPlan = PLANS[name];
+			const viewport = plan.viewport ?? VIEWPORT;
 			const page = await context.newPage();
 			try {
+				await page.setViewportSize(viewport);
 				await page.goto(base + plan.path, { waitUntil: "load" });
 				await waitForReady(page, plan);
 				const isDark = await page.evaluate(() =>
@@ -245,13 +296,13 @@ async function main(): Promise<void> {
 				const { data } = await cdp.send("Page.captureScreenshot", {
 					format: "webp",
 					quality: QUALITY,
-					clip: { x: 0, y: 0, ...VIEWPORT, scale: SCALE },
+					clip: { x: 0, y: 0, ...viewport, scale: SCALE },
 				});
 				const image = Buffer.from(data, "base64");
 				const size = webpSize(image);
 				const expected = {
-					width: VIEWPORT.width * SCALE,
-					height: VIEWPORT.height * SCALE,
+					width: viewport.width * SCALE,
+					height: viewport.height * SCALE,
 				};
 				if (size.width !== expected.width || size.height !== expected.height) {
 					throw new Error(
