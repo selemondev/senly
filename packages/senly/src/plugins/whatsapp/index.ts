@@ -1,6 +1,5 @@
 import { ApiError } from "@senly/errors";
 import { type Currency, isCurrency } from "@senly/shared";
-import { UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -17,6 +16,7 @@ import {
 	normalizeChatPhoneNumber,
 	payExistingInvoiceForPhone,
 } from "@/core/plugins/chat-checkout";
+import { unrecoverableError } from "@/core/queue/bullmq";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 import { metadataSchema } from "@/core/utils/metadata";
@@ -801,7 +801,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 								error.failureCode,
 								error.message,
 							);
-							throw new UnrecoverableError(error.message);
+							throw unrecoverableError(error.message);
 						}
 						throw error;
 					}
