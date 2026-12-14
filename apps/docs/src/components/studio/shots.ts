@@ -10,9 +10,13 @@ export interface Shot {
 const WIDTH = 2880;
 const HEIGHT = 1800;
 
+export function shotSrc(name: keyof typeof versions) {
+	return `/studio/shots/${name}.webp?v=${versions[name]}`;
+}
+
 function shot(name: keyof typeof versions, alt: string): Shot {
 	return {
-		src: `/studio/shots/${name}.webp?v=${versions[name]}`,
+		src: shotSrc(name),
 		alt,
 		width: WIDTH,
 		height: HEIGHT,
