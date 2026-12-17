@@ -48,6 +48,7 @@ The response returns the updated public session with `amount_discount`, `amount_
 
 - The session must be `OPEN`. By default (`discounts.maxStacked: 1`), entering a new code replaces any applied code. When `discounts.maxStacked` is above `1` (up to `10`), more codes join the stack under `discounts.stacking` (`"add"` or `"largest"`). Exceeding the limit returns `422` `DISCOUNT_STACK_LIMIT_EXCEEDED`.
 - Preset discounts (`discounts: [{ discount_id }]`) follow the same completion-only redemption rule as buyer-entered codes.
+- Standalone invoice lines created or updated with `discount_id` enforce the same eligibility rules, per-customer and global usage caps, `minimum_amount`, customer restrictions, and product/price restrictions. Adding, changing, deleting, or voiding discounted draft lines keeps redemptions synchronized atomically.
 
 ## Eligibility and limits
 

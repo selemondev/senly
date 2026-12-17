@@ -81,7 +81,7 @@ Process a `PENDING` payout to move it to `PROCESSING` and submit it to the provi
 await billing.payouts.process({ id: payout.id });
 ```
 
-If the latest balance reading of the disbursement account holds less than the payout, `process` fails with `409` `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT`. The error `context` carries `account`, `available_amount`, and `balance_read_at`.
+If the latest balance reading of the disbursement account holds less than the payout, `process` fails with `409` `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT`. The error `context` carries `account`, `available_amount`, and `balance_read_at`. Calling `process` for a currency that no active payout provider supports fails with `409` `PAYMENT_CAPABILITY_UNSUPPORTED`. When a provider result reports a currency or amount that disagrees with the payout record, Senly flags the payout for review and emits `payout.review_required`.
 
 Cancel a `PENDING` or `FAILED` payout with an optional `cancellation_reason`:
 
@@ -112,22 +112,22 @@ const balance = await billing.latestAccountBalance({ app: "b2c" });
 
 Payout transitions emit [webhook](/docs/webhooks) events:
 
-| Event                    | Sent when                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `payout.created`         | You create the payout.                                                                                                      |
-| `payout.processing`      | Senly submits the payout to the provider.                                                                                   |
-| `payout.succeeded`       | The provider reports that the money reached the recipient.                                                                  |
-| `payout.failed`          | The provider refuses the payout or reports a failure.                                                                       |
-| `payout.canceled`        | You cancel the payout.                                                                                                      |
-| `payout.review_required` | The provider reports a result that needs a team member decision, such as a different paid amount or a payment after cancel. |
+| Event                    | Sent when                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `payout.created`         | You create the payout.                                                                                                                   |
+| `payout.processing`      | Senly submits the payout to the provider.                                                                                                |
+| `payout.succeeded`       | The provider reports that the money reached the recipient.                                                                               |
+| `payout.failed`          | The provider refuses the payout or reports a failure.                                                                                    |
+| `payout.canceled`        | You cancel the payout.                                                                                                                   |
+| `payout.review_required` | The provider reports a result that needs a team member decision, such as a mismatched currency or paid amount or a payment after cancel. |
 
-| Code                                   | Status | Cause                                              |
-| -------------------------------------- | ------ | -------------------------------------------------- |
-| `PAYOUT_AMOUNT_OFF_STEP`               | `400`  | The amount is not a multiple of `100`.             |
-| `PAYOUT_AMOUNT_ABOVE_LIMIT`            | `400`  | The amount is above `maxAmount`.                   |
-| `PAYOUT_RECIPIENT_MISSING`             | `400`  | The customer has no phone number.                  |
-| `PAYOUT_NOT_AUTHORIZED`                | `403`  | `authorize` returned a falsy value.                |
-| `PAYOUT_DAILY_LIMIT_EXCEEDED`          | `409`  | The payout exceeds `dailyLimit`.                   |
-| `PAYOUT_ALREADY_PROCESSING`            | `409`  | The payout is already processing.                  |
-| `PAYMENT_CAPABILITY_UNSUPPORTED`       | `409`  | No payout initiator is active in the environment.  |
-| `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT` | `409`  | The last balance reading is lower than the payout. |
+| Code                                   | Status | Cause                                                                                         |
+| -------------------------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| `PAYOUT_AMOUNT_OFF_STEP`               | `400`  | The amount is not a multiple of `100`.                                                        |
+| `PAYOUT_AMOUNT_ABOVE_LIMIT`            | `400`  | The amount is above `maxAmount`.                                                              |
+| `PAYOUT_RECIPIENT_MISSING`             | `400`  | The customer has no phone number.                                                             |
+| `PAYOUT_NOT_AUTHORIZED`                | `403`  | `authorize` returned a falsy value.                                                           |
+| `PAYOUT_DAILY_LIMIT_EXCEEDED`          | `409`  | The payout exceeds `dailyLimit`.                                                              |
+| `PAYOUT_ALREADY_PROCESSING`            | `409`  | The payout is already processing.                                                             |
+| `PAYMENT_CAPABILITY_UNSUPPORTED`       | `409`  | No active payout provider supports the payout currency, or no payout initiator is configured. |
+| `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT` | `409`  | The last balance reading is lower than the payout.                                            |

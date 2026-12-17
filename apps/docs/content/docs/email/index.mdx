@@ -22,23 +22,23 @@ Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` obj
 
 ## Email types
 
-| Email type                       | Trigger                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------ |
-| `invoice.finalized`              | An invoice becomes finalized or sent. Includes its payment link.               |
-| `invoice.reminder`               | An invoice approaches its due date, becomes due, or turns overdue.             |
-| `invoice.paid`                   | An invoice becomes paid. Includes a receipt link.                              |
-| `credit_note.issued`             | Senly issues a credit note. Disable with `invoices.creditNoteEmail: false`.    |
-| `invoice.payment_failed`         | A subscription payment fails.                                                  |
-| `invoice.payment_retry_upcoming` | A failed payment retry approaches (24 hours ahead by default).                 |
-| `subscription.unpaid`            | The final payment retry fails.                                                 |
-| `invoice.upcoming`               | A renewal approaches. Disable with `subscriptions.upcomingRenewalDays: false`. |
-| `subscription.trial_ending`      | A trial period ends soon.                                                      |
-| `subscription.cancel_scheduled`  | Senly schedules a subscription cancellation.                                   |
-| `subscription.canceled`          | Senly cancels a subscription.                                                  |
-| `benefits.ready`                 | Benefits become active. Includes a benefits portal link.                       |
-| `usage_alert.threshold_reached`  | A usage meter reaches a configured alert threshold.                            |
+| Email type                       | Trigger                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invoice.finalized`              | An invoice becomes finalized or sent. Includes its payment link.                                                                                         |
+| `invoice.reminder`               | An invoice approaches its due date, becomes due, or turns overdue.                                                                                       |
+| `invoice.paid`                   | An invoice becomes paid. Includes a receipt link.                                                                                                        |
+| `credit_note.issued`             | Senly issues a credit note. Disable with `invoices.creditNoteEmail: false`.                                                                              |
+| `invoice.payment_failed`         | A subscription payment fails.                                                                                                                            |
+| `invoice.payment_retry_upcoming` | A mobile money dunning reminder or a non-mobile retry notice sends under `dunning.emails.retryUpcoming` (up to 24 hours before a checkpoint by default). |
+| `subscription.unpaid`            | Dunning ends with an unpaid invoice and moves the subscription to `UNPAID`.                                                                              |
+| `invoice.upcoming`               | A renewal approaches. Disable with `subscriptions.upcomingRenewalDays: false`.                                                                           |
+| `subscription.trial_ending`      | A trial period ends soon.                                                                                                                                |
+| `subscription.cancel_scheduled`  | Senly schedules a subscription cancellation.                                                                                                             |
+| `subscription.canceled`          | Senly cancels a subscription.                                                                                                                            |
+| `benefits.ready`                 | Benefits become active. Includes a benefits portal link.                                                                                                 |
+| `usage_alert.threshold_reached`  | A usage meter reaches a configured alert threshold.                                                                                                      |
 
-Use `dunning.emails` to toggle individual failed-payment notifications. If you call `billing.invoices.send()` without an `email` adapter, the call fails with `503` `SERVICE_UNAVAILABLE`.
+Use `dunning.emails` to toggle individual dunning and failed-payment emails. Mobile money reminder emails and non-mobile retry notices both use `dunning.emails.retryUpcoming`, while the `invoice.payment_reminder` webhook still emits when reminder emails are off. Without an `email` adapter, `billing.invoices.send()` fails with `503` `SERVICE_UNAVAILABLE`, and mobile auto-advancing renewal drafts stay unfinalized while a positive amount is due.
 
 ## Customize email copy
 
@@ -467,7 +467,7 @@ export const billing = createSenly({
 
 ## Custom adapter
 
-Use `defineEmailAdapter` to integrate any other provider. Senly passes `to`, `subject`, `html`, and `text` to your `send` function:
+Use `defineEmailAdapter` to integrate any other provider. Senly passes `to`, `subject`, `html`, `text`, and an optional deterministic `idempotencyKey` to the adapter `send` function:
 
 ```ts title="src/email.ts"
 import { defineEmailAdapter, EmailDeliveryError } from "@senlys/email";
@@ -492,10 +492,10 @@ export const mailApiAdapter = defineEmailAdapter({
 });
 ```
 
-Senly retries failed deliveries automatically. For permanent failures such as rejected recipient addresses, throw `EmailDeliveryError` with `retryable: false`.
+Senly retries failed deliveries automatically. Set `supportsIdempotency: true` on an adapter when the provider deduplicates `idempotencyKey` across retries. For permanent failures such as rejected recipient addresses, throw `EmailDeliveryError` with `retryable: false`. When an outbound request times out or drops after dispatch so delivery is uncertain, throw `EmailDeliveryError` with `deliveryUnknown: true`: adapters with `supportsIdempotency: true` retry with the same `idempotencyKey`, while adapters without idempotency support avoid sending duplicate customer emails.
 
 ## Next steps
 
-- [Failed payments & dunning](/docs/subscriptions/dunning): Control failed-payment notifications and retry schedules.
+- [Failed payments & dunning](/docs/subscriptions/dunning): Control payment link reminders, failed-payment notifications, and retry schedules.
 - [Invoices](/docs/invoices): Send and manage customer invoices.
 - [Free trials & reminders](/docs/subscriptions/trials): Configure trial-ending and upcoming renewal lead times.
