@@ -50,7 +50,7 @@ describe.skipIf(skip !== null)(
 
 			const draft = await app.request<Invoice>("POST", "/invoices", {
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				currency: Currency.KES,
 			});
 			expect(draft.status, JSON.stringify(draft.json)).toBe(201);

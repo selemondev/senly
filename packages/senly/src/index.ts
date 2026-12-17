@@ -89,8 +89,10 @@ export type {
 	SenlyOptions,
 } from "./types/init";
 export {
+	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
+	dunningReminderAt,
 	maxDunningAttempts,
 	plannedDunningRetries,
 	type ResolvedDunningConfig,

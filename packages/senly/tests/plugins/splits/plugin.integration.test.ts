@@ -1026,7 +1026,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 			const invoice = await context.internalAdapter.createInvoice({
 				customer_id: customer.id,
 				currency: DEFAULT_CURRENCY,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await context.internalAdapter.createInvoiceItem({
 				invoice_id: invoice.id,
@@ -1451,7 +1451,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 			const invoice = await adapter.createInvoice({
 				customer_id: customer.id,
 				currency,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			for (const description of ["First", "Second"])
 				await adapter.createInvoiceItem({

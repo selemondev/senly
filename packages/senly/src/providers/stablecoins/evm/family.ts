@@ -966,6 +966,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 							id: `source_${source}_paused_${asset.id}`,
 							status: isPaused ? "fail" : "pass",
 							code: isPaused ? "STABLECOIN_TOKEN_PAUSED" : null,
+							holdSettlement: isPaused,
 						});
 					}
 
@@ -989,6 +990,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 								id: `source_${source}_blacklist_${asset.id}`,
 								status: isBlacklisted ? "fail" : "pass",
 								code: isBlacklisted ? "STABLECOIN_ADDRESS_BLACKLISTED" : null,
+								holdSettlement: isBlacklisted,
 							});
 						}
 					}
@@ -1004,6 +1006,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 							id: `source_${source}_fee_rate_${asset.id}`,
 							status: feeZero ? "pass" : "fail",
 							code: feeZero ? null : "STABLECOIN_USDT_FEE_ENABLED",
+							holdSettlement: !feeZero,
 						});
 					}
 				}

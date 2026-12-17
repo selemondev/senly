@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -99,7 +100,7 @@ describe.skipIf(unavailable !== null)(
 			return json.data;
 		};
 
-		it("charges the proration at once on an upgrade, then renews at the new price", async () => {
+		it("lets the customer pay the upgrade adjustment and the renewal at the new price", async () => {
 			const clock = await app.clock(
 				"plan change",
 				new Date("2030-01-01T00:00:00Z"),
@@ -147,6 +148,7 @@ describe.skipIf(unavailable !== null)(
 				current_period_end: unix("2030-02-01T00:00:00Z"),
 				items: [{ price: { id: pro.id } }],
 			});
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 
 			const afterUpgrade = await app.waitFor(
 				() => invoicesFor(subscription.id),
@@ -163,6 +165,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, new Date("2030-02-01T01:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-02-01T00:00:00Z"),

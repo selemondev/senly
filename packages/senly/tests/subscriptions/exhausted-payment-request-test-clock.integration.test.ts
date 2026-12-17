@@ -119,7 +119,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.json.id,
 					items: [{ price_id: price.id, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);

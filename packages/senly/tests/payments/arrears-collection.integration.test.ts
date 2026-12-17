@@ -86,58 +86,56 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		it("stamps payment_token + due_date on finalize for SEND_INVOICE and neither for CHARGE_AUTOMATICALLY", async () => {
+		it("stamps payment_token on finalize and only keeps due_date when days_until_due is set", async () => {
 			const customer = await seedCustomer();
 
-			const sendInvoice = await kit.internalAdapter.createInvoice({
+			const datedInvoice = await kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 5,
 			});
-			await setBalance(sendInvoice.id, 10_000);
-			const finalizedSend = await kit.internalAdapter.finalizeInvoice(
-				sendInvoice.id,
+			await setBalance(datedInvoice.id, 10_000);
+			const finalizedDated = await kit.internalAdapter.finalizeInvoice(
+				datedInvoice.id,
 			);
 			assert.ok(
-				finalizedSend,
+				finalizedDated,
 				"SEND_INVOICE finalize should return the invoice",
 			);
-			assert.equal(finalizedSend.status, InvoiceStatus.OPEN);
-			assert.notEqual(finalizedSend.due_date, null, "due_date must be set");
+			assert.equal(finalizedDated.status, InvoiceStatus.OPEN);
+			assert.notEqual(finalizedDated.due_date, null, "due_date must be set");
 
-			const sendRow = await rawInvoice(sendInvoice.id);
-			assert.ok(sendRow);
+			const datedRow = await rawInvoice(datedInvoice.id);
+			assert.ok(datedRow);
 			assert.ok(
-				sendRow.payment_token,
+				datedRow.payment_token,
 				"SEND_INVOICE must mint a payment_token at finalize",
 			);
-			assert.notEqual(sendRow.due_date, null);
+			assert.notEqual(datedRow.due_date, null);
 
-			const autoInvoice = await kit.internalAdapter.createInvoice({
+			const undatedInvoice = await kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-				days_until_due: 5,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await setBalance(autoInvoice.id, 10_000);
-			const finalizedAuto = await kit.internalAdapter.finalizeInvoice(
-				autoInvoice.id,
+			await setBalance(undatedInvoice.id, 10_000);
+			const finalizedUndated = await kit.internalAdapter.finalizeInvoice(
+				undatedInvoice.id,
 			);
-			assert.ok(finalizedAuto);
-			assert.equal(finalizedAuto.status, InvoiceStatus.OPEN);
+			assert.ok(finalizedUndated);
+			assert.equal(finalizedUndated.status, InvoiceStatus.OPEN);
 
-			const autoRow = await rawInvoice(autoInvoice.id);
-			assert.ok(autoRow);
-			assert.equal(
-				autoRow.payment_token,
-				null,
-				"CHARGE_AUTOMATICALLY must NOT mint a payment_token",
+			const undatedRow = await rawInvoice(undatedInvoice.id);
+			assert.ok(undatedRow);
+			assert.ok(
+				undatedRow.payment_token,
+				"undated SEND_INVOICE must mint a payment_token at finalize",
 			);
 			assert.equal(
-				autoRow.due_date,
+				undatedRow.due_date,
 				null,
-				"CHARGE_AUTOMATICALLY takes no SEND_INVOICE due_date stamping",
+				"undated SEND_INVOICE keeps due_date null",
 			);
 		});
 
@@ -318,7 +316,7 @@ describe.skipIf(skip !== null)(
 				dueOffsetDays: -1,
 			});
 			await seedInvoice({
-				method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				method: CollectionMethod.SEND_INVOICE,
 				status: InvoiceStatus.OPEN,
 				dueOffsetDays: -6,
 			});

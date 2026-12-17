@@ -382,7 +382,7 @@ describe.skipIf(skip !== null)(
 			]);
 			expect(page.data[1]).toMatchObject({
 				customerId: bob,
-				collectionMethod: "CHARGE_AUTOMATICALLY",
+				collectionMethod: "SEND_INVOICE",
 				cancelAtPeriodEnd: true,
 				canceledAt: null,
 			});

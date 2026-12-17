@@ -130,7 +130,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		return kit.internalAdapter.createInvoice({
 			currency: "KES",
 			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 			...terms,
 		});
 	};

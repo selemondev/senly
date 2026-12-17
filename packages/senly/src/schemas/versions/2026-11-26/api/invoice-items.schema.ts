@@ -20,7 +20,7 @@ const MerchantLineDescriptionSchema = z
 	});
 const InvoiceItemMetadataSchema = metadataSchema;
 const IntegerSchema = z.number().int();
-const PositiveIntegerSchema = IntegerSchema.min(1);
+const PositiveIntegerSchema = IntegerSchema.min(1).max(2_147_483_647);
 const NonNegativeIntegerSchema = IntegerSchema.min(0);
 const InvoiceLineItemIdRequestSchema = z.object({
 	id: InvoiceLineItemIdSchema,
@@ -53,7 +53,7 @@ export const invoiceItemSchema = z.object({
 
 	description: z.string().optional(),
 
-	quantity: z.number().int().min(1).default(1),
+	quantity: z.number().int().min(1).max(2_147_483_647).default(1),
 	unit_amount: NonNegativeIntegerSchema.default(0),
 	amount: NonNegativeIntegerSchema.default(0),
 

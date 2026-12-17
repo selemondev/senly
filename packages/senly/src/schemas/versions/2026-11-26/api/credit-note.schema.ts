@@ -39,6 +39,16 @@ export const creditNoteCreateRequestSchema = z
 			message: "Send either amount or lines, not both",
 			path: ["amount"],
 		},
+	)
+	.refine(
+		(data) =>
+			data.lines === undefined ||
+			new Set(data.lines.map((line) => line.invoice_item_id)).size ===
+				data.lines.length,
+		{
+			message: "Each invoice_item_id may appear at most once in lines",
+			path: ["lines"],
+		},
 	);
 
 export const creditNoteRetrieveRequestSchema = z.object({

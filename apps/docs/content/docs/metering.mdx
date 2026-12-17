@@ -80,12 +80,12 @@ Attach a `CREDITS` [benefit](/docs/benefits) to grant prepaid units on one meter
 | `units`        | `integer`         | Units added per grant.                          |
 | `expires_days` | `integer` _(opt)_ | Days until unused units expire (`1` to `3650`). |
 
-| Rule               | Behavior                                                                                                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Spending order     | Expiring credits spend first (earliest expiry first). Non-expiring credits spend next (oldest grant first).                                                                                   |
-| Expiry             | Credits apply only to periods ending before expiry. At expiry, unused units drop off and `customer.state_changed` fires. Units needed for pending renewals stay reserved.                     |
-| Credit grants      | `expires_days` fits one-time credit packs. Subscriptions grant credits once rather than every period.                                                                                         |
-| Inspecting balance | `state.benefits` exposes `{ meter_slug, units, available, credits }` with `grant_id`, `remaining`, and `expires_at`. `GET /meters/:id/usage` returns measured, credited, and billable totals. |
+| Rule               | Behavior                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spending order     | Expiring credits spend first (earliest expiry first). Non-expiring credits spend next (oldest grant first).                                                                                                                                |
+| Expiry             | Credits apply only to periods ending before expiry. At expiry, unused units drop off and `customer.state_changed` fires. Units needed for pending renewals stay reserved. Voiding an invoice restores meter credits spent by that invoice. |
+| Credit grants      | `expires_days` fits one-time credit packs. Subscriptions grant credits once rather than every period.                                                                                                                                      |
+| Inspecting balance | `state.benefits` exposes `{ meter_slug, units, available, credits }` with `grant_id`, `remaining`, and `expires_at`. `GET /meters/:id/usage` returns measured, credited, and billable totals.                                              |
 
 ## Validation and operations
 

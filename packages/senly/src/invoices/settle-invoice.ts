@@ -892,11 +892,14 @@ export const refundPaymentForSupersededCheckoutSession = async (
 	adapter: DBAdapter,
 	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
 	options: LateCheckoutOptions,
+	knownSession?: CheckoutSessionResponse,
 ) => {
-	const session = await findSupersededCheckoutSessionForIntent(
-		internalAdapter,
-		paymentIntent,
-	);
+	const session =
+		knownSession ??
+		(await findSupersededCheckoutSessionForIntent(
+			internalAdapter,
+			paymentIntent,
+		));
 	if (!session) return;
 	await returnLateCheckoutPayment(
 		context,

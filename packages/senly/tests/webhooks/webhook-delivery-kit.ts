@@ -374,7 +374,7 @@ export const seedPayableInvoice = async (
 	const invoice = await database.internalAdapter.createInvoice({
 		currency: "KES",
 		customer_id: customer.id,
-		collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+		collection_method: CollectionMethod.SEND_INVOICE,
 	});
 	const invoiceId = stripPrefix(invoice.id);
 	await database.pool.query(

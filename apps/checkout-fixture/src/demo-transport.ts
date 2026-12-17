@@ -265,7 +265,7 @@ function createDemoTransport(
 	persist: boolean,
 ): CheckoutTransport {
 	const scenario = params.get("scenario");
-	const kesOnly = scenario === "kes-only";
+	const kesOnly = scenario === "kes-only" || scenario === "renewal";
 	const startUsd = scenario === "usd" || scenario === "delayed";
 	const startDelayed = scenario === "delayed";
 	const stablecoin: CheckoutPaymentOption =
@@ -354,7 +354,20 @@ function createDemoTransport(
 			return {
 				currency: currentCurrency,
 				options,
-				totals: DEMO_TOTALS.get(currentCurrency),
+				totals:
+					scenario === "renewal"
+						? {
+								...DEMO_TOTALS.get(currentCurrency)!,
+								invoicePrefill: {
+									contact: "A••• W••• · a•••@•••",
+									savedMethod: {
+										id: "invoice_phone_demo",
+										label: "M-PESA",
+										detail: "07••••5678",
+									},
+								},
+							}
+						: DEMO_TOTALS.get(currentCurrency),
 			};
 		},
 		async switchCurrency(currency) {
@@ -365,6 +378,12 @@ function createDemoTransport(
 			return DEMO_TOTALS.get(currency);
 		},
 		async pay(input) {
+			if (
+				scenario === "renewal" &&
+				(!("id" in input.selection) ||
+					input.selection.id !== "invoice_phone_demo")
+			)
+				throw new Error("Expected the saved renewal phone");
 			payKeys.push(input.idempotencyKey);
 			const cached = attemptsByKey.get(input.idempotencyKey);
 			if (cached?.type === "stablecoin") {

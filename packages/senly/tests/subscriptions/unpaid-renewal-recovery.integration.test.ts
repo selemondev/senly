@@ -275,7 +275,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.json.id,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 					...(dunning && { dunning }),
 				},
 			);
@@ -344,7 +344,7 @@ describe.skipIf(skip !== null)(
 				)
 			).rows;
 
-		const advanceRetries = async (
+		const advanceReminders = async (
 			clockId: string,
 			subscriptionId: string,
 			until: Date,
@@ -362,7 +362,7 @@ describe.skipIf(skip !== null)(
 			}
 		};
 
-		const failFirstRenewal = async (
+		const openFirstRenewal = async (
 			clockId: string,
 			subscriptionId: string,
 		) => {
@@ -373,13 +373,14 @@ describe.skipIf(skip !== null)(
 		};
 
 		const toUnpaid = async (clockId: string, subscriptionId: string) => {
-			await failFirstRenewal(clockId, subscriptionId);
-			await advanceRetries(
+			await openFirstRenewal(clockId, subscriptionId);
+			await advanceReminders(
 				clockId,
 				subscriptionId,
 				new Date("2030-02-17T00:00:00Z"),
 			);
 			await app.advance(clockId, new Date("2030-02-17T00:00:01Z"));
+			expect(pushes).toEqual([]);
 			expect((await getSubscription(subscriptionId)).status).toBe(
 				SubscriptionStatus.UNPAID,
 			);
@@ -404,7 +405,6 @@ describe.skipIf(skip !== null)(
 		it("creates one DRAFT KES 1,500 invoice for 1 Mar and for 1 Apr, none OPEN, with no prompt or retry", async () => {
 			const clock = await app.clock("unpaid keeps renewing", START);
 			const { subscription } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			const promptsAtUnpaid = pushes.length;
 
@@ -441,7 +441,6 @@ describe.skipIf(skip !== null)(
 		it("returns the subscription to ACTIVE when the February invoice is paid on 20 Mar", async () => {
 			const clock = await app.clock("pay after unpaid", START);
 			const { subscription, methodId } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
 			await queueOutcomes(clock.id, ["success"]);
@@ -465,7 +464,6 @@ describe.skipIf(skip !== null)(
 		it("returns the subscription to ACTIVE when the February invoice is paid after the merchant finalizes the 1 Mar invoice made while UNPAID", async () => {
 			const clock = await app.clock("finalized draft after unpaid", START);
 			const { subscription, methodId } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
 			const march = await renewalInvoice(
@@ -504,7 +502,6 @@ describe.skipIf(skip !== null)(
 		it("marks the invoice PAID, returns to ACTIVE and grants benefits when a KES 1,500 balance is applied while UNPAID", async () => {
 			const clock = await app.clock("balance after unpaid", START);
 			const { subscription, customer } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			await app.waitFor(
 				() => grantStatuses(subscription.id),
@@ -545,7 +542,6 @@ describe.skipIf(skip !== null)(
 		it("returns to ACTIVE and sends no prompt for an OPEN auto-advancing invoice finalized after UNPAID when the February invoice is paid", async () => {
 			const clock = await app.clock("legacy open invoice after unpaid", START);
 			const { subscription, methodId } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
 			const march = await renewalInvoice(
@@ -579,14 +575,13 @@ describe.skipIf(skip !== null)(
 			expect(await intentsOf(march.id)).toEqual([]);
 		}, 300_000);
 
-		it("cancels the subscription and marks the February invoice uncollectible after 4 failed prompts when the end action is CANCEL", async () => {
+		it("cancels the subscription and marks the February invoice uncollectible after the reminders when the end action is CANCEL", async () => {
 			const clock = await app.clock("end action cancel", START);
 			const { subscription } = await subscribe(clock.id, {
 				endAction: "CANCEL",
 			});
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
+			await openFirstRenewal(clock.id, subscription.id);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-17T00:00:00Z"),
@@ -599,9 +594,9 @@ describe.skipIf(skip !== null)(
 			expect((await renewalInvoice(subscription.id, FEB_1)).status).toBe(
 				InvoiceStatus.UNCOLLECTIBLE,
 			);
-			expect(pushes).toHaveLength(4);
+			expect(pushes).toHaveLength(0);
 			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
-			expect(pushes).toHaveLength(4);
+			expect(pushes).toHaveLength(0);
 			expect(
 				(await invoicesOf(subscription.id)).filter(
 					(row) => row.period_start.getTime() > FEB_1.getTime(),
@@ -609,14 +604,13 @@ describe.skipIf(skip !== null)(
 			).toEqual([]);
 		}, 300_000);
 
-		it("keeps the subscription PAST_DUE with the February invoice OPEN and no fifth prompt after 4 failed prompts when the end action is PAST_DUE", async () => {
+		it("keeps the subscription PAST_DUE with the February invoice OPEN and no prompt after the reminders when the end action is PAST_DUE", async () => {
 			const clock = await app.clock("end action past due", START);
 			const { subscription } = await subscribe(clock.id, {
 				endAction: "PAST_DUE",
 			});
-			await queueOutcomes(clock.id, Array(5).fill("insufficient_funds"));
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
+			await openFirstRenewal(clock.id, subscription.id);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-17T00:00:00Z"),
@@ -631,35 +625,29 @@ describe.skipIf(skip !== null)(
 				status: InvoiceStatus.OPEN,
 				next_payment_attempt: null,
 			});
-			expect(pushes).toHaveLength(4);
+			expect(pushes).toHaveLength(0);
 		}, 300_000);
 
 		it("captures a late paid result for the 10 Feb prompt once after the CANCEL end action and leaves the subscription CANCELED", async () => {
 			const clock = await app.clock("late paid after cancel", START);
-			const { subscription } = await subscribe(clock.id, {
+			const { subscription, methodId } = await subscribe(clock.id, {
 				endAction: "CANCEL",
 			});
-			await queueOutcomes(clock.id, [
-				"insufficient_funds",
-				"insufficient_funds",
-				"insufficient_funds",
-				"success",
-			]);
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
-				clock.id,
-				subscription.id,
-				new Date("2030-02-09T23:59:00Z"),
-			);
+			await queueOutcomes(clock.id, ["success"]);
+			await openFirstRenewal(clock.id, subscription.id);
+			await app.advance(clock.id, new Date("2030-02-10T00:00:00Z"));
+			expect(pushes).toEqual([]);
 			holdNext = true;
-			await advanceRetries(
-				clock.id,
-				subscription.id,
-				new Date("2030-02-11T00:00:00Z"),
+			await payInvoice(
+				(await renewalInvoice(subscription.id, FEB_1)).id,
+				methodId,
 			);
-			const heldCheckout = [...heldIds][0];
-			expect(heldCheckout).toBeDefined();
-			await advanceRetries(
+			const heldCheckout = await app.waitFor(
+				async () => [...heldDeliveries.keys()][0],
+				(id) => id !== undefined,
+			);
+			expect(pushes).toHaveLength(1);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-17T00:00:00Z"),
@@ -694,28 +682,22 @@ describe.skipIf(skip !== null)(
 
 		it("captures KES 1,500 once and recovers when the 10 Feb prompt is paid on 18 Feb", async () => {
 			const clock = await app.clock("late paid result", START);
-			const { subscription } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, [
-				"insufficient_funds",
-				"insufficient_funds",
-				"insufficient_funds",
-				"success",
-			]);
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
-				clock.id,
-				subscription.id,
-				new Date("2030-02-09T23:59:00Z"),
-			);
+			const { subscription, methodId } = await subscribe(clock.id);
+			await queueOutcomes(clock.id, ["success"]);
+			await openFirstRenewal(clock.id, subscription.id);
+			await app.advance(clock.id, new Date("2030-02-10T00:00:00Z"));
+			expect(pushes).toEqual([]);
 			holdNext = true;
-			await advanceRetries(
-				clock.id,
-				subscription.id,
-				new Date("2030-02-11T00:00:00Z"),
+			await payInvoice(
+				(await renewalInvoice(subscription.id, FEB_1)).id,
+				methodId,
 			);
-			const heldCheckout = [...heldIds][0];
-			expect(heldCheckout).toBeDefined();
-			await advanceRetries(
+			const heldCheckout = await app.waitFor(
+				async () => [...heldDeliveries.keys()][0],
+				(id) => id !== undefined,
+			);
+			expect(pushes).toHaveLength(1);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-17T00:00:00Z"),
@@ -753,23 +735,18 @@ describe.skipIf(skip !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 300_000);
 
-		it("keeps the subscription PAST_DUE after a KES 500 part payment on 3 Feb and asks for KES 1,000 on 5 Feb", async () => {
+		it("keeps the subscription PAST_DUE after a KES 500 part payment on 3 Feb and collects the remaining KES 1,000 only on Pay on 5 Feb", async () => {
 			const clock = await app.clock("part payment", START);
 			const { subscription, methodId } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, [
-				"insufficient_funds",
-				"insufficient_funds",
-				"success",
-				"insufficient_funds",
-			]);
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
+			await queueOutcomes(clock.id, ["success", "success"]);
+			await openFirstRenewal(clock.id, subscription.id);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-03T00:00:00Z"),
 			);
 			await app.advance(clock.id, new Date("2030-02-03T00:00:00Z"));
-			expect(pushes).toHaveLength(2);
+			expect(pushes).toHaveLength(0);
 
 			const february = await renewalInvoice(subscription.id, FEB_1);
 			await payInvoice(february.id, methodId, 50_000);
@@ -787,12 +764,18 @@ describe.skipIf(skip !== null)(
 			);
 
 			const before = pushes.length;
-			await advanceRetries(
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-05T23:59:00Z"),
 			);
 			await app.advance(clock.id, new Date("2030-02-05T23:59:00Z"));
+			expect(pushes).toHaveLength(before);
+			await payInvoice(february.id, methodId);
+			await app.waitFor(
+				() => renewalInvoice(subscription.id, FEB_1),
+				(row) => row.status === InvoiceStatus.PAID,
+			);
 			expect(pushes.slice(before).map((push) => push.shillings)).toEqual([
 				1_000,
 			]);
@@ -801,13 +784,8 @@ describe.skipIf(skip !== null)(
 		it("marks the invoice PAID, returns to ACTIVE and stops the 10 Feb and 17 Feb jobs after a full credit note on 6 Feb", async () => {
 			const clock = await app.clock("credit note", START);
 			const { subscription } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, [
-				"insufficient_funds",
-				"insufficient_funds",
-				"insufficient_funds",
-			]);
-			await failFirstRenewal(clock.id, subscription.id);
-			await advanceRetries(
+			await openFirstRenewal(clock.id, subscription.id);
+			await advanceReminders(
 				clock.id,
 				subscription.id,
 				new Date("2030-02-06T00:00:00Z"),
@@ -839,43 +817,28 @@ describe.skipIf(skip !== null)(
 			);
 		}, 300_000);
 
-		it("does not count a retry the provider answers as busy and still prompts 4 times before UNPAID", async () => {
-			const clock = await app.clock("busy retry", START);
-			const { subscription } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(5).fill("insufficient_funds"));
-			await failFirstRenewal(clock.id, subscription.id);
+		it("leaves a busy customer payment open without another prompt before UNPAID", async () => {
+			const clock = await app.clock("busy payment", START);
+			const { subscription, methodId } = await subscribe(clock.id);
+			await queueOutcomes(clock.id, ["insufficient_funds"]);
+			await openFirstRenewal(clock.id, subscription.id);
 			busyCallbacks = 1;
 			const first = await renewalInvoice(subscription.id, FEB_1);
-			await app.advance(
-				clock.id,
-				new Date(first.next_payment_attempt!.getTime() + SECOND_MS),
+			await payInvoice(first.id, methodId);
+			await app.waitFor(async () => pushes.some((push) => push.busy), Boolean);
+			expect((await renewalInvoice(subscription.id, FEB_1)).status).toBe(
+				InvoiceStatus.OPEN,
 			);
-			const afterBusy = await app.waitFor(
-				() => renewalInvoice(subscription.id, FEB_1),
-				(invoice) =>
-					invoice.next_payment_attempt!.getTime() >
-					first.next_payment_attempt!.getTime(),
-			);
-			expect(pushes.some((push) => push.busy)).toBe(true);
-			expect(afterBusy.attempt_count).toBe(1);
-
-			await advanceRetries(
-				clock.id,
-				subscription.id,
-				new Date("2030-02-17T00:00:00Z"),
-			);
-			await app.advance(clock.id, new Date("2030-02-17T00:00:01Z"));
-
+			await app.advance(clock.id, new Date("2030-02-18T00:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.UNPAID,
 			);
-			expect(pushes.filter((push) => !push.busy)).toHaveLength(4);
+			expect(pushes).toHaveLength(1);
 		}, 300_000);
 
 		it("keeps the 1 Mar draft DRAFT with no prompt after recovery on 20 Mar, then invoices one KES 1,500 period on 1 Apr and no period twice", async () => {
 			const clock = await app.clock("after recovery", START);
 			const { subscription, methodId } = await subscribe(clock.id);
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
 			await toUnpaid(clock.id, subscription.id);
 			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
 			await queueOutcomes(clock.id, ["success"]);

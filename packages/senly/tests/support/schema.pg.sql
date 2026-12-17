@@ -26,7 +26,7 @@ create type "discount_duration" as enum ('ONCE', 'FOREVER', 'REPEATING');
 
 create type "subscription_status_type" as enum ('INCOMPLETE', 'INCOMPLETE_EXPIRED', 'TRIALING', 'ACTIVE', 'PAST_DUE', 'CANCELED', 'UNPAID', 'PAUSED');
 
-create type "collection_method_type" as enum ('CHARGE_AUTOMATICALLY', 'SEND_INVOICE');
+create type "collection_method_type" as enum ('SEND_INVOICE');
 
 create type "trial_missing_payment_method_type" as enum ('CANCEL', 'CREATE_INVOICE');
 
@@ -517,7 +517,7 @@ create table "subscriptions" (
   "cancel_at_period_end" boolean not null default false,
   "canceled_at" timestamp(6) with time zone,
   "cancel_at" timestamp(6) with time zone,
-  "collection_method" "collection_method_type" not null default 'CHARGE_AUTOMATICALLY',
+  "collection_method" "collection_method_type" not null default 'SEND_INVOICE',
   "days_until_due" integer,
   "ended_at" timestamp(6) with time zone,
   "pending_proration_adjustment" bigint not null default 0,
@@ -542,7 +542,7 @@ create table "subscriptions" (
   "billing_threshold_amount_gte" bigint,
   "dunning" jsonb,
   constraint "subscriptions_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
-  constraint "subscriptions_collection_method_days_check" check ((("collection_method" = 'SEND_INVOICE') AND ("days_until_due" is not null) AND ("days_until_due" > 0)) OR ("collection_method" = 'CHARGE_AUTOMATICALLY')),
+  constraint "subscriptions_collection_method_days_check" check (("days_until_due" is null) OR ("days_until_due" > 0)),
   constraint "subscriptions_period_range_check" check ("current_period_start" < "current_period_end"),
   constraint "subscriptions_trial_range_check" check (("trial_start" is null) OR ("trial_end" is null) OR ("trial_start" < "trial_end")),
   constraint "senly_domain_151edab1" check ("current_period_start" is null or (isfinite("current_period_start") and "current_period_start" >= '1000-01-01 00:00:00.000000+00' and "current_period_start" <= '9999-12-31 23:59:59.499999+00')),
@@ -726,7 +726,7 @@ create table "invoices" (
   "period_start" timestamp(6) with time zone,
   "period_end" timestamp(6) with time zone,
   "due_date" timestamp(6) with time zone,
-  "collection_method" "collection_method_type" not null default 'CHARGE_AUTOMATICALLY',
+  "collection_method" "collection_method_type" not null default 'SEND_INVOICE',
   "auto_advance" boolean not null default true,
   "attempt_count" integer not null default 0,
   "next_payment_attempt" timestamp(6) with time zone,

@@ -9,6 +9,7 @@ import {
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -16,6 +17,7 @@ import type { InternalAdapter } from "@/core/types/context";
 // "!" cannot occur in an application plugin ID.
 export const COLLECTION_OWNER = "!senly/collection";
 export const COLLECTION_HOOK = "invoice.first_charge";
+export const REMINDER_HOOK = "invoice.renewal_reminder";
 export const HELD_CHARGE_HOOK = "subscription.held_charge";
 
 // A resume can release several invoices. The delivery owner identifies one
@@ -49,7 +51,8 @@ const terms = z.object({
 	currency: z.string(),
 	amount_due: z.number().int().positive(),
 	auto_advance: z.literal(true),
-	collection_method: z.literal(CollectionMethod.CHARGE_AUTOMATICALLY),
+	collection_method: z.literal(CollectionMethod.SEND_INVOICE),
+	due_date: z.null(),
 	status: z.literal(InvoiceStatus.OPEN),
 	attempt_count: z.literal(0),
 	test_clock_id: z.null(),
@@ -89,6 +92,10 @@ export const canRecoverFirstCharge = async (
 			expected.payment_intent_id !== invoice.payment_intent_id)
 	)
 		return false;
+	if (invoice.subscription_id && currencySupportsPushPrompt(invoice.currency)) {
+		const state = await store.findInvoiceDunningState(stripPrefix(invoice.id));
+		if (state?.attempt_count || state?.dunning_reminded_attempt) return false;
+	}
 	const intents = await store.findPaymentIntentsByInvoice(invoice.id);
 	if (!invoice.payment_intent_id) return intents.length === 0;
 	// A worker can stop after linking its intent and before preparing a send.

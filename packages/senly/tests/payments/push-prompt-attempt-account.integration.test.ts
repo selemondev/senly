@@ -209,7 +209,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = 'ACTIVE', collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = 'ACTIVE', collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId],
 			);
@@ -220,7 +220,7 @@ describe.skipIf(skip !== null)(
 			const invoiceId = rows[0]!.id;
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'INV-AA-' || right(replace(id::text, '-', ''), 12)
@@ -296,7 +296,7 @@ describe.skipIf(skip !== null)(
 			await settleThroughStatusQuery(context, intent.id, receipt);
 		});
 
-		test("an auto-charge stores the paybill on the attempt and the status-query receipt", async () => {
+		test("a background invoice job cannot start a phone payment with the merchant paybill", async () => {
 			const receipt = "RCPT_AUTO_CHARGE";
 			const context = contextFor(receipt);
 			const invoiceId = await seedAutoChargeInvoice();
@@ -313,10 +313,9 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 			);
 
-			const [intent] =
-				await kit.internalAdapter.findPaymentIntentsByInvoice(invoiceId);
-			expect(intent).toBeDefined();
-			await settleThroughStatusQuery(context, intent!.id, receipt);
+			expect(
+				await kit.internalAdapter.findPaymentIntentsByInvoice(invoiceId),
+			).toEqual([]);
 		});
 	},
 );

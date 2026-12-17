@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import {
 	canTransitionPaymentReceipt,
 	type PaymentReceiptEvent,
@@ -396,6 +397,17 @@ export const createPaymentReceiptsMethods = (
 					return created;
 				}
 				if (row.payment_intent_id) {
+					if (
+						receipt.payment_intent_id &&
+						stripPrefix(row.payment_intent_id) !==
+							stripPrefix(receipt.payment_intent_id)
+					) {
+						throw new ApiError(
+							"Payment receipt is already recorded for another payment intent",
+							"PAYMENT_RECEIPT_ALREADY_CLAIMED",
+							409,
+						);
+					}
 					await recordAllocationIfIntentSucceeded(row, row.payment_intent_id);
 					return paymentReceiptResponse(row);
 				}

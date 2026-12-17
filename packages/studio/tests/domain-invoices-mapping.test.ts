@@ -105,12 +105,9 @@ describe("toInvoiceFull", () => {
 		});
 	});
 
-	it("answers null days until due for anything but a send-invoice draft with a date", () => {
+	it("answers null days until due for anything but a draft with a date", () => {
 		const daysUntilDue = (invoice: SdkInvoice) =>
 			toInvoiceFull(invoice, null).daysUntilDue;
-		expect(
-			daysUntilDue({ ...draft, collection_method: "CHARGE_AUTOMATICALLY" }),
-		).toBeNull();
 		expect(daysUntilDue({ ...draft, due_date: null })).toBeNull();
 		expect(
 			daysUntilDue({ ...draft, status: "OPEN", finalized_at: CREATED + DAY }),

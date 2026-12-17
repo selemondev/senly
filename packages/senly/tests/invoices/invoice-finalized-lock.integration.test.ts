@@ -94,7 +94,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 				description: "rewritten after finalization",
 			}),
 			app.request<ApiFailure>("POST", `/invoices/${open.id}`, {
-				collection_method: "CHARGE_AUTOMATICALLY",
+				collection_method: "SEND_INVOICE",
 			}),
 			app.request<ApiFailure>("POST", "/invoice_line_items", {
 				invoice_id: open.id,

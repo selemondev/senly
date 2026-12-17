@@ -26,6 +26,7 @@ import {
 	handleInvoiceFinalize,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
+import { handleAttemptSend } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
@@ -63,6 +64,7 @@ describe.skipIf(skip !== null)(
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
+				email: true,
 				prefix: `test-collection-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			context = partialFake<PaymentContext>({
@@ -160,7 +162,7 @@ describe.skipIf(skip !== null)(
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
 				items: [{ price_id: priceId, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: method.id,
 				cancel_at_period_end: false,
 			});
@@ -207,7 +209,11 @@ describe.skipIf(skip !== null)(
 		const queuedPaymentInitiations = async () =>
 			(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
 				.map((job) => job.name)
-				.filter((name) => name.startsWith("payment:initiate"));
+				.filter(
+					(name) =>
+						name.startsWith("payment:initiate") ||
+						name === "payment:attempt_send",
+				);
 
 		const cancelNow = (subscriptionId: string) =>
 			runWithTransaction(kit.adapter, () =>
@@ -226,7 +232,7 @@ describe.skipIf(skip !== null)(
 			return job;
 		};
 
-		describe("after an immediate cancel", () => {
+		describe("renewal and immediate cancellation", () => {
 			test("an open send-invoice invoice past its due date gets no reminder", async () => {
 				const price = await seedPrice(25_000);
 				const subscription = await subscribeSendInvoice(price.id);
@@ -337,7 +343,7 @@ describe.skipIf(skip !== null)(
 				]);
 			});
 
-			test("a renewal draft left after the cancel is not finalized or auto-charged", async () => {
+			const createRenewal = async () => {
 				const price = await seedPrice(25_000);
 				const subscription = await subscribeChargeAutomatically(price.id);
 				const id = stripPrefix(subscription.id);
@@ -378,6 +384,170 @@ describe.skipIf(skip !== null)(
 					(invoice) => invoice.status === "DRAFT",
 				);
 				expect(renewal).toMatchObject({ auto_advance: true });
+				return { subscription, renewal: renewal! };
+			};
+
+			test("a renewal stays in draft until email delivery is configured", async () => {
+				const { subscription, renewal } = await createRenewal();
+				const [job] = await queues.invoice.getJobs([
+					"waiting",
+					"delayed",
+					"prioritized",
+				]);
+				const finalize = (target: InternalQueues) =>
+					handleInvoiceFinalize(
+						context,
+						job!,
+						kit.internalAdapter,
+						target,
+						kit.adapter,
+						DEFAULT_VERSION,
+					);
+				const missingEmail = { ...queues };
+				delete missingEmail.email;
+				await expect(finalize(missingEmail)).rejects.toMatchObject({
+					errorCode: "SERVICE_UNAVAILABLE",
+				});
+				expect(
+					await kit.internalAdapter.findInvoiceById(renewal.id),
+				).toMatchObject({ status: "DRAFT", attempt_count: 0 });
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.ACTIVE,
+				);
+				await finalize(queues);
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.PAST_DUE,
+				);
+				expect(
+					await queues.email!.getJobs(["waiting", "delayed"]),
+				).toHaveLength(1);
+			});
+			test("an unsent subscription prompt queued before the upgrade is retired and can be confirmed again", async () => {
+				const { subscription, renewal } = await createRenewal();
+				const store = kit.internalAdapter;
+				await store.finalizeInvoice(renewal.id);
+				const intent = await store.createPaymentIntent({
+					amount: 25000,
+					currency: Currency.KES,
+					provider: "DARAJA",
+					phone_number: "+254712345678",
+					customer_id: subscription.customer_id,
+					subscription_id: subscription.id,
+					invoice_id: renewal.id,
+				});
+				const confirmed = await store.confirmPaymentIntent(intent.id);
+				const attemptId = confirmed!.latest_attempt!.id;
+				const deps = {
+					context,
+					adapter: kit.adapter,
+					internalAdapter: store,
+					queues,
+					apiVersion: DEFAULT_VERSION,
+				};
+				const result = await handleAttemptSend({ attempt_id: attemptId }, deps);
+				expect(result.status).toBe("confirmation_required");
+				expect(await store.findPaymentAttempt(attemptId)).toMatchObject({
+					sent_at: null,
+					status: "SUPERSEDED",
+				});
+				expect(await store.findPaymentIntentById(intent.id)).toMatchObject({
+					status: "REQUIRES_CONFIRMATION",
+				});
+				const next = await store.confirmPaymentIntent(intent.id);
+				expect(next?.status).toBe("PROCESSING");
+				expect(next?.latest_attempt?.id).not.toBe(attemptId);
+				await handleAttemptSend({ attempt_id: attemptId }, deps);
+				expect(await store.findPaymentIntentById(intent.id)).toMatchObject({
+					status: "PROCESSING",
+				});
+			});
+			test("renewal emails one payment link and waits for the customer even if a stale charge job runs", async () => {
+				const { subscription, renewal } = await createRenewal();
+				const [job] = await queues.invoice.getJobs([
+					"waiting",
+					"delayed",
+					"prioritized",
+				]);
+				expect(job?.data.type).toBe("finalize");
+				await handleInvoiceFinalize(
+					context,
+					job!,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				const open = await kit.internalAdapter.findInvoiceById(renewal.id);
+				expect(open).toMatchObject({
+					status: "OPEN",
+					attempt_count: 0,
+					next_payment_attempt: null,
+				});
+				const schedule = await kit.internalAdapter.findInvoiceDunningState(
+					renewal.id,
+				);
+				expect(schedule?.next_payment_attempt).toBeInstanceOf(Date);
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.PAST_DUE,
+				);
+				await handleInvoiceFinalize(
+					context,
+					job!,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(
+					(await kit.internalAdapter.findInvoiceDunningState(renewal.id))
+						?.next_payment_attempt,
+				).toEqual(schedule?.next_payment_attempt);
+				const scheduled = (
+					await queues.subscription.getJobs([
+						"waiting",
+						"delayed",
+						"prioritized",
+					])
+				).filter((job) => job.data.type === "dunning");
+				expect(scheduled).toHaveLength(1);
+				expect(scheduled[0]?.data).toMatchObject({ data: { attempt: 1 } });
+				expect(
+					(
+						await queues.invoice.getJobs(["waiting", "delayed", "prioritized"])
+					).map((job) => job.data.type),
+				).not.toContain("auto_charge");
+				await handleInvoiceAutoCharge(
+					context,
+					autoChargeJob(renewal.id, "stale-charge"),
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+				);
+				const token = await kit.internalAdapter.findInvoicePaymentToken(
+					renewal.id,
+				);
+				expect(token).toMatch(/^pay_/);
+				const emails = await queues.email!.getJobs([
+					"waiting",
+					"delayed",
+					"prioritized",
+				]);
+				expect(emails.map((job) => job.data)).toMatchObject([
+					{
+						type: "invoice.finalized",
+						data: {
+							amount_due: 25000,
+							currency: "KES",
+							payment_link: `https://merchant.example.com/pay/${token}`,
+						},
+					},
+				]);
+				expect(await liveIntentsFor(renewal.id)).toEqual([]);
+				expect(await queuedPaymentInitiations()).toEqual([]);
+			});
+
+			test("a renewal draft left after the cancel is not finalized or auto-charged", async () => {
+				const { subscription, renewal } = await createRenewal();
 				await queues.invoice.obliterate({ force: true });
 
 				await cancelNow(subscription.id);
@@ -436,15 +606,15 @@ describe.skipIf(skip !== null)(
 				let canceled = false;
 				const cancelingAdapter: InternalAdapter = {
 					...kit.internalAdapter,
-					createPaymentIntent: async (...args) => {
-						const intent = await kit.internalAdapter.createPaymentIntent(
+					findPaymentMethodPayer: async (...args) => {
+						const method = await kit.internalAdapter.findPaymentMethodPayer(
 							...args,
 						);
 						if (!canceled) {
 							canceled = true;
 							await cancelNow(subscription.id);
 						}
-						return intent;
+						return method;
 					},
 				};
 
@@ -465,7 +635,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("an auto-charge job for an open invoice of a live subscription still sends the prompt", async () => {
+		test("an overdue open invoice with a saved phone waits for customer action", async () => {
 			const price = await seedPrice(25_000);
 			const subscription = await subscribeChargeAutomatically(price.id);
 			const [invoice] = await invoicesOf(subscription.id);
@@ -486,7 +656,8 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 			);
 
-			expect(await liveIntentsFor(invoice!.id)).toHaveLength(1);
+			expect(await liveIntentsFor(invoice!.id)).toEqual([]);
+			expect(await queuedPaymentInitiations()).toEqual([]);
 		});
 
 		describe("a send-invoice invoice that goes uncollectible", () => {

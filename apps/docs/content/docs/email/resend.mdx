@@ -63,6 +63,8 @@ export const billing = createSenly({
 | `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
 | `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
+`resendAdapter` sets `supportsIdempotency: true` and forwards `SendParams.idempotencyKey` to Resend so retries after uncertain network errors do not send duplicate emails.
+
 ## Next steps
 
 - [Email overview](/docs/email): Review automated email triggers, `emailWriters`, and custom adapters.

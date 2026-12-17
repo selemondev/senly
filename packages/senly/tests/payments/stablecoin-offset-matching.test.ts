@@ -2705,6 +2705,9 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 					provider: data.provider,
 					network: data.network,
 					asset_id: data.asset_id,
+					account: data.account,
+					payer_identifier: data.payer_identifier,
+					payer_removed_at: null,
 					asset_amount: data.asset_amount,
 					provider_transaction_id: data.provider_transaction_id,
 					payment_reference: data.payment_reference,
@@ -2774,6 +2777,9 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 
 		const verifyReceipt = partialFake<PaymentReceiptRecord>({
 			id: "rcpt_lv_verify",
+			account: recipient,
+			payer_identifier: "0x1111111111111111111111111111111111111111",
+			payer_removed_at: null,
 			provider: EVM_PROVIDER_ID,
 			network: "base",
 			asset_id: asset.id,

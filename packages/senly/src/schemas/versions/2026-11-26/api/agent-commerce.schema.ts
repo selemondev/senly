@@ -68,7 +68,7 @@ export const agentOrderRetrieveRequestSchema = z.object({
 
 export const agentLineItemRequestSchema = z.object({
 	price_id: PriceIdSchema,
-	quantity: PositiveIntegerSchema,
+	quantity: PositiveIntegerSchema.max(2_147_483_647),
 });
 
 export const agentLineItemSnapshotSchema = z.object({

@@ -68,6 +68,7 @@ import type {
 	DbSubscriptionItem,
 } from "@/core/types/db/schema/db";
 import { discountValue } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata } from "@/core/utils/metadata";
 
 export const createProrationHelpers = (
@@ -89,15 +90,18 @@ export const createProrationHelpers = (
 		creditPendingInvoice,
 		discountEligibility,
 		discountStacking,
+		findAll,
 		findLiveMeterCreditRemainders,
 		findMany,
 		findOne,
+		findSubscriptionCreditProvenance,
 		invoiceLineTax,
 		licensedLineAmount,
 		linkPendingProrationRedemptions,
 		measuredMeterUsage,
 		meterCreditLiveAfter,
 		meterWindowsOfOtherSubscriptions,
+		netPaidBackingOnInvoice,
 		pricesById,
 		productTaxRates,
 		recordProrationRedemption,
@@ -107,116 +111,119 @@ export const createProrationHelpers = (
 		update,
 	} = ctx;
 
-	const prorateSubscriptionItems = async (
+	const sidePricingLines = async (
 		subscription: DbSubscription,
-		previous: {
+		side: {
 			items: readonly DbSubscriptionItem[];
 			priceMap: Map<string, DbPrice>;
-		} | null,
+		},
+		lineTax: ReturnType<typeof invoiceLineTax>,
+	): Promise<{
+		lines: InvoicePricingLine[];
+		prices: (DbPrice | undefined)[];
+	}> => {
+		const taxRates = await productTaxRates([...side.priceMap.values()]);
+		const prices = side.items.map((item) => side.priceMap.get(item.price_id));
+		const lines: InvoicePricingLine[] = [];
+		for (const [index, item] of side.items.entries()) {
+			const price = prices[index];
+			lines.push({
+				amount:
+					!price || price.type === "METERED"
+						? 0
+						: (
+								await licensedLineAmount(
+									price,
+									item.quantity,
+									subscription.currency,
+								)
+							).amount,
+				taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
+				discountable: true,
+				...(price && { taxBehavior: price.tax_behavior }),
+				...(lineTax &&
+					price && {
+						taxSubject: {
+							...invoiceLineTaxSubject(price),
+							currency: subscription.currency,
+						},
+					}),
+			});
+		}
+		return { lines, prices };
+	};
+
+	const applyBilledDiscounts = async (
+		subscription: DbSubscription,
+		lines: InvoicePricingLine[],
+		prices: (DbPrice | undefined)[],
+	): Promise<InvoicePricingLine[]> => {
+		const candidates: DiscountStackCandidate<DbDiscount>[] = [];
+		for (const discount of await billedPeriodDiscounts(subscription)) {
+			const resolved = await requireDiscountAmountsIn(
+				adapter,
+				discount,
+				subscription.currency,
+			);
+			const pricedDiscount = applyResolvedDiscountAmounts(discount, resolved);
+			const eligible = await discountEligibility(
+				pricedDiscount,
+				subscription.customer_id,
+				prices,
+				false,
+			);
+			if (eligible) candidates.push({ discount: pricedDiscount, eligible });
+		}
+		const stack = stackDiscounts(lines, candidates, discountStacking.stacking);
+		return lines.map((line, index) => ({
+			...line,
+			lineDiscount: stack.lineDiscounts[index] ?? 0,
+		}));
+	};
+
+	const upcomingPricingLines = async (
+		subscription: DbSubscription,
 		next: {
 			items: readonly DbSubscriptionItem[];
 			priceMap: Map<string, DbPrice>;
 		} | null,
-		upcoming: DbSubscription = subscription,
+		upcoming: DbSubscription,
+		lineTax: ReturnType<typeof invoiceLineTax>,
 	): Promise<{
 		lines: InvoicePricingLine[];
-		pricing: InvoicePricing;
-		redemptions: Array<{ discount_id: string; amount: number }>;
+		firstApplied: Array<{ discount: DbDiscount; amount: number }>;
 	}> => {
-		const lineTax = invoiceLineTax(subscription.customer_id);
-		const sideLines = async (
-			side: NonNullable<typeof previous>,
-		): Promise<{
-			lines: InvoicePricingLine[];
-			prices: (DbPrice | undefined)[];
-		}> => {
-			const taxRates = await productTaxRates([...side.priceMap.values()]);
-			const prices = side.items.map((item) => side.priceMap.get(item.price_id));
-			const lines: InvoicePricingLine[] = [];
-			for (const [index, item] of side.items.entries()) {
-				const price = prices[index];
-				lines.push({
-					amount:
-						!price || price.type === "METERED"
-							? 0
-							: (
-									await licensedLineAmount(
-										price,
-										item.quantity,
-										subscription.currency,
-									)
-								).amount,
-					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
-					discountable: true,
-					...(price && { taxBehavior: price.tax_behavior }),
-					...(lineTax &&
-						price && {
-							taxSubject: {
-								...invoiceLineTaxSubject(price),
-								currency: subscription.currency,
-							},
-						}),
-				});
-			}
-			return { lines, prices };
+		if (!next || !subscription.current_period_start) {
+			return { lines: [], firstApplied: [] };
+		}
+		const { lines, prices } = await sidePricingLines(
+			subscription,
+			next,
+			lineTax,
+		);
+		const resolved = await resolveInvoiceDiscounts(
+			upcoming,
+			subscription.current_period_start,
+			lines,
+			prices,
+		);
+		if (!resolved) return { lines, firstApplied: [] };
+		return {
+			lines: resolved.lines,
+			firstApplied: resolved.applied.flatMap(
+				({ discount, amount, firstApplication }) =>
+					firstApplication ? [{ discount, amount }] : [],
+			),
 		};
+	};
 
-		const billedBasis = async (): Promise<InvoicePricingLine[]> => {
-			if (!previous) return [];
-			const { lines, prices } = await sideLines(previous);
-			const candidates: DiscountStackCandidate<DbDiscount>[] = [];
-			for (const discount of await billedPeriodDiscounts(subscription)) {
-				const resolved = await requireDiscountAmountsIn(
-					adapter,
-					discount,
-					subscription.currency,
-				);
-				const pricedDiscount = applyResolvedDiscountAmounts(discount, resolved);
-				const eligible = await discountEligibility(
-					pricedDiscount,
-					subscription.customer_id,
-					prices,
-					false,
-				);
-				if (eligible) candidates.push({ discount: pricedDiscount, eligible });
-			}
-			const stack = stackDiscounts(
-				lines,
-				candidates,
-				discountStacking.stacking,
-			);
-			return lines.map((line, index) => ({
-				...line,
-				lineDiscount: stack.lineDiscounts[index] ?? 0,
-			}));
-		};
-
-		const upcomingBasis = async (): Promise<{
-			lines: InvoicePricingLine[];
-			firstApplied: Array<{ discount: DbDiscount; amount: number }>;
-		}> => {
-			if (!next || !subscription.current_period_start) {
-				return { lines: [], firstApplied: [] };
-			}
-			const { lines, prices } = await sideLines(next);
-			const resolved = await resolveInvoiceDiscounts(
-				upcoming,
-				subscription.current_period_start,
-				lines,
-				prices,
-			);
-			if (!resolved) return { lines, firstApplied: [] };
-			return {
-				lines: resolved.lines,
-				firstApplied: resolved.applied
-					.filter((entry) => entry.firstApplication)
-					.map(({ discount, amount }) => ({ discount, amount })),
-			};
-		};
-
-		const billed = await billedBasis();
-		const { firstApplied, lines: upcomingLines } = await upcomingBasis();
-		const prorationAt = now();
+	const buildProrationDiffLines = (
+		subscription: DbSubscription,
+		beforeLines: InvoicePricingLine[],
+		afterLines: InvoicePricingLine[],
+		prorationAt: Date,
+		lineTax: ReturnType<typeof invoiceLineTax>,
+	): InvoicePricingLine[] => {
 		const prorate = (amount: number) =>
 			prorateRemainingPeriod(
 				amount,
@@ -233,8 +240,8 @@ export const createProrationHelpers = (
 				? `${key}:${TaxBehavior.INCLUSIVE}`
 				: key;
 		};
-		const before = netAmountByKey(billed, keyOf);
-		const after = netAmountByKey(upcomingLines, keyOf);
+		const before = netAmountByKey(beforeLines, keyOf);
+		const after = netAmountByKey(afterLines, keyOf);
 		const basisOf = (key: string) =>
 			after.get(key)?.line ?? before.get(key)?.line;
 		const keys = [...new Set([...before.keys(), ...after.keys()])];
@@ -260,9 +267,413 @@ export const createProrationHelpers = (
 				...(basis.taxSubject && { taxSubject: basis.taxSubject }),
 			});
 		}
+		return lines;
+	};
+
+	const billedBasePricingLines = async (
+		subscription: DbSubscription,
+		baseInvoice: DbInvoice | null,
+		hasPriorCarryover: boolean,
+		lineTax: ReturnType<typeof invoiceLineTax>,
+	): Promise<{
+		baseLines: InvoicePricingLine[];
+		draftSamePeriodCredits: number;
+	}> => {
+		if (!baseInvoice) {
+			return { baseLines: [], draftSamePeriodCredits: 0 };
+		}
+		const invoiceLines = await findAll("invoice_line_items", [
+			{ field: "invoice_id", value: baseInvoice.id },
+		]);
+		let draftSamePeriodCredits = 0;
+		const licensedInvoiceLines: typeof invoiceLines = [];
+		for (const line of invoiceLines) {
+			if (
+				baseInvoice.status === InvoiceStatus.DRAFT &&
+				line.price_id === null &&
+				line.subscription_item_id === null &&
+				line.description === "Proration credit"
+			) {
+				const gross = exactInteger(line.amount) + exactInteger(line.tax_amount);
+				if (
+					gross < 0 &&
+					(!hasPriorCarryover ||
+						line.created_at.getTime() > baseInvoice.created_at.getTime())
+				) {
+					draftSamePeriodCredits += -gross;
+				}
+				continue;
+			}
+			if (!line.price_id || line.meter_id !== null) continue;
+			if (exactInteger(line.amount) <= 0) continue;
+			if (
+				baseInvoice.period_start &&
+				line.period_end &&
+				line.period_end.getTime() <= baseInvoice.period_start.getTime()
+			) {
+				continue;
+			}
+			licensedInvoiceLines.push(line);
+		}
+		if (licensedInvoiceLines.length === 0) {
+			return { baseLines: [], draftSamePeriodCredits };
+		}
+		const priceMap = await pricesById(
+			licensedInvoiceLines.flatMap((line) =>
+				line.price_id ? [line.price_id] : [],
+			),
+		);
+		const taxRates = await productTaxRates([...priceMap.values()]);
+		const baseLines: InvoicePricingLine[] = [];
+		for (const line of licensedInvoiceLines) {
+			const price = line.price_id ? priceMap.get(line.price_id) : undefined;
+			if (!price || price.type === "METERED") continue;
+			const invoiced =
+				exactInteger(line.amount) -
+				exactInteger(line.discount_amount) +
+				(price.tax_behavior === TaxBehavior.INCLUSIVE
+					? exactInteger(line.tax_amount)
+					: 0);
+			const amount =
+				baseInvoice.status === InvoiceStatus.DRAFT &&
+				price.model !== "TIERED" &&
+				price.model !== "VOLUME" &&
+				subscription.trial_end?.getTime() !==
+					subscription.current_period_start.getTime()
+					? Math.max(
+							invoiced,
+							(
+								await licensedLineAmount(
+									price,
+									line.quantity,
+									subscription.currency,
+								)
+							).amount - exactInteger(line.discount_amount),
+						)
+					: invoiced;
+			baseLines.push({
+				amount,
+				taxRate: taxRates.get(price.product_id) ?? 0,
+				discountable: true,
+				taxBehavior: price.tax_behavior,
+				...(lineTax && {
+					taxSubject: {
+						...invoiceLineTaxSubject(price),
+						currency: subscription.currency,
+					},
+				}),
+			});
+		}
+		return { baseLines, draftSamePeriodCredits };
+	};
+
+	const currentPeriodBilledTotals = async (
+		subscription: DbSubscription,
+		provenance: Awaited<ReturnType<typeof findSubscriptionCreditProvenance>>,
+		prorationAt: Date,
+		lineTax: ReturnType<typeof invoiceLineTax>,
+	) => {
+		const liveBase = provenance.currentLiveBase;
+		const baseUncollectible = liveBase?.status === InvoiceStatus.UNCOLLECTIBLE;
+		const basePaidWhenUncollectible = baseUncollectible
+			? await netPaidBackingOnInvoice(liveBase)
+			: null;
+		const emptyBaseLines: InvoicePricingLine[] = [];
+		const { baseLines, draftSamePeriodCredits } =
+			baseUncollectible && basePaidWhenUncollectible === 0
+				? { baseLines: emptyBaseLines, draftSamePeriodCredits: 0 }
+				: await billedBasePricingLines(
+						subscription,
+						liveBase,
+						provenance.hasPriorCarryover,
+						lineTax,
+					);
+		const rawBaseFullGross = priceInvoiceLines(baseLines, 0, lineTax).total;
+		const baseCredited = liveBase ? exactInteger(liveBase.amount_credited) : 0;
+		const baseFullGross =
+			basePaidWhenUncollectible !== null
+				? Math.min(
+						Math.max(0, rawBaseFullGross - baseCredited),
+						basePaidWhenUncollectible,
+					)
+				: Math.max(0, rawBaseFullGross - baseCredited);
+		let prorationFullGross = 0;
+		let prorationRemainingGross = 0;
+		for (const invoice of provenance.currentLiveProrations) {
+			const billedGross =
+				invoice.status === InvoiceStatus.UNCOLLECTIBLE
+					? await netPaidBackingOnInvoice(invoice)
+					: Math.max(
+							0,
+							exactInteger(invoice.total) -
+								exactInteger(invoice.amount_credited),
+						);
+			if (billedGross === 0) continue;
+			prorationFullGross += billedGross;
+			prorationRemainingGross += prorateRemainingPeriod(
+				billedGross,
+				invoice.period_start ?? subscription.current_period_start,
+				invoice.period_end ?? subscription.current_period_end,
+				prorationAt,
+			);
+		}
+		return {
+			baseLines,
+			baseFullGross,
+			draftSamePeriodCredits,
+			prorationFullGross,
+			prorationRemainingGross,
+		};
+	};
+
+	const currentPeriodProrationCreditRoom = async (
+		subscription: DbSubscription,
+		previousLines: InvoicePricingLine[],
+		upcomingLines: InvoicePricingLine[],
+		prorationAt: Date,
+		lineTax: ReturnType<typeof invoiceLineTax>,
+	): Promise<number> => {
+		const provenance = await findSubscriptionCreditProvenance(subscription);
+		const billed = await currentPeriodBilledTotals(
+			subscription,
+			provenance,
+			prorationAt,
+			lineTax,
+		);
+		const pendingGross =
+			exactInteger(subscription.pending_proration_adjustment) +
+			exactInteger(subscription.pending_proration_tax);
+		const positivePending = Math.max(0, pendingGross);
+		const negativePending = Math.max(0, -pendingGross);
+		const currentPeriodPendingCredit = provenance.hasPriorCarryover
+			? Math.max(0, negativePending - provenance.priorPaidBacking)
+			: negativePending;
+
+		const baseToNextLines = buildProrationDiffLines(
+			subscription,
+			billed.baseLines,
+			upcomingLines,
+			prorationAt,
+			lineTax,
+		);
+		const baseMinusNextRem = -priceInvoiceLines(baseToNextLines, 0, lineTax)
+			.total;
+		const nextRemLines = buildProrationDiffLines(
+			subscription,
+			[],
+			upcomingLines,
+			prorationAt,
+			lineTax,
+		);
+		const nextRem = Math.max(
+			0,
+			priceInvoiceLines(nextRemLines, 0, lineTax).total,
+		);
+
+		const previousGross = priceInvoiceLines(previousLines, 0, lineTax).total;
+		const priorCredits =
+			billed.draftSamePeriodCredits + currentPeriodPendingCredit;
+		const billedGross =
+			billed.baseFullGross + billed.prorationFullGross + positivePending;
+		const exceedsBilledBasis = previousGross + priorCredits > billedGross;
+		const maxCreditRemaining = Math.max(
+			0,
+			baseMinusNextRem +
+				billed.prorationRemainingGross +
+				positivePending -
+				(exceedsBilledBasis ? priorCredits : 0),
+		);
+		const maxCreditCumulative = Math.max(
+			0,
+			billedGross - priorCredits - nextRem,
+		);
+		return Math.min(maxCreditRemaining, maxCreditCumulative);
+	};
+
+	const reconcilePendingProrationAfterVoid = async (
+		voidedInvoice: DbInvoice,
+	): Promise<void> => {
+		if (!voidedInvoice.subscription_id) return;
+		const subscription = await findOne("subscriptions", [
+			{ field: "id", value: voidedInvoice.subscription_id },
+		]);
+		if (!subscription) return;
+		const pendingNet = exactInteger(subscription.pending_proration_adjustment);
+		const pendingTax = exactInteger(subscription.pending_proration_tax);
+		const pendingGross = pendingNet + pendingTax;
+		if (pendingGross >= 0) return;
+
+		const provenance = await findSubscriptionCreditProvenance(subscription);
+		let openAndDraftBacking = 0;
+		for (const invoice of provenance.sourceInvoices) {
+			if (
+				invoice.status === InvoiceStatus.DRAFT ||
+				invoice.status === InvoiceStatus.OPEN
+			) {
+				openAndDraftBacking += Math.max(0, exactInteger(invoice.amount_due));
+			}
+		}
+		let maxSupported = provenance.paidBacking + openAndDraftBacking;
+
+		if (!provenance.hasPriorCarryover) {
+			const lineTax = invoiceLineTax(subscription.customer_id);
+			const nowAt = now();
+			const billed = await currentPeriodBilledTotals(
+				subscription,
+				provenance,
+				nowAt,
+				lineTax,
+			);
+			if (billed.baseFullGross + billed.prorationFullGross === 0) {
+				maxSupported = 0;
+			} else {
+				const liveItems = (
+					await findMany("subscription_items", [
+						{ field: "subscription_id", value: subscription.id },
+					])
+				).filter((item) => !item.ended_at);
+				const priceMap = await pricesById(
+					liveItems.map((item) => item.price_id),
+				);
+				const { lines: currentUpcomingLines } = await upcomingPricingLines(
+					subscription,
+					{ items: liveItems, priceMap },
+					subscription,
+					lineTax,
+				);
+				const baseToCurrentLines = buildProrationDiffLines(
+					subscription,
+					billed.baseLines,
+					currentUpcomingLines,
+					nowAt,
+					lineTax,
+				);
+				const baseMinusCurrentRem = -priceInvoiceLines(
+					baseToCurrentLines,
+					0,
+					lineTax,
+				).total;
+				const currentRemLines = buildProrationDiffLines(
+					subscription,
+					[],
+					currentUpcomingLines,
+					nowAt,
+					lineTax,
+				);
+				const currentRem = Math.max(
+					0,
+					priceInvoiceLines(currentRemLines, 0, lineTax).total,
+				);
+				const currentPeriodCap =
+					billed.prorationFullGross === 0 && baseMinusCurrentRem <= 0
+						? 0
+						: Math.max(
+								0,
+								billed.baseFullGross +
+									billed.prorationFullGross -
+									billed.draftSamePeriodCredits -
+									currentRem,
+							);
+				maxSupported = Math.min(maxSupported, currentPeriodCap);
+			}
+		}
+
+		const pendingCredit = -pendingGross;
+		if (pendingCredit <= maxSupported) return;
+		const keptGross = -maxSupported;
+		const keptTax =
+			keptGross === 0
+				? 0
+				: roundHalfAwayFromZero((pendingTax * keptGross) / pendingGross);
+		const keptNet = keptGross - keptTax;
+		await adjustPendingProration(
+			subscription.id,
+			keptNet - pendingNet,
+			keptTax - pendingTax,
+		);
+	};
+
+	const prorateSubscriptionItems = async (
+		subscription: DbSubscription,
+		previous: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		} | null,
+		next: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		} | null,
+		upcoming: DbSubscription = subscription,
+	): Promise<{
+		lines: InvoicePricingLine[];
+		pricing: InvoicePricing;
+		redemptions: Array<{ discount_id: string; amount: number }>;
+	}> => {
+		const lineTax = invoiceLineTax(subscription.customer_id);
+		const billed = previous
+			? await (async () => {
+					const { lines, prices } = await sidePricingLines(
+						subscription,
+						previous,
+						lineTax,
+					);
+					return applyBilledDiscounts(subscription, lines, prices);
+				})()
+			: [];
+		const { firstApplied, lines: upcomingLines } = await upcomingPricingLines(
+			subscription,
+			next,
+			upcoming,
+			lineTax,
+		);
+		const prorationAt = now();
+		const prorate = (amount: number) =>
+			prorateRemainingPeriod(
+				amount,
+				subscription.current_period_start,
+				subscription.current_period_end,
+				prorationAt,
+			);
+		let lines = buildProrationDiffLines(
+			subscription,
+			billed,
+			upcomingLines,
+			prorationAt,
+			lineTax,
+		);
+		let pricing = priceInvoiceLines(lines, 0, lineTax);
+		if (pricing.total < 0) {
+			const room = await currentPeriodProrationCreditRoom(
+				subscription,
+				billed,
+				upcomingLines,
+				prorationAt,
+				lineTax,
+			);
+			const rawCredit = -pricing.total;
+			if (room <= 0) {
+				lines = [];
+				pricing = priceInvoiceLines([], 0, lineTax);
+			} else if (room < rawCredit) {
+				const cappedTotal = -room;
+				const cappedTax = roundHalfAwayFromZero(
+					(pricing.tax * cappedTotal) / pricing.total,
+				);
+				const cappedNet = cappedTotal - cappedTax;
+				lines = [
+					{
+						amount: cappedNet,
+						taxRate: 0,
+						discountable: false,
+						fixedTax: cappedTax,
+					},
+				];
+				pricing = priceInvoiceLines(lines, 0, lineTax);
+			}
+		}
 		return {
 			lines,
-			pricing: priceInvoiceLines(lines, 0, lineTax),
+			pricing,
 			redemptions: firstApplied.flatMap(({ discount, amount }) => {
 				const redeemedAmount = prorate(amount);
 				return redeemedAmount > 0
@@ -758,13 +1169,11 @@ export const createProrationHelpers = (
 					amount_due: 0,
 					period_start: invoicePeriod.start,
 					period_end: invoicePeriod.end,
-					due_date:
-						subscription.collection_method === CollectionMethod.SEND_INVOICE &&
-						subscription.days_until_due
-							? addDaysToDate(now(), subscription.days_until_due)
-							: null,
+					due_date: subscription.days_until_due
+						? addDaysToDate(now(), subscription.days_until_due)
+						: null,
 					collection_method:
-						subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
+						subscription.collection_method ?? CollectionMethod.SEND_INVOICE,
 					auto_advance: subscription.status !== SubscriptionStatus.UNPAID,
 					customer_name:
 						`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
@@ -1152,10 +1561,7 @@ export const createProrationHelpers = (
 				},
 			});
 
-			if (
-				billing.collectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
-				billing.paymentMethodId
-			) {
+			if (!billing.daysUntilDue && billing.paymentMethodId) {
 				const paymentMethod = await findOne("payment_methods", [
 					{ field: "id", value: billing.paymentMethodId },
 				]);
@@ -1272,6 +1678,7 @@ export const createProrationHelpers = (
 		createSubscriptionPeriodInvoice,
 		prorateItemChange,
 		prorateSubscriptionItems,
+		reconcilePendingProrationAfterVoid,
 	};
 };
 

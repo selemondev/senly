@@ -98,14 +98,14 @@ describe("invoice list query", () => {
 });
 
 describe("invoice write inputs", () => {
-	it("needs days_until_due for a send-invoice draft, as the SDK does", () => {
+	it("accepts a send-invoice draft with or without days_until_due and defaults collection_method", () => {
 		expect(
 			invoiceCreateInputSchema.safeParse({
 				customer_id: CUSTOMER_ID,
 				currency: "KES",
 				collection_method: "SEND_INVOICE",
 			}).success,
-		).toBe(false);
+		).toBe(true);
 		expect(
 			invoiceCreateInputSchema.safeParse({
 				customer_id: CUSTOMER_ID,
@@ -119,7 +119,7 @@ describe("invoice write inputs", () => {
 				customer_id: CUSTOMER_ID,
 				currency: "KES",
 			}).collection_method,
-		).toBe("CHARGE_AUTOMATICALLY");
+		).toBe("SEND_INVOICE");
 	});
 
 	it("refuses an invoice or line update that changes nothing", () => {

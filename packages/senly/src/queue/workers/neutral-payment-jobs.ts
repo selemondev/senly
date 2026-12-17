@@ -52,6 +52,7 @@ import {
 	remainingStepAmount,
 	summarizeGroupOffsets,
 } from "@/core/payments/attempts/offset-allocator";
+import { retireUnconfirmedSubscriptionPrompt } from "@/core/payments/attempts/send-attempt";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
 import { matchKeyQuarantineMs } from "@/core/payments/attempts/windows";
 import {
@@ -87,6 +88,10 @@ import {
 	providerResultError,
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
+import {
+	findOutstandingRelocatedTransferConflict,
+	lockReceiptWithTransactionSiblings,
+} from "@/core/payments/relocated-transfer";
 import {
 	assertConfirmedSettleCheck,
 	foldSettleChecks,
@@ -177,18 +182,29 @@ const creditHeldReceiptToCustomerBalance = async (
 	return runWithTransaction(
 		adapter,
 		async () => {
-			const ops = getAdapterOperations(adapter);
 			const rawReceiptId = stripPrefix(receipt.id);
-			const [lockedRow] = await ops.findMany(
-				"payment_receipts",
-				[{ field: "id", value: rawReceiptId }],
-				{ limit: 1, lock: "update" },
-			);
+			const { receipt: lockedRow, siblings } =
+				await lockReceiptWithTransactionSiblings(
+					adapter,
+					rawReceiptId,
+					context.paymentRegistry,
+				);
 			if (
 				!lockedRow ||
 				lockedRow.status !== "HELD" ||
 				lockedRow.payment_intent_id !== null
 			) {
+				return null;
+			}
+			const relocatedConflict = await findOutstandingRelocatedTransferConflict(
+				adapter,
+				lockedRow,
+				{
+					paymentRegistry: context.paymentRegistry,
+					lockedSiblings: siblings,
+				},
+			);
+			if (relocatedConflict) {
 				return null;
 			}
 			const lockedAmount = Number(lockedRow.amount);
@@ -1376,6 +1392,18 @@ export const handleAttemptSend = async (
 			};
 		}
 
+		if (
+			existing.flow === "PUSH_PROMPT" &&
+			(!data.explicit_confirmation || existing.dunning_attempt != null) &&
+			intent &&
+			(await retireUnconfirmedSubscriptionPrompt(
+				deps,
+				internalAdapter,
+				intent,
+				existing.id,
+			))
+		)
+			return { status: "confirmation_required" as const };
 		const owner = await resolveNetworkOrDelay(
 			deps,
 			data.network ?? existing.network,
@@ -2089,12 +2117,12 @@ export const handleAttemptExpire = async (
 				currentTime,
 			});
 		}
-		if (creditFailure) throw creditFailure.error;
-
 		await internalAdapter.releasePaymentAttemptMatchKeys(attempt.id, {
 			released_at: currentTime,
 			quarantine_until: quarantineUntil,
 		});
+		if (creditFailure) throw creditFailure.error;
+
 		return { status: "expired" as const, attemptId: attempt.id };
 	});
 };

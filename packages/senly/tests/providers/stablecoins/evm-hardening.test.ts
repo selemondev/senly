@@ -34,13 +34,17 @@ import type {
 	ViemPublicClient,
 } from "@/core/providers/stablecoins/evm/viem-types";
 import type { EnvSnapshot } from "@/core/providers/types";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
+import {
+	handleReceiptRecheck,
+	handleReceiptVerify,
+} from "@/core/queue/workers/neutral-receipts";
 import type {
 	InternalAdapter,
 	PaymentAttemptMatchKeyInsert,
 	PaymentAttemptMatchKeyRecord,
 	PaymentAttemptRecord,
 	PaymentContext,
+	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { RedisClient } from "@/core/types/redis";
@@ -728,6 +732,79 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 		expect(check.outcome).toBe("inconclusive");
 		expect(check.code).toBe("PROVIDER_UNAVAILABLE");
 	});
+
+	it.each([
+		["the recorded transfer", makeTransfer(), true],
+		[
+			"a different transfer in the same transaction",
+			makeTransfer({ eventIndex: 1 }),
+			false,
+		],
+		["a different sender", makeTransfer({ from: RECEIVING_LOWER }), false],
+		["one extra base unit", makeTransfer({ amount: 5_000_001n }), false],
+	] as const)(
+		"checks a settled receipt against %s immediately and after 24 hours",
+		async (_, transfer, matches) => {
+			const adapter = createChainAdapter({
+				id: EVM_PROVIDER_ID,
+				family: stubFamily({
+					lookup: async () => ({ status: "final", transfers: [transfer] }),
+				}),
+				networks: [
+					{
+						network: baseNet(),
+						receivingAccount: RECEIVING_LOWER,
+						assets: baseNet().assets,
+						sources: 1,
+					},
+				],
+			});
+			const receipt = partialFake<PaymentReceiptRecord>({
+				id: "pr_settled",
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				asset_id: baseUsdc().id,
+				asset_amount: "5000000",
+				amount: 500,
+				account: RECEIVING_ADDRESS,
+				payer_identifier: PAYER_ADDRESS,
+				payer_removed_at: null,
+				provider_transaction_id: `${TX_HASH_A}:0`,
+				payment_intent_id: "pi_settled",
+				status: "SETTLED",
+				raw: { transaction: TX_HASH_A },
+			});
+			const flag = vi.fn(async () => receipt);
+			const internalAdapter = partialFake<InternalAdapter>({
+				findPaymentReceiptById: async () => receipt,
+				findPaymentIntentById: async () => null,
+				listPaymentAttemptsForIntent: async () => [],
+				flagSettledPaymentReceiptNeedsReview: flag,
+			});
+			const deps = {
+				context: partialFake<PaymentContext>({
+					paymentRegistry: new ProviderRegistry().register(adapter),
+					logger: partialFake({ info: vi.fn(), error: vi.fn() }),
+				}),
+				adapter: partialFake<DBAdapter>({}),
+				internalAdapter,
+				apiVersion: "2026-11-26" as const,
+			};
+			const job = { receipt_id: receipt.id, network: "base" };
+			expect((await handleReceiptVerify(job, deps)).status).toBe(
+				matches ? "verified" : "contradicted",
+			);
+			expect((await handleReceiptRecheck(job, deps)).status).toBe(
+				matches ? "verified" : "flagged_missing",
+			);
+			if (matches) expect(flag).not.toHaveBeenCalled();
+			else
+				expect(flag).toHaveBeenCalledWith(
+					receipt.id,
+					"settled_transfer_missing",
+				);
+		},
+	);
 
 	it("moves a DETECTED receipt to NEEDS_REVIEW when final lookup returns empty or mismatched transfers", async () => {
 		const adapter = createChainAdapter({

@@ -26,6 +26,112 @@ const setup = (options: ConstructorParameters<typeof CounterStrategy>[0]) => {
 };
 
 describe("CounterStrategy", () => {
+	test("shares one baseline for equivalent settings and refuses conflicting settings", async () => {
+		const { fake, ingestion, solar } = setup({ property: "wh" });
+		const client = (options: { property: string; scale?: number }) =>
+			ingestion
+				.strategy(new CounterStrategy(options))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await solar.record(100, { at: minutes(0) });
+		expect(() => client({ property: "wh", scale: 1_000_000_000 })).toThrow(
+			RangeError,
+		);
+		expect(() => client({ property: "bytes", scale: 1 })).toThrow(RangeError);
+		await client({ property: "wh", scale: 1 }).record(101, { at: minutes(1) });
+		const otherDevice = ingestion
+			.strategy(new CounterStrategy({ property: "wh", scale: 1_000_000_000 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-8" });
+		expect(() =>
+			ingestion
+				.strategy(new CounterStrategy({ property: "wh", scale: 1 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-8" }),
+		).toThrow(RangeError);
+		await otherDevice.record(1, { at: minutes(0) });
+		await otherDevice.record(2, { at: minutes(1) });
+		await ingestion.close();
+		expect(fake.total("wh")).toBe(1_000_000_001);
+	});
+
+	test("refuses a smaller scale after restarting from a high-scale checkpoint", async () => {
+		const fake = fakeBilling();
+		const store = memoryStore();
+		const errors: IngestionError[] = [];
+		const start = (scale: number) => {
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: (error) => errors.push(error),
+			});
+			const counter = ingestion
+				.strategy(new CounterStrategy({ property: "wh", scale, interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-9" });
+			return { ingestion, counter };
+		};
+		const first = start(1_000_000_000);
+		await first.counter.record(1, { at: minutes(0) });
+		await first.counter.record(2, { at: minutes(1) });
+		await first.ingestion.close();
+		expect(fake.total("wh")).toBe(1_000_000_000);
+
+		const wrong = start(1);
+		await wrong.counter.record(3, { at: minutes(2) });
+		await wrong.ingestion.close();
+		expect(fake.total("wh")).toBe(1_000_000_000);
+		expect(errors.some((error) => error.code === "STORE_FAILED")).toBe(true);
+
+		const restored = start(1_000_000_000);
+		await restored.counter.record(3, { at: minutes(2) });
+		await restored.ingestion.close();
+		expect(fake.total("wh")).toBe(2_000_000_000);
+	});
+
+	test("keeps pending usage for original settings across misconfigured restarts and allows interval tuning", async () => {
+		const fake = fakeBilling();
+		const store = memoryStore();
+		const errors: IngestionError[] = [];
+		const start = (
+			options: ConstructorParameters<typeof CounterStrategy>[0],
+		) => {
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: (error) => errors.push(error),
+			});
+			const counter = ingestion
+				.strategy(new CounterStrategy(options))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42" });
+			return { ingestion, counter };
+		};
+		fake.fail({ status: 503, when: () => true });
+		const first = start({ property: "wh", scale: 1, interval: 0 });
+		await first.counter.record(10, { at: minutes(0) });
+		await first.counter.record(15, { at: minutes(1) });
+		await first.ingestion.close();
+		fake.heal();
+		const wrongProperty = start({ property: "bytes", scale: 1, interval: 0 });
+		await wrongProperty.ingestion.close();
+		const wrongScale = start({
+			property: "wh",
+			scale: 1_000_000_000,
+			interval: 0,
+		});
+		await wrongScale.counter.record(17, { at: minutes(2) });
+		await wrongScale.ingestion.close();
+		expect(fake.events()).toHaveLength(0);
+		expect(
+			errors.filter((error) => error.code === "STORE_FAILED").length,
+		).toBeGreaterThanOrEqual(2);
+		const restored = start({ property: "wh", scale: 1, interval: 60_000 });
+		await restored.counter.record(17, { at: minutes(2) });
+		await restored.ingestion.close();
+		expect(fake.total("wh")).toBe(7);
+	});
+
 	test("bills register growth in whole scaled units and carries the remainder", async () => {
 		const { fake, ingestion, solar } = setup({
 			property: "wh",

@@ -1,5 +1,5 @@
 import { IngestionError } from "../errors";
-import { AccumulatingSeries, seriesKey } from "../series";
+import { AccumulatingSeries } from "../series";
 import type {
 	IngestionStrategy,
 	ReadingClient,
@@ -22,11 +22,23 @@ export interface CounterStrategyOptions {
 /** Bills the growth of a cumulative register, such as an energy meter's kWh total or a router's byte counter. */
 export class CounterStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "counter";
-	readonly #options: CounterStrategyOptions;
+	readonly #options: {
+		property: string;
+		scale: number;
+		interval: number;
+		wrap: number | undefined;
+		onDecrease: "skip" | "reset";
+	};
 
 	/** Throws a `RangeError` if `scale` is not a finite number above 0, `interval` is not a finite number of 0 or more, or `wrap` is set and is not a finite number above 0. */
 	constructor(options: CounterStrategyOptions) {
-		const { scale = 1, interval = 60_000, wrap } = options;
+		const {
+			property,
+			scale = 1,
+			interval = 60_000,
+			wrap,
+			onDecrease = "skip",
+		} = options;
 		if (!(Number.isFinite(scale) && scale > 0)) {
 			throw new RangeError(
 				`CounterStrategy scale must be a finite number above 0. The value is ${scale}.`,
@@ -42,41 +54,33 @@ export class CounterStrategy implements IngestionStrategy<ReadingClient> {
 				`CounterStrategy wrap must be a finite number above 0. The value is ${wrap}.`,
 			);
 		}
-		this.#options = options;
+		this.#options = { property, scale, interval, wrap, onDecrease };
 	}
 
 	client(context: StrategyContext): ReadingClient {
-		const {
+		const { property, scale, interval, wrap, onDecrease } = this.#options;
+		return AccumulatingSeries.open(context, {
+			settings: JSON.stringify({ property, scale, interval, wrap, onDecrease }),
+			checkpointSettings: JSON.stringify({ property, scale, wrap }),
+			strategy: this.name,
 			property,
-			scale = 1,
-			interval = 60_000,
-			wrap,
-			onDecrease = "skip",
-		} = this.#options;
-		return context.runtime.series(
-			seriesKey(this.name, context),
-			() =>
-				new AccumulatingSeries(context, {
-					strategy: this.name,
-					property,
-					interval,
-					below: wrap,
-					accumulate: (previous, current) => {
-						if (!previous) return 0;
-						const growth = current.value - previous.value;
-						if (growth >= 0) return growth * scale;
-						if (wrap !== undefined && wrap + growth <= wrap / 2)
-							return (wrap + growth) * scale;
-						if (onDecrease === "reset") return current.value * scale;
-						context.runtime.report(
-							new IngestionError(
-								"COUNTER_DECREASED",
-								`Counter for ${context.eventName} on device ${context.device} went from ${previous.value} to ${current.value}; the reading was skipped`,
-							),
-						);
-						return null;
-					},
-				}),
-		);
+			interval,
+			below: wrap,
+			accumulate: (previous, current) => {
+				if (!previous) return 0;
+				const growth = current.value - previous.value;
+				if (growth >= 0) return growth * scale;
+				if (wrap !== undefined && wrap + growth <= wrap / 2)
+					return (wrap + growth) * scale;
+				if (onDecrease === "reset") return current.value * scale;
+				context.runtime.report(
+					new IngestionError(
+						"COUNTER_DECREASED",
+						`Counter for ${context.eventName} on device ${context.device} went from ${previous.value} to ${current.value}; the reading was skipped`,
+					),
+				);
+				return null;
+			},
+		});
 	}
 }

@@ -99,7 +99,7 @@ describe("payPortalInvoice", () => {
 		expect(result).toEqual({
 			object: "invoice_pay_token",
 			token: "pay_own_token_1",
-			pay_url: `${BASE}/pay/pay_own_token_1`,
+			pay_url: `https://billing.acme.test/pay/pay_own_token_1`,
 			invoice_id: own.id,
 			invoice_status: InvoiceStatus.OPEN,
 			currency: Currency.USD,

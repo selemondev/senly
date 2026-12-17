@@ -16,6 +16,7 @@ export type WebhookJobData =
 	| { type: "reconcile_pending" };
 
 export interface PaymentInitiationJobData {
+	explicit_confirmation?: boolean;
 	payment_intent_id: string;
 	provider: string;
 	provider_account_id: string;
@@ -153,6 +154,7 @@ export interface StkPromptChargeCheckJobData {
 }
 
 export interface AttemptSendJobData {
+	explicit_confirmation?: boolean;
 	attempt_id: string;
 	payment_intent_id?: string;
 	network?: string;
@@ -471,6 +473,7 @@ export type EmailJobData =
 	  }
 	| {
 			type: "invoice.payment_retry_upcoming";
+			delivery_id?: string;
 			to: string;
 			customer_id: string;
 			data: {

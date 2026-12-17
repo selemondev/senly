@@ -18,6 +18,7 @@ import {
 	expect,
 	test,
 	setDefaultTimeout,
+	vi,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -90,7 +91,11 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			const prefix = `test-ac-limit-${Math.trunc(process.hrtime()[1]).toString(36)}`;
-			queues = createQueues({ connection: redis.connection, prefix });
+			queues = createQueues({
+				connection: redis.connection,
+				prefix,
+				email: true,
+			});
 			context = partialFake<PaymentContext>({
 				options: partialFake<PaymentContext["options"]>({
 					version: DEFAULT_VERSION,
@@ -248,7 +253,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payment_method_id: stripPrefix(method.id),
 				items: [{ price_id: price.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				cancel_at_period_end: false,
 			});
 			const subscriptionId = stripPrefix(subscription.id);
@@ -359,7 +364,7 @@ describe.skipIf(skip !== null)(
 				),
 			);
 
-		test("a renewal invoice of KES 250,001 on an automatic subscription fails once, stops auto-charge, moves the subscription to PAST_DUE and queues the final dunning attempt", async () => {
+		test("a renewal above the M-PESA limit waits for payment without recording a failed attempt", async () => {
 			const { subscription, subscriptionId } = await seedActiveSubscription();
 			const [first] = await invoicesOf(subscriptionId);
 			await kit.pool.query(
@@ -391,9 +396,32 @@ describe.skipIf(skip !== null)(
 
 			const renewed = await until(
 				() => invoicesOf(subscriptionId),
-				(rows) => rows.length === 2 && rows[1]!.attempt_count === MAX_ATTEMPTS,
+				(rows) => rows.length === 2 && rows[1]!.status === InvoiceStatus.OPEN,
 			);
 			const open = renewed[1]!;
+			expect(open.collection_method).toBe(CollectionMethod.SEND_INVOICE);
+			expect(open.amount_due).toBe(OVER_LIMIT);
+			expect(open.attempt_count).toBe(0);
+			expect(await paymentIntentsOf(open.id)).toEqual([]);
+			expect(await eventsOf(open.id, "invoice.payment_failed")).toEqual([]);
+			const [reminder] = await until(
+				() => dunningJobs(open.id),
+				(jobs) => jobs.length === 1,
+			);
+			expect(reminder?.data).toMatchObject({
+				type: "dunning",
+				data: { attempt: 1 },
+			});
+			expect(await subscriptionStatus(subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+		});
+
+		test("a queued over-limit charge fails once and follows the configured unpaid schedule", async () => {
+			const { invoiceId, subscriptionId } = await seedOpenInvoice();
+			expect(await chargeOnQueue(invoiceId)).toBe("completed");
+			const [open] = await invoicesOf(subscriptionId);
+			if (!open) throw new Error("Missing open invoice");
 			const failures = await until(
 				() => eventsOf(open.id, "invoice.payment_failed"),
 				(rows) => rows.length >= 1,
@@ -403,9 +431,7 @@ describe.skipIf(skip !== null)(
 				(jobs) => jobs.length === 1,
 			);
 
-			expect(open.collection_method).toBe(
-				CollectionMethod.CHARGE_AUTOMATICALLY,
-			);
+			expect(open.collection_method).toBe(CollectionMethod.SEND_INVOICE);
 			expect(open.amount_due).toBe(OVER_LIMIT);
 			expect(open.status).toBe(InvoiceStatus.OPEN);
 			expect(open.auto_advance).toBe(false);
@@ -447,7 +473,25 @@ describe.skipIf(skip !== null)(
 			).toHaveLength(1);
 			expect(await dunningJobs(open.id)).toHaveLength(1);
 
-			expect(await run("subscription", dunning, true)).toBe("completed");
+			if (!dunning) throw new Error("Missing end action");
+			await dunning.promote();
+			await until(
+				() => dunning.getState(),
+				(state) => state === "delayed",
+			);
+			expect(await subscriptionStatus(subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const deadline = (
+				await kit.internalAdapter.findInvoiceDunningState(open.id)
+			)?.next_payment_attempt;
+			if (!deadline) throw new Error("Missing end time");
+			vi.useFakeTimers({ toFake: ["Date"], now: deadline });
+			try {
+				expect(await run("subscription", dunning, true)).toBe("completed");
+			} finally {
+				vi.useRealTimers();
+			}
 
 			const [exhausted] = (await invoicesOf(subscriptionId)).slice(-1);
 			expect(exhausted?.status).toBe(InvoiceStatus.UNCOLLECTIBLE);
@@ -474,7 +518,11 @@ describe.skipIf(skip !== null)(
 			expect(await subscriptionStatus(subscriptionId)).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			expect(invoice?.attempt_count).toBe(MAX_ATTEMPTS);
+			expect(invoice?.attempt_count).toBe(0);
+			expect(
+				(await kit.internalAdapter.findInvoiceDunningState(invoiceId))
+					?.attempt_count,
+			).toBe(MAX_ATTEMPTS);
 			expect(invoice?.auto_advance).toBe(false);
 			expect(await paymentIntentsOf(invoiceId)).toEqual([]);
 		});
@@ -505,11 +553,15 @@ describe.skipIf(skip !== null)(
 			expect(await subscriptionStatus(subscriptionId)).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			expect(invoice?.attempt_count).toBe(MAX_ATTEMPTS);
+			expect(invoice?.attempt_count).toBe(0);
+			expect(
+				(await kit.internalAdapter.findInvoiceDunningState(invoiceId))
+					?.attempt_count,
+			).toBe(MAX_ATTEMPTS);
 			expect(await paymentIntentsOf(invoiceId)).toEqual([]);
 		});
 
-		test("an over-limit invoice on a subscription that is already PAST_DUE gets attempt 4 without a second subscription.updated", async () => {
+		test("an over-limit invoice on a subscription that is already PAST_DUE ends reminders without a second subscription.updated", async () => {
 			const { invoiceId, subscriptionId } = await seedOpenInvoice(
 				SubscriptionStatus.PAST_DUE,
 			);
@@ -517,7 +569,11 @@ describe.skipIf(skip !== null)(
 			expect(await chargeOnQueue(invoiceId)).toBe("completed");
 
 			const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
-			expect(invoice?.attempt_count).toBe(MAX_ATTEMPTS);
+			expect(invoice?.attempt_count).toBe(0);
+			expect(
+				(await kit.internalAdapter.findInvoiceDunningState(invoiceId))
+					?.attempt_count,
+			).toBe(MAX_ATTEMPTS);
 			expect(invoice?.auto_advance).toBe(false);
 			expect(await eventsOf(invoiceId, "invoice.payment_failed")).toHaveLength(
 				1,

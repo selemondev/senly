@@ -668,6 +668,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 							"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
 							[
 								"PAYMENT_RECEIPT_ALREADY_APPLIED",
+								"PAYMENT_RECEIPT_RELOCATED_TRANSFER",
 								"PAYMENT_RECEIPT_UNVERIFIED",
 								"PAYMENT_RECEIPT_CONFLICTING",
 								"INVOICE_NOT_OPEN",
@@ -892,6 +893,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 							"Receipt is not reviewable, safety confirmation flag is missing, target attempt is not applicable, or idempotency conflict",
 							[
 								"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+								"PAYMENT_RECEIPT_RELOCATED_TRANSFER",
 								"PAYMENT_RECEIPT_COMPETING_HINTS",
 								"PAYMENT_RECEIPT_SCREENING_BLOCKED",
 								"PAYMENT_RECEIPT_PREDATES_ATTEMPT",

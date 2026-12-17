@@ -935,8 +935,7 @@ const planInvoices = (rows: InvoiceRow[]) => {
 		});
 	}
 	const charged = rows.filter(
-		(row) =>
-			row.collection_method === "CHARGE_AUTOMATICALLY" && row.status === "PAID",
+		(row) => row.due_date === null && row.status === "PAID",
 	);
 	for (const row of charged.slice(0, 35)) {
 		addHistory({
@@ -957,8 +956,7 @@ const planInvoices = (rows: InvoiceRow[]) => {
 		});
 	}
 	const openCharged = rows.filter(
-		(row) =>
-			row.collection_method === "CHARGE_AUTOMATICALLY" && row.status === "OPEN",
+		(row) => row.due_date === null && row.status === "OPEN",
 	);
 	const [noPhone, ...pendingCharges] = openCharged;
 	if (noPhone) {

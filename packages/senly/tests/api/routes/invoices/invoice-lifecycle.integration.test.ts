@@ -33,6 +33,7 @@ type InvoiceActionBody = {
 	auto_advance?: boolean;
 	collection_method?: CollectionMethod;
 	payment_method_id?: string;
+	days_until_due?: number | null;
 };
 
 describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
@@ -139,7 +140,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const invoice = await kit.internalAdapter.createInvoice({
 			currency: "KES",
 			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 			...terms,
 		});
 		for (const [index, unitAmount] of lines.entries()) {
@@ -167,7 +168,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		expect(invoiceJobs).not.toHaveBeenCalled();
 	});
 
-	test("finalizing a CHARGE_AUTOMATICALLY invoice through the API queues its auto-charge", async () => {
+	test("finalizing an undated invoice through the API queues its collection job", async () => {
 		const { invoice } = await seedDraft([1_000]);
 
 		const finalized = await finalize(invoice.id);
@@ -255,7 +256,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		);
 	}, 60_000);
 
-	test("switching a draft from SEND_INVOICE to CHARGE_AUTOMATICALLY clears its due date", async () => {
+	test("clearing days_until_due on a draft clears its due date", async () => {
 		const { invoice } = await seedDraft([1_000], {
 			collection_method: CollectionMethod.SEND_INVOICE,
 			days_until_due: 30,
@@ -267,10 +268,10 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const updated = await invoke<InvoiceResponse>(updateEndpoint, {
 			method: "POST",
 			params: { id: invoice.id },
-			body: { collection_method: CollectionMethod.CHARGE_AUTOMATICALLY },
+			body: { days_until_due: null },
 		});
 
-		expect(updated.collection_method).toBe("CHARGE_AUTOMATICALLY");
+		expect(updated.collection_method).toBe("SEND_INVOICE");
 		expect(updated.due_date).toBeNull();
 	});
 

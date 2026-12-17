@@ -720,9 +720,13 @@ export function Checkout({
 				: null,
 		[clientOptions],
 	);
+	const prefill = clientTotals?.invoicePrefill;
 	const savedRows = useMemo(
-		() => savedCheckoutPaymentMethods(savedMethods),
-		[savedMethods],
+		() =>
+			savedCheckoutPaymentMethods(
+				prefill?.savedMethod ? [prefill.savedMethod] : savedMethods,
+			),
+		[prefill, savedMethods],
 	);
 	const optionsLoading =
 		client !== undefined && clientOptions?.status === "loading";
@@ -1036,6 +1040,7 @@ export function Checkout({
 			},
 			selectedMethod.kind,
 			selectedNetwork?.id ?? null,
+			Boolean(prefill),
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		setErrors(next);
@@ -1641,24 +1646,32 @@ export function Checkout({
 								<legend className="senly-checkout__heading">
 									{contactHeading}
 								</legend>
-								{field("email", emailLabel, {
-									value: emailValue,
-									onChange: setEmailValue,
-									type: "email",
-									inputMode: "email",
-									autoComplete: "email",
-									placeholder: emailPlaceholder,
-								})}
-								{field("firstName", firstNameLabel, {
-									value: firstNameValue,
-									onChange: setFirstNameValue,
-									autoComplete: "given-name",
-								})}
-								{field("lastName", lastNameLabel, {
-									value: lastNameValue,
-									onChange: setLastNameValue,
-									autoComplete: "family-name",
-								})}
+								{prefill ? (
+									<span className="senly-checkout__notice-text">
+										{prefill.contact}
+									</span>
+								) : (
+									<>
+										{field("email", emailLabel, {
+											value: emailValue,
+											onChange: setEmailValue,
+											type: "email",
+											inputMode: "email",
+											autoComplete: "email",
+											placeholder: emailPlaceholder,
+										})}
+										{field("firstName", firstNameLabel, {
+											value: firstNameValue,
+											onChange: setFirstNameValue,
+											autoComplete: "given-name",
+										})}
+										{field("lastName", lastNameLabel, {
+											value: lastNameValue,
+											onChange: setLastNameValue,
+											autoComplete: "family-name",
+										})}
+									</>
+								)}
 							</fieldset>
 
 							<fieldset className="senly-checkout__section">

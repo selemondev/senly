@@ -173,7 +173,6 @@ type WireSubscription = {
 	current_period_end?: number;
 	trial_end?: number | null;
 	cancel_at_period_end?: boolean;
-	collection_method?: string;
 	payment_method_id?: string | null;
 };
 
@@ -350,12 +349,10 @@ function mapSubscription(
 			interval: portalBillingInterval(priced?.billing_interval),
 			intervalCount: priced?.billing_interval_count ?? 1,
 			cancelAtPeriodEnd,
-			collection:
-				subscription.collection_method === "SEND_INVOICE"
-					? "invoice"
-					: "automatic",
+			collection: "invoice",
 			paymentMethodId: subscription.payment_method_id ?? null,
 		};
+		if (currency) mapped.currency = currency;
 		if (subscription.current_period_end !== undefined) {
 			mapped.renewsOn = format.date(subscription.current_period_end);
 			if (!cancelAtPeriodEnd) mapped.nextChargeOn = mapped.renewsOn;

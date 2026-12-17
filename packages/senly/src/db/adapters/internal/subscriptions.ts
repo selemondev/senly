@@ -1,7 +1,7 @@
 import { ApiError, CodedError } from "@senly/errors";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
-	CollectionMethod,
+	type CollectionMethod,
 	type Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -100,6 +100,7 @@ export const createSubscriptionsMethods = (
 		defaultBillingTimeZone,
 		endOrRemoveSubscriptionItem,
 		finalizationGraceMs,
+		findAll,
 		findCurrentPeriodInvoices,
 		findMany,
 		findOne,
@@ -289,15 +290,6 @@ export const createSubscriptionsMethods = (
 					effectivePaymentMethod = paymentMethod;
 				}
 
-				if (
-					subscription.collection_method === "SEND_INVOICE" &&
-					!subscription.days_until_due
-				) {
-					throw new Error(
-						"days_until_due is required when collection_method is SEND_INVOICE",
-					);
-				}
-
 				const trialDays = subscriptionTrialDays(
 					subscription.trial_period_days,
 					subscription.items.map((item) => priceMap.get(item.price_id)!),
@@ -318,16 +310,6 @@ export const createSubscriptionsMethods = (
 					throw new CodedError(
 						`trial_end ${subscription.trial_end} is not in the future`,
 						"TRIAL_END_IN_PAST",
-					);
-				}
-
-				if (
-					subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
-					!effectivePaymentMethodId &&
-					!trialEnd
-				) {
-					throw new Error(
-						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
 					);
 				}
 
@@ -367,7 +349,10 @@ export const createSubscriptionsMethods = (
 				let initialStatus: SubscriptionStatus;
 				if (trialEnd) {
 					initialStatus = SubscriptionStatus.TRIALING;
-				} else if (subscription.collection_method === "SEND_INVOICE") {
+				} else if (
+					subscription.days_until_due !== undefined &&
+					subscription.days_until_due !== null
+				) {
 					initialStatus = SubscriptionStatus.ACTIVE;
 				} else {
 					initialStatus = SubscriptionStatus.INCOMPLETE;
@@ -494,13 +479,12 @@ export const createSubscriptionsMethods = (
 						amount_paid: 0,
 						period_start: now,
 						period_end: periodEnd,
-						due_date:
-							subscription.collection_method === "SEND_INVOICE"
-								? new Date(
-										now.getTime() +
-											(subscription.days_until_due ?? 30) * 24 * 60 * 60 * 1000,
-									)
-								: null,
+						due_date: subscription.days_until_due
+							? new Date(
+									now.getTime() +
+										subscription.days_until_due * 24 * 60 * 60 * 1000,
+								)
+							: null,
 						// SAFETY: subscription creation schema validates collection_method against CollectionMethod.
 						collection_method:
 							subscription.collection_method as CollectionMethod,
@@ -555,16 +539,11 @@ export const createSubscriptionsMethods = (
 						? phoneNumberOfPayer(effectivePaymentMethod)
 						: null;
 					const chargeable =
-						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
-						total > 0 &&
-						chargePhone !== null
+						!subscription.days_until_due && total > 0 && chargePhone !== null
 							? ((await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 								total)
 							: total;
-					if (
-						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
-						chargeable > 0
-					) {
+					if (!subscription.days_until_due && chargeable > 0) {
 						if (effectivePaymentMethod && chargePhone !== null) {
 							const paymentIntentTimestamps = createTimestampPair();
 							assertCatalogProvider(effectivePaymentMethod.payment_provider);
@@ -671,15 +650,6 @@ export const createSubscriptionsMethods = (
 				if (!current) {
 					throw new Error("Subscription not found");
 				}
-				if (
-					data.collection_method === "SEND_INVOICE" &&
-					!data.days_until_due &&
-					!current.days_until_due
-				) {
-					throw new Error(
-						"days_until_due required when collection_method is SEND_INVOICE",
-					);
-				}
 				const trialEnd =
 					data.trial_end === undefined
 						? undefined
@@ -733,19 +703,6 @@ export const createSubscriptionsMethods = (
 					assertCollectionMethodAvailable(
 						effectiveCollectionMethod,
 						current.currency,
-					);
-				}
-
-				if (
-					(data.payment_method_id !== undefined ||
-						data.collection_method !== undefined ||
-						data.items !== undefined) &&
-					effectiveCollectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
-					!effectivePaymentMethodId &&
-					current.status !== SubscriptionStatus.TRIALING
-				) {
-					throw new Error(
-						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
 					);
 				}
 
@@ -1024,12 +981,26 @@ export const createSubscriptionsMethods = (
 					)) {
 						await lockInvoice(invoice.id);
 					}
+					const periodInvoiceIds = periodInvoiceList.map(
+						(invoice) => invoice.id,
+					);
+					const intentsByInvoice = periodInvoiceIds.length
+						? await findAll("payment_intents", [
+								{
+									field: "invoice_id",
+									value: periodInvoiceIds,
+									operator: "in",
+								},
+								{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
+							])
+						: [];
 					const intentIds = [
-						...new Set(
-							periodInvoiceList.flatMap((invoice) =>
+						...new Set([
+							...periodInvoiceList.flatMap((invoice) =>
 								invoice.payment_intent_id ? [invoice.payment_intent_id] : [],
 							),
-						),
+							...intentsByInvoice.map((intent) => intent.id),
+						]),
 					].sort();
 					if (intentIds.length > 0) {
 						await findMany(
@@ -1056,7 +1027,12 @@ export const createSubscriptionsMethods = (
 								(await netPaidOnInvoice(invoice)) +
 								(await prorationCreditOnInvoice(invoice));
 						}
-						const credited = Math.min(credit, paidForPeriod);
+						const positivePending = Math.max(
+							0,
+							current.pending_proration_adjustment +
+								current.pending_proration_tax,
+						);
+						const credited = Math.min(credit, paidForPeriod + positivePending);
 						if (credited > 0) {
 							const creditTax =
 								credited === credit

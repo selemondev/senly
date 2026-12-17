@@ -491,16 +491,41 @@ describe("Nodemailer adapter against a fake SMTP server", () => {
 	});
 });
 
+it("passes the renewal delivery key to Resend as an HTTP header", async () => {
+	const fake = await provider();
+	redirectFetchTo(fake);
+	fake.respondWith({ status: 200, body: { id: "reminder-1" } });
+	const adapter = resendAdapter({ ...baseOptions, apiKey: "re_test" });
+	expect(adapter.supportsIdempotency).toBe(true);
+	await adapter.send({ ...message, idempotencyKey: "renewal-42" });
+	expect(fake.requests[0]?.headers["idempotency-key"]).toBe("renewal-42");
+});
+
 describe("retry flag of every adapter", () => {
 	const failureStatuses = [
-		{ label: "a client error", status: 422, retryable: false },
-		{ label: "a rate limit", status: 429, retryable: true },
-		{ label: "a server error", status: 503, retryable: true },
+		{
+			label: "a client error",
+			status: 422,
+			retryable: false,
+			deliveryUnknown: false,
+		},
+		{
+			label: "a rate limit",
+			status: 429,
+			retryable: true,
+			deliveryUnknown: false,
+		},
+		{
+			label: "a server error",
+			status: 503,
+			retryable: true,
+			deliveryUnknown: true,
+		},
 	] as const;
 
 	describe.each(failureStatuses)(
 		"on $label ($status)",
-		({ status, retryable }) => {
+		({ status, retryable, deliveryUnknown }) => {
 			it("flags Postmark", async () => {
 				const fake = await provider();
 				redirectFetchTo(fake);
@@ -513,7 +538,11 @@ describe("retry flag of every adapter", () => {
 					postmarkAdapter({ ...baseOptions, serverToken: "pm-token" }),
 				);
 
-				expect(error).toMatchObject({ provider: "postmark", retryable });
+				expect(error).toMatchObject({
+					provider: "postmark",
+					retryable,
+					deliveryUnknown,
+				});
 			});
 
 			it("flags MailerSend", async () => {
@@ -525,7 +554,11 @@ describe("retry flag of every adapter", () => {
 					mailerSendAdapter({ ...baseOptions, apiKey: "ms-key" }),
 				);
 
-				expect(error).toMatchObject({ provider: "mailersend", retryable });
+				expect(error).toMatchObject({
+					provider: "mailersend",
+					retryable,
+					deliveryUnknown,
+				});
 			});
 
 			it("flags AWS SES", async () => {
@@ -546,7 +579,11 @@ describe("retry flag of every adapter", () => {
 					}),
 				);
 
-				expect(error).toMatchObject({ provider: "aws-ses", retryable });
+				expect(error).toMatchObject({
+					provider: "aws-ses",
+					retryable,
+					deliveryUnknown,
+				});
 			});
 
 			it("flags SendGrid", async () => {
@@ -564,7 +601,11 @@ describe("retry flag of every adapter", () => {
 					sendgridAdapter({ ...baseOptions, apiKey: "SG.key", client }),
 				);
 
-				expect(error).toMatchObject({ provider: "sendgrid", retryable });
+				expect(error).toMatchObject({
+					provider: "sendgrid",
+					retryable,
+					deliveryUnknown,
+				});
 			});
 
 			it("flags Resend", async () => {
@@ -587,7 +628,11 @@ describe("retry flag of every adapter", () => {
 					resendAdapter({ ...baseOptions, apiKey: "re_key", client }),
 				);
 
-				expect(error).toMatchObject({ provider: "resend", retryable });
+				expect(error).toMatchObject({
+					provider: "resend",
+					retryable,
+					deliveryUnknown,
+				});
 			});
 		},
 	);
@@ -618,7 +663,7 @@ describe("retry flag of every adapter", () => {
 
 			const error = await rejection(smtpAdapter(smtp.port));
 
-			expect(error.retryable).toBe(true);
+			expect(error).toMatchObject({ retryable: true, deliveryUnknown: false });
 		});
 
 		it("flags a refused connection as retryable", async () => {
@@ -628,7 +673,7 @@ describe("retry flag of every adapter", () => {
 
 			const error = await rejection(smtpAdapter(refusedPort));
 
-			expect(error.retryable).toBe(true);
+			expect(error).toMatchObject({ retryable: true, deliveryUnknown: false });
 		});
 	});
 });

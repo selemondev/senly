@@ -444,7 +444,7 @@ describe.skipIf(skip !== null)(
 						refused: (key) =>
 							post(
 								subscriptionBody(customer.id, monthly!.id, {
-									collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+									collection_method: CollectionMethod.SEND_INVOICE,
 									days_until_due: undefined,
 									payment_method_id: absent(method.id),
 								}),

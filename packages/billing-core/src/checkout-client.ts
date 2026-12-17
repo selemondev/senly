@@ -67,7 +67,13 @@ export type CheckoutSessionLineItemSummary = {
 	taxAmount?: number;
 };
 
+export type InvoicePrefill = {
+	contact: string;
+	savedMethod?: { id: string; label: string; detail: string };
+};
+
 export type CheckoutSessionTotals = {
+	invoicePrefill?: InvoicePrefill;
 	currency: string;
 	subtotal: number;
 	discount: number;
@@ -253,6 +259,7 @@ type WireTotalsBody = {
 };
 
 type WirePaymentOptionsBody = WireTotalsBody & {
+	prefill?: { contact?: string; saved_method?: InvoicePrefill["savedMethod"] };
 	options?: WirePaymentOption[];
 };
 
@@ -520,6 +527,17 @@ export function createHttpCheckoutTransport({
 				.map(parsePaymentOption)
 				.filter((item): item is CheckoutPaymentOption => item !== null);
 			const totals = body ? parseTotals(body) : undefined;
+			const prefill = body?.prefill;
+			if (resolvedKind === "pay" && totals && prefill?.contact) {
+				const saved = prefill.saved_method;
+				totals.invoicePrefill = { contact: prefill.contact };
+				if (
+					saved?.id?.startsWith("invoice_phone_") &&
+					saved.label &&
+					saved.detail
+				)
+					totals.invoicePrefill.savedMethod = saved;
+			}
 			return totals ? { currency, options, totals } : { currency, options };
 		},
 
@@ -566,7 +584,7 @@ export function createHttpCheckoutTransport({
 					asset: input.selection.asset,
 				};
 			}
-			if (input.customer) {
+			if (input.customer && (resolvedKind !== "pay" || input.customer.email)) {
 				payload.customer = input.customer;
 			}
 			const response = await fetchFn(url, {

@@ -169,7 +169,7 @@ describe.skipIf(skip !== null)(
 				],
 				collection_method:
 					options.kind === "trial"
-						? CollectionMethod.CHARGE_AUTOMATICALLY
+						? CollectionMethod.SEND_INVOICE
 						: CollectionMethod.SEND_INVOICE,
 				days_until_due: options.kind === "trial" ? undefined : 7,
 				cancel_at_period_end: false,
@@ -187,7 +187,7 @@ describe.skipIf(skip !== null)(
 				);
 			} else {
 				await kit.pool.query(
-					"update subscriptions set status = 'ACTIVE', collection_method = 'CHARGE_AUTOMATICALLY', trial_end = null, current_period_start = $2, current_period_end = $3 where id = $1",
+					"update subscriptions set status = 'ACTIVE', collection_method = 'SEND_INVOICE', days_until_due = null, trial_end = null, current_period_start = $2, current_period_end = $3 where id = $1",
 					[key, new Date(periodEnd.getTime() - 30 * DAY_MS), periodEnd],
 				);
 			}
@@ -287,6 +287,14 @@ describe.skipIf(skip !== null)(
 				await reminderEvents(key, "subscription.trial_will_end"),
 			).toHaveLength(1);
 			expect(await emailTypes()).toEqual(["subscription.trial_ending"]);
+			const [email] = await emailQueue.getJobs([
+				"waiting",
+				"delayed",
+				"prioritized",
+			]);
+			expect(email?.data).toMatchObject({
+				data: { charges_automatically: false, currency: "KES" },
+			});
 		});
 
 		test("invoice.upcoming carries the amount due after discount and tax without metered usage", async () => {

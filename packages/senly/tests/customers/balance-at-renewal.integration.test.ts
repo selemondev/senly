@@ -12,6 +12,7 @@ import { stripPrefix } from "@/core/db/utils";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -177,7 +178,7 @@ describe.skipIf(unavailable !== null)(
 			return rows.find((row) => row.balance_applied > 0) ?? rows[0]!;
 		};
 
-		it("a balance of KES 500 at a Pro renewal applies KES 500, prompts for exactly KES 1,000 and leaves the balance at 0", async () => {
+		it("a balance of KES 500 at a Pro renewal applies KES 500, prompts for exactly KES 1,000 only on request and leaves the balance at 0", async () => {
 			const { clock, customer, method } = await seedCustomer();
 			const price = await proPrice();
 			const subscription = await subscribe(customer.id, method.id, price.id);
@@ -185,6 +186,8 @@ describe.skipIf(unavailable !== null)(
 			const before = stkAmounts.length;
 
 			await app.advance(clock.id, RENEWAL);
+			expect(stkAmounts.slice(before)).toEqual([]);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			const renewal = await renewalInvoice(subscription.id);
 
 			expect(renewal).toMatchObject({
@@ -233,6 +236,8 @@ describe.skipIf(unavailable !== null)(
 			const before = stkAmounts.length;
 
 			await app.advance(clock.id, RENEWAL);
+			expect(stkAmounts.slice(before)).toEqual([]);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			const renewal = await renewalInvoice(subscription.id);
 
 			expect(renewal).toMatchObject({
@@ -252,7 +257,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await balanceOf(customer.id)).toBe(0);
 		}, 180_000);
 
-		it("two KES 1,500 invoices that finalize at the same time against a balance of KES 1,500 apply KES 1,500 in total, leave the balance at 0 and prompt for the rest", async () => {
+		it("two KES 1,500 invoices that finalize at the same time against a balance of KES 1,500 apply KES 1,500 in total, leave the balance at 0 and leave the rest open", async () => {
 			const { clock, customer, method } = await seedCustomer();
 			const first = await subscribe(
 				customer.id,
@@ -266,36 +271,21 @@ describe.skipIf(unavailable !== null)(
 			);
 			await grant(customer.id, PRO);
 			const before = stkAmounts.length;
-			const promptedBefore = (await intentsFor(customer.id)).reduce(
-				(total, intent) => total + intent.amount,
-				0,
-			);
-
 			await app.advance(clock.id, RENEWAL);
-			const renewals = await Promise.all(
-				[first, second].map(async (subscription) => {
-					const rows = await app.waitFor(
-						() => invoicesFor(subscription.id),
-						(invoices) =>
-							invoices.length === 2 &&
-							invoices.every(
-								(invoice) => invoice.status === InvoiceStatus.PAID,
-							),
-					);
-					return rows;
-				}),
-			);
-
-			const invoices = renewals.flat();
+			const invoices = (
+				await Promise.all([first, second].map((sub) => invoicesFor(sub.id)))
+			).flat();
+			expect(invoices).toHaveLength(4);
 			expect(
 				invoices.reduce((total, invoice) => total + invoice.balance_applied, 0),
 			).toBe(PRO);
-			const promptedAfter = (await intentsFor(customer.id)).reduce(
-				(total, intent) => total + intent.amount,
-				0,
-			);
-			expect(promptedAfter - promptedBefore).toBe(PRO);
-			expect(stkAmounts.slice(before).reduce((a, b) => a + b, 0)).toBe(1_500);
+			expect(
+				invoices
+					.filter((row) => row.status === InvoiceStatus.OPEN)
+					.map((row) => row.amount_due),
+			).toEqual([PRO]);
+			expect(await intentsFor(customer.id)).toHaveLength(2);
+			expect(stkAmounts.slice(before)).toEqual([]);
 			expect(await balanceOf(customer.id)).toBe(0);
 			expect(await app.ledgerBalanced()).toBe(true);
 		}, 240_000);

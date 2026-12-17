@@ -11,16 +11,16 @@ Filter invoices by status (`DRAFT`, `OPEN`, `PAID`, `VOID`, `UNCOLLECTIBLE`) or 
 
 Open an invoice to inspect these sections:
 
-| Section          | Details                                                                                                                |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Lines and totals | Each line item description, linked price, quantity, unit amount, VAT, subtotal, and total in the invoice ISO currency. |
-| Collection       | Collection method, attempt count, and next scheduled retry during dunning.                                             |
-| Linked records   | Payment intents, receipts, transactions, credit notes, events, and plugin `external_references`.                       |
-| PDF download     | Finalized invoices provide a Download PDF action.                                                                      |
+| Section          | Details                                                                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lines and totals | Each line item description, linked price, quantity, unit amount, VAT, subtotal, and total in the invoice ISO currency.                                                  |
+| Collection       | Collection method (`Email invoice`), optional `Days until due` on drafts, actual attempt count, and planned reminder schedule for due-on-receipt subscription invoices. |
+| Linked records   | Payment intents, receipts, transactions, credit notes, events, and plugin `external_references`.                                                                        |
+| PDF download     | Finalized invoices provide a Download PDF action.                                                                                                                       |
 
 ## Draft invoices and lifecycle actions
 
-While an invoice stays in `DRAFT`, you can edit its properties (`E`) and manage line items. Press `A` to add a line item from a catalog price or with a custom minor-unit amount. You can also edit or remove existing lines.
+While an invoice stays in `DRAFT`, operators can edit its description and optional `Days until due` (`E`, blank for due on receipt or `1` to `3,650`) and manage line items. Press `A` to add a line item from a catalog price or with a custom minor-unit amount. Operators can also edit or remove existing lines.
 
 After a draft has at least one line item, use the header actions to change its status:
 
@@ -41,5 +41,5 @@ Each credit note has a detail page (`/credit-notes/$id`) with line breakdowns, P
 ## Related
 
 - [Invoices](/docs/invoices): Invoice states, sequential numbering, and API operations.
-- [Dunning](/docs/subscriptions/dunning): Automatic retry schedules and past-due handling.
+- [Dunning](/docs/subscriptions/dunning): Payment link reminders, retry schedules, and past-due handling.
 - [Credit notes](/docs/credit-notes): Refunding and crediting finalized invoices.

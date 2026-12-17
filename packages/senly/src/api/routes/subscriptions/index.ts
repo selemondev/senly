@@ -147,7 +147,6 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
-import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
 import {
@@ -606,6 +605,8 @@ const chargeProrationInvoice = async (
 		throw error;
 	}
 
+	if (paymentRoute.flow === "PUSH_PROMPT") return;
+
 	const delayMs = paymentIntent.test_clock_id
 		? 0
 		: await promptDelayAfterPromptsInFlight(ctx, {
@@ -781,7 +782,7 @@ const subscriptionExample = {
 	canceled_at: null,
 	cancel_at: null,
 	ended_at: null,
-	collection_method: "CHARGE_AUTOMATICALLY",
+	collection_method: "SEND_INVOICE",
 	days_until_due: null,
 	billing_thresholds: { amount_gte: 50_000 },
 	test_clock_id: null,
@@ -825,7 +826,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							},
 						],
 						payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
-						collection_method: "CHARGE_AUTOMATICALLY",
+						collection_method: "SEND_INVOICE",
 						metadata: {
 							plan_tier: "growth",
 						},
@@ -863,7 +864,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								"IDEMPOTENCY_KEY_TOO_LONG",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 								"PAYMENT_METHOD_MISMATCH",
-								"PAYMENT_METHOD_REQUIRED",
 								"PRICE_BILLING_INTERVAL_MISMATCH",
 								"PRICE_NOT_ACTIVE",
 								"PRODUCT_NOT_ACTIVE",
@@ -1054,21 +1054,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`trial_end ${trial_end} is not in the future`,
 								"TRIAL_END_IN_PAST",
-								400,
-							);
-						}
-						const startsTrial =
-							trial_end !== undefined ||
-							subscriptionTrialDays(trial_period_days, prices) > 0;
-
-						if (
-							collection_method === "CHARGE_AUTOMATICALLY" &&
-							!effectivePaymentMethodId &&
-							!startsTrial
-						) {
-							throw new ApiError(
-								"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY, the customer has no default payment method and the subscription starts without a trial",
-								"PAYMENT_METHOD_REQUIRED",
 								400,
 							);
 						}
@@ -1576,7 +1561,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								"COLLECTION_METHOD_NOT_AVAILABLE",
 								"CURRENCY_MISMATCH",
 								"INVALID_DUNNING_OVERRIDE",
-								"DAYS_UNTIL_DUE_REQUIRED",
 								"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 								"DISCOUNT_EXPIRED",
 								"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
@@ -1588,7 +1572,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								"INVOICE_TOTAL_NEGATIVE",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 								"PAYMENT_METHOD_MISMATCH",
-								"PAYMENT_METHOD_REQUIRED",
 								"PRICE_BILLING_INTERVAL_MISMATCH",
 								"PRICE_NOT_ACTIVE",
 								"PRODUCT_NOT_ACTIVE",
@@ -1948,8 +1931,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							}
 						}
 
-						const effectiveCollectionMethod =
-							collection_method ?? existing.collection_method;
 						const changesPaymentTerms =
 							payment_method_id !== undefined ||
 							collection_method !== undefined ||
@@ -1961,31 +1942,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								undefined)
 							: undefined;
 						const effectiveDaysUntilDue =
-							days_until_due ?? existing.days_until_due ?? undefined;
-
-						if (
-							effectiveCollectionMethod === "SEND_INVOICE" &&
-							!effectiveDaysUntilDue
-						) {
-							throw new ApiError(
-								"days_until_due is required when collection_method is SEND_INVOICE",
-								"DAYS_UNTIL_DUE_REQUIRED",
-								400,
-							);
-						}
-
-						if (
-							changesPaymentTerms &&
-							effectiveCollectionMethod === "CHARGE_AUTOMATICALLY" &&
-							!effectivePaymentMethodId &&
-							existing.status !== SubscriptionStatus.TRIALING
-						) {
-							throw new ApiError(
-								"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
-								"PAYMENT_METHOD_REQUIRED",
-								400,
-							);
-						}
+							days_until_due === undefined
+								? existing.days_until_due
+								: days_until_due;
 
 						if (trial_end !== undefined && trial_end !== "now") {
 							refuseTrialEndBeyondLimit(trial_end);
@@ -2010,7 +1969,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							changesPaymentTerms &&
 							payment_method_id === undefined &&
 							existing.payment_method_id !== effectivePaymentMethodId &&
-							effectiveCollectionMethod === "CHARGE_AUTOMATICALLY"
+							effectiveDaysUntilDue === null
 						) {
 							previousAttributes.payment_method_id = existing.payment_method_id;
 						}
@@ -2065,6 +2024,33 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									if (current && !changesSubscription(current, update)) {
 										ensureSubscriptionModifiable(current);
 										throw new UnchangedSubscription(current);
+									}
+									const newlyAttachedDiscounts =
+										current && requestedIds
+											? requestedIds.filter(
+													(requestedId) =>
+														!current.discounts.some(
+															(entry) =>
+																stripPrefix(entry.discount_id) ===
+																stripPrefix(requestedId),
+														),
+												)
+											: [];
+									if (current && newlyAttachedDiscounts.length > 0) {
+										await ctx.context.internalAdapter.lockCustomer(
+											stripPrefix(current.customer_id),
+										);
+										for (const discountId of [...newlyAttachedDiscounts].sort(
+											(a, b) => stripPrefix(a).localeCompare(stripPrefix(b)),
+										)) {
+											await lockAttachableDiscount(
+												ctx.context.adapter,
+												ctx.context.internalAdapter,
+												discountId,
+												current.customer_id,
+												{ subscriptionId: current.id },
+											);
+										}
 									}
 									const subscription =
 										await ctx.context.internalAdapter.updateSubscription(
@@ -2175,7 +2161,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							task: async () => {
 								if (
 									proration_behavior === "ALWAYS_INVOICE" &&
-									effectiveCollectionMethod === "CHARGE_AUTOMATICALLY"
+									effectiveDaysUntilDue === null
 								) {
 									await startSubscriptionProrationAutoCharge(
 										ctx,
@@ -2306,7 +2292,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						error.subscription;
 					if (
 						proration_behavior === "ALWAYS_INVOICE" &&
-						unchanged.collection_method === "CHARGE_AUTOMATICALLY"
+						unchanged.days_until_due === null
 					) {
 						await runWithClock(
 							await resolveRowClock(
@@ -2462,7 +2448,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						const chargeQueues =
 							!cancel_at_period_end &&
 							prorate &&
-							existing.collection_method === "CHARGE_AUTOMATICALLY" &&
+							existing.days_until_due === null &&
 							existing.status !== SubscriptionStatus.TRIALING &&
 							existing.status !== SubscriptionStatus.INCOMPLETE
 								? requireSubscriptionQueues(ctx)
@@ -2784,7 +2770,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						if (
 							finalizedInvoice?.status === InvoiceStatus.OPEN &&
 							finalizedInvoice.auto_advance &&
-							finalizedInvoice.collection_method === "CHARGE_AUTOMATICALLY"
+							finalizedInvoice.due_date === null
 						) {
 							await runPostCommitEffects(ctx, {
 								scope: "subscription.cancel.invoice_auto_charge",
@@ -3354,7 +3340,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							task: async () => {
 								if (
 									proration_behavior === "ALWAYS_INVOICE" &&
-									result.collection_method === "CHARGE_AUTOMATICALLY"
+									result.days_until_due === null
 								) {
 									await startSubscriptionProrationAutoCharge(
 										ctx,

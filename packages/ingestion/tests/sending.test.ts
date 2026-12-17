@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 import { describe, expect, test } from "vitest";
@@ -26,6 +27,78 @@ const wifi = (
 };
 
 describe("sending", () => {
+	test.each([
+		[
+			"split reading first",
+			[
+				{ value: 3_000_000_000, id: "order" },
+				{ value: 852_516_353, id: "order:1" },
+			],
+		],
+		[
+			"colon reading first",
+			[
+				{ value: 852_516_353, id: "order:1" },
+				{ value: 3_000_000_000, id: "order" },
+			],
+		],
+	] as const)(
+		"bills both a split reading and a reading named like its second part exactly once (%s)",
+		async (_, readings) => {
+			const fake = fakeBilling();
+			const errors: IngestionError[] = [];
+			const at = Date.now();
+			for (let replay = 0; replay < 2; replay++) {
+				const { ingestion, pipeline } = wifi(fake, errors);
+				const client = pipeline.client({
+					externalCustomerId: "cafe_9",
+					device: "dev",
+				});
+				for (const reading of readings) {
+					await client.record(reading.value, { id: reading.id, at });
+				}
+				await ingestion.close();
+			}
+			expect(errors).toEqual([]);
+			expect(fake.total("bytes")).toBe(3_852_516_353);
+		},
+	);
+
+	test("preserves the boundary between device and reading IDs containing colons", async () => {
+		const fake = fakeBilling();
+		const errors: IngestionError[] = [];
+		const { ingestion, pipeline } = wifi(fake, errors);
+		const client = (device: string) =>
+			pipeline.client({ externalCustomerId: "cafe_9", device });
+		await client("org:pod").record(5, { id: "201" });
+		await client("org").record(7, { id: "pod:201" });
+		await ingestion.close();
+		expect(errors).toEqual([]);
+		expect(fake.total("bytes")).toBe(12);
+	});
+
+	test("separates a hashed long-key split chunk from a reading named like that hash", async () => {
+		const fake = fakeBilling();
+		const errors: IngestionError[] = [];
+		const at = Date.now();
+		const longDevice = "a".repeat(200);
+		const longId = "b".repeat(100);
+		const hashedDevice = createHash("sha256")
+			.update(`${longDevice}:${longId}`)
+			.digest("hex");
+		for (let replay = 0; replay < 2; replay++) {
+			const { ingestion, pipeline } = wifi(fake, errors);
+			await pipeline
+				.client({ externalCustomerId: "cafe_9", device: longDevice })
+				.record(3_000_000_000, { id: longId, at });
+			await pipeline
+				.client({ externalCustomerId: "cafe_9", device: hashedDevice })
+				.record(852_516_353, { id: "1", at });
+			await ingestion.close();
+		}
+		expect(errors).toEqual([]);
+		expect(fake.total("bytes")).toBe(3_852_516_353);
+	});
 	test("sends at most 100 events per batch call", async () => {
 		const fake = fakeBilling();
 		const { ingestion, pipeline } = wifi(fake);

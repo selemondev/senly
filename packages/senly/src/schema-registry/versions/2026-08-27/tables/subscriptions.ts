@@ -1,5 +1,4 @@
 import {
-	and,
 	check,
 	column,
 	dateRange,
@@ -48,12 +47,10 @@ export const subscriptionSchema = defineTable(
 		canceledAt: column.timestamptz("canceled_at"),
 		cancelAt: column.timestamptz("cancel_at"),
 		collectionMethod: column
-			.enum(
-				"collection_method",
-				["CHARGE_AUTOMATICALLY", "SEND_INVOICE"] as const,
-				{ enumName: "collection_method_type" },
-			)
-			.default("CHARGE_AUTOMATICALLY")
+			.enum("collection_method", ["SEND_INVOICE"] as const, {
+				enumName: "collection_method_type",
+			})
+			.default("SEND_INVOICE")
 			.notNull(),
 		daysUntilDue: column.integer("days_until_due"),
 		endedAt: column.timestamptz("ended_at"),
@@ -132,14 +129,7 @@ export const subscriptionSchema = defineTable(
 		),
 		subscriptionsCollectionMethodDaysCheck: check(
 			"subscriptions_collection_method_days_check",
-			or(
-				and(
-					table.collectionMethod.eq("SEND_INVOICE"),
-					table.daysUntilDue.isNotNull(),
-					table.daysUntilDue.gt(0),
-				),
-				table.collectionMethod.eq("CHARGE_AUTOMATICALLY"),
-			),
+			or(table.daysUntilDue.isNull(), table.daysUntilDue.gt(0)),
 		),
 		subscriptionsPeriodRangeCheck: dateRange(
 			"subscriptions_period_range_check",

@@ -18,6 +18,7 @@ export const RENEWING_SUBSCRIPTION_STATUSES: SubscriptionStatus[] = [
 ];
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_ANCHOR_SEARCH_PERIODS = 48;
 
 export const addBillingPeriods = (
 	anchor: Date,
@@ -26,6 +27,7 @@ export const addBillingPeriods = (
 	zone: string,
 	periods = 1,
 ): Date => {
+	if (periods === 0) return new Date(anchor.getTime());
 	switch (interval) {
 		case "DAY":
 			return addZonedDays(anchor, periods * count, zone);
@@ -53,7 +55,12 @@ export const nextBillingPeriodEnd = (
 		) {
 			back -= 1;
 		}
-		return addBillingPeriods(anchor, interval, count, zone, back);
+		let end = addBillingPeriods(anchor, interval, count, zone, back);
+		while (end.getTime() <= periodEnd.getTime()) {
+			back += 1;
+			end = addBillingPeriods(anchor, interval, count, zone, back);
+		}
+		return end;
 	}
 	const periodsPerStep = interval === "YEAR" ? count * 12 : count;
 	let periods: number;
@@ -150,8 +157,7 @@ const dayOfMonthAnchor = (
 		month = month === 12 ? 1 : month + 1;
 		first = onDay(year, month, Math.min(dayOfMonth, daysInMonth(year, month)));
 	}
-	let periods = 0;
-	while (true) {
+	for (let periods = 0; periods < MAX_ANCHOR_SEARCH_PERIODS; periods += 1) {
 		const candidate = zonedParts(
 			addBillingPeriods(first, interval, count, zone, periods),
 			zone,
@@ -159,8 +165,8 @@ const dayOfMonthAnchor = (
 		if (daysInMonth(candidate.year, candidate.month) >= dayOfMonth) {
 			return onDay(candidate.year, candidate.month, dayOfMonth);
 		}
-		periods += 1;
 	}
+	return first;
 };
 
 export const firstBillingPeriod = (
@@ -216,16 +222,13 @@ export const firstBillingPeriod = (
 		count,
 		zone,
 	);
+	const anchored = input.anchor !== null || input.dayOfMonth !== null;
 	return {
 		periodStart,
 		periodEnd,
 		anchor,
-		fullPeriodStart: billingPeriodStartBefore(
-			anchor,
-			periodEnd,
-			interval,
-			count,
-			zone,
-		),
+		fullPeriodStart: anchored
+			? billingPeriodStartBefore(anchor, periodEnd, interval, count, zone)
+			: periodStart,
 	};
 };

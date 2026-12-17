@@ -156,6 +156,7 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
+				email: true,
 				connection: redis.connection,
 				prefix: `test-sub-sim-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
@@ -235,9 +236,8 @@ describe.skipIf(skip !== null)(
 			const collection =
 				Math.floor(seed / 2) % 2 === 0
 					? CollectionMethod.SEND_INVOICE
-					: CollectionMethod.CHARGE_AUTOMATICALLY;
-			const wholeShillings =
-				collection === CollectionMethod.CHARGE_AUTOMATICALLY;
+					: CollectionMethod.SEND_INVOICE;
+			const wholeShillings = collection === CollectionMethod.SEND_INVOICE;
 			const prices: PlanPrice[] = [];
 			for (const listed of [9_999, 25_000, 49_950]) {
 				const unit = wholeShillings ? Math.round(listed / 100) * 100 : listed;
@@ -317,7 +317,7 @@ describe.skipIf(skip !== null)(
 			const created = await kit.internalAdapter.createSubscription({
 				customer_id: stripPrefix(customer.id),
 				payment_method_id:
-					collection === CollectionMethod.CHARGE_AUTOMATICALLY
+					collection === CollectionMethod.SEND_INVOICE
 						? stripPrefix(method.id)
 						: undefined,
 				items: [{ price_id: plan.price.id, quantity: plan.quantity }],
@@ -460,7 +460,7 @@ describe.skipIf(skip !== null)(
 				for (const invoice of await invoices()) {
 					if (invoice.status !== InvoiceStatus.OPEN) continue;
 					const fails =
-						collection === CollectionMethod.CHARGE_AUTOMATICALLY &&
+						collection === CollectionMethod.SEND_INVOICE &&
 						rand() < failureRate;
 					await pay(invoice.id, fails ? 1032 : 0);
 				}
@@ -752,10 +752,7 @@ describe.skipIf(skip !== null)(
 				trace.push(`${now.toISOString()} cancel now`);
 			};
 
-			if (
-				collection === CollectionMethod.CHARGE_AUTOMATICALLY &&
-				trialDays === 0
-			) {
+			if (collection === CollectionMethod.SEND_INVOICE && trialDays === 0) {
 				await settle(0);
 			}
 			await audit("created");

@@ -75,7 +75,7 @@ export const subscriptionSchema: any = pgTable(
 		}),
 		collectionMethod: collectionMethodType("collection_method")
 			.notNull()
-			.default("CHARGE_AUTOMATICALLY"),
+			.default("SEND_INVOICE"),
 		daysUntilDue: integer("days_until_due"),
 		endedAt: timestamp("ended_at", {
 			precision: 6,
@@ -213,9 +213,7 @@ export const subscriptionSchema: any = pgTable(
 		index("subscriptions_trial_end_idx").on(table.trialEnd, table.status),
 		check(
 			"subscriptions_collection_method_days_check",
-			sql.raw(
-				'(("collection_method" = \'SEND_INVOICE\') AND ("days_until_due" IS NOT NULL) AND ("days_until_due" > 0)) OR ("collection_method" = \'CHARGE_AUTOMATICALLY\')',
-			),
+			sql.raw('("days_until_due" IS NULL) OR ("days_until_due" > 0)'),
 		),
 		check(
 			"subscriptions_period_range_check",

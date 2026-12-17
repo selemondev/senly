@@ -64,6 +64,7 @@ type SubscriptionRow = {
 	id: string;
 	status: SubscriptionStatus;
 	collection_method: CollectionMethod;
+	days_until_due: number | null;
 	payment_method_id: string;
 };
 
@@ -98,7 +99,8 @@ class FakeInternalAdapter {
 		this.subscriptions.set("sub_1", {
 			id: "sub_1",
 			status: SubscriptionStatus.ACTIVE,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: null,
 			payment_method_id: "pm_old",
 		});
 	}

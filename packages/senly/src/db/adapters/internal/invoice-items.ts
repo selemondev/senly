@@ -54,6 +54,7 @@ export const createInvoiceItemsMethods = (
 		remove,
 		removeMany,
 		retaxPricedLines,
+		syncStandaloneInvoiceDiscountRedemptions,
 		update,
 	} = ctx;
 
@@ -93,7 +94,12 @@ export const createInvoiceItemsMethods = (
 		}
 		const amount = item.quantity * item.unit_amount;
 		const discounted = item.discount_id
-			? await lineItemDiscount(item.discount_id, amount, invoice.currency)
+			? await lineItemDiscount(item.discount_id, amount, invoice.currency, {
+					invoiceId: invoice.id,
+					customerId: invoice.customer_id,
+					priceId: item.price_id,
+					subscriptionId: invoice.subscription_id,
+				})
 			: null;
 		const discountAmount = discounted?.amount ?? 0;
 		const taxed = await lineTaxAmount(
@@ -133,6 +139,7 @@ export const createInvoiceItemsMethods = (
 					);
 				}
 				await retaxPricedLines(invoice.id);
+				await syncStandaloneInvoiceDiscountRedemptions(invoice);
 				await recalculateInvoiceTotals(invoice);
 				const lines = new Map(
 					(
@@ -291,7 +298,12 @@ export const createInvoiceItemsMethods = (
 						(amountChanged && existing.discount_id !== null);
 					const discounted =
 						rediscount && discountId
-							? await lineItemDiscount(discountId, taxBase, invoice.currency)
+							? await lineItemDiscount(discountId, taxBase, invoice.currency, {
+									invoiceId: invoice.id,
+									customerId: invoice.customer_id,
+									priceId,
+									subscriptionId: invoice.subscription_id,
+								})
 							: null;
 					const discountAmount = rediscount
 						? (discounted?.amount ?? 0)
@@ -338,6 +350,9 @@ export const createInvoiceItemsMethods = (
 					);
 					if (!result) throw new Error(`Invoice line item ${itemId} not found`);
 					if (retaxLine) await retaxPricedLines(invoice.id);
+					if (rediscount) {
+						await syncStandaloneInvoiceDiscountRedemptions(invoice);
+					}
 					await recalculateInvoiceTotals(invoice);
 					const line = retaxLine
 						? await findOne("invoice_line_items", [
@@ -356,6 +371,7 @@ export const createInvoiceItemsMethods = (
 					const { invoice } = await lockInvoiceLine(itemId);
 					await remove("invoice_line_items", [{ field: "id", value: itemId }]);
 					await retaxPricedLines(invoice.id);
+					await syncStandaloneInvoiceDiscountRedemptions(invoice);
 					await recalculateInvoiceTotals(invoice);
 					return {
 						id: addPrefix("invoice_line_items", itemId),
