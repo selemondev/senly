@@ -41,6 +41,8 @@ type InvoiceLine = {
 	unit_amount: number;
 };
 type Invoice = {
+	payment_intent_id: string | null;
+	payment_method_id: string | null;
 	id: string;
 	status: string;
 	subtotal: number;
@@ -194,12 +196,27 @@ describe.skipIf(unavailable !== null)(
 			);
 		};
 
-		const prorationInvoice = async (subscriptionId: string) => {
-			const rows = await app.waitFor(
+		const payOpenInvoice = async (subscriptionId: string, count = 2) => {
+			const invoices = await app.waitFor(
 				() => invoicesFor(subscriptionId),
-				(list) => list.length === 2 && list[1]!.status === "PAID",
+				(rows) => rows.length === count && rows[count - 1]!.status === "OPEN",
 			);
-			return rows[1]!;
+			const invoice = invoices[count - 1]!;
+			expect(invoice.amount_paid).toBe(0);
+			if (invoice.payment_intent_id) {
+				await created(
+					`/payment_intents/${invoice.payment_intent_id}/confirm`,
+					{},
+				);
+			} else {
+				await created(`/invoices/${invoice.id}/pay`, {
+					payment_method_id: invoice.payment_method_id,
+				});
+			}
+			return app.waitFor(
+				() => invoicesFor(subscriptionId),
+				(rows) => rows[count - 1]!.status === "PAID",
+			);
 		};
 
 		const roundingLines = (invoice: Invoice) =>
@@ -223,7 +240,72 @@ describe.skipIf(unavailable !== null)(
 				).rows[0]?.balance ?? 0,
 			);
 
-		it("bills KES 333.33 on a Basic to Pro upgrade on 11 Apr, prompts for KES 333, adds a rounding line of KES -0.33 and renews at KES 1,500", async () => {
+		it.each([
+			"unbilled seats",
+			"void before downgrade",
+			"void after downgrade",
+			"open invoice",
+		])(
+			"creates no spendable credit on cancellation with %s",
+			async (scenario) => {
+				const pro = await price(PRO);
+				const unbilled = scenario === "unbilled seats";
+				phoneSeq += 1;
+				const clock = await app.clock(
+					`proration ${phoneSeq}`,
+					new Date("2030-04-01T00:00:00Z"),
+				);
+				const customer = await app.customer(
+					clock.id,
+					`254709${100_000 + phoneSeq}`,
+				);
+				const { id } = await created<Subscription>("/subscriptions", {
+					customer_id: customer.id,
+					items: [{ price_id: pro.id, quantity: unbilled ? 1 : 10 }],
+					collection_method: "SEND_INVOICE",
+					days_until_due: 7,
+				});
+				await advance(clock.id, "2030-04-04T00:00:00Z");
+				const [source] = await invoicesFor(id);
+				expect(source!.status).toBe("OPEN");
+				const voidSource = () => created(`/invoices/${source!.id}/void`, {});
+				if (scenario === "void before downgrade") await voidSource();
+				for (let i = 0; i < (unbilled ? 5 : 1); i += 1) {
+					if (unbilled) {
+						expect(
+							(await upgradeTo(id, pro.id, ProrationBehavior.NONE, 10)).status,
+						).toBe(200);
+					}
+					expect(
+						(
+							await upgradeTo(
+								id,
+								pro.id,
+								ProrationBehavior.CREATE_PRORATIONS,
+								1,
+							)
+						).status,
+					).toBe(200);
+				}
+				if (scenario === "void after downgrade") await voidSource();
+				await created(`/subscriptions/${id}/cancel`, {
+					cancel_at_period_end: false,
+					prorate: false,
+				});
+				expect(await pending(id)).toEqual({ net: 0, tax: 0 });
+				expect(await balanceOf(customer.id)).toBe(0);
+				const [original] = await invoicesFor(id);
+				expect(original!.amount_paid).toBe(0);
+				if (scenario.startsWith("void")) {
+					expect(original!.status).toBe("VOID");
+				} else {
+					expect(original!.status).toBe("OPEN");
+					expect(original!.amount_due).toBe(unbilled ? PRO : 285_000);
+				}
+			},
+		);
+
+		it("bills KES 333.33 on a Basic to Pro upgrade on 11 Apr, prompts after confirmation for KES 333, adds a rounding line of KES -0.33 and renews at KES 1,500", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, customer, phone, subscription } = await seed(
@@ -237,7 +319,8 @@ describe.skipIf(unavailable !== null)(
 			const upgraded = await upgradeTo(subscription.id, pro.id);
 			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
 
-			const proration = await prorationInvoice(subscription.id);
+			expect(prompts.slice(before)).toEqual([]);
+			const proration = (await payOpenInvoice(subscription.id))[1]!;
 			expect(proration.lines).toContainEqual(
 				expect.objectContaining({ amount: 33_333 }),
 			);
@@ -261,10 +344,8 @@ describe.skipIf(unavailable !== null)(
 			).toEqual([33_300, BASIC]);
 
 			await advance(clock.id, "2030-05-01T01:00:00Z");
-			const invoices = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 3 && rows[2]!.status === "PAID",
-			);
+			expect(prompts.slice(before)).toEqual([{ phone, amount: 333 }]);
+			const invoices = await payOpenInvoice(subscription.id, 3);
 			expect(invoices[2]).toMatchObject({
 				total: PRO,
 				amount_paid: PRO,
@@ -296,13 +377,14 @@ describe.skipIf(unavailable !== null)(
 			const upgraded = await upgradeTo(subscription.id, pro.id);
 			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
 
-			const proration = await prorationInvoice(subscription.id);
+			expect(prompts.slice(before)).toEqual([]);
+			const proration = (await payOpenInvoice(subscription.id))[1]!;
 			expect(proration).toMatchObject({ total: 37_500, amount_paid: 37_500 });
 			expect(roundingLines(proration)).toEqual([]);
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 375 }]);
 		}, 240_000);
 
-		it("bills KES 338.71, prompts for KES 339 and adds a rounding line of KES 0.29 with 21 of 31 days left", async () => {
+		it("bills KES 338.71, prompts after confirmation for KES 339 and adds a rounding line of KES 0.29 with 21 of 31 days left", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, phone, subscription } = await seed(
@@ -319,7 +401,8 @@ describe.skipIf(unavailable !== null)(
 			const upgraded = await upgradeTo(subscription.id, pro.id);
 			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
 
-			const proration = await prorationInvoice(subscription.id);
+			expect(prompts.slice(before)).toEqual([]);
+			const proration = (await payOpenInvoice(subscription.id))[1]!;
 			expect(proration.lines).toContainEqual(
 				expect.objectContaining({ amount: 33_871 }),
 			);
@@ -330,7 +413,7 @@ describe.skipIf(unavailable !== null)(
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 339 }]);
 		}, 240_000);
 
-		it("creates a pending proration of KES 333.33 with no proration behavior, then bills KES 1,500 plus KES 333.33, prompts for KES 1,833 and adds a rounding line of KES -0.33 on 1 May", async () => {
+		it("creates a pending proration of KES 333.33 with no proration behavior, then bills KES 1,500 plus KES 333.33, prompts after confirmation for KES 1,833 and adds a rounding line of KES -0.33 on 1 May", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, phone, subscription } = await seed(
@@ -347,10 +430,7 @@ describe.skipIf(unavailable !== null)(
 
 			const before = prompts.length;
 			await advance(clock.id, "2030-05-01T01:00:00Z");
-			const invoices = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
-			);
+			const invoices = await payOpenInvoice(subscription.id);
 			const renewal = invoices[1]!;
 			expect(renewal.lines).toContainEqual(
 				expect.objectContaining({ amount: PRO }),
@@ -365,21 +445,14 @@ describe.skipIf(unavailable !== null)(
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 1_833 }]);
 		}, 240_000);
 
-		it("accepts a Basic to Pro upgrade on 11 Apr on a PAST_DUE subscription, bills KES 333.33 of proration and leaves the overdue invoice OPEN with its retry dates", async () => {
+		it("accepts a Basic to Pro upgrade on 11 Apr on a PAST_DUE subscription, bills KES 333.33 of proration and leaves the overdue invoice OPEN without scheduling a prompt", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
-			const { clock, phone, subscription } = await seed(
+			const { clock, subscription } = await seed(
 				"2030-03-01T00:00:00Z",
 				1,
 				basic.id,
 			);
-			await created(`/test_clocks/${clock.id}/outcomes`, {
-				outcomes: Array.from({ length: 4 }, () => ({
-					kind: "payment",
-					network: "mpesa",
-					outcome: "insufficient_funds",
-				})),
-			});
 			await advance(clock.id, "2030-04-11T00:00:00Z");
 			expect((await getSubscription(subscription.id)).status).toBe("PAST_DUE");
 			const overdue = (await invoicesFor(subscription.id)).filter(
@@ -396,19 +469,17 @@ describe.skipIf(unavailable !== null)(
 			const upgraded = await upgradeTo(subscription.id, pro.id);
 			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
 
-			const invoices = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) =>
-					rows.some((row) => row.total === 33_300 && row.status === "PAID"),
-			);
+			const invoices = await invoicesFor(subscription.id);
 			const proration = invoices.find((row) => row.total === 33_300)!;
+			expect(proration.status).toBe("OPEN");
+			expect(proration.amount_paid).toBe(0);
 			expect(proration.lines).toContainEqual(
 				expect.objectContaining({ amount: 33_333 }),
 			);
-			expect(prompts.slice(before)).toEqual([{ phone, amount: 333 }]);
+			expect(prompts.slice(before)).toEqual([]);
 			const still = invoices.find((row) => row.id === overdue[0]!.id)!;
 			expect(retryState(still)).toEqual(retryState(overdue[0]!));
-			expect(still.next_payment_attempt).not.toBeNull();
+			expect(still.next_payment_attempt).toBeNull();
 		}, 240_000);
 
 		it("credits KES 6,750 for 10 seats to 1 with deferred proration, then renews at 0, 0, 0, 0 and KES 750 with no negative invoice", async () => {
@@ -440,11 +511,8 @@ describe.skipIf(unavailable !== null)(
 			]) {
 				await advance(clock.id, renewal);
 			}
-			const invoices = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) =>
-					rows.length === 6 && rows.every((row) => row.status === "PAID"),
-			);
+			const invoices = await payOpenInvoice(subscription.id, 6);
+			expect(invoices.every((row) => row.status === "PAID")).toBe(true);
 			expect(invoices.slice(1).map((row) => row.total)).toEqual([
 				0, 0, 0, 0, 75_000,
 			]);
@@ -453,6 +521,37 @@ describe.skipIf(unavailable !== null)(
 				net: 0,
 			});
 		}, 480_000);
+
+		it("keeps the original paid downgrade credit when unbilled seats are added and removed", async () => {
+			const pro = await price(PRO);
+			const { clock, subscription } = await seed(
+				"2030-04-01T00:00:00Z",
+				10,
+				pro.id,
+			);
+			await advance(clock.id, "2030-04-04T00:00:00Z");
+			const reduce = () =>
+				upgradeTo(
+					subscription.id,
+					pro.id,
+					ProrationBehavior.CREATE_PRORATIONS,
+					1,
+				);
+			expect((await reduce()).status).toBe(200);
+			expect(await pending(subscription.id)).toEqual({
+				net: -1_215_000,
+				tax: 0,
+			});
+			expect(
+				(await upgradeTo(subscription.id, pro.id, ProrationBehavior.NONE, 10))
+					.status,
+			).toBe(200);
+			expect((await reduce()).status).toBe(200);
+			expect(await pending(subscription.id)).toEqual({
+				net: -1_215_000,
+				tax: 0,
+			});
+		});
 
 		const withCreditLeftOnTwoMay = async () => {
 			const pro = await price(PRO);
@@ -545,10 +644,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(await pending(subscription.id)).toMatchObject({ net: -75_000 });
 			await advance(clock.id, "2030-05-01T01:00:00Z");
-			const [, renewal] = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
-			);
+			const [, renewal] = await payOpenInvoice(subscription.id);
 			expect(renewal).toMatchObject({ total: 75_000, amount_paid: 75_000 });
 			await advance(clock.id, "2030-05-02T00:00:00Z");
 
@@ -586,10 +682,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await invoicesFor(subscription.id)).toHaveLength(1);
 
 			await advance(clock.id, "2030-05-01T01:00:00Z");
-			const invoices = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
-			);
+			const invoices = await payOpenInvoice(subscription.id);
 			expect(invoices[1]).toMatchObject({ total: PRO, amount_paid: PRO });
 		}, 240_000);
 
@@ -718,10 +811,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(yearlyInvoice.total).toBe(PRO_YEARLY - 75_000);
 			expect(await pending(subscription.id)).toEqual({ net: 0, tax: 0 });
-			const settled = await app.waitFor(
-				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
-			);
+			const settled = await payOpenInvoice(subscription.id);
 			expect(settled[1]!.amount_paid).toBe(PRO_YEARLY - 75_000);
 		}, 240_000);
 

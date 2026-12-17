@@ -144,7 +144,7 @@ describe.skipIf(skip !== null)(
 			return kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
 				items: [{ price_id: priceId, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: method.id,
 				cancel_at_period_end: false,
 			});
@@ -299,7 +299,7 @@ describe.skipIf(skip !== null)(
 				return subscription;
 			};
 
-			test("two upgrades whose commits land before either charge hook both get a prompt", async () => {
+			test("two upgrades leave both invoices awaiting customer confirmation", async () => {
 				const subscription = await activeAfterTwoUpgrades();
 				const routeCtx = partialFake<
 					Parameters<typeof startSubscriptionProrationAutoCharge>[0]
@@ -324,11 +324,11 @@ describe.skipIf(skip !== null)(
 					await Promise.all(
 						prorations.map((invoice) => intentStatusesOf(invoice.id)),
 					),
-				).toEqual([["PROCESSING"], ["PROCESSING"]]);
-				expect(await queuedAttemptSends()).toHaveLength(2);
+				).toEqual([["REQUIRES_CONFIRMATION"], ["REQUIRES_CONFIRMATION"]]);
+				expect(await queuedAttemptSends()).toEqual([]);
 			});
 
-			test("two charge hooks running at once send one prompt per proration invoice", async () => {
+			test("concurrent charge hooks leave proration invoices awaiting customer confirmation", async () => {
 				const subscription = await activeAfterTwoUpgrades();
 				const routeCtx = partialFake<
 					Parameters<typeof startSubscriptionProrationAutoCharge>[0]
@@ -358,8 +358,8 @@ describe.skipIf(skip !== null)(
 					await Promise.all(
 						prorations.map((invoice) => intentStatusesOf(invoice.id)),
 					),
-				).toEqual([["PROCESSING"], ["PROCESSING"]]);
-				expect(await queuedAttemptSends()).toHaveLength(2);
+				).toEqual([["REQUIRES_CONFIRMATION"], ["REQUIRES_CONFIRMATION"]]);
+				expect(await queuedAttemptSends()).toEqual([]);
 			});
 		});
 

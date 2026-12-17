@@ -310,7 +310,7 @@ describe.skipIf(skip !== null)(
 					customer_id: owner.customer.id,
 					collection_method: sendInvoice
 						? CollectionMethod.SEND_INVOICE
-						: CollectionMethod.CHARGE_AUTOMATICALLY,
+						: CollectionMethod.SEND_INVOICE,
 				};
 				if (sendInvoice) {
 					input.days_until_due = 1 + Math.floor(random() * 3);

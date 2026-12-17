@@ -475,8 +475,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SUBSCRIPTION_ALREADY_CANCELED: "Cannot update a canceled subscription",
 	PAYMENT_INITIATION_FAILED: "The payment prompt could not be queued.",
 	TRIAL_END_IN_PAST: "trial_end must be in the future",
-	PAYMENT_METHOD_REQUIRED:
-		"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY, the customer has no default payment method and the subscription starts without a trial",
+	PAYMENT_METHOD_REQUIRED: "payment_method_id is required",
 	DISCOUNT_NOT_ACTIVE: "Discount is not active",
 	SUBSCRIPTION_NOT_TRIALING:
 		"trial_end changes only while the subscription is TRIALING",

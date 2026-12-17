@@ -42,12 +42,10 @@ export const invoiceSchema = defineTable(
 		periodEnd: column.timestamptz("period_end"),
 		dueDate: column.timestamptz("due_date"),
 		collectionMethod: column
-			.enum(
-				"collection_method",
-				["CHARGE_AUTOMATICALLY", "SEND_INVOICE"] as const,
-				{ enumName: "collection_method_type" },
-			)
-			.default("CHARGE_AUTOMATICALLY")
+			.enum("collection_method", ["SEND_INVOICE"] as const, {
+				enumName: "collection_method_type",
+			})
+			.default("SEND_INVOICE")
 			.notNull(),
 		autoAdvance: column.boolean("auto_advance").default(true).notNull(),
 		attemptCount: column.integer("attempt_count").default(0).notNull(),

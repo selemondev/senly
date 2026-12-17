@@ -93,6 +93,7 @@ export type SenlyOptions = {
 	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), M-PESA callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
 	retention?: RetentionOptions | undefined;
 
+	/** Required to finalize mobile money renewals with a balance due. */
 	email?: EmailAdapter;
 
 	/** Writers that replace the default subject, HTML and text of customer emails, by email type. */
@@ -195,16 +196,16 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
-	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
+	/** Mobile money renewal reminders and unpaid subscription settings. Only the customer can request a payment prompt. */
 	dunning?:
 		| {
-				/** Whole days to wait after each failed attempt, the failed renewal charge being attempt 1 and the last entry the wait before UNPAID; 1 to 8 entries of 1 to 30, defaults to [1, 3, 5, 7]. */
+				/** Whole days between renewal reminder checkpoints. The final interval precedes endAction. Accepts 1 to 8 entries from 1 to 30. Defaults to [1, 3, 5, 7]. */
 				retryDelaysDays?: number[];
-				/** Local hours between which retry prompts run, end exclusive; defaults to { start: 8, end: 20 }. */
+				/** Local hours for sending mobile money reminder emails, end exclusive; defaults to { start: 8, end: 20 }. */
 				retryHours?: { start: number; end: number };
-				/** Minutes retries spread over at the window opening; defaults to 60. */
+				/** Minutes over which reminders are spread at the window opening; defaults to 60. */
 				spreadMinutes?: number;
-				/** Paydays of the month that attract insufficient-funds retries; defaults to { fromDay: 25, toDay: 5 }, false disables the shift. */
+				/** Paydays of the month for reminders after an insufficient-funds failure; defaults to { fromDay: 25, toDay: 5 }, false disables the shift. */
 				paydayWindow?: { fromDay: number; toDay: number } | false;
 				/** Dunning emails to send; paymentFailed, retryUpcoming (24-hour lead) and unpaid default to on. */
 				emails?: {
@@ -217,7 +218,7 @@ export type SenlyOptions = {
 					offsetsDays?: number[];
 					uncollectibleAfterDays?: number;
 				};
-				/** What happens after the last retry fails: `UNPAID` marks the subscription UNPAID, `CANCEL` cancels it and marks its open invoice uncollectible, `PAST_DUE` leaves it PAST_DUE with no further retries; defaults to `UNPAID`. */
+				/** If the invoice remains unpaid at the end of the schedule, `UNPAID` marks the subscription UNPAID, `CANCEL` cancels it and marks its open invoice uncollectible, `PAST_DUE` leaves it PAST_DUE with no further reminders; defaults to `UNPAID`. */
 				endAction?: "UNPAID" | "CANCEL" | "PAST_DUE";
 		  }
 		| undefined;

@@ -481,7 +481,7 @@ describe.skipIf(skip !== null)(
 				).toEqual([375]);
 			});
 
-			test("a voided renewal invoice with a deleted discount and a stale pending redemption credits a downgrade undiscounted", async () => {
+			test("a voided renewal gives no downgrade credit even with a deleted discount and stale redemption", async () => {
 				const { subscription, start } = await startPeriod(1000);
 				const b = await seedPrice(2000);
 				const a = await seedPrice(1000);
@@ -505,9 +505,7 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 
-				expect((await pendingProration(subscription.id)) - pendingBefore).toBe(
-					-250,
-				);
+				expect(await pendingProration(subscription.id)).toBe(pendingBefore);
 			});
 		});
 

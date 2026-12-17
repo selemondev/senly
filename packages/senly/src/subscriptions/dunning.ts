@@ -2,7 +2,6 @@ import { transitionSubscription } from "@senly/machines/subscription/subscriptio
 import {
 	AuditAction,
 	AuditActor,
-	CollectionMethod,
 	EventsEnum,
 	InvoiceStatus,
 	SubscriptionStatus,
@@ -25,6 +24,7 @@ import {
 	stkAttemptReference,
 	wasStkPromptSent,
 } from "@/core/payments/attempts/attempt-rounds";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
@@ -49,6 +49,7 @@ import {
 	classifyRetryCode,
 	dunningEndAt,
 	dunningEpisodeEnd,
+	dunningReminderAt,
 	dunningReminderLeadMs,
 	maxDunningAttempts,
 	planNextRetry,
@@ -127,6 +128,10 @@ export const resolveInvoiceDunningState = async (
 ): Promise<{
 	zone: string;
 	startedAt: Date | null;
+	lastFailureCode: string | null;
+	cursor: number | undefined;
+	remindedAttempt: number | null;
+	nextAt: number | null | undefined;
 	config: ResolvedDunningConfig;
 }> => {
 	const state = await internalAdapter.findInvoiceDunningState(
@@ -138,6 +143,15 @@ export const resolveInvoiceDunningState = async (
 			defaultTimeZone: policy.defaultTimeZone,
 		}),
 		startedAt: state?.dunning_started_at ?? null,
+		lastFailureCode: state?.last_failure_code ?? null,
+		cursor: state?.attempt_count,
+		remindedAttempt: state?.dunning_reminded_attempt ?? null,
+		nextAt:
+			state?.next_payment_attempt === undefined
+				? undefined
+				: state.next_payment_attempt === null
+					? null
+					: toUnixSeconds(state.next_payment_attempt),
 		config: applyDunningOverride(policy.config, state?.dunning),
 	};
 };
@@ -147,6 +161,7 @@ export const settleCloseRetryReminder = async (
 	invoice: InvoiceResponse,
 	config: ResolvedDunningConfig,
 ) => {
+	if (currencySupportsPushPrompt(invoice.currency)) return;
 	const attempt = invoice.attempt_count + 1;
 	if (
 		invoice.next_payment_attempt === null ||
@@ -170,7 +185,9 @@ export const invoicePaymentLink = async (
 	const token = await context.internalAdapter.ensureInvoicePaymentToken(
 		stripPrefix(invoiceId),
 	);
-	return token ? buildInvoicePaymentUrl(context.baseURL, token) : null;
+	return token
+		? buildInvoicePaymentUrl(new URL(context.baseURL).origin, token)
+		: null;
 };
 
 export const scheduleDunningFollowUps = async (
@@ -179,15 +196,17 @@ export const scheduleDunningFollowUps = async (
 	subscriptionId: string,
 	invoice: InvoiceResponse,
 ) => {
-	if (invoice.next_payment_attempt === null) return;
-	const { config } = await resolveInvoiceDunningState(
-		context.internalAdapter,
-		invoice.id,
-		dunningPolicyOf(context),
-	);
+	const { config, zone, startedAt, lastFailureCode, cursor, nextAt } =
+		await resolveInvoiceDunningState(
+			context.internalAdapter,
+			invoice.id,
+			dunningPolicyOf(context),
+		);
 	const maxAttempts = maxDunningAttempts(config);
-	const attempt = invoice.attempt_count + 1;
-	const at = new Date(invoice.next_payment_attempt * 1000);
+	const next = nextAt === undefined ? invoice.next_payment_attempt : nextAt;
+	if (next === null) return;
+	const attempt = (cursor ?? invoice.attempt_count) + 1;
+	const at = new Date(next * 1000);
 	await scheduleDunningAttemptAt(
 		queues,
 		{
@@ -198,12 +217,20 @@ export const scheduleDunningFollowUps = async (
 		},
 		at,
 	);
-	const remindAt = at.getTime() - dunningReminderLeadMs(config);
-	if (attempt > maxAttempts || remindAt <= now().getTime()) return;
+	const remindAt = dunningReminderAt({
+		at,
+		zone,
+		invoiceId: invoice.id,
+		currency: invoice.currency,
+		startedAt,
+		lastFailureCode,
+		config,
+	});
+	if (attempt > maxAttempts || !remindAt || remindAt <= now()) return;
 	await scheduleDunningReminder(
 		queues,
 		{ subscription_id: subscriptionId, invoice_id: invoice.id, attempt },
-		new Date(remindAt),
+		remindAt,
 	);
 };
 
@@ -216,6 +243,7 @@ export const promptOverdueInvoiceOnNewPaymentMethod = async (
 	if (
 		!queues ||
 		!methodId ||
+		currencySupportsPushPrompt(subscription.currency) ||
 		subscription.status !== SubscriptionStatus.PAST_DUE
 	) {
 		return;
@@ -228,7 +256,7 @@ export const promptOverdueInvoiceOnNewPaymentMethod = async (
 		(invoice) =>
 			invoice.status === InvoiceStatus.OPEN &&
 			invoice.auto_advance &&
-			invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+			invoice.due_date === null &&
 			invoice.attempt_count > 0 &&
 			invoice.amount_due > 0,
 	);
@@ -277,7 +305,7 @@ const createSubscriptionUpdatedEvent = async (
 	});
 	return event;
 };
-const markSubscriptionPastDue = async (
+export const markSubscriptionPastDue = async (
 	internalAdapter: InternalAdapter,
 	before: SubscriptionResponse,
 	from: SubscriptionStatus.ACTIVE | SubscriptionStatus.TRIALING,
@@ -341,15 +369,15 @@ const recordInvoiceChargeFailure = async (
 	);
 	const { config } = state;
 	let invoice = found;
+	let cursor = state.cursor ?? found.attempt_count;
+	const priorNext =
+		state.nextAt === undefined ? found.next_payment_attempt : state.nextAt;
 	let pastDue: SubscriptionStatusChange | null = null;
 	let dunningSubscriptionId: string | null = null;
 	let retryClass = classifyRetryCode(options.error.code);
 	let nextAttemptAt: Date | null = null;
 	let episodeEnd = dunningEpisodeEnd(state.startedAt ?? failedAt, config);
-	if (
-		found.subscription_id &&
-		found.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
-	) {
+	if (found.subscription_id && found.due_date === null) {
 		const before = await internalAdapter.findSubscriptionById(
 			found.subscription_id,
 		);
@@ -365,11 +393,12 @@ const recordInvoiceChargeFailure = async (
 				options,
 			);
 			if (pastDue) {
+				cursor = 1;
 				invoice = await internalAdapter.updateInvoicePaymentAttempt(
 					stripPrefix(found.id),
 					{
 						attempt_count: 1,
-						next_payment_attempt: found.next_payment_attempt,
+						next_payment_attempt: priorNext,
 					},
 				);
 				dunningSubscriptionId = pastDue.after.id;
@@ -383,49 +412,49 @@ const recordInvoiceChargeFailure = async (
 		charge.claimAttempt &&
 		dunningSubscriptionId &&
 		charge.spentAttempt !== null &&
-		invoice.attempt_count < charge.spentAttempt
+		cursor < charge.spentAttempt
 	) {
+		cursor = charge.spentAttempt;
 		invoice = await internalAdapter.updateInvoicePaymentAttempt(
 			stripPrefix(invoice.id),
 			{
 				attempt_count: charge.spentAttempt,
-				next_payment_attempt: invoice.next_payment_attempt,
+				next_payment_attempt: priorNext,
 			},
 		);
 	}
 	const { spentAttempt } = charge;
 	const collectionCharge =
 		pastDue !== null ||
-		(spentAttempt !== null &&
-			spentAttempt === Math.max(invoice.attempt_count, 1));
-	if (
-		dunningSubscriptionId &&
-		collectionCharge &&
-		invoice.attempt_count === 0
-	) {
+		(currencySupportsPushPrompt(invoice.currency) &&
+			state.startedAt !== null &&
+			!state.lastFailureCode) ||
+		(spentAttempt !== null && spentAttempt === Math.max(cursor, 1));
+	if (dunningSubscriptionId && collectionCharge && cursor === 0) {
+		cursor = 1;
 		invoice = await internalAdapter.updateInvoicePaymentAttempt(
 			stripPrefix(invoice.id),
 			{
 				attempt_count: 1,
-				next_payment_attempt: invoice.next_payment_attempt,
+				next_payment_attempt: priorNext,
 			},
 		);
 	}
-	const attempt = collectionCharge ? invoice.attempt_count : null;
+	const attempt = collectionCharge ? cursor : null;
 	if (dunningSubscriptionId && !collectionCharge) {
 		nextAttemptAt =
-			invoice.next_payment_attempt === null ||
+			priorNext === null ||
 			!invoice.auto_advance ||
-			invoice.attempt_count >= maxDunningAttempts(config)
+			cursor >= maxDunningAttempts(config)
 				? null
-				: new Date(invoice.next_payment_attempt * 1000);
+				: new Date(priorNext * 1000);
 	} else if (dunningSubscriptionId) {
 		const invoiceId = stripPrefix(invoice.id);
 		const startedAt =
 			(await internalAdapter.startInvoiceDunning(invoiceId, failedAt)) ??
 			failedAt;
 		const retry = {
-			attempt: invoice.attempt_count,
+			attempt: cursor,
 			failedAt,
 			firstFailureAt: startedAt,
 			zone: state.zone,
@@ -445,35 +474,27 @@ const recordInvoiceChargeFailure = async (
 				: plan.nextAttemptAt;
 		if (scheduled === null) {
 			invoice = await internalAdapter.updateInvoicePaymentAttempt(invoiceId, {
-				attempt_count: Math.max(
-					invoice.attempt_count,
-					maxDunningAttempts(config),
-				),
+				attempt_count: Math.max(cursor, maxDunningAttempts(config)),
 				next_payment_attempt: toUnixSeconds(
 					dunningEndAt(plan.episodeEnd, failedAt),
 				),
 			});
-		} else if (plan.retryClass === "provider" && invoice.attempt_count > 0) {
+		} else if (plan.retryClass === "provider" && cursor > 0) {
 			invoice =
 				(await internalAdapter.refundInvoiceDunningAttempt(
 					invoiceId,
-					invoice.attempt_count,
+					cursor,
 					scheduled,
 				)) ??
 				(await internalAdapter.findInvoiceById(invoiceId)) ??
 				invoice;
 		} else {
 			invoice = await internalAdapter.updateInvoicePaymentAttempt(invoiceId, {
-				attempt_count: invoice.attempt_count,
+				attempt_count: cursor,
 				next_payment_attempt: toUnixSeconds(scheduled),
 			});
 		}
-		nextAttemptAt =
-			plan.retryClass !== "stop" &&
-			scheduled !== null &&
-			invoice.next_payment_attempt !== null
-				? new Date(invoice.next_payment_attempt * 1000)
-				: null;
+		nextAttemptAt = plan.retryClass === "stop" ? null : scheduled;
 		await settleCloseRetryReminder(internalAdapter, invoice, config);
 	}
 
@@ -576,10 +597,7 @@ export const recordInvoiceAutoChargeRefusal = async (
 	let pastDue: SubscriptionStatusChange | null = null;
 	let dunningSubscriptionId: string | null = null;
 	let episodeEnd = dunningEpisodeEnd(state.startedAt ?? failedAt, config);
-	if (
-		found.subscription_id &&
-		found.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
-	) {
+	if (found.subscription_id && found.due_date === null) {
 		const before = await internalAdapter.findSubscriptionById(
 			found.subscription_id,
 		);
@@ -655,7 +673,7 @@ export const recordInvoiceAutoChargeRefusal = async (
 	};
 };
 
-const runSubscriptionStatusChangeEffects = async (
+export const runSubscriptionStatusChangeEffects = async (
 	context: PaymentContext,
 	change: SubscriptionStatusChange,
 	scope: string,
@@ -734,14 +752,19 @@ export const runInvoicePaymentFailureEffects = async (
 			invoice_id: failure.invoice.id,
 			invoice_number: finalizedInvoiceNumber(failure.invoice),
 			amount_due: failure.invoice.amount_due,
+			currency: failure.invoice.currency,
 			payment_link: await invoicePaymentLink(context, failure.invoice.id),
-			attempt: failure.attempt,
+			attempt: currencySupportsPushPrompt(failure.invoice.currency)
+				? null
+				: failure.attempt,
 			max_attempts: maxDunningAttempts(failure.config),
 			error_code: failure.error.code,
 			retry_class: failure.retryClass,
-			next_attempt_at: failure.nextAttemptAt
-				? toUnixSeconds(failure.nextAttemptAt)
-				: null,
+			next_attempt_at:
+				failure.nextAttemptAt &&
+				!currencySupportsPushPrompt(failure.invoice.currency)
+					? toUnixSeconds(failure.nextAttemptAt)
+					: null,
 			episode_end: toUnixSeconds(failure.episodeEnd),
 			time_zone: failure.zone,
 		},
@@ -776,7 +799,7 @@ export const restoreSubscriptionAfterPayment = async (
 		pending.some(
 			(other) =>
 				other.status === InvoiceStatus.OPEN &&
-				other.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+				other.due_date === null &&
 				other.amount_due > 0 &&
 				(unpaidSince === null ||
 					other.finalized_at === null ||

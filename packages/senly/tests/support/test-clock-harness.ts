@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { expect, vi } from "vitest";
 
 import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
+import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import type { Violation } from "@/core/invariants";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -102,9 +103,17 @@ export interface TestClockApp {
 
 const toUnix = (at: Date) => Math.floor(at.getTime() / 1000);
 
+export const testClockEmail: NonNullable<SenlyOptions["email"]> = {
+	provider: "test",
+	async send({ to }) {
+		return { provider: "test", accepted: [to].flat() };
+	},
+};
+
 export const createTestClockApp = async ({
 	binding = "adapter",
 	mpesa = "active",
+	email = testClockEmail,
 	plugins,
 	env,
 	database: sharedDatabase,
@@ -112,6 +121,7 @@ export const createTestClockApp = async ({
 	binding?: "adapter" | "pool";
 	mpesa?: "active" | "inactive";
 	plugins?: SenlyOptions["plugins"];
+	email?: SenlyOptions["email"];
 	env?: Record<string, string | undefined>;
 	database?: TestDatabase;
 } = {}): Promise<TestClockApp> => {
@@ -162,6 +172,7 @@ export const createTestClockApp = async ({
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),
 		testClocks: true,
+		email,
 		plugins,
 	});
 	const context: PaymentContext = await senly.$context;
@@ -299,4 +310,26 @@ export const createTestClockApp = async ({
 		webhooks: () => [...webhookHits],
 		teardown,
 	};
+};
+
+export const payOpenSubscriptionInvoice = async (
+	app: TestClockApp,
+	subscriptionId: string,
+	methodId: string,
+) => {
+	const store = app.context.internalAdapter;
+	const invoices = await app.waitFor(
+		() => store.findPendingSubscriptionInvoices(stripPrefix(subscriptionId)),
+		(rows) => rows.some((row) => row.status === "OPEN"),
+	);
+	expect(invoices.map((row) => row.status)).toEqual(["OPEN"]);
+	const invoice = invoices[0]!;
+	const result = await app.request("POST", `/invoices/${invoice.id}/pay`, {
+		payment_method_id: methodId,
+	});
+	expect(result.status, JSON.stringify(result.json)).toBe(200);
+	await app.waitFor(
+		() => store.findInvoiceById(invoice.id),
+		(row) => row?.status === "PAID",
+	);
 };

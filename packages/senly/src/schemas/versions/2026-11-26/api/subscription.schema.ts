@@ -42,7 +42,7 @@ const TrialSettingsSchema = z.object({
 		missing_payment_method: z
 			.enum(Object.values(TrialMissingPaymentMethod) as [string, ...string[]])
 			.describe(
-				"What happens at trial end when the subscription has no payment method and collection_method is CHARGE_AUTOMATICALLY. CANCEL cancels the subscription; CREATE_INVOICE invoices the first period.",
+				"What happens at trial end when the subscription has no payment method and no days_until_due is set. CANCEL cancels the subscription; CREATE_INVOICE invoices the first period.",
 			),
 	}),
 });
@@ -68,7 +68,7 @@ const QuantitySchema = z.number().int();
 
 export const subscriptionItemRequestSchema = z.object({
 	price_id: PriceIdSchema.describe("A recurring price ID."),
-	quantity: QuantitySchema.min(1).default(1),
+	quantity: QuantitySchema.min(1).max(2_147_483_647).default(1),
 	metadata: MetadataSchema.optional(),
 });
 
@@ -145,17 +145,18 @@ export const subscriptionCreateRequestSchema = z
 				"If true, the subscription will cancel at the end of the current period.",
 			),
 		collection_method: CollectionMethodSchema.default(
-			CollectionMethod.CHARGE_AUTOMATICALLY,
+			CollectionMethod.SEND_INVOICE,
 		).describe(
-			"How to collect payment. SEND_INVOICE requires days_until_due and finalizes and emails the first invoice when the subscription starts.",
+			"How to collect payment. Invoices are always emailed as SEND_INVOICE; pass days_until_due to set explicit due-date payment terms.",
 		),
 		days_until_due: z
 			.number()
 			.int()
 			.positive()
+			.max(3650)
 			.optional()
 			.describe(
-				"Number of days to pay an invoice. Required when collection_method is SEND_INVOICE.",
+				"Optional number of days to pay an invoice. Omit to bill on receipt without a due date.",
 			),
 		billing_thresholds: billingThresholdsSchema
 			.optional()
@@ -165,14 +166,6 @@ export const subscriptionCreateRequestSchema = z
 		metadata: MetadataSchema.optional(),
 		dunning: dunningOverrideSchema.optional(),
 	})
-	.refine(
-		(data) =>
-			data.collection_method !== CollectionMethod.SEND_INVOICE ||
-			data.days_until_due,
-		{
-			message: "days_until_due required when collection_method is SEND_INVOICE",
-		},
-	)
 	.superRefine((data, issue) => {
 		if (data.items !== undefined && data.phases !== undefined) {
 			issue.addIssue({
@@ -249,7 +242,7 @@ export const subscriptionUpdateRequestSchema = z
 		),
 		cancel_at_period_end: z.boolean().optional(),
 		collection_method: CollectionMethodSchema.optional(),
-		days_until_due: z.number().int().positive().optional(),
+		days_until_due: z.number().int().positive().max(3650).nullable().optional(),
 		billing_thresholds: billingThresholdsSchema
 			.nullable()
 			.optional()

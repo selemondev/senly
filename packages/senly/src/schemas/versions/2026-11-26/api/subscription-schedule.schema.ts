@@ -17,7 +17,7 @@ export const SUBSCRIPTION_SCHEDULE_MAX_PHASES = 10;
 
 export const subscriptionSchedulePhaseItemSchema = z.object({
 	price_id: PriceIdSchema,
-	quantity: z.number().int().min(1).default(1),
+	quantity: z.number().int().min(1).max(2_147_483_647).default(1),
 });
 
 const SchedulePhaseDiscountSchema = z.object({

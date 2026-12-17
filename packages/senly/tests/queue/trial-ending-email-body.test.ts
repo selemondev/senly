@@ -25,7 +25,7 @@ const trialEnding = (data: TrialEndingOverrides) =>
 	);
 
 describe("subscription.trial_ending email", () => {
-	test("names the payment request amount for a subscription that charges automatically", () => {
+	test("a queued mobile trial email gives the amount due even with an old automatic charge flag", () => {
 		const content = trialEnding({
 			amount_due: 150_000,
 			charges_automatically: true,
@@ -33,7 +33,7 @@ describe("subscription.trial_ending email", () => {
 
 		expect(content.subject).toBe("Trial ends on 16 October 2026");
 		expect(content.text).toBe(
-			"The trial ends on 16 October 2026. A payment request for KES 1,500.00 arrives that day.",
+			"The trial ends on 16 October 2026. The first payment of KES 1,500.00 is due that day.",
 		);
 	});
 

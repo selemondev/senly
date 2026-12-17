@@ -17,6 +17,7 @@ import {
 import { addPrefix } from "@/core/db/utils";
 import {
 	applyDunningOverride,
+	dunningReminderAt,
 	dunningReminderLeadMs,
 	MAX_DUNNING_REMINDER_LEAD_HOURS,
 	maxDunningAttempts,
@@ -218,6 +219,9 @@ export const createInvoiceDunningMethods = (
 					]);
 			return {
 				dunning_started_at: invoice.dunning_started_at,
+				last_failure_code: invoice.last_failure_code,
+				attempt_count: invoice.attempt_count,
+				next_payment_attempt: invoice.next_payment_attempt,
 				dunning_reminded_attempt: invoice.dunning_reminded_attempt,
 				billing_time_zone:
 					subscription?.billing_time_zone ?? customer?.time_zone ?? null,
@@ -253,10 +257,7 @@ export const createInvoiceDunningMethods = (
 					"invoices",
 					[
 						{ field: "status", value: InvoiceStatus.OPEN },
-						{
-							field: "collection_method",
-							value: CollectionMethod.CHARGE_AUTOMATICALLY,
-						},
+						{ field: "due_date", value: null },
 						{ field: "test_clock_id", value: null },
 						{ field: "subscription_id", value: null, operator: "ne" },
 						{ field: "amount_due", value: 0, operator: "gt" },
@@ -317,11 +318,17 @@ export const createInvoiceDunningMethods = (
 								),
 							)
 						: config;
-					const remindAt = new Date(
-						invoice.next_payment_attempt.getTime() -
-							dunningReminderLeadMs(invoiceConfig),
-					);
+					const remindAt = dunningReminderAt({
+						at: invoice.next_payment_attempt,
+						invoiceId: invoice.id,
+						currency: invoice.currency,
+						zone: subscription.billing_time_zone,
+						config: invoiceConfig,
+						startedAt: invoice.dunning_started_at,
+						lastFailureCode: invoice.last_failure_code,
+					});
 					if (
+						!remindAt ||
 						remindAt.getTime() > now.getTime() ||
 						invoice.attempt_count >= maxDunningAttempts(invoiceConfig)
 					) {

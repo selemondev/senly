@@ -21,6 +21,7 @@ import {
 	stackDiscounts,
 } from "@/core/discounts/stack";
 import { subscriptionDiscountIds } from "@/core/discounts/stored-stack";
+import { countDiscountTrialHolders } from "@/core/discounts/trial-holds";
 import type {
 	DbDiscount,
 	DbInvoice,
@@ -117,6 +118,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 		discount: DbDiscount,
 		customerId: string,
 		base: number,
+		exceptSubscriptionId?: string | null,
 	): Promise<boolean> => {
 		const at = now();
 		if (discountAvailability(discount, at) !== "available") return false;
@@ -126,24 +128,34 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 			updated_at: realClock.now(),
 		});
 
+		const heldInTrial = await countDiscountTrialHolders(adapter, discount.id, {
+			exceptSubscriptionId,
+		});
 		if (
 			discount.max_uses !== null &&
 			discountAvailability(
 				discount,
 				at,
-				await count("discount_redemptions", [
+				(await count("discount_redemptions", [
 					{ field: "discount_id", value: discount.id },
-				]),
+				])) + heldInTrial,
 			) === "used_up"
 		) {
 			return false;
 		}
+		const customerTrialHolds = await countDiscountTrialHolders(
+			adapter,
+			discount.id,
+			{ customerId, exceptSubscriptionId },
+		);
 		return !(
 			discount.max_uses_per_customer !== null &&
 			(await count("discount_redemptions", [
 				{ field: "discount_id", value: discount.id },
 				{ field: "customer_id", value: customerId },
-			])) >= discount.max_uses_per_customer
+			])) +
+				customerTrialHolds >=
+				discount.max_uses_per_customer
 		);
 	};
 
@@ -241,6 +253,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 					pricedDiscount,
 					subscription.customer_id,
 					base,
+					subscription.id,
 				))
 			) {
 				continue;

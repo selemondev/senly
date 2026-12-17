@@ -420,7 +420,8 @@ export type PaymentReceiptReviewReason =
 	| "unverified"
 	| "low_value"
 	| "settled_transfer_missing"
-	| "settlement_held";
+	| "settlement_held"
+	| "relocated_transfer";
 
 export type PaymentAttemptFlow =
 	| "PUSH_PROMPT"
@@ -894,6 +895,9 @@ export type UsageWriteOptions = {
 };
 
 export type PluginHookDeliveryRecord = {
+	handoff_at?: Date;
+	scheduled_for?: Date;
+	created_at?: Date;
 	id: string;
 	event_id: string;
 	plugin_id: string;
@@ -1107,6 +1111,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		completed_at: number,
 		expected_discount_ids?: readonly string[],
 		expected_currency?: Currency,
+		expected_payment_intent_id?: string,
 	): Promise<CheckoutSessionResponse | null>;
 	recordCheckoutEntitledBenefits(
 		session_id: string,
@@ -1309,7 +1314,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: {
 			description?: string;
 			collection_method?: string;
-			days_until_due?: number;
+			days_until_due?: number | null;
 			auto_advance?: boolean;
 			metadata?: Metadata;
 			payment_intent_id?: string;
@@ -1322,7 +1327,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: {
 			description?: string;
 			collection_method?: string;
-			days_until_due?: number;
+			days_until_due?: number | null;
 			auto_advance?: boolean;
 			partial_payments?: PartialPaymentsSetting | null;
 			metadata?: Metadata;
@@ -1431,6 +1436,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		attempt: number,
 	): Promise<InvoiceResponse | null>;
 	findInvoiceDunningState(invoice_id: string): Promise<{
+		last_failure_code?: string | null;
+		attempt_count?: number;
+		next_payment_attempt?: Date | null;
 		dunning_started_at: Date | null;
 		dunning_reminded_attempt: number | null;
 		billing_time_zone: string | null;
@@ -3195,10 +3203,28 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		eventId: string,
 		entries: readonly { plugin_id: string; hook: string }[],
 	): Promise<PluginHookDeliveryRecord[]>;
+	findPendingHookDelivery(
+		hook: string,
+		owner: string,
+	): Promise<PluginHookDeliveryRecord | null>;
 	claimPluginHookDelivery(
-		delivery: Pick<PluginHookDeliveryRecord, "id" | "claimed_at">,
+		delivery: Pick<
+			PluginHookDeliveryRecord,
+			| "id"
+			| "claimed_at"
+			| "handoff_at"
+			| "scheduled_for"
+			| "created_at"
+			| "hook"
+		>,
 	): Promise<boolean>;
-	completePluginHookDelivery(id: string): Promise<void>;
+	deferRenewalEmail(id: string, at: Date): Promise<void>;
+	reserveRenewalEmail(id: string, keyed: boolean): Promise<boolean>;
+	releaseRenewalEmail(id: string, permanentError?: string): Promise<void>;
+	completePluginHookDelivery(
+		id: string,
+		reservedRenewal?: boolean,
+	): Promise<void>;
 	failPluginHookDelivery(id: string, error: string): Promise<void>;
 	listPendingPluginHookDeliveries(page: {
 		collectionBefore?: Date;

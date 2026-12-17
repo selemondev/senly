@@ -11,7 +11,6 @@ import { transitionSubscription } from "@senly/machines/subscription/subscriptio
 import {
 	AuditAction,
 	AuditActor,
-	CollectionMethod,
 	EventsEnum,
 	formatMoney,
 	InvoiceStatus,
@@ -42,6 +41,7 @@ import {
 } from "@/core/invoices/collection-recovery";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
+import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
 import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
@@ -82,7 +82,10 @@ import type {
 } from "@/core/payments/payment-method-router";
 import { routeErrorSource } from "@/core/payments/provider-errors";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import {
+	currencySupportsPushPrompt,
+	PROVIDER_CATALOG,
+} from "@/core/providers/catalog";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type {
 	CustomerResponse,
@@ -93,6 +96,7 @@ import type { SubscriptionStatusChange } from "@/core/subscriptions/dunning";
 import {
 	dunningPolicyOf,
 	findSentPromptTimes,
+	markSubscriptionPastDue,
 	recordInvoiceAutoChargeRefusal,
 	recordInvoicePaymentFailure,
 	recordUnstartedInvoiceChargeFailure,
@@ -100,6 +104,7 @@ import {
 	restoreSubscriptionAfterPayment,
 	runInvoicePaymentFailureEffects,
 	runSubscriptionRestoredEffects,
+	runSubscriptionStatusChangeEffects,
 	scheduleDunningFollowUps,
 } from "@/core/subscriptions/dunning";
 import {
@@ -112,6 +117,7 @@ import {
 	dunningEpisodeEnd,
 	MAX_DUNNING_REMINDER_OFFSET_DAYS,
 	maxDunningAttempts,
+	planNextRetry,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
@@ -121,7 +127,7 @@ import type {
 	InvoiceAutoChargeJobData,
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
-import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+import { buildInvoiceEmailPaymentUrl } from "@/core/utils/checkout-links";
 import type { ApiVersion } from "@/core/utils/version";
 
 import { delayedError, unrecoverableError } from "../bullmq";
@@ -359,6 +365,78 @@ export const handleInvoiceFinalize = async (
 	);
 };
 
+const startRenewalReminders = async (
+	context: PaymentContext,
+	queues: InternalQueues,
+	store: InternalAdapter,
+	invoice: InvoiceResponse,
+	writer: { apiVersion: ApiVersion; requestId: string },
+) => {
+	if (
+		!invoice.subscription_id ||
+		invoice.status !== InvoiceStatus.OPEN ||
+		!invoice.auto_advance ||
+		invoice.amount_due <= 0 ||
+		invoice.due_date !== null ||
+		!currencySupportsPushPrompt(invoice.currency)
+	)
+		return null;
+	const subscription = await store.findSubscriptionById(
+		invoice.subscription_id,
+	);
+	if (
+		!subscription ||
+		(subscription.status !== SubscriptionStatus.ACTIVE &&
+			subscription.status !== SubscriptionStatus.PAST_DUE)
+	)
+		return null;
+	requireInvoiceEmailDelivery(context, queues);
+	if (!invoice.customer_email)
+		throw new ApiError(
+			"The renewal invoice needs a customer email address",
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+	const change =
+		subscription.status === SubscriptionStatus.ACTIVE
+			? await markSubscriptionPastDue(
+					store,
+					subscription,
+					subscription.status,
+					invoice,
+					writer,
+				)
+			: null;
+	if (!change && subscription.status !== SubscriptionStatus.PAST_DUE)
+		return null;
+	const invoiceId = stripPrefix(invoice.id);
+	const { zone, config, cursor } = await resolveInvoiceDunningState(
+		store,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
+	const startedAt = now();
+	await store.startInvoiceDunning(invoiceId, startedAt);
+	const plan = planNextRetry({
+		code: null,
+		attempt: 1,
+		failedAt: startedAt,
+		firstFailureAt: startedAt,
+		zone,
+		invoiceId,
+		config,
+	});
+	const next =
+		maxDunningAttempts(config) === 1
+			? plan.episodeEnd
+			: (plan.nextAttemptAt ?? plan.episodeEnd);
+	const scheduled = await store.updateInvoicePaymentAttempt(invoiceId, {
+		attempt_count: cursor ?? 0,
+		next_payment_attempt: Math.floor(next.getTime() / 1000),
+	});
+	return { change, scheduled };
+};
+
 const finalizeDraftInvoice = async (
 	context: PaymentContext,
 	job: Job<InvoiceJobData>,
@@ -375,9 +453,18 @@ const finalizeDraftInvoice = async (
 		if (
 			invoice.status === InvoiceStatus.OPEN &&
 			invoice.auto_advance &&
-			invoice.collection_method === "CHARGE_AUTOMATICALLY" &&
+			invoice.due_date === null &&
 			!invoice.payment_intent_id
 		) {
+			if (currencySupportsPushPrompt(invoice.currency)) {
+				await enqueueInvoiceFinalizedEmail(
+					context,
+					internalAdapter,
+					queues,
+					invoice,
+				);
+				return;
+			}
 			await enqueueInvoiceAutoCharge(queues, { invoice_id: data.invoice_id });
 		}
 		return;
@@ -389,6 +476,8 @@ const finalizeDraftInvoice = async (
 
 	let balanceEvents: InvoiceFinalizationBalance["events"] = [];
 	let restored: SubscriptionStatusChange | null = null;
+	let pastDue: SubscriptionStatusChange | null = null;
+	let remindersStarted = false;
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -403,6 +492,20 @@ const finalizeDraftInvoice = async (
 				{ requireAutoAdvance: invoice.subscription_id !== null, balance },
 			);
 			balanceEvents = balance.events;
+			if (finalized) {
+				const reminders = await startRenewalReminders(
+					context,
+					queues,
+					internalAdapter,
+					finalized,
+					{ apiVersion, requestId: `job:${job.id}` },
+				);
+				if (reminders) {
+					remindersStarted = true;
+					pastDue = reminders.change;
+					return reminders.scheduled;
+				}
+			}
 			restored =
 				finalized && balance.events.length > 0
 					? await restoreSubscriptionAfterPayment(internalAdapter, finalized, {
@@ -469,10 +572,29 @@ const finalizeDraftInvoice = async (
 	}
 	await runCustomerBalanceEffects(context, { events: balanceEvents });
 	await runSubscriptionRestoredEffects(context, restored);
+	if (pastDue) {
+		await runSubscriptionStatusChangeEffects(
+			context,
+			pastDue,
+			"subscription.updated.past_due",
+		);
+	}
+	if (
+		result.subscription_id &&
+		(remindersStarted || result.next_payment_attempt !== null)
+	) {
+		await scheduleDunningFollowUps(
+			context,
+			queues,
+			result.subscription_id,
+			result,
+		);
+	}
 
 	if (
 		result.auto_advance &&
-		result.collection_method === "CHARGE_AUTOMATICALLY"
+		result.due_date === null &&
+		!currencySupportsPushPrompt(result.currency)
 	) {
 		await enqueueInvoiceAutoCharge(queues, {
 			invoice_id: data.invoice_id,
@@ -552,6 +674,21 @@ const autoChargeInvoice = async (
 	if (
 		await isCheckoutCollectingInvoice(internalAdapter, invoice.subscription_id)
 	) {
+		return;
+	}
+	if (
+		(data.recovery_event_id ||
+			data.held_charge_key ||
+			data.dunning_attempt !== undefined ||
+			data.payment_method_changed) &&
+		currencySupportsPushPrompt(invoice.currency)
+	) {
+		await enqueueInvoiceFinalizedEmail(
+			context,
+			internalAdapter,
+			queues,
+			invoice,
+		);
 		return;
 	}
 	const refusedForAmount = async (cause: unknown): Promise<boolean> => {
@@ -751,6 +888,22 @@ const autoChargeInvoice = async (
 		return;
 	}
 	const paymentRoute = routed.route;
+	if (paymentRoute.flow === "PUSH_PROMPT") {
+		const current = await internalAdapter.findInvoiceById(invoice.id);
+		if (
+			current?.status !== InvoiceStatus.OPEN ||
+			!current.auto_advance ||
+			current.amount_due <= 0
+		)
+			return;
+		await enqueueInvoiceFinalizedEmail(
+			context,
+			internalAdapter,
+			queues,
+			current,
+		);
+		return;
+	}
 	const catalogProvider = PROVIDER_CATALOG.some(
 		(entry) => entry.adapterId === paymentRoute.provider,
 	)
@@ -1181,7 +1334,7 @@ const settleExhaustedAutoCharge = async (
 				if (
 					data.payment_method_changed ||
 					!invoice.auto_advance ||
-					invoice.collection_method !== CollectionMethod.CHARGE_AUTOMATICALLY ||
+					invoice.due_date !== null ||
 					invoice.amount_due <= 0
 				) {
 					return null;
@@ -1198,7 +1351,7 @@ const settleExhaustedAutoCharge = async (
 				data.payment_method_changed ||
 				open.length > 0 ||
 				!invoice.auto_advance ||
-				invoice.collection_method !== CollectionMethod.CHARGE_AUTOMATICALLY ||
+				invoice.due_date !== null ||
 				invoice.amount_due <= 0
 			) {
 				return null;
@@ -1489,7 +1642,11 @@ export const runInvoiceDunningAction = async (
 	const token = await internalAdapter.findInvoicePaymentToken(invoice.id);
 	const paymentLink =
 		token && context.baseURL
-			? buildInvoicePaymentUrl(context.baseURL, token)
+			? buildInvoiceEmailPaymentUrl(
+					context.baseURL,
+					token,
+					invoice.subscription_id,
+				)
 			: undefined;
 	if (!paymentLink) {
 		context.logger.warn(

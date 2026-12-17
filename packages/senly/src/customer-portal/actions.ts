@@ -5,7 +5,6 @@ import {
 } from "@senly/errors";
 import {
 	AuditAction,
-	CollectionMethod,
 	EventsEnum,
 	InvoiceStatus,
 	packageQuantity,
@@ -84,7 +83,7 @@ const portalInvoiceView = (
 	finalized_at: invoice.finalized_at,
 	paid_at: invoice.paid_at,
 	pay_url: paymentToken
-		? buildInvoicePaymentUrl(ctx.context.baseURL, paymentToken)
+		? buildInvoicePaymentUrl(new URL(ctx.context.baseURL).origin, paymentToken)
 		: null,
 });
 
@@ -330,7 +329,7 @@ export const payPortalInvoice = async (
 	return {
 		object: "invoice_pay_token" as const,
 		token,
-		pay_url: buildInvoicePaymentUrl(ctx.context.baseURL, token),
+		pay_url: buildInvoicePaymentUrl(new URL(ctx.context.baseURL).origin, token),
 		invoice_id: invoice.id,
 		invoice_status: invoice.status,
 		currency: invoice.currency,
@@ -643,8 +642,7 @@ const makeDefaultPaymentMethod = async (
 			.filter(
 				(subscription) =>
 					MOVABLE_STATUS_SET.has(subscription.status) &&
-					subscription.collection_method ===
-						CollectionMethod.CHARGE_AUTOMATICALLY,
+					subscription.days_until_due === null,
 			)
 			.sort((a, b) => a.id.localeCompare(b.id));
 		for (const subscription of movable) {

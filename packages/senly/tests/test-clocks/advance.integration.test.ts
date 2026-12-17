@@ -50,6 +50,7 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+import { testClockEmail } from "@/test-support/test-clock-harness";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
@@ -107,6 +108,7 @@ describe.skipIf(unavailable !== null)(
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
 				testClocks: true,
+				email: testClockEmail,
 			});
 			context = await senly.$context;
 			queues = (await senly.$queues)!;
@@ -169,14 +171,13 @@ describe.skipIf(unavailable !== null)(
 		const subscribe = async (
 			clock: TestClockResponse,
 			priceId: string,
-			options: { trialDays?: number; phone?: string } = {},
+			options: { trialDays?: number; dueImmediately?: boolean } = {},
 		) => {
 			customers += 1;
 			const phone =
-				options.phone ??
-				(customers === 1
+				customers === 1
 					? "+254708000001"
-					: `+2547110${String(customers).padStart(5, "0")}`);
+					: `+2547110${String(customers).padStart(5, "0")}`;
 			const internalAdapter = database.internalAdapter;
 			const customer = await internalAdapter.createCustomer({
 				email: `advance-${customers}@example.com`,
@@ -194,7 +195,12 @@ describe.skipIf(unavailable !== null)(
 					customer_id: stripPrefix(customer.id),
 					payment_method_id: stripPrefix(method.id),
 					items: [{ price_id: stripPrefix(priceId), quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					...(options.dueImmediately
+						? { collection_method: CollectionMethod.SEND_INVOICE }
+						: {
+								collection_method: CollectionMethod.SEND_INVOICE,
+								days_until_due: 90,
+							}),
 					cancel_at_period_end: false,
 				}),
 			);
@@ -264,7 +270,7 @@ describe.skipIf(unavailable !== null)(
 			return rows;
 		};
 
-		it("renews and pays twice over two months, then reports READY once", async () => {
+		it("issues two open renewal invoices over two months, then reports READY once", async () => {
 			const { clock, priceId } = await seedClock();
 			const subscription = await subscribe(clock, priceId);
 
@@ -284,8 +290,8 @@ describe.skipIf(unavailable !== null)(
 					.filter((row) => row.period_start.getTime() >= FEB_1.getTime())
 					.map((row) => [row.period_start.toISOString(), row.status]),
 			).toEqual([
-				[FEB_1.toISOString(), InvoiceStatus.PAID],
-				[MAR_1.toISOString(), InvoiceStatus.PAID],
+				[FEB_1.toISOString(), InvoiceStatus.OPEN],
+				[MAR_1.toISOString(), InvoiceStatus.OPEN],
 			]);
 			expect(await clockEvents(clock.id, "test_clock.ready")).toHaveLength(1);
 		}, 120_000);
@@ -374,8 +380,8 @@ describe.skipIf(unavailable !== null)(
 					(row) => row.period_start.getTime() >= FEB_1.getTime(),
 				);
 				expect(renewals.map((row) => row.status)).toEqual([
-					InvoiceStatus.PAID,
-					InvoiceStatus.PAID,
+					InvoiceStatus.OPEN,
+					InvoiceStatus.OPEN,
 				]);
 			}
 		}, 180_000);
@@ -410,7 +416,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(rows).toEqual([
 				{
-					status: InvoiceStatus.PAID,
+					status: InvoiceStatus.OPEN,
 					count: String(2 * TEST_CLOCK_CUSTOMER_LIMIT),
 				},
 			]);
@@ -461,19 +467,14 @@ describe.skipIf(unavailable !== null)(
 				(row) => row.period_start.getTime() >= FEB_1.getTime(),
 			);
 			expect(renewals.map((row) => row.status)).toEqual([
-				InvoiceStatus.PAID,
-				InvoiceStatus.PAID,
+				InvoiceStatus.OPEN,
+				InvoiceStatus.OPEN,
 			]);
-			const { rows: groups } = await database.pool.query<{ n: number }>(
-				`select count(distinct l.entry_group_id)::int as n
-				   from ledger_entries l
-				   join payment_intents p on p.id::text = l.source_id::text
-				  where l.source_type = 'payment_intent' and p.test_clock_id = $1
-				  group by l.source_id`,
+			const { rows: intents } = await database.pool.query(
+				"select id from payment_intents where test_clock_id = $1",
 				[stripPrefix(clock.id)],
 			);
-			expect(groups).toHaveLength(3);
-			expect(groups.every((row) => row.n === 1)).toBe(true);
+			expect(intents).toHaveLength(0);
 		}, 120_000);
 
 		it("settles FAILED when the advance job dies with the clock still ADVANCING", async () => {
@@ -554,35 +555,38 @@ describe.skipIf(unavailable !== null)(
 			).toBe(PaymentIntentStatus.SUCCEEDED);
 		}, 120_000);
 
-		it("leaves no wall-time delayed job for a clocked renewal, STK push or dunning retry", async () => {
+		it("leaves no wall-time delayed job for a clocked renewal or reminder", async () => {
 			const { clock, priceId } = await seedClock();
-			const paying = await subscribe(clock, priceId);
-			const failing = await subscribe(clock, priceId, {
-				phone: "+254708000002",
+			const pending = await subscribe(clock, priceId);
+			const overdue = await subscribe(clock, priceId, {
+				dueImmediately: true,
 			});
 
 			await startAdvance(clock.id, FEB_3);
 			await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
 			expect((await waitForSettled(clock.id)).status).toBe("READY");
 			expect(
-				(await database.internalAdapter.findSubscriptionById(failing.id))
+				(await database.internalAdapter.findSubscriptionById(overdue.id))
 					?.status,
 			).toBe(SubscriptionStatus.PAST_DUE);
-			const { rows: retried } = await database.pool.query<{
-				attempt_count: number;
-			}>(
-				"select attempt_count from invoices where subscription_id = $1 and period_start = $2",
-				[stripPrefix(failing.id), FEB_1],
+			const renewal = (await invoicesFor(overdue.id)).find(
+				(row) => row.period_start.getTime() === FEB_1.getTime(),
 			);
-			expect(retried).toEqual([{ attempt_count: 2 }]);
+			expect(
+				await database.internalAdapter.findInvoiceById(renewal!.id),
+			).toMatchObject({
+				status: InvoiceStatus.OPEN,
+				attempt_count: 0,
+				next_payment_attempt: null,
+			});
 
 			const { rows: intents } = await database.pool.query<{ id: string }>(
 				"select id from payment_intents where test_clock_id = $1",
 				[stripPrefix(clock.id)],
 			);
 			const rowIds = [
-				paying.id,
-				failing.id,
+				pending.id,
+				overdue.id,
 				...intents.map((row) => row.id),
 			].map(stripPrefix);
 			const delayed = (
@@ -650,8 +654,8 @@ describe.skipIf(unavailable !== null)(
 				(row) => row.period_start.getTime() >= FEB_1.getTime(),
 			);
 			expect(renewals.map((row) => row.status)).toEqual([
-				InvoiceStatus.PAID,
-				InvoiceStatus.PAID,
+				InvoiceStatus.OPEN,
+				InvoiceStatus.OPEN,
 			]);
 		}, 120_000);
 

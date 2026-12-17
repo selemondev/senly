@@ -154,7 +154,7 @@ describe.skipIf(unavailable !== null)(
 			const invoice = await internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await database.pool.query(
 				`update invoices

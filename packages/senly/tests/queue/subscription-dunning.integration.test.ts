@@ -1,3 +1,4 @@
+import { EmailDeliveryError } from "@senly/email";
 import {
 	BenefitGrantStatus,
 	BenefitType,
@@ -9,14 +10,16 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import type { Job } from "bullmq";
+import { type Job, UnrecoverableError, Worker } from "bullmq";
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -27,9 +30,12 @@ import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { recoverInvoiceCharges } from "@/core/queue/workers/recover-invoice-charges";
+import { dispatchRenewalReminder } from "@/core/queue/workers/renewal-reminders";
 import {
 	enqueueDueSubscriptionDunning,
 	handleSubscriptionDunning,
+	handleSubscriptionDunningReminder,
 } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
@@ -75,6 +81,7 @@ describe.skipIf(skip !== null)(
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
+				email: true,
 				prefix: `test-dunning-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			context = partialFake<PaymentContext>({
@@ -117,6 +124,18 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		afterEach(() => vi.useRealTimers());
+		const advanceToCheckpoint = async (invoiceId: string) => {
+			const state =
+				await kit.internalAdapter.findInvoiceDunningState(invoiceId);
+			if (
+				state?.next_payment_attempt &&
+				state.next_payment_attempt.getTime() > Date.now()
+			) {
+				if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+				vi.setSystemTime(state.next_payment_attempt);
+			}
+		};
 		let seq = 0;
 		const seedSubscription = async (status: SubscriptionStatus) => {
 			seq += 1;
@@ -163,7 +182,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = $2, collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = $2, collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId, status],
 			);
@@ -175,7 +194,7 @@ describe.skipIf(skip !== null)(
 			if (!invoiceId) throw new Error("the subscription has no invoice");
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'T-' || right(replace(id::text, '-', ''), 16)
@@ -256,6 +275,7 @@ describe.skipIf(skip !== null)(
 			subscriptionId: string,
 			invoiceId: string,
 			attempt: number,
+			jobQueues: InternalQueues = queues,
 		) =>
 			handleSubscriptionDunning(
 				context,
@@ -273,7 +293,7 @@ describe.skipIf(skip !== null)(
 					},
 				} as Job<SubscriptionJobData>,
 				kit.internalAdapter,
-				queues,
+				jobQueues,
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
@@ -467,7 +487,7 @@ describe.skipIf(skip !== null)(
 			const other = await kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: seeded.customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await kit.pool.query(
 				`update invoices
@@ -521,7 +541,7 @@ describe.skipIf(skip !== null)(
 			},
 		);
 
-		test("retries wait 1, 3, 5 then 7 days, charge on attempts 2 to 4, and only then mark UNPAID", async () => {
+		test("keeps the 1, 3, 5 and 7 day schedule without initiating another mobile payment", async () => {
 			const seeded = await seedSubscription(SubscriptionStatus.ACTIVE);
 			const intentId = await seedProcessingIntent(
 				seeded.customer,
@@ -534,17 +554,15 @@ describe.skipIf(skip !== null)(
 			for (const attempt of [2, 3, 4]) {
 				await queues.subscription.obliterate({ force: true });
 				await queues.invoice.obliterate({ force: true });
+				await advanceToCheckpoint(seeded.invoiceId);
 				await runDunning(seeded.subscriptionId, seeded.invoiceId, attempt);
-				expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(1);
-				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
-					attempt - 1,
-				);
-				await runQueuedAutoCharges(seeded.invoiceId);
+				expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
 				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
 					attempt,
 				);
-				const prompted = await linkedIntent(seeded.invoiceId);
-				await callback(prompted!.id, 1032);
+				expect((await linkedIntent(seeded.invoiceId))?.status).not.toBe(
+					PaymentIntentStatus.PROCESSING,
+				);
 				expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 					SubscriptionStatus.PAST_DUE,
 				);
@@ -556,6 +574,7 @@ describe.skipIf(skip !== null)(
 				expectDelay(delays[index] ?? 0, days);
 			});
 
+			await advanceToCheckpoint(seeded.invoiceId);
 			await runDunning(
 				seeded.subscriptionId,
 				seeded.invoiceId,
@@ -592,7 +611,474 @@ describe.skipIf(skip !== null)(
 			expectDelay(jobs[0]?.delay ?? 0, 3);
 		});
 
-		test("a dunning retry charges again even while the earlier auto-charge job is retained", async () => {
+		test("invoice counts only prompts dispatched to the provider", async () => {
+			const { customer, subscriptionId, invoiceId } = await seedSubscription(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const intentId = await seedProcessingIntent(
+				customer,
+				subscriptionId,
+				invoiceId,
+			);
+			const blocked = await kit.internalAdapter.createPaymentAttempt({
+				payment_intent_id: intentId,
+				provider: "DARAJA",
+				network: "mpesa",
+				flow: "PUSH_PROMPT",
+				status: "STARTED",
+				amount: AMOUNT,
+				currency: Currency.KES,
+				asset_id: Currency.KES,
+				asset_symbol: Currency.KES,
+				asset_decimals: 2,
+				asset_unit: Currency.KES,
+				asset_amount: BigInt(AMOUNT),
+				asset_offset: 0n,
+				asset_amount_received: 0n,
+				payer_type: "phone",
+				payer_identifier: customer.phone_number ?? "+254700000000",
+				account: "600000",
+				raw: {},
+			});
+			expect(
+				(await kit.internalAdapter.findInvoiceById(invoiceId))?.attempt_count,
+			).toBe(0);
+			await kit.pool.query(
+				"update payment_attempts set sent_at = now() where id = $1",
+				[stripPrefix(blocked.id)],
+			);
+			expect(
+				(await kit.internalAdapter.findInvoiceById(invoiceId))?.attempt_count,
+			).toBe(1);
+			const listed = await kit.internalAdapter.listInvoices(
+				10,
+				undefined,
+				undefined,
+				{ subscription_id: subscriptionId },
+			);
+			expect(listed.data).toMatchObject([
+				{ attempt_count: 1, next_payment_attempt: null },
+			]);
+		});
+
+		test("early jobs cannot skip a reminder or revoke access during grace", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			for (const cursor of [1, MAX_ATTEMPTS]) {
+				await kit.pool.query(
+					"update invoices set attempt_count=$2,next_payment_attempt=now()+interval '1 day',dunning_started_at=now()-interval '1 day' where id=$1",
+					[seeded.invoiceId, cursor],
+				);
+				await runDunning(seeded.subscriptionId, seeded.invoiceId, cursor + 1);
+				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
+					cursor,
+				);
+				expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+					SubscriptionStatus.PAST_DUE,
+				);
+				expect(await grantStatus(seeded.grantId)).toBe(
+					BenefitGrantStatus.GRANTED,
+				);
+			}
+		});
+		test("a promoted reminder cannot email before the lead time", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count=1,next_payment_attempt=now()+interval '3 days',dunning_started_at=now()-interval '1 day' where id=$1",
+				[seeded.invoiceId],
+			);
+			await handleSubscriptionDunningReminder(
+				context,
+				partialFake<Job<SubscriptionJobData>>({
+					id: "early-reminder",
+					data: {
+						type: "dunning_reminder",
+						data: {
+							subscription_id: seeded.subscriptionId,
+							invoice_id: seeded.invoiceId,
+							attempt: 2,
+						},
+					},
+				}),
+				kit.internalAdapter,
+				queues,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+			expect(await queues.email!.getJobs(["waiting", "delayed"])).toEqual([]);
+			expect(await eventTypes(seeded.invoiceId)).not.toContain(
+				"invoice.payment_reminder",
+			);
+		});
+		test.each(["lost", "failed"])(
+			"the recovery sweep restores a %s reminder once without another billing event",
+			async (outcome) => {
+				const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+				await kit.pool.query(
+					"update invoices set attempt_count=1,next_payment_attempt=now()-interval '1 second',dunning_started_at=now()-interval '1 day',last_failure_code='provider_timeout' where id=$1",
+					[seeded.invoiceId],
+				);
+				await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
+				if (outcome === "lost") await queues.email!.obliterate({ force: true });
+				else {
+					const failed = Promise.withResolvers<void>();
+					const worker = new Worker(
+						queues.email!.name,
+						async () => {
+							throw new UnrecoverableError("Email attempts exhausted");
+						},
+						{ connection: redis.connection, autorun: false },
+					);
+					worker.once("failed", () => failed.resolve());
+					try {
+						void worker.run();
+						await failed.promise;
+					} finally {
+						await worker.close();
+					}
+					expect(await queues.email!.getFailedCount()).toBe(1);
+				}
+				await kit.pool.query(
+					"update plugin_hook_deliveries set created_at=now()-interval '5 minutes'",
+				);
+				await recoverInvoiceCharges(context, kit.internalAdapter, queues);
+				await recoverInvoiceCharges(context, kit.internalAdapter, queues);
+				expect(
+					(await queues.email!.getJobs(["waiting", "delayed"])).map(
+						(job) => job.data.type,
+					),
+				).toEqual(["invoice.payment_retry_upcoming"]);
+				expect(
+					(await eventTypes(seeded.invoiceId)).filter(
+						(type) => type === "invoice.payment_reminder",
+					),
+				).toHaveLength(1);
+				expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
+			},
+		);
+		test.each(["paid", "changed recipient", "disabled"])(
+			"suppresses a queued reminder when the invoice or delivery policy changes (%s)",
+			async (change) => {
+				const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+				await kit.pool.query(
+					"update invoices set attempt_count=1,next_payment_attempt=now()-interval '1 second',dunning_started_at=now()-interval '1 day',last_failure_code='provider_timeout' where id=$1",
+					[seeded.invoiceId],
+				);
+				await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
+				const [job] = await queues.email!.getJobs(["waiting"]);
+				if (!job) throw new Error("Missing renewal reminder");
+				const deliveryContext =
+					change === "disabled"
+						? {
+								...context,
+								dunning: resolveDunningConfig({
+									emails: { retryUpcoming: false },
+								}),
+							}
+						: context;
+				const store = { ...kit.internalAdapter };
+				let changed = false;
+				store.findPaymentIntentsByInvoice = async (id: string) => {
+					const intents =
+						await kit.internalAdapter.findPaymentIntentsByInvoice(id);
+					if (!changed) {
+						changed = true;
+						if (change === "paid")
+							await callback(
+								await seedProcessingIntent(
+									seeded.customer,
+									seeded.subscriptionId,
+									seeded.invoiceId,
+								),
+								0,
+							);
+						if (change === "changed recipient")
+							await kit.pool.query(
+								"update customers set email='changed@example.com' where id=$1",
+								[stripPrefix(seeded.customer.id)],
+							);
+					}
+					return intents;
+				};
+				const sent: string[] = [];
+				await dispatchRenewalReminder(
+					deliveryContext,
+					store,
+					job.data,
+					async () => sent.push(job.data.to),
+					async () => {
+						throw new Error("Unexpected deferral");
+					},
+				);
+				expect(sent).toEqual([]);
+				expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
+			},
+		);
+		const queuedReminder = async () => {
+			const { subscriptionId, invoiceId } = await seedSubscription(
+				SubscriptionStatus.PAST_DUE,
+			);
+			await kit.pool.query(
+				"update invoices set attempt_count=1,next_payment_attempt=now()+interval '12 hours',dunning_started_at=now()-interval '1 day',last_failure_code='provider_timeout' where id=$1",
+				[invoiceId],
+			);
+			await handleSubscriptionDunningReminder(
+				context,
+				partialFake<Job<SubscriptionJobData>>({
+					id: "scheduled-reminder",
+					data: {
+						type: "dunning_reminder",
+						data: {
+							subscription_id: subscriptionId,
+							invoice_id: invoiceId,
+							attempt: 2,
+						},
+					},
+				}),
+				kit.internalAdapter,
+				queues,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+			const [job] = await queues.email!.getJobs(["waiting"]);
+			if (!job) throw new Error("Missing renewal reminder");
+			return { invoiceId, reminder: job.data };
+		};
+		const noDelay = async () => {
+			throw new Error("Unexpected deferral");
+		};
+		test.each(["shorter lead", "postponed checkpoint"])(
+			"delivers once at the revised reminder time (%s)",
+			async (change) => {
+				const { invoiceId, reminder } = await queuedReminder();
+				const postponed = change === "postponed checkpoint";
+				const checkpoint =
+					reminder.data.next_attempt_at + (postponed ? 84 * 3600 : 0);
+				const leadHours = postponed ? 24 : 1;
+				const due = new Date((checkpoint - leadHours * 3600) * 1000);
+				await kit.pool.query(
+					"update invoices set next_payment_attempt=to_timestamp($2) where id=$1",
+					[invoiceId, checkpoint],
+				);
+				const ctx = {
+					...context,
+					dunning: resolveDunningConfig({
+						retryHours: { start: 0, end: 24 },
+						spreadMinutes: 0,
+						emails: { retryUpcoming: { leadHours } },
+					}),
+				};
+				const send = vi.fn(async () => true);
+				const delayed = new Error("delay");
+				await expect(
+					dispatchRenewalReminder(
+						ctx,
+						kit.internalAdapter,
+						reminder,
+						send,
+						async (at) => {
+							expect(at).toEqual(due);
+							throw delayed;
+						},
+					),
+				).rejects.toThrow(delayed);
+				expect(send).not.toHaveBeenCalled();
+				vi.useFakeTimers({ toFake: ["Date"] });
+				vi.setSystemTime(due);
+				await queues.email!.obliterate({ force: true });
+				await recoverInvoiceCharges(ctx, kit.internalAdapter, queues);
+				const [recovered] = await queues.email!.getJobs(["waiting"]);
+				if (!recovered) throw new Error("Postponed reminder lost");
+				await dispatchRenewalReminder(
+					ctx,
+					kit.internalAdapter,
+					recovered.data,
+					send,
+					noDelay,
+				);
+				expect(send).toHaveBeenCalledTimes(1);
+				expect(await autoChargeJobs(invoiceId)).toEqual([]);
+			},
+		);
+		test("a second worker cannot repeat an unconfirmed provider handoff", async () => {
+			const { reminder } = await queuedReminder();
+			const send = vi.fn(async () => {
+				throw new Error("acknowledgement lost");
+			});
+			await expect(
+				dispatchRenewalReminder(
+					context,
+					kit.internalAdapter,
+					reminder,
+					send,
+					noDelay,
+				),
+			).rejects.toThrow("acknowledgement lost");
+			await dispatchRenewalReminder(
+				context,
+				kit.internalAdapter,
+				reminder,
+				send,
+				noDelay,
+			);
+			expect(send).toHaveBeenCalledTimes(1);
+			expect(
+				(
+					await kit.pool.query(
+						"select status from plugin_hook_deliveries where id=$1",
+						[reminder.delivery_id],
+					)
+				).rows,
+			).toEqual([{ status: "failed" }]);
+		});
+		test.each([true, false])(
+			"a rejected handoff retries only if explicitly safe (retryable=%s)",
+			async (retryable) => {
+				const { reminder } = await queuedReminder();
+				let sends = 0;
+				const send = async () => {
+					if (++sends === 1)
+						throw new EmailDeliveryError("rejected", {
+							provider: "test",
+							retryable,
+						});
+				};
+				await expect(
+					dispatchRenewalReminder(
+						context,
+						kit.internalAdapter,
+						reminder,
+						send,
+						noDelay,
+					),
+				).rejects.toThrow("rejected");
+				await dispatchRenewalReminder(
+					context,
+					kit.internalAdapter,
+					reminder,
+					send,
+					noDelay,
+				);
+				expect(sends).toBe(retryable ? 2 : 1);
+			},
+		);
+		test("a postponed checkpoint cannot extend a provider key after handoff", async () => {
+			const { invoiceId, reminder } = await queuedReminder();
+			const send = vi.fn(async () => {
+				throw new Error("missing response");
+			});
+			const deliver = () =>
+				dispatchRenewalReminder(
+					context,
+					kit.internalAdapter,
+					reminder,
+					send,
+					noDelay,
+					true,
+				);
+			await expect(deliver()).rejects.toThrow("missing response");
+			await kit.pool.query(
+				"update invoices set next_payment_attempt=now()+interval '4 days' where id=$1",
+				[invoiceId],
+			);
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(Date.now() + 3 * DAY_MS + 5000);
+			await expect(deliver()).rejects.toThrow("delivery window expired");
+			expect(send).toHaveBeenCalledTimes(1);
+		});
+		test("replaying the final reminder leaves the customer the full grace period", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = 2, next_payment_attempt = now() - interval '1 second', dunning_started_at = now() - interval '9 days', last_failure_code = null where id = $1",
+				[seeded.invoiceId],
+			);
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 3);
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 3);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			expect(await grantStatus(seeded.grantId)).toBe(
+				BenefitGrantStatus.GRANTED,
+			);
+			expect(await invoiceStatus(seeded.invoiceId)).toBe(InvoiceStatus.OPEN);
+			expect(
+				(
+					await queues.email!.getJobs(["waiting", "delayed", "prioritized"])
+				).map((job) => job.data.type),
+			).toEqual(["invoice.payment_retry_upcoming"]);
+		});
+
+		test.each(["available", "offline", "lost acknowledgement"])(
+			"a short interval sends one link without collection when the email queue is %s",
+			async (mode) => {
+				const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+				await kit.pool.query(
+					"update invoices set attempt_count = 1, next_payment_attempt = now() - interval '1 second', dunning_started_at = now() - interval '1 hour', last_failure_code = 'provider_timeout' where id = $1",
+					[seeded.invoiceId],
+				);
+				if (mode !== "available") {
+					const queue = queues.email!;
+					const add = queue.add.bind(queue);
+					const interrupted = vi
+						.spyOn(queue, "add")
+						.mockImplementationOnce(async (...args) => {
+							if (mode === "lost acknowledgement") await add(...args);
+							throw new Error("Email queue disconnected");
+						});
+					try {
+						await expect(
+							runDunning(seeded.subscriptionId, seeded.invoiceId, 2),
+						).rejects.toThrow("Email queue disconnected");
+					} finally {
+						interrupted.mockRestore();
+					}
+				}
+				await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
+				await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
+				const emails = await queues.email!.getJobs([
+					"waiting",
+					"delayed",
+					"prioritized",
+				]);
+				expect(emails.map((job) => job.data)).toMatchObject([
+					{
+						type: "invoice.payment_retry_upcoming",
+						data: {
+							auto_charge: false,
+							currency: "KES",
+							payment_link: expect.stringContaining("/pay/pay_"),
+						},
+					},
+				]);
+				const publicState = { attempt_count: 0, next_payment_attempt: null };
+				expect(
+					await kit.internalAdapter.findInvoiceById(seeded.invoiceId),
+				).toMatchObject(publicState);
+				const listed = await kit.internalAdapter.listInvoices(
+					10,
+					undefined,
+					undefined,
+					{ subscription_id: seeded.subscriptionId },
+				);
+				expect(listed.data).toMatchObject([publicState]);
+				const { rows } = await kit.pool.query(
+					"select type,data from events where object_id = $1 and type in ('invoice.payment_reminder', 'invoice.payment_retry_upcoming')",
+					[seeded.invoiceId],
+				);
+				expect(rows).toMatchObject([
+					{
+						type: "invoice.payment_reminder",
+						data: {
+							invoice: publicState,
+							reminder_number: 1,
+							final_reminder: false,
+						},
+					},
+				]);
+				expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
+			},
+		);
+
+		test("a dunning retry leaves an earlier auto-charge job alone", async () => {
 			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
 			await kit.pool.query(
 				"update invoices set attempt_count = 1 where id = $1",
@@ -602,7 +1088,7 @@ describe.skipIf(skip !== null)(
 
 			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
 
-			expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(2);
+			expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(1);
 		});
 
 		test("a retry that finds a payment prompt still in flight sends nothing and spends no attempt", async () => {
@@ -628,19 +1114,43 @@ describe.skipIf(skip !== null)(
 
 			await callback(inFlight, 1032);
 			expect((await dunningJobs()).map((job) => job.attempt)).toEqual([3]);
+			await advanceToCheckpoint(seeded.invoiceId);
 			await runDunning(seeded.subscriptionId, seeded.invoiceId, 3);
 			await runQueuedAutoCharges(seeded.invoiceId);
 
 			expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(3);
-			const prompted = await linkedIntent(seeded.invoiceId);
-			expect(prompted?.id).toBe(inFlight);
-			expect(prompted?.status).toBe(PaymentIntentStatus.PROCESSING);
-			expect(
-				await kit.internalAdapter.listPaymentAttemptsForIntent(inFlight),
-			).toHaveLength(1);
+			expect((await linkedIntent(seeded.invoiceId))?.status).not.toBe(
+				PaymentIntentStatus.PROCESSING,
+			);
+			expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
 			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
+		});
+
+		test("missing email delivery blocks reminders and the end action for a past-due mobile invoice", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			for (const cursor of [0, MAX_ATTEMPTS]) {
+				await kit.pool.query(
+					"update invoices set attempt_count = $2 where id = $1",
+					[seeded.invoiceId, cursor],
+				);
+				await expect(
+					runDunning(seeded.subscriptionId, seeded.invoiceId, cursor + 1, {
+						...queues,
+						email: undefined,
+					}),
+				).rejects.toThrow("No email adapter");
+				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
+					cursor,
+				);
+				expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+					SubscriptionStatus.PAST_DUE,
+				);
+				expect(await grantStatus(seeded.grantId)).toBe(
+					BenefitGrantStatus.GRANTED,
+				);
+			}
 		});
 
 		test("running out of attempts marks the subscription UNPAID and its open invoice uncollectible", async () => {
@@ -852,7 +1362,7 @@ describe.skipIf(skip !== null)(
 					await kit.internalAdapter.createInvoice({
 						currency: "KES",
 						customer_id: crowded.customer.id,
-						collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+						collection_method: CollectionMethod.SEND_INVOICE,
 					}),
 				);
 			}

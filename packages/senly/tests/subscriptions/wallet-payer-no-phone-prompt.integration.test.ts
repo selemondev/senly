@@ -164,7 +164,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.id,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
@@ -239,7 +239,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: walletMethod.id,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
@@ -276,7 +276,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.id,
 					items: [{ price_id: base.priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
@@ -347,7 +347,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.id,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);

@@ -58,14 +58,17 @@ export const invoiceCreateRequestSchema = z
 			"Optional subscription this invoice is associated with.",
 		),
 		collection_method: CollectionMethodSchema.default(
-			CollectionMethod.CHARGE_AUTOMATICALLY,
+			CollectionMethod.SEND_INVOICE,
 		),
 		days_until_due: z
 			.number()
 			.int()
 			.positive()
+			.max(3650)
 			.optional()
-			.describe("Required when collection_method is SEND_INVOICE."),
+			.describe(
+				"Optional number of days until the invoice is due. Omit for an invoice without a due date.",
+			),
 		description: z.string().optional(),
 		partial_payments: PartialPaymentsSchema.optional().describe(
 			"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
@@ -92,15 +95,6 @@ export const invoiceCreateRequestSchema = z
 				"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
 			),
 	})
-	.refine(
-		(data) =>
-			data.collection_method !== CollectionMethod.SEND_INVOICE ||
-			data.days_until_due,
-		{
-			message:
-				"days_until_due is required when collection_method is SEND_INVOICE",
-		},
-	)
 	.refine((data) => !data.send || data.finalize, {
 		message: "send requires finalize: true",
 		path: ["send"],
@@ -110,12 +104,12 @@ export const invoiceUpdateRequestSchema = z
 	.object({
 		description: z.string().optional(),
 		collection_method: CollectionMethodSchema.optional(),
-		days_until_due: z.number().int().positive().optional(),
+		days_until_due: z.number().int().positive().max(3650).nullable().optional(),
 		auto_advance: z
 			.boolean()
 			.optional()
 			.describe(
-				"Whether to auto-finalize and auto-charge, and send due-date reminders.",
+				"Whether to auto-finalize and send payment or due-date reminders.",
 			),
 		partial_payments: PartialPaymentsSchema.nullable()
 			.optional()
@@ -126,16 +120,7 @@ export const invoiceUpdateRequestSchema = z
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
 		message: "At least one field must be provided",
-	})
-	.refine(
-		(data) =>
-			data.collection_method !== CollectionMethod.SEND_INVOICE ||
-			data.days_until_due !== undefined,
-		{
-			message:
-				"days_until_due is required when collection_method is SEND_INVOICE",
-		},
-	);
+	});
 
 export const invoiceFinalizeRequestSchema = z.object({
 	auto_advance: z

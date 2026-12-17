@@ -8,7 +8,7 @@ import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
-import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+import { buildInvoiceEmailPaymentUrl } from "@/core/utils/checkout-links";
 
 const PAYMENT_LINK_REQUIRED =
 	"The invoice email needs a payment link; configure baseURL (SENLY_URL)";
@@ -108,7 +108,11 @@ export const enqueueInvoiceResendEmail = async (
 					invoice_id: invoice.id,
 					invoice_number: finalizedInvoiceNumber(invoice),
 					amount_due: invoice.amount_due,
-					payment_link: buildInvoicePaymentUrl(baseURL, paymentToken),
+					payment_link: buildInvoiceEmailPaymentUrl(
+						baseURL,
+						paymentToken,
+						invoice.subscription_id,
+					),
 					due_date: invoice.due_date ?? undefined,
 				},
 			},

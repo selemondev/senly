@@ -228,7 +228,7 @@ describeLive(
 			const stkBefore = stkAmounts.length;
 			const invoice = await created<Invoice>("/invoices", {
 				customer_id: customer.id,
-				collection_method: "CHARGE_AUTOMATICALLY",
+				collection_method: "SEND_INVOICE",
 				currency: Currency.KES,
 			});
 			await created("/invoice_line_items", {
@@ -276,7 +276,7 @@ describeLive(
 			const manual = await created<Invoice>("/invoices", {
 				customer_id: customer.id,
 				subscription_id: subscription.id,
-				collection_method: "CHARGE_AUTOMATICALLY",
+				collection_method: "SEND_INVOICE",
 				currency: Currency.KES,
 			});
 			await created("/invoice_line_items", {

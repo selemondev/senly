@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { createServer } from "node:net";
 
-import { ApiError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -118,7 +117,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				customer_id: customer.id,
 				items: [{ price_id: (await newPrice()).id, quantity: 1 }],
 				payment_method_id: method.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				cancel_at_period_end: false,
 			});
 			const dayMs = 24 * 60 * 60 * 1000;
@@ -156,7 +155,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			return rows;
 		};
 
-		it("answers 503 PAYMENT_INITIATION_FAILED with a fixed message and logs the Redis error", async () => {
+		it("a proration needs no payment queue before the customer confirms", async () => {
 			const subscription = await seedProrationInvoice();
 			expect(await prorationIntents(subscription.id)).toMatchObject([
 				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
@@ -180,36 +179,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				logger: { info: noop, warn: noop, error: loggedErrors },
 			});
 
-			let thrown: ApiError | null = null;
-			try {
-				await startSubscriptionProrationAutoCharge(
-					{ context },
-					subscription.id,
-					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-				);
-			} catch (error) {
-				if (error instanceof ApiError) {
-					thrown = error;
-				} else {
-					throw error;
-				}
-			}
-
-			expect(thrown).toBeInstanceOf(ApiError);
-			if (!thrown) throw new Error("expected ApiError");
-			expect(Number(thrown.statusCode)).toBe(503);
-			expect(thrown.errorCode).toBe("PAYMENT_INITIATION_FAILED");
-			expect(thrown.message).toBe("The payment prompt could not be queued.");
-			expect(JSON.stringify(thrown)).not.toContain(String(port));
-
-			expect(loggedErrors).toHaveBeenCalledTimes(1);
-			const [logged, fields] = loggedErrors.mock.calls[0] ?? [];
-			expect(logged).toBeInstanceOf(Error);
-			if (!(logged instanceof Error)) throw new Error("expected logged Error");
-			expect(logged.message).toContain(`127.0.0.1:${port}`);
-			expect(fields).toMatchObject({
-				details: { operation: "subscription_proration_auto_charge" },
-			});
+			await startSubscriptionProrationAutoCharge(
+				{ context },
+				subscription.id,
+				new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+			);
+			expect(loggedErrors).not.toHaveBeenCalled();
 			expect(await prorationIntents(subscription.id)).toMatchObject([
 				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
 			]);
@@ -319,66 +294,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				attempts: 1,
 				payer: expect.stringMatching(/^2547\d{8}$/),
 				isCustomerPhoneWithoutPlus: true,
-			});
-		});
-
-		it("keeps an intent PROCESSING when a worker claimed its prompt before the enqueue call failed", async () => {
-			const subscription = await seedProrationInvoice();
-			const noop = () => {};
-			const claimedThenTimedOut = {
-				payment: {
-					add: async (
-						_name: string,
-						job: {
-							data: { payment_intent_id: string; attempt_id: string };
-						},
-					) => {
-						await kit.internalAdapter.claimPaymentInitiationAttempt(
-							job.data.payment_intent_id,
-							job.data.attempt_id,
-						);
-						throw new Error("Command timed out");
-					},
-				},
-			};
-			const context = partialFake<PaymentContext & { requestId: string }>({
-				options: { version: "2026-11-26" },
-				version: "2026-11-26",
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				internalQueues: claimedThenTimedOut,
-				paymentRegistry: createTestPaymentRegistry(),
-				runtimeEvents: { emit: <T>(value: T) => value },
-				requestId: "proration-claimed-prompt-test",
-				plugins: [],
-				pluginEvents: {},
-				logger: { info: noop, warn: noop, error: noop },
-			});
-
-			let thrown: ApiError | null = null;
-			try {
-				await startSubscriptionProrationAutoCharge(
-					{ context },
-					subscription.id,
-					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-				);
-			} catch (error) {
-				if (error instanceof ApiError) {
-					thrown = error;
-				} else {
-					throw error;
-				}
-			}
-
-			expect({
-				code: thrown?.errorCode,
-				intents: await prorationIntents(subscription.id),
-			}).toMatchObject({
-				code: "PAYMENT_INITIATION_FAILED",
-				intents: [{ status: PaymentIntentStatus.PROCESSING }],
 			});
 		});
 	},

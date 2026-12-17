@@ -103,6 +103,29 @@ export const createSubscriptionItemsMethods = (
 					{ field: "subscription_id", value: item.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				const siblingPrices =
+					previousItems.length > 0
+						? await findMany("prices", [
+								{
+									field: "id",
+									value: previousItems.map((previous) => previous.price_id),
+									operator: "in",
+								},
+							])
+						: [];
+				for (const sibling of siblingPrices) {
+					if (
+						sibling.billing_interval !== price.billing_interval ||
+						(sibling.billing_interval_count ?? 1) !==
+							(price.billing_interval_count ?? 1)
+					) {
+						throw new ApiError(
+							`Price '${addPrefix("prices", price.id)}' billing interval does not match the subscription cadence`,
+							"PRICE_BILLING_INTERVAL_MISMATCH",
+							400,
+						);
+					}
+				}
 				await billingThresholds.refuseUnsupportedItemPrices(
 					item.subscription_id,
 					[...previousItems.map((previous) => previous.price_id), price.id],
@@ -201,6 +224,30 @@ export const createSubscriptionItemsMethods = (
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				if (price && price.id !== locked.price_id) {
+					const siblingIds = previousItems
+						.filter((previous) => previous.id !== locked.id)
+						.map((previous) => previous.price_id);
+					const siblingPrices =
+						siblingIds.length > 0
+							? await findMany("prices", [
+									{ field: "id", value: siblingIds, operator: "in" },
+								])
+							: [];
+					for (const sibling of siblingPrices) {
+						if (
+							sibling.billing_interval !== price.billing_interval ||
+							(sibling.billing_interval_count ?? 1) !==
+								(price.billing_interval_count ?? 1)
+						) {
+							throw new ApiError(
+								`Price '${addPrefix("prices", price.id)}' billing interval does not match the subscription cadence`,
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								400,
+							);
+						}
+					}
+				}
 				if (price && price.id !== locked.price_id) {
 					await billingThresholds.refuseUnsupportedItemPrices(
 						locked.subscription_id,

@@ -277,7 +277,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const invoice = await internal.createInvoice({
 			currency: "KES",
 			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 		});
 		const items = [];
 		for (const [index, amount] of lines.entries()) {
@@ -319,7 +319,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const invoice = await internal.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const id = stripPrefix(invoice.id);
 			const transition = () =>
@@ -345,7 +345,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const invoice = await internal.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const id = stripPrefix(invoice.id);
 			const results = await Promise.all(
@@ -664,7 +664,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const invoice = await internal.createInvoice({
 			currency: "KES",
 			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 		});
 		await internal.createInvoiceItem(
 			invoiceItemCreateSchema.parse({
@@ -1034,7 +1034,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const subscription = await internal.createSubscription({
 			customer_id: stripPrefix(customer.id),
 			items: [{ price_id: price.id, quantity: 1 }],
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 			payment_method_id: paymentMethod.id,
 			cancel_at_period_end: false,
 		});

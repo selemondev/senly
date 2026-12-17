@@ -53,7 +53,7 @@ export const INVOICE_PAID_DATA: EventDataMap[EventsEnum.INVOICE_PAID] = {
 		period_start: null,
 		period_end: null,
 		due_date: null,
-		collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+		collection_method: CollectionMethod.SEND_INVOICE,
 		billing_reason: null,
 		auto_advance: false,
 		attempt_count: 1,
