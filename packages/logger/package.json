@@ -134,11 +134,11 @@
   },
   "dependencies": {
     "@senly/std-env": "workspace:*",
-    "evlog": "^2.35.1"
+    "evlog": "^2.39.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
-    "typescript": "7.0.2"
+    "@types/bun": "^1.4.5",
+    "typescript": "7.1.0-dev.20261202.1"
   },
   "engines": {
     "node": ">=24"
