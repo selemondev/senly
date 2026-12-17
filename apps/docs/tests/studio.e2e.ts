@@ -16,9 +16,9 @@ test("every Studio section renders", async ({ app, screen }) => {
 		"Customer records",
 		"Webhook deliveries",
 		"SQL console",
+		"Schema visualizer",
 		"Usage meters",
 		"API Reference",
-		"Schema visualizer",
 		"Studio in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
@@ -65,9 +65,9 @@ test("Studio preview URLs match the images served to mobile visitors", async ({
 			"jobs",
 			"webhooks",
 			"sql",
+			"schema-canvas-mobile",
 			"usage",
 			"reference",
-			"schema-canvas-mobile",
 		].map((name) => `/studio/shots/${name}.webp`),
 	);
 	for (const preview of previews) {
