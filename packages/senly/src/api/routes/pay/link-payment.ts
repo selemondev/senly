@@ -181,6 +181,14 @@ export const refusePromptOnOtherPhone = async (
 	}
 	const storedPhone = (await reader.findPaymentIntentPayer(intent.id))
 		?.phone_number;
+	refuseOtherPromptPhone(storedPhone, phoneNumber, payable);
+};
+
+export const refuseOtherPromptPhone = (
+	storedPhone: string | null | undefined,
+	phoneNumber: string,
+	payable: { noun: string; guidance: ErrorGuidance },
+) => {
 	if (
 		!storedPhone ||
 		(toKenyanPhoneNumber(storedPhone) ?? storedPhone) === phoneNumber

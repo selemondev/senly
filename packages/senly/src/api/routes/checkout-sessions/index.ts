@@ -176,6 +176,7 @@ import {
 	checkoutPaymentDescription,
 	isPaymentAttemptOpen,
 	paymentPromptLimitResponse,
+	refuseOtherPromptPhone,
 	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
 	requirePayQueues,
@@ -282,6 +283,41 @@ const checkoutRefusalContextOpenApi: BetterCallOpenAPISchema = {
 };
 
 class PaymentAttemptSuperseded extends Error {}
+
+const refuseOtherSubscriptionPhone = async (
+	store: InternalAdapter,
+	session: CheckoutSessionResponse,
+	phone: string,
+) => {
+	const payable = {
+		noun: "checkout session",
+		guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+	};
+	const intent = session.payment_intent_id
+		? await store.findPaymentIntentById(session.payment_intent_id)
+		: null;
+	if (intent?.invoice_id) {
+		await refusePromptOnOtherPhone(store, intent, phone, payable);
+		return;
+	}
+	const subscription = session.subscription_id
+		? await store.findSubscriptionById(session.subscription_id)
+		: null;
+	const method = subscription?.payment_method_id
+		? await store.findPaymentMethodPayer(subscription.payment_method_id)
+		: null;
+	if (
+		method?.customer_id !== session.customer_id ||
+		method.payer?.type !== "phone"
+	) {
+		throw new ApiError(
+			"This checkout session already has a payment attempt in progress.",
+			"PAYMENT_INTENT_ALREADY_PROCESSING",
+			409,
+		);
+	}
+	refuseOtherPromptPhone(method.payer.value, phone, payable);
+};
 
 const changedPromotionCodeRefusal = () =>
 	new ApiError(
@@ -1961,6 +1997,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									if (discountStackKey(current) !== discountStackKey(session)) {
 										throw changedPromotionCodeRefusal();
 									}
+									if (subscriptionUsesPushPrompt) {
+										await refuseOtherSubscriptionPhone(
+											internalAdapter,
+											current,
+											subscriptionPhone,
+										);
+									}
 									return await pendingResponse(current.payment_intent_id);
 								}
 							}
@@ -2107,6 +2150,16 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 														),
 													superseded,
 												};
+											}
+											if (
+												session.subscription_id &&
+												!existingPaymentIntent?.invoice_id
+											) {
+												await refuseOtherSubscriptionPhone(
+													internalAdapter,
+													session,
+													subscriptionPhone,
+												);
 											}
 											await internalAdapter.lockInvoiceWithOwners(invoice.id);
 											const invoiceCurrency = parseCurrency(invoice.currency);
@@ -2396,6 +2449,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									throw changedCurrencyRefusal();
 								}
 								refuseChangedPromotionCode(session, current);
+								if (subscriptionUsesPushPrompt) {
+									await refuseOtherSubscriptionPhone(
+										internalAdapter,
+										current,
+										subscriptionPhone,
+									);
+								}
 								return await pendingResponse(current.payment_intent_id);
 							}
 							if (charge.kind !== "charge") {
@@ -2424,41 +2484,46 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											let canceledPrior: CanceledInvoicePaymentIntent | null =
 												null;
 											if (session.payment_intent_id) {
-												const prior =
+												await internalAdapter.lockPaymentIntent(
+													session.payment_intent_id,
+												);
+												const priorAttempts =
+													await internalAdapter.lockPaymentAttemptsForIntent(
+														session.payment_intent_id,
+													);
+												const priorPayer =
+													await internalAdapter.findPaymentIntentPayer(
+														session.payment_intent_id,
+													);
+												const lockedPrior =
 													await internalAdapter.findPaymentIntentById(
 														session.payment_intent_id,
 													);
-												if (
-													prior?.status ===
-													PaymentIntentStatus.REQUIRES_CONFIRMATION
-												) {
-													await internalAdapter.lockPaymentIntent(prior.id);
-													const priorAttempts =
-														await internalAdapter.lockPaymentAttemptsForIntent(
-															prior.id,
-														);
-													const priorPayer =
-														await internalAdapter.findPaymentIntentPayer(
-															prior.id,
-														);
-													const lockedPrior =
-														await internalAdapter.findPaymentIntentById(
-															prior.id,
-														);
+												if (lockedPrior) {
 													const isUnconfirmedSwitchIntent =
-														lockedPrior?.status ===
+														lockedPrior.status ===
 															PaymentIntentStatus.REQUIRES_CONFIRMATION &&
 														priorAttempts.length === 0 &&
 														priorPayer?.phone_number === null &&
 														priorPayer?.provider === null;
 													const hasOnlyEndedAttempts =
-														lockedPrior?.status ===
+														lockedPrior.status ===
 															PaymentIntentStatus.REQUIRES_CONFIRMATION &&
 														priorAttempts.length > 0 &&
 														!priorAttempts.some(isLivePaymentAttempt);
+													const isEndedIntent =
+														lockedPrior.status === PaymentIntentStatus.FAILED ||
+														lockedPrior.status === PaymentIntentStatus.CANCELED;
 													if (
-														lockedPrior &&
-														(isUnconfirmedSwitchIntent || hasOnlyEndedAttempts)
+														!isEndedIntent &&
+														!isUnconfirmedSwitchIntent &&
+														!hasOnlyEndedAttempts
+													) {
+														throw new PaymentAttemptSuperseded();
+													}
+													if (
+														isUnconfirmedSwitchIntent ||
+														hasOnlyEndedAttempts
 													) {
 														if (
 															isUnconfirmedSwitchIntent &&

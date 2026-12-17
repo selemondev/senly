@@ -1263,7 +1263,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payment_method_id: stripPrefix(method.id),
 				items: [{ price_id: price.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				cancel_at_period_end: false,
 			});
 			const subscriptionId = stripPrefix(subscription.id);

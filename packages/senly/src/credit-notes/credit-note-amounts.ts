@@ -68,7 +68,17 @@ export const resolveCreditNoteAmounts = ({
 	}
 
 	const priorLines = prior.flatMap((note) => note.lines);
+	const seenLineIds = new Set<string>();
 	const lines = request.lines.map((requested) => {
+		if (seenLineIds.has(requested.invoice_item_id)) {
+			throw new ApiError(
+				`Invoice item ${requested.invoice_item_id} appears more than once in lines.`,
+				"VALIDATION_ERROR",
+				400,
+				{ param: "lines", location: "body" },
+			);
+		}
+		seenLineIds.add(requested.invoice_item_id);
 		const line = invoice.lines.find(
 			(candidate) => candidate.id === requested.invoice_item_id,
 		);

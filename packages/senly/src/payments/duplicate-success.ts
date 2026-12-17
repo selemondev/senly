@@ -20,7 +20,6 @@ import {
 	debitBalance,
 	lockCustomer,
 } from "@/core/customer-balance";
-import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	createAutomaticRefund,
@@ -54,6 +53,10 @@ import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { phoneNumberOfPayer } from "./payer-identifier";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { recordReceiptAllocation } from "./receipt-allocations";
+import {
+	findOutstandingRelocatedTransferConflict,
+	lockReceiptWithTransactionSiblings,
+} from "./relocated-transfer";
 
 export type DuplicateSuccessBooking = {
 	duplicateOf: string;
@@ -150,13 +153,13 @@ export const bookDuplicateSuccess = async (
 		stores.adapter,
 		async () => {
 			const { adapter, internalAdapter } = stores;
-			const ops = getAdapterOperations(adapter);
 			const rawReceiptId = stripPrefix(input.receipt.id);
-			const [lockedReceipt] = await ops.findMany(
-				"payment_receipts",
-				[{ field: "id", value: rawReceiptId }],
-				{ limit: 1, lock: "update" },
-			);
+			const { receipt: lockedReceipt, siblings } =
+				await lockReceiptWithTransactionSiblings(
+					adapter,
+					rawReceiptId,
+					stores.paymentRegistry,
+				);
 			if (
 				!lockedReceipt ||
 				!isClaimableReceipt({
@@ -165,6 +168,17 @@ export const bookDuplicateSuccess = async (
 					raw: lockedReceipt.raw,
 				})
 			) {
+				return null;
+			}
+			const relocatedConflict = await findOutstandingRelocatedTransferConflict(
+				adapter,
+				lockedReceipt,
+				{
+					paymentRegistry: stores.paymentRegistry,
+					lockedSiblings: siblings,
+				},
+			);
+			if (relocatedConflict) {
 				return null;
 			}
 			const paid = await internalAdapter.findPaymentIntentById(

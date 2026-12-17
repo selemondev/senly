@@ -1,4 +1,4 @@
-import { PaymentIntentStatus } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
@@ -229,6 +229,8 @@ describe.skipIf(skipRedis !== null)(
 
 			const partialIntent1: Partial<StoredIntent> = {
 				id: "pi_attempt_1",
+				amount: 10_000,
+				currency: Currency.KES,
 				status: PaymentIntentStatus.PROCESSING,
 			};
 			// SAFETY: minimal intent double for neutral worker test.
@@ -236,6 +238,8 @@ describe.skipIf(skipRedis !== null)(
 
 			const partialIntent2: Partial<StoredIntent> = {
 				id: "pi_verify_1",
+				amount: 15_000,
+				currency: Currency.KES,
 				status: PaymentIntentStatus.PROCESSING,
 			};
 			// SAFETY: minimal intent double for neutral worker test.

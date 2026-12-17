@@ -217,6 +217,7 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
+				email: true,
 				connection: redis.connection,
 				prefix: `ac1583-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
@@ -354,7 +355,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = 'ACTIVE', collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = 'ACTIVE', collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId],
 			);
@@ -365,7 +366,7 @@ describe.skipIf(skip !== null)(
 			const invoiceId = rows[0]!.id;
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'INV-AC-' || right(replace(id::text, '-', ''), 12)
@@ -461,7 +462,7 @@ describe.skipIf(skip !== null)(
 			expect(afterSecondConfirm?.latest_attempt?.id).toBe(attempts[1]?.id);
 		});
 
-		test("AC2: three dunning retries leave one intent with three attempts, daily cap reads attempts, and no chargeable method stops with NO_PAYMENT_METHOD", async () => {
+		test("only explicit invoice payments create attempts and count toward the daily prompt cap", async () => {
 			const { subscriptionId, invoiceId } = await seedOpenSubscriptionInvoice();
 
 			const runAutoCharge = async (jobId: string) => {
@@ -482,6 +483,17 @@ describe.skipIf(skip !== null)(
 			};
 
 			await runAutoCharge(`ac-${invoiceId}-1`);
+			expect(
+				await kit.internalAdapter.findPaymentIntentsByInvoice(invoiceId),
+			).toEqual([]);
+			const pay = () =>
+				callPayInvoiceRoute({
+					method: "POST",
+					params: { id: addPrefix("invoices", invoiceId) },
+					body: {},
+					headers: { "idempotency-key": randomUUID() },
+				});
+			await pay();
 			const firstLinked = (
 				await kit.internalAdapter.findPaymentIntentsByInvoice(invoiceId)
 			)[0]!;
@@ -512,14 +524,8 @@ describe.skipIf(skip !== null)(
 				const queued = (
 					await queues.invoice.getJobs(["waiting", "delayed"])
 				).filter((job) => job.data.type === "auto_charge");
-				expect(queued).toHaveLength(1);
-				await handleInvoiceAutoCharge(
-					context,
-					queued[0]!,
-					kit.internalAdapter,
-					queues,
-					kit.adapter,
-				);
+				expect(queued).toEqual([]);
+				await pay();
 				await failLatestStkAttempt(firstLinked.id);
 			}
 
@@ -543,7 +549,11 @@ describe.skipIf(skip !== null)(
 				"FAILED",
 				"FAILED",
 			]);
-			expect(attempts.map((row) => row.dunning_attempt)).toEqual([1, 2, 3]);
+			expect(attempts.map((row) => row.dunning_attempt)).toEqual([
+				null,
+				null,
+				null,
+			]);
 
 			const sentTimes = await findSentPromptTimes(
 				kit.internalAdapter,
@@ -965,7 +975,7 @@ describe.skipIf(skip !== null)(
 			const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000);
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'SEND_INVOICE',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       auto_advance = true, subtotal = $2, total = $2, amount_due = $2,
 				       due_date = $3, finalized_at = $3, updated_at = $3,
 				       number = 'INV-AC7-' || right(replace(id::text, '-', ''), 10)

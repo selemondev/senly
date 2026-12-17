@@ -55,6 +55,10 @@ import {
 	extractReceiptScreening,
 } from "@/core/payments/receipt-review";
 import {
+	assertNoOutstandingRelocatedTransfer,
+	lockReceiptWithTransactionSiblings,
+} from "@/core/payments/relocated-transfer";
+import {
 	ownStkCallbackReceipts,
 	stkAccountReference,
 	stkReceiptNumber,
@@ -720,6 +724,16 @@ export const creditPaymentReceipt = async (
 				"payment_receipts",
 				stripPrefix(input.receiptId),
 			);
+			const siblings =
+				adapter.findMany !== undefined
+					? (
+							await lockReceiptWithTransactionSiblings(
+								adapter,
+								stripPrefix(input.receiptId),
+								writer.paymentRegistry,
+							)
+						).siblings
+					: [];
 			const row = await getAdapterOperations(adapter).update(
 				"payment_receipts",
 				[{ field: "id", value: input.receiptId }],
@@ -797,6 +811,10 @@ export const creditPaymentReceipt = async (
 					409,
 				);
 			}
+			await assertNoOutstandingRelocatedTransfer(adapter, row, {
+				paymentRegistry: writer.paymentRegistry,
+				lockedSiblings: siblings,
+			});
 
 			const recordedBy =
 				(

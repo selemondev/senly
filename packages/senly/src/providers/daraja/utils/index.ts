@@ -74,6 +74,8 @@ const canonicalMaskedMsisdn = (shown: string) => {
 };
 
 const MSISDN_DIGITS = 12;
+const MSISDN_COUNTRY_PREFIX_LENGTH = 3;
+const MIN_MATCHED_SUBSCRIBER_DIGITS = 3;
 
 export const comparePhones = (
 	shownPhone: string | null | undefined,
@@ -84,10 +86,18 @@ export const comparePhones = (
 	if (shown.length !== MSISDN_DIGITS || other.length !== MSISDN_DIGITS) {
 		return "unknown";
 	}
+	let matchedSubscriberDigits = 0;
 	for (let i = 0; i < MSISDN_DIGITS; i += 1) {
-		if (shown[i] !== other[i] && shown[i] !== "*" && other[i] !== "*") {
+		if (shown[i] === "*" || other[i] === "*") continue;
+		if (shown[i] !== other[i]) {
 			return "mismatch";
 		}
+		if (i >= MSISDN_COUNTRY_PREFIX_LENGTH) {
+			matchedSubscriberDigits += 1;
+		}
+	}
+	if (matchedSubscriberDigits < MIN_MATCHED_SUBSCRIBER_DIGITS) {
+		return "unknown";
 	}
 	return "match";
 };

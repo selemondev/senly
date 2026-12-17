@@ -46,6 +46,7 @@ import {
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import { paymentLines } from "@/core/payments/payment-line";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
@@ -54,6 +55,7 @@ import type {
 } from "@/core/schemas";
 import { buyerReportTransactionRequestSchema } from "@/core/schemas";
 import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
+import { payerHash } from "@/core/security/instance-key";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
@@ -346,6 +348,38 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+const renewalPhone = async (ctx: PayRouteContext, invoice: InvoiceResponse) => {
+	if (!invoice.subscription_id) return null;
+	const store = ctx.context.internalAdapter;
+	const subscription = await store.findSubscriptionById(
+		invoice.subscription_id,
+	);
+	if (!subscription || subscription.customer_id !== invoice.customer_id)
+		return null;
+	const methodId =
+		subscription.payment_method_id ??
+		(await store.findCustomerById(invoice.customer_id))?.default_payment_method;
+	if (!methodId) return null;
+	const method = await store.findPaymentMethodPayer(methodId);
+	if (
+		method?.customer_id !== invoice.customer_id ||
+		method.payer?.type !== "phone"
+	)
+		return null;
+	const phone = toKenyanPhoneNumber(method.payer.value);
+	if (!phone) return null;
+	return {
+		id:
+			"invoice_phone_" +
+			payerHash(ctx.context.secret, {
+				type: "invoice-phone",
+				value: [invoice.id, method.id, phone].join(":"),
+			}),
+		phone,
+		provider: method.provider,
+	};
+};
+
 export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/pay/:token/payment_options",
@@ -399,9 +433,36 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 				),
 				{ testClock },
 			);
+			const mobile = options.find((option) => option.type === "mobile_money");
+			const saved = mobile ? await renewalPhone(ctx, invoice) : null;
+			const prefill =
+				invoice.subscription_id && mobile
+					? {
+							contact: [
+								invoice.customer_name
+									?.split(/\s+/)
+									.filter(Boolean)
+									.map((part) => part.slice(0, 1) + "•••")
+									.join(" "),
+								invoice.customer_email
+									? invoice.customer_email.slice(0, 1) + "•••@•••"
+									: null,
+							]
+								.filter(Boolean)
+								.join(" · "),
+							saved_method: saved
+								? {
+										id: saved.id,
+										label: mobile.networks[0]?.name ?? "Mobile money",
+										detail: maskPhoneNumber(saved.phone),
+									}
+								: undefined,
+						}
+					: undefined;
 			return ctx.json(
 				{
 					object: "payment_options" as const,
+					prefill,
 					currency: invoice.currency,
 					amount_subtotal: invoice.subtotal,
 					amount_discount: invoice.discount,
@@ -655,15 +716,24 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					request: ctx.body ?? {},
 				},
 				async () => {
-					const body = await startInvoiceTokenPayment(
-						ctx,
-						invoice,
-						paymentMethod,
-						{
-							amount: ctx.body?.amount,
-							scope: "pay.token.initiate",
-						},
-					);
+					let selected = paymentMethod;
+					if (
+						"id" in paymentMethod &&
+						paymentMethod.id.startsWith("invoice_phone_")
+					) {
+						const saved = await renewalPhone(ctx, invoice);
+						if (!saved || saved.id !== paymentMethod.id)
+							throw new ApiError(
+								"Payment method not found",
+								"PAYMENT_METHOD_NOT_FOUND",
+								404,
+							);
+						selected = { provider: saved.provider, phone: saved.phone };
+					}
+					const body = await startInvoiceTokenPayment(ctx, invoice, selected, {
+						amount: ctx.body?.amount,
+						scope: "pay.token.initiate",
+					});
 					return { body, status: 202 };
 				},
 			);

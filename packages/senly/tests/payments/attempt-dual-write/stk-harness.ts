@@ -145,6 +145,7 @@ export const startStkHarness = async (
 	);
 	const redis: TestRedis = await createTestRedis();
 	const queues: InternalQueues = createQueues({
+		email: true,
 		connection: redis.connection,
 		prefix: `${label}-${engine.replace(/\W/g, "")}-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 	});
@@ -280,6 +281,7 @@ export const startStkHarness = async (
 					amount: attempt.amount,
 					currency: intent.currency,
 					initiation_attempt: attempt.id,
+					explicit_confirmation: job.data.data.explicit_confirmation,
 				},
 				context,
 				db.internal,

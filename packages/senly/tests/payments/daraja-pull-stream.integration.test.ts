@@ -304,7 +304,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const invoice = await db.internal.createInvoice({
 				currency: Currency.KES,
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const rawId = stripPrefix(invoice.id);
 			const number = `INV-${rawId.replace(/-/g, "").slice(-12).toUpperCase()}`;

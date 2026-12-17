@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
@@ -68,7 +68,7 @@ import { resourceUrlHash } from "./payment-keys";
 
 export const X402_CLAIM_MS = 30_000;
 export const X402_SETTLE_MARGIN_MS = 20_000;
-export const X402_MIN_VALIDITY_MS = 5_000;
+export const X402_MIN_VALIDITY_MS = X402_SETTLE_MARGIN_MS;
 export const X402_MAX_VALIDITY_MS = 120_000;
 export const X402_LOOKUP_AT_MS = [0, 1_000, 2_000, 4_000] as const;
 export const X402_ROUTE_REQUESTS_PER_MINUTE = 300;
@@ -471,6 +471,7 @@ const fingerprint = (
 	resourceUrl: string,
 	payer: string,
 	nonce: string,
+	signature: string,
 ) =>
 	createHash("sha256")
 		.update(
@@ -484,10 +485,30 @@ const fingerprint = (
 				resourceUrl,
 				payer.toLowerCase(),
 				nonce.toLowerCase(),
+				signature.toLowerCase(),
 			]),
 			"utf8",
 		)
 		.digest("hex");
+
+const sameFingerprint = (stored: string, presented: string): boolean => {
+	const left = Buffer.from(stored, "utf8");
+	const right = Buffer.from(presented, "utf8");
+	return left.length === right.length && timingSafeEqual(left, right);
+};
+
+const matchesIdentity = (
+	payment: X402PaymentRecord,
+	identity: X402ProtectIdentity,
+): boolean =>
+	payment.customer_id !== null &&
+	payment.agent_identity_id !== null &&
+	payment.authorization_policy_id !== null &&
+	stripPrefix(payment.customer_id) === stripPrefix(identity.customer_id) &&
+	stripPrefix(payment.agent_identity_id) ===
+		stripPrefix(identity.agent_identity_id) &&
+	stripPrefix(payment.authorization_policy_id) ===
+		stripPrefix(identity.authorization_policy_id);
 
 const sleepUntil = (at: number) => {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -960,6 +981,7 @@ const saveVerified = async (input: {
 	identity: X402ProtectIdentity;
 	payer: string;
 	nonce: string;
+	signature: string;
 	method: string;
 	resourceUrl: string;
 	identifier: string | null;
@@ -1023,6 +1045,7 @@ const saveVerified = async (input: {
 						input.resourceUrl,
 						input.payer,
 						input.nonce,
+						input.signature,
 					),
 					customer_id: identity.customer_id,
 					agent_identity_id: identity.agent_identity_id,
@@ -1141,11 +1164,29 @@ const serve = async (
 			: null;
 	const method = request.method.toUpperCase();
 	if (known !== null) {
+		await consumeRateLimit(
+			context,
+			`x402:route:${resourceUrlHash(resourceUrl)}:${getRateLimitClientId(request, context.options) ?? "unknown"}`,
+			X402_ROUTE_REQUESTS_PER_MINUTE,
+		);
+		const identity = await options.identify(request);
 		if (
 			known.resource_url_hash !== resourceUrlHash(resourceUrl) ||
-			known.method !== method
+			known.method !== method ||
+			!matchesIdentity(known, identity)
 		) {
 			throw alreadyUsed("other_request");
+		}
+		const presentedFingerprint = fingerprint(
+			offer,
+			method,
+			resourceUrl,
+			authorization.from,
+			authorization.nonce,
+			presented.payload.signature,
+		);
+		if (!sameFingerprint(known.request_fingerprint, presentedFingerprint)) {
+			throw invalid("signature");
 		}
 		if (Object.hasOwn(CLOSED_STATES, known.status)) {
 			throw alreadyUsed(known.status === "DELIVERED" ? "delivered" : "closed");
@@ -1155,6 +1196,11 @@ const serve = async (
 			!Object.hasOwn(WINDOW_REFUSALS, inspected.code)
 		) {
 			throw alreadyUsed("different_terms");
+		}
+		if (known.send_status === "not_sent") {
+			await assertAgentMayPay(context, identity, offer);
+		} else {
+			await assertActiveAgentIdentity(context, identity.agent_identity_id);
 		}
 		return settleClaimed({
 			context,
@@ -1230,15 +1276,26 @@ const serve = async (
 		identity,
 		payer: inspected.payer,
 		nonce: inspected.nonce,
+		signature: presented.payload.signature,
 		method,
 		resourceUrl,
 		identifier,
 	});
+	const expectedFingerprint = fingerprint(
+		offer,
+		method,
+		resourceUrl,
+		inspected.payer,
+		inspected.nonce,
+		presented.payload.signature,
+	);
 	if (
 		payment.payer.toLowerCase() !== inspected.payer.toLowerCase() ||
 		payment.nonce.toLowerCase() !== inspected.nonce.toLowerCase() ||
 		payment.resource_url_hash !== resourceUrlHash(resourceUrl) ||
-		payment.method !== method
+		payment.method !== method ||
+		!matchesIdentity(payment, identity) ||
+		!sameFingerprint(payment.request_fingerprint, expectedFingerprint)
 	) {
 		throw new ApiError(
 			"This x402 payment identifier was already used on this resource with a different request.",

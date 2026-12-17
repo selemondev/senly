@@ -17,7 +17,7 @@ import {
 	test,
 } from "vitest";
 
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
 import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
@@ -36,7 +36,7 @@ const PHONE = "+254722333444";
 const PAYER_IDENTIFIER = "254722333444";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
-	"dunning retries on Daraja write one payment attempt per retry on %s",
+	"customer retries on Daraja write one payment attempt per confirmation on %s",
 	(engine) => {
 		setDefaultTimeout(60_000);
 		let h: StkHarness;
@@ -55,7 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		const seedPastDueInvoice = async () => {
 			const customer = await h.createCustomer(PHONE);
-			await h.db.internal.createPaymentMethod({
+			const method = await h.db.internal.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: PHONE },
 				provider: "DARAJA",
@@ -88,7 +88,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				"subscriptions",
 				{
 					status: SubscriptionStatus.ACTIVE,
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: null,
 				},
 				{ id: subscriptionId },
@@ -101,7 +101,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				"invoices",
 				{
 					status: "OPEN",
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 					subtotal: AMOUNT,
 					total: AMOUNT,
 					amount_due: AMOUNT,
@@ -112,7 +112,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				},
 				{ id: invoiceId },
 			);
-			return { subscriptionId, invoiceId };
+			return { subscriptionId, invoiceId, methodId: method.id };
 		};
 
 		const runAutoCharges = async (invoiceId: string) => {
@@ -146,8 +146,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 		};
 
-		test("each dunning retry opens its own failed attempt on the invoice's one intent", async () => {
-			const { subscriptionId, invoiceId } = await seedPastDueInvoice();
+		test("only customer confirmations open attempts on the invoice intent", async () => {
+			const { subscriptionId, invoiceId, methodId } =
+				await seedPastDueInvoice();
 			await handleInvoiceAutoCharge(
 				h.context,
 				// SAFETY: the auto-charge handler reads only the job id and data.
@@ -159,6 +160,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				h.queues,
 				h.db.adapter,
 			);
+			expect(
+				await h.db.internal.findPaymentIntentsByInvoice(invoiceId),
+			).toEqual([]);
+			await h.payOpenInvoice(addPrefix("invoices", invoiceId), methodId);
 			await declinePrompt("ws_CO_DUN_1");
 
 			await handleSubscriptionDunning(
@@ -182,6 +187,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				DEFAULT_VERSION,
 			);
 			await runAutoCharges(invoiceId);
+			const [pending] =
+				await h.db.internal.findPaymentIntentsByInvoice(invoiceId);
+			expect(await h.attemptsOf(pending!.id)).toHaveLength(1);
+			await h.payOpenInvoice(addPrefix("invoices", invoiceId), methodId);
 			await declinePrompt("ws_CO_DUN_2");
 
 			const intents = (
@@ -213,14 +222,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						{
 							status: "FAILED",
 							provider_reference: "ws_CO_DUN_1",
-							dunning_attempt: 1,
+							dunning_attempt: null,
 							payer_identifier: PAYER_IDENTIFIER,
 							last_error: expect.objectContaining({ provider_code: "1032" }),
 						},
 						{
 							status: "FAILED",
 							provider_reference: "ws_CO_DUN_2",
-							dunning_attempt: 2,
+							dunning_attempt: null,
 							payer_identifier: PAYER_IDENTIFIER,
 							last_error: expect.objectContaining({ provider_code: "1032" }),
 						},

@@ -152,13 +152,19 @@ export const settleCheckoutForPaidIntent = async (
 		await internalAdapter.findCheckoutSessionByPaymentIntentId(
 			stripPrefix(paymentIntent.id),
 		);
-	if (!checkoutSession) {
+	if (
+		!checkoutSession ||
+		!checkoutSession.payment_intent_id ||
+		stripPrefix(checkoutSession.payment_intent_id) !==
+			stripPrefix(paymentIntent.id)
+	) {
 		await refundPaymentForSupersededCheckoutSession(
 			context,
 			internalAdapter,
 			adapter,
 			paymentIntent,
 			options,
+			checkoutSession ?? undefined,
 		);
 		return;
 	}
@@ -243,6 +249,7 @@ export const settleCheckoutForPaidIntent = async (
 						completedAt,
 						undefined,
 						checkoutSession.currency,
+						paymentIntent.id,
 					);
 					if (completed) {
 						for (const entry of chargedDiscounts) {
@@ -340,8 +347,13 @@ export const settleCheckoutForPaidIntent = async (
 			const currentSession = await internalAdapter.findCheckoutSessionById(
 				stripPrefix(checkoutSession.id),
 			);
+			const superseded =
+				!currentSession ||
+				currentSession.payment_intent_id === null ||
+				stripPrefix(currentSession.payment_intent_id) !==
+					stripPrefix(paymentIntent.id);
 			completedCheckoutSession =
-				currentSession?.status === CheckoutSessionStatus.COMPLETE
+				!superseded && currentSession.status === CheckoutSessionStatus.COMPLETE
 					? currentSession
 					: null;
 			context.logger.warn(
@@ -352,8 +364,17 @@ export const settleCheckoutForPaidIntent = async (
 					request_id: options.requestId,
 				},
 			);
-			if (
-				currentSession?.status === CheckoutSessionStatus.EXPIRED &&
+			if (superseded) {
+				await refundPaymentForSupersededCheckoutSession(
+					context,
+					internalAdapter,
+					adapter,
+					paymentIntent,
+					options,
+					currentSession ?? checkoutSession,
+				);
+			} else if (
+				currentSession.status === CheckoutSessionStatus.EXPIRED &&
 				currentSession.mode !== CheckoutSessionMode.SUBSCRIPTION
 			) {
 				await refundPaymentForExpiredCheckoutSession(

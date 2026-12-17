@@ -123,7 +123,9 @@ export const handlePayoutSend = async (
 			}
 			const payoutPort = resolved.adapter.payout;
 			if (!payoutPort) return { status: "unsupported" as const };
-			const asset = resolved.network.assets[0];
+			const asset = resolved.network.assets.find(
+				(entry) => entry.unit === payout.currency,
+			);
 			if (!asset) return { status: "unsupported" as const };
 
 			const sendTime = now();

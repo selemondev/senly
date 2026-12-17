@@ -1927,6 +1927,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							requirePaymentQueues(ctx),
 							route,
 							result,
+							{ explicitConfirmation: true },
 						);
 					} else if (
 						route.flow === "PAYER_TRANSFER" &&
