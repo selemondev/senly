@@ -526,7 +526,6 @@ export type EmailJobData =
 				cancels_at_end?: boolean;
 				amount_due?: number;
 				currency?: Currency;
-				charges_automatically?: boolean;
 				time_zone: string;
 			};
 	  }
