@@ -623,6 +623,10 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Leave the receipt as it is; it already paid the invoice in context.invoice_id or credited the customer in context.customer_id.",
 		"Do not credit this receipt again; GET /payment_receipts/:id shows the invoice or customer it went to.",
 	),
+	PAYMENT_RECEIPT_ALREADY_CLAIMED: refusal(
+		"Inspect the payment intent that already claimed this receipt; do not settle a second payment intent with the same provider receipt.",
+		"Do not retry; this provider receipt already settled another payment intent.",
+	),
 	PAYMENT_RECEIPT_NOT_REVIEWABLE: settled(
 		"Read the receipt with GET /payment_receipts/:id; only UNMATCHED or NEEDS_REVIEW receipts can be resolved.",
 		"/payment_receipts/:id",
@@ -926,10 +930,6 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	PAYMENT_METHOD_MISMATCH: refusal(
 		"Use a payment method that belongs to the same customer.",
 		"Do not retry as is; use a payment method of this customer from GET /payment_methods.",
-	),
-	PAYMENT_METHOD_REQUIRED: refusal(
-		"Send payment_method_id, or give the customer a default payment method.",
-		"Send the request again with payment_method_id.",
 	),
 	NO_PAYMENT_METHOD: refusal(
 		"Add a payment method for the customer with POST /payment_methods, or send payment_method_id with the pay request.",
@@ -1243,10 +1243,6 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	LAST_ITEM: refusal(
 		"Cancel the subscription with POST /subscriptions/:id/cancel instead of deleting its last item.",
 		"Do not retry; cancel the subscription with POST /subscriptions/:id/cancel instead.",
-	),
-	DAYS_UNTIL_DUE_REQUIRED: refusal(
-		"Send days_until_due with collection_method SEND_INVOICE.",
-		"Send the request again with days_until_due.",
 	),
 	RESUMES_AT_IN_PAST: invalidValue("resumes_at", "a time in the future"),
 	PRORATION_CREDIT_NOT_SUPPORTED: refusal(
