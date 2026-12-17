@@ -22,6 +22,7 @@ import { HistoryIcon } from "../icons/history";
 import { LayoutGridIcon } from "../icons/layout-grid";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
+import { SchemaIcon } from "../icons/schema";
 import { TerminalIcon } from "../icons/terminal";
 import { TicketIcon } from "../icons/ticket";
 import { TimerIcon } from "../icons/timer";
@@ -235,6 +236,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: LayoutGridIcon,
 				to: "/database",
 				goKey: "B",
+			},
+			{
+				id: "schema",
+				label: "Schema",
+				icon: SchemaIcon,
+				to: "/database/schema/map",
+				alsoOwns: ["/database/schema/canvas"],
 			},
 			{
 				id: "sql",

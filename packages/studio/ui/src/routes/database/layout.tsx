@@ -25,6 +25,7 @@ import {
 	Link,
 	Outlet,
 	useLocation,
+	useMatch,
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
@@ -46,6 +47,7 @@ import { useDatabaseClient } from "./client";
 import "./database.css";
 import { DatabaseErrorPanel } from "./errors";
 import { LeftPanelContext } from "./panel";
+import { diagramTable, schemaNames } from "./relationships";
 import { initialTableSearch } from "./search";
 
 const ROW_COUNT = new Intl.NumberFormat(undefined, {
@@ -71,19 +73,29 @@ const SCOPES: { value: Scope; label: string }[] = [
 
 const TableRow = ({
 	table,
+	diagram,
 	active,
 }: {
 	table: TableMeta;
+	diagram: "/database/schema/canvas" | "/database/schema/map" | null;
 	active: boolean;
 }): ReactElement => (
 	<li>
 		<Link
-			to="/database/$table"
-			params={{ table: table.name }}
-			search={initialTableSearch(table.schema)}
-			replace
+			{...(diagram
+				? {
+						to: diagram,
+						search: { schema: table.schema, focus: table.name },
+					}
+				: {
+						to: "/database/$table" as const,
+						params: { table: table.name },
+						search: initialTableSearch(table.schema),
+						replace: true,
+					})}
 			className="db-tables__item"
 			data-active={active}
+			aria-current={active ? "page" : undefined}
 			title={table.name}
 		>
 			<Table2 size={16} aria-hidden="true" className="db-tables__icon" />
@@ -162,7 +174,13 @@ export const DatabaseLayout = (): ReactElement => {
 	const { refresh, refreshing } = useRefresh(snapshot.refetch);
 	const location = useLocation();
 	const navigate = useNavigate();
-	const urlSchema = useSearch({ strict: false }).schema;
+	const { schema: urlSchema, focus } = useSearch({ strict: false });
+	const canvas = useMatch({
+		from: "/database/schema/canvas",
+		shouldThrow: false,
+	});
+	const map = useMatch({ from: "/database/schema/map", shouldThrow: false });
+	const diagram = canvas?.routeId ?? map?.routeId ?? null;
 	const [needle, setNeedle] = useState("");
 	const [scope, setScope] = useState<Scope>("all");
 	const [pickedSchema, setPickedSchema] = useState<string | null>(null);
@@ -201,20 +219,18 @@ export const DatabaseLayout = (): ReactElement => {
 
 	useEffect(() => {
 		setDrawerOpen(false);
-	}, [location.pathname]);
-
-	const activeTable = location.pathname.startsWith(DATABASE_PREFIX)
-		? decodeURIComponent(location.pathname.slice(DATABASE_PREFIX.length))
-		: null;
+	}, [location.pathname, focus, urlSchema]);
 
 	const tables = snapshot.data?.tables ?? [];
-	const schemas = useMemo(() => {
-		const seen: Record<string, true> = {};
-		for (const table of tables) seen[table.schema] = true;
-		return Object.keys(seen).sort((a, b) => a.localeCompare(b));
-	}, [tables]);
+	const schemas = useMemo(() => schemaNames(tables), [tables]);
+	const schema =
+		urlSchema ?? (diagram ? null : pickedSchema) ?? schemas[0] ?? "public";
 
-	const schema = urlSchema ?? pickedSchema ?? schemas[0] ?? "public";
+	const activeTable = diagram
+		? (diagramTable(tables, schema, focus)?.name ?? null)
+		: location.pathname.startsWith(DATABASE_PREFIX)
+			? decodeURIComponent(location.pathname.slice(DATABASE_PREFIX.length))
+			: null;
 
 	const groups = useMemo(() => {
 		const term = needle.trim().toLowerCase();
@@ -237,6 +253,10 @@ export const DatabaseLayout = (): ReactElement => {
 	const matched = groups.senly.length + groups.host.length;
 
 	const chooseSchema = (next: string): void => {
+		if (diagram) {
+			void navigate({ to: diagram, search: { schema: next } });
+			return;
+		}
 		setPickedSchema(next);
 		if (activeTable === null) return;
 		const moved = tables.some(
@@ -358,6 +378,7 @@ export const DatabaseLayout = (): ReactElement => {
 										<TableRow
 											key={`${table.schema}.${table.name}`}
 											table={table}
+											diagram={diagram}
 											active={table.name === activeTable}
 										/>
 									))}
@@ -372,6 +393,7 @@ export const DatabaseLayout = (): ReactElement => {
 										<TableRow
 											key={`${table.schema}.${table.name}`}
 											table={table}
+											diagram={diagram}
 											active={table.name === activeTable}
 										/>
 									))}
