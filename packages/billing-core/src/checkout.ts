@@ -222,17 +222,24 @@ export function validateCheckoutFields(
 	messages: CheckoutFieldMessages,
 	kind: CheckoutPaymentMethodKind,
 	network: string | null,
+	contactOnFile = false,
 ): CheckoutFieldErrors {
 	return {
-		email: validateEmail(
-			values.email,
-			messages.emailRequiredMessage,
-			messages.emailInvalidMessage,
-		),
-		firstName: values.firstName.trim()
+		email: contactOnFile
 			? null
-			: messages.firstNameRequiredMessage,
-		lastName: values.lastName.trim() ? null : messages.lastNameRequiredMessage,
+			: validateEmail(
+					values.email,
+					messages.emailRequiredMessage,
+					messages.emailInvalidMessage,
+				),
+		firstName:
+			contactOnFile || values.firstName.trim()
+				? null
+				: messages.firstNameRequiredMessage,
+		lastName:
+			contactOnFile || values.lastName.trim()
+				? null
+				: messages.lastNameRequiredMessage,
 		phone:
 			kind === "mobile-money"
 				? validateMobileMoneyPhone(
