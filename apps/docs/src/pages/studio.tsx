@@ -103,35 +103,10 @@ export default function StudioPage() {
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
-					id="usage"
-					label="Usage"
-					title="Usage meters"
-					lede="Chart daily metered usage alongside each customer's measured, credited and billable totals."
-					shot={{
-						shot: SHOTS.usage,
-						title: "Usage",
-					}}
-					link={{
-						label: "Open Usage in the live Studio",
-						href: demoRoute("/meters"),
-					}}
-				/>
-			</Band>
-			<FeatureSection
-				id="reference"
-				label="API"
-				title="API Reference"
-				lede="Browse and test every endpoint your application serves, including plugin routes, against your local instance."
-				media={<ReferenceDemo />}
-				link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
-				reverse
-			/>
-			<Band tone="inverse" notch="both">
-				<FeatureSection
 					id="schema-visualizer"
 					label="Database"
 					title="Schema visualizer"
-					lede="Drag PostgreSQL or MySQL tables around the canvas and follow the foreign keys between them."
+					lede="Visualize your database tables and the relationships between them."
 					media={
 						<StudioWindow title="Schema canvas">
 							<picture>
@@ -157,6 +132,31 @@ export default function StudioPage() {
 						label: "Read the schema visualizer guide",
 						href: "/docs/studio/schema-visualizer",
 					}}
+				/>
+			</Band>
+			<FeatureSection
+				id="usage"
+				label="Usage"
+				title="Usage meters"
+				lede="Chart daily metered usage alongside each customer's measured, credited and billable totals."
+				shot={{
+					shot: SHOTS.usage,
+					title: "Usage",
+				}}
+				link={{
+					label: "Open Usage in the live Studio",
+					href: demoRoute("/meters"),
+				}}
+				reverse
+			/>
+			<Band tone="inverse" notch="both">
+				<FeatureSection
+					id="reference"
+					label="API"
+					title="API Reference"
+					lede="Browse and test every endpoint your application serves, including plugin routes, against your local instance."
+					media={<ReferenceDemo />}
+					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
 				/>
 			</Band>
 			<StudioClosing />
