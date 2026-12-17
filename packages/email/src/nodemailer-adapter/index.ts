@@ -101,6 +101,8 @@ export const nodemailerAdapter = (
 					"nodemailer",
 					error,
 					isRetryableSmtpError(error),
+					(readErrorNumber(error, "responseCode") ?? 0) < 400 &&
+						readErrorString(error, "command") !== "CONN",
 				);
 			}
 		},
