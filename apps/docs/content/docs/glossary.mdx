@@ -1,110 +1,190 @@
 ---
 title: Glossary
-description: Reference every Senly object ID prefix and core billing term.
+description: Reference every Senly object ID prefix and core billing, payment, security, and operations term.
 ---
 
 <DocsHero
 	eyebrow="Reference"
 	headline="Billing and Senly terminology"
-	summary="Exact definitions and object ID prefixes used across Senly's API, SDK, webhooks, and Studio."
+	summary="Exact definitions and object ID prefixes used across the Senly API, SDK, webhooks, and Studio."
 	pills={["Object prefixes", "Billing terms"]}
 />
 
 ## Object ID prefixes
 
-Every Senly record uses a typed prefix so IDs stay self-describing in logs, URLs, and database queries:
+Every Senly record uses a typed prefix so IDs stay readable in logs, URLs, and database queries.
 
-| Prefix   | Object                       | Guide                                                |
-| -------- | ---------------------------- | ---------------------------------------------------- |
-| `prod_`  | Product                      | [Products & Prices](/docs/catalog)                   |
-| `price_` | Price                        | [Products & Prices](/docs/catalog)                   |
-| `cus_`   | Customer                     | [Products & Prices](/docs/catalog)                   |
-| `pm_`    | Payment Method               | [Subscriptions](/docs/subscriptions)                 |
-| `cs_`    | Checkout Session             | [Checkout Sessions](/docs/checkout)                  |
-| `plink_` | Payment Link                 | [Payment Links](/docs/payment-links)                 |
-| `pi_`    | Payment Intent               | [Core Concepts](/docs/concepts)                      |
-| `rcpt_`  | Payment Receipt              | [Customer Credits & Balance](/docs/customer-balance) |
-| `in_`    | Invoice                      | [Invoices](/docs/invoices)                           |
-| `sub_`   | Subscription                 | [Subscriptions](/docs/subscriptions)                 |
-| `cn_`    | Credit Note                  | [Credit Notes](/docs/credit-notes)                   |
-| `ref_`   | Refund                       | [Refunds](/docs/payments/refunds)                    |
-| `cbt_`   | Customer Balance Transaction | [Customer Credits & Balance](/docs/customer-balance) |
-| `ben_`   | Benefit                      | [Benefits & Fulfillment](/docs/benefits)             |
-| `bgr_`   | Benefit Grant                | [Benefits & Fulfillment](/docs/benefits)             |
-| `eov_`   | Entitlement Override         | [Entitlements & Seats](/docs/entitlements)           |
-| `mtr_`   | Meter                        | [Usage-Based Billing](/docs/metering)                |
-| `ua_`    | Usage Alert                  | [Usage Alerts & Caps](/docs/usage-limits)            |
-| `we_`    | Webhook Endpoint             | [Webhooks](/docs/webhooks)                           |
-| `whd_`   | Webhook Delivery             | [Webhooks](/docs/webhooks)                           |
-| `evt_`   | Webhook Event                | [Webhooks](/docs/webhooks)                           |
-| `clock_` | Test Clock                   | [Test Clocks](/docs/test-clocks)                     |
+| Prefix   | Object                       | Guide                                                    |
+| -------- | ---------------------------- | -------------------------------------------------------- |
+| `prod_`  | Product                      | [Products & Prices](/docs/catalog)                       |
+| `price_` | Price                        | [Products & Prices](/docs/catalog)                       |
+| `cus_`   | Customer                     | [Customers](/docs/concepts/customers)                    |
+| `pm_`    | Payment Method               | [Subscriptions](/docs/subscriptions)                     |
+| `cs_`    | Checkout Session             | [Checkout Sessions](/docs/checkout)                      |
+| `plink_` | Payment Link                 | [Payment Links](/docs/payment-links)                     |
+| `pi_`    | Payment Intent               | [Core Concepts](/docs/concepts)                          |
+| `pat_`   | Payment Attempt              | [Core Concepts](/docs/concepts)                          |
+| `rcpt_`  | Payment Receipt              | [Customer Credits & Balance](/docs/customer-balance)     |
+| `in_`    | Invoice                      | [Invoices](/docs/invoices)                               |
+| `il_`    | Invoice Line Item            | [Invoices](/docs/invoices)                               |
+| `sub_`   | Subscription                 | [Subscriptions](/docs/subscriptions)                     |
+| `si_`    | Subscription Item            | [Subscriptions](/docs/subscriptions)                     |
+| `seat_`  | Subscription Seat            | [Entitlements & Seats](/docs/entitlements)               |
+| `ss_`    | Subscription Schedule        | [Subscription Schedules](/docs/subscriptions/schedules)  |
+| `cn_`    | Credit Note                  | [Credit Notes](/docs/credit-notes)                       |
+| `ref_`   | Refund                       | [Refunds](/docs/payments/refunds)                        |
+| `po_`    | Payout                       | [Payouts](/docs/payments/payouts)                        |
+| `cbt_`   | Customer Balance Transaction | [Customer Credits & Balance](/docs/customer-balance)     |
+| `di_`    | Discount                     | [Discounts & Promo Codes](/docs/catalog/promotion-codes) |
+| `dc_`    | Discount Code                | [Discounts & Promo Codes](/docs/catalog/promotion-codes) |
+| `ben_`   | Benefit                      | [Benefits & Fulfillment](/docs/benefits)                 |
+| `bgr_`   | Benefit Grant                | [Benefits & Fulfillment](/docs/benefits)                 |
+| `lk_`    | License Key                  | [Benefits & Fulfillment](/docs/benefits)                 |
+| `eov_`   | Entitlement Override         | [Entitlements & Seats](/docs/entitlements)               |
+| `mtr_`   | Meter                        | [Usage-Based Billing](/docs/metering)                    |
+| `uev_`   | Usage Event                  | [Usage-Based Billing](/docs/metering)                    |
+| `ua_`    | Usage Alert                  | [Usage Alerts & Caps](/docs/usage-limits)                |
+| `we_`    | Webhook Endpoint             | [Webhooks](/docs/webhooks)                               |
+| `whd_`   | Webhook Delivery             | [Webhooks](/docs/webhooks)                               |
+| `evt_`   | Webhook Event                | [Webhooks](/docs/webhooks)                               |
+| `oap_`   | Operator Approval            | [Refunds](/docs/payments/refunds)                        |
+| `txn_`   | Transaction                  | [Core Concepts](/docs/concepts)                          |
+| `le_`    | Ledger Entry                 | [Core Concepts](/docs/concepts)                          |
+| `al_`    | Audit Log                    | [Audit Logs](/docs/audit-logs)                           |
+| `cps_`   | Billing Portal Session       | [Customer Portal](/docs/customer-portal)                 |
+| `bps_`   | Benefits Portal Session      | [Customer Portal](/docs/customer-portal)                 |
+| `agi_`   | Agent Identity               | [Agents](/docs/agents)                                   |
+| `agp_`   | Agent Policy                 | [Agents](/docs/agents)                                   |
+| `agq_`   | Agent Quote                  | [Agents](/docs/agents)                                   |
+| `ago_`   | Agent Order                  | [Agents](/docs/agents)                                   |
+| `aga_`   | Agent Order Approval         | [Agents](/docs/agents)                                   |
+| `x402_`  | x402 Payment                 | [x402](/docs/x402)                                       |
+| `clock_` | Test Clock                   | [Test Clocks](/docs/test-clocks)                         |
 
-## Billing & architecture terms
+## Money, invoices, and tax
 
-### Benefit
+### Minor unit
 
-A digital asset or capability attached to a [product](/docs/catalog). Examples are feature flags, numeric limits, prepaid usage credits, license keys, downloadable files, and Discord, GitHub, or Slack invites. Senly grants benefits on payment and revokes them on cancellation or full refund. See [Benefits & Fulfillment](/docs/benefits).
+The smallest integer unit of a currency, such as cents. For example, `150000` in `KES` equals KES 1,500.00, and `2500` in `USD` equals USD 25.00 (covering 25.00 USDC or 25.00 USDT at 1:1). Senly stores every money amount as a minor-unit integer paired with its three-letter ISO currency code. Senly never uses floating-point numbers for money and never converts between currencies in core. See [Money & Currencies](/docs/concepts/money).
+
+### Invoice
+
+The formal billing record (`in_...`, numbered `INV-000001` by default) of line items, taxes, discounts, and payments owed or settled by a customer. Senly generates a PDF and a public payment link (`/pay/:token`) for each finalized invoice. See [Invoices](/docs/invoices).
+
+### Collection method
+
+How Senly collects payment for an invoice or subscription. Senly always uses `SEND_INVOICE`, which emails a `/pay/:token` payment link to the customer instead of pushing an automatic charge. Omit `days_until_due` to bill on receipt (`due_date: null`), or set `days_until_due` to give explicit due-date payment terms. See [Invoices](/docs/invoices).
+
+### Partial payment
+
+A payment smaller than the total `amount_due` on an open invoice. When `invoices.partialPayments` is `"allowed"`, Senly rejects partial payments below `invoices.minimumPartialPayment` for that currency, except for a final payment that clears the remaining balance. See [Invoices](/docs/invoices).
+
+### Credit note
+
+An immutable accounting record (`cn_...`, numbered `CN-000001`) that reduces a finalized invoice. A credit note lowers `amount_due`, credits the customer balance, or creates a refund with proportional VAT. See [Credit Notes](/docs/credit-notes).
+
+### Customer balance
+
+Per-currency store credit (`cbt_...`) that Senly applies automatically to future finalized invoices before collecting payment. Overpayments, credit notes, goodwill credits, and paid proration credits fund the customer balance. Unpaid invoice adjustments reduce the original unpaid invoice and never create spendable credit for unrelated invoices. See [Customer Credits & Balance](/docs/customer-balance).
+
+### Discount stacking
+
+The rule that decides how many discounts apply to one checkout session or subscription and how they combine. `discounts.maxStacked` sets the limit from `1` to `10`. With `stacking: "add"`, Senly applies each discount one after another to the remaining amount. With `stacking: "largest"`, Senly applies only the single discount that removes the largest amount. See [Discounts & Promo Codes](/docs/catalog/promotion-codes).
+
+### VAT basis
+
+The accounting rule (`tax.vatBasis`) that sets when VAT counts as owed. Under `"cash"`, VAT counts as owed when the customer pays. Under `"accrual"`, VAT counts as owed when the invoice finalizes. Each invoice locks the active basis at finalization, so changing `tax.vatBasis` affects only future invoices. See [Tax & VAT](/docs/tax).
+
+## Subscriptions and usage
 
 ### Billing cycle anchor
 
-The reference timestamp (`billing_cycle_anchor`) and IANA time zone (`billing_time_zone`) that set a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/subscriptions/billing-periods).
+The reference timestamp (`billing_cycle_anchor`) and IANA time zone (`billing_time_zone`) that set monthly and yearly renewal dates. Short months clamp to their last calendar day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/subscriptions/billing-periods).
+
+### Dunning
+
+Automated payment reminders for unpaid due-on-receipt renewals and overdue dated invoices. Dunning emails `/pay/:token` payment links on a configurable schedule (`[1, 3, 5, 7]` days by default) inside local sending hours (`retryHours`) and shifts insufficient-funds reminders toward `paydayWindow`. Dunning never sends automatic M-PESA STK prompts. When the schedule finishes without payment, Senly applies `endAction` (`UNPAID`, `CANCEL`, or `PAST_DUE`). See [Failed Payments & Dunning](/docs/subscriptions/dunning).
+
+### Proration
+
+The proportional charge or credit calculated when a customer upgrades, downgrades, or cancels a subscription before the billing period ends. Senly calculates proration from the unused fraction of the current period. Credits are capped by what was actually billed and paid on the subscription. See [Subscriptions](/docs/subscriptions).
+
+### Subscription schedule
+
+An ordered list (`ss_...`) of up to 10 phases that update the prices, quantities, or settings of a subscription at future renewal dates. See [Subscription Schedules](/docs/subscriptions/schedules).
+
+### Meter
+
+A usage aggregator (`mtr_...`) that matches incoming customer usage events (`uev_...`) by `event_name` and optional filters. A meter totals events per billing cycle with `COUNT`, `SUM`, `MAX`, `MIN`, `AVG`, `UNIQUE_COUNT`, `LAST_DURING_PERIOD`, or `LAST_EVER`. See [Usage-Based Billing](/docs/metering).
+
+### Finalization grace
+
+The delay (`metering.finalizationGraceMinutes`, default `60`, range `0` to `4,320`) after a metered billing period ends before Senly finalizes the renewal invoice. Late usage events dated inside the ended period still bill on the invoice for that period when they arrive during grace. See [Usage-Based Billing](/docs/metering#late-usage).
+
+### Benefit
+
+A digital item or access right (`ben_...`) attached to a product. Examples include feature flags, usage limits, prepaid usage credits, license keys, downloadable files, and Discord, GitHub, or Slack invites. Senly grants benefits on payment and revokes them on cancellation, expiration, or full refund. See [Benefits & Fulfillment](/docs/benefits).
+
+### Entitlement
+
+The active access rights a customer holds right now, computed from live benefit grants (`bgr_...`) and per-subscription overrides (`eov_...`). Query current access with `billing.customers.state()` and test it with `checkFlag()`, `limit()`, or `checkUsage()`. See [Entitlements & Seats](/docs/entitlements).
+
+## Payments, payouts, and refunds
 
 ### Checkout session
 
 A short-lived payment flow (`cs_...`) created on your server with line items, mode (`PAYMENT` or `SUBSCRIPTION`), and redirect URLs. Redirect buyers to `session.url` to collect payment. See [Checkout Sessions](/docs/checkout).
 
-### Credit note
+### Payment intent
 
-An immutable accounting document (`cn_...`, numbered `CN-000001`) that adjusts a finalized invoice. It lowers `amount_due`, credits the customer's balance, or creates a refund with proportional VAT. See [Credit Notes](/docs/credit-notes).
+One collection record (`pi_...`) for a specific amount in one currency. It tracks payment attempts (`pat_...`), provider callbacks, status checks, and settlement. See [Core Concepts](/docs/concepts).
 
-### Customer balance
+### Payment receipt
 
-Per-currency store credit (`cbt_...`) applied automatically to future finalized invoices before collecting payment. Goodwill grants, credit notes, unabsorbed proration credits, or overpayments fund the balance. See [Customer Credits & Balance](/docs/customer-balance).
+An immutable record (`rcpt_...`) of an inbound payment observed from a mobile money Paybill, Till, or on-chain stablecoin transfer. A receipt can settle a matching invoice, credit a customer balance, or stay unmatched for operator review. Each receipt claims funds at most once. See [Customer Credits & Balance](/docs/customer-balance).
 
-### Dunning
+### STK prompt
 
-Automated recovery for failed automatic subscription charges. Dunning retries failed invoices on a configurable schedule (`[1, 3, 5, 7]` days by default) and respects local quiet hours. It also emails payment links and moves the subscription to `UNPAID` when retries exhaust. See [Failed Payments & Dunning](/docs/subscriptions/dunning).
+A customer-initiated M-PESA mobile push request sent to a phone number after the customer presses Pay on a checkout or `/pay/:token` page. Senly never pushes automatic STK prompts on renewals or retries, and limits repeat prompts with `promptLimits`. See [createSenly Options](/docs/configuration#payments).
 
-### Entitlement
+### Payout
 
-The active access rights a customer holds right now, computed from live benefit grants and per-subscription overrides. Query access with `billing.customers.state()` and test it with `checkFlag()`, `limit()`, or `checkUsage()`. See [Entitlements & Seats](/docs/entitlements).
+An outbound B2C disbursement (`po_...`) sent from your disbursement account to a customer phone number. `payouts` in `createSenly` controls provider fee booking, per-currency single limits (`maxAmount`), rolling 24-hour limits (`dailyLimit`), and custom `authorize` checks. See [Payouts](/docs/payments/payouts).
 
-### Finalization grace
+### Recorded refund
 
-A configurable delay (`finalizationGraceMinutes`, default `60`) after a metered subscription's period ends before Senly finalizes its renewal invoice. Late-arriving usage events can then bill in the correct period. See [Usage-Based Billing](/docs/metering#late-usage).
+A refund (`ref_...`) for a provider where Senly holds no private keys, such as on-chain USDC or USDT. You send the transfer directly from your wallet, then attach the transaction reference so Senly verifies network, asset, destination, source, timing, and exact amount on-chain. See [Refunds](/docs/payments/refunds).
+
+### Operator approval
+
+A review gate (`oap_...`) that holds sensitive operations in `awaiting_approval` until a second team member approves them (or the same operator approves after 24 hours). High-value refunds, destination overrides, flagged or timed-out `screenTransfer` checks, and external reversals require operator approval. See [Refunds](/docs/payments/refunds).
+
+## Security, webhooks, and operations
 
 ### Idempotency key
 
-A client-generated unique string (`idempotencyKey` or `Idempotency-Key`) so retried writes return the original response instead of creating duplicate charges, invoices, or refunds. Reusing a key with a different request body returns `422` `IDEMPOTENCY_KEY_REUSE`. See [Idempotency](/docs/concepts/idempotency).
+A unique client string (`idempotencyKey` or the `Idempotency-Key` header) that makes retried write requests safe to run twice. Retrying with the same key returns the original response instead of creating duplicate charges, invoices, or refunds. Reusing a key with a different request body returns `422` `IDEMPOTENCY_KEY_REUSE`. See [Idempotency](/docs/concepts/idempotency).
 
-### Invoice
+### Rate limit
 
-The formal record (`in_...`, numbered `INV-000001`) of line items, taxes, discounts, and payments owed or settled by a customer. Senly renders each invoice on demand as a PDF and public payment receipt. See [Invoices](/docs/invoices).
+A sliding-window request limit stored in Redis per client IP across all app instances. Senly enforces per-category 60-second limits (`read`, `create`, `update`, `delete`, `validate`) and separate 10-minute limits on invalid promotion-code guesses (`rateLimit.promotionCodeFailures`). See [Rate Limits](/docs/concepts/rate-limits).
 
-### Meter
+### Trusted origin and trusted IP header
 
-A usage aggregator (`mtr_...`) that matches incoming customer events by `event_name` and optional filters. It totals events per billing cycle with `COUNT`, `SUM`, `MAX`, `MIN`, `AVG`, `UNIQUE_COUNT`, `LAST_DURING_PERIOD`, or `LAST_EVER`. See [Usage-Based Billing](/docs/metering).
-
-### Minor unit
-
-The smallest integer denomination of a currency. For example, `150000` in `KES` equals `KES 1,500.00`, and `2500` in `USD` equals `$25.00` (covering `25.00 USDC` or `25.00 USDT` at 1:1). Senly never uses floating-point numbers for money and never converts between currencies in core. See [Core Concepts](/docs/concepts).
-
-### Payment intent
-
-One attempt (`pi_...`) to collect a specific amount in one currency from a payment method. It tracks submission, asynchronous callbacks, retries, and settlement.
-
-### Proration
-
-The proportional charge or credit calculated when a customer upgrades, downgrades, or immediately cancels a subscription mid-cycle. Senly bases it on the unused portion of the current billing period. See [Subscriptions](/docs/subscriptions).
-
-### Subscription schedule
-
-An ordered list of up to 10 phases that replace a subscription's items and quantities at future renewals. See [Subscription Schedules](/docs/subscriptions/schedules).
-
-### Test clock
-
-A simulated clock (`clock_...`, available only in `development` mode) that advances time by days or months in seconds. Use it to test renewals, trials, dunning, and daylight saving boundaries. See [Test Clocks](/docs/test-clocks).
+Two HTTP security controls configured in `createSenly`. `trustedOrigins` lists browser origins allowed to call user-facing checkout and portal routes in addition to `baseURL`. `trustedIpHeaders` names the proxy headers that carry the real client IP so rate limits and callback checks ignore spoofed headers. See [Rate Limits](/docs/concepts/rate-limits).
 
 ### Webhook
 
-A signed HTTP `POST` delivery sent by Senly to your server when billing state changes (`invoice.paid`, `checkout_session.completed`, `subscription.canceled`). Receivers test authenticity with Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See [Webhooks](/docs/webhooks).
+A signed HTTP `POST` request (`whd_...`) that Senly sends to your server when a billing event (`evt_...`) occurs, such as `invoice.paid` or `subscription.canceled`. Receivers check signatures with Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See [Webhooks](/docs/webhooks).
+
+### Ed25519 signing
+
+Asymmetric Standard Webhooks signing (`v2a`) enabled by passing an imported private key in `webhooks.ed25519`. Senly sends `v2a` signatures alongside `v1` HMAC signatures so receiving services verify deliveries with only a public key (`whpk_...`). See [Webhooks](/docs/webhooks#ed25519-keys).
+
+### Retention and redaction
+
+Scheduled background cleanup configured with `retention` in `createSenly`. Redaction removes sensitive webhook payloads and event data after `webhookPayloadDays` while keeping delivery metadata for audits. Deletion removes old delivery rows, M-PESA callback logs, failed plugin hook rows, and wallet payer addresses after their configured day limits. See [Data Retention](/docs/data-retention).
+
+### Test clock
+
+A simulated clock (`clock_...`, allowed only outside `NODE_ENV=production`) that advances billing time by days or months in seconds. Use test clocks to test renewals, trials, dunning schedules, and time zone boundaries. See [Test Clocks](/docs/test-clocks).
