@@ -38,7 +38,7 @@ const SUBSCRIPTION = {
 		interval: "MONTH",
 		intervalCount: 1,
 	},
-	collectionMethod: "CHARGE_AUTOMATICALLY",
+	collectionMethod: "SEND_INVOICE",
 	cancelAtPeriodEnd: false,
 	canceledAt: null,
 	currentPeriodStart: "2026-09-01T00:00:00.000Z",

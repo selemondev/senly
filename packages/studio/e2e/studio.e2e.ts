@@ -87,3 +87,20 @@ test("the canvas keeps invoice relationships when columns expand and opens the s
 	await screen.getByRole("link", "View diagram").tap();
 	await expect(screen.getByRole("heading", "public.invoices")).toBeVisible();
 });
+
+test("invoice collection keeps the due date optional", async ({
+	app,
+	screen,
+}) => {
+	await app.open(`/invoices${pairingFragment()}`);
+	await screen.getByRole("button", "Create invoice").tap();
+	const method = screen.getByRole("combobox", "Collection method");
+	await expect(method).toHaveText("Email invoice without a due date");
+	await method.tap();
+	await screen
+		.getByRole("option", "Email invoice with a due date", { exact: true })
+		.tap();
+	await expect(
+		screen.getByText("Days until due", { exact: false }).first(),
+	).toBeVisible();
+});

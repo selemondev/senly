@@ -3217,10 +3217,7 @@ export const subscriptionIdSchema = z
 		"Expected a subscription id of the form sub_<uuid>",
 	);
 
-export const invoiceCollectionMethodSchema = z.enum([
-	"CHARGE_AUTOMATICALLY",
-	"SEND_INVOICE",
-]);
+export const invoiceCollectionMethodSchema = z.enum(["SEND_INVOICE"]);
 export type InvoiceCollectionMethod = z.infer<
 	typeof invoiceCollectionMethodSchema
 >;
@@ -3245,7 +3242,7 @@ export const invoiceListRowSchema = invoiceSummarySchema.extend({
 	subscriptionId: z.string().nullable(),
 	billingReason: z.string().nullable(),
 	attemptCount: z.number().int(),
-	nextPaymentAttempt: z.string().nullable(),
+	nextReminderAt: z.string().nullable(),
 	paymentIntent: z
 		.object({ id: z.string(), status: paymentIntentStatusSchema })
 		.nullable(),
@@ -3308,11 +3305,10 @@ export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
 export const invoiceCollectionSchema = z.object({
 	attemptCount: z.number().int(),
-	maxAttempts: z.number().int(),
 	lastFailureCode: z.string().nullable(),
-	promptsStopped: z.boolean(),
-	nextPromptAt: z.string().nullable(),
-	plannedPrompts: z.array(z.string()),
+	remindersStopped: z.boolean(),
+	nextReminderAt: z.string().nullable(),
+	plannedReminders: z.array(z.string()),
 	endsUnpaidBy: z.string().nullable(),
 	timeZone: z.string(),
 });

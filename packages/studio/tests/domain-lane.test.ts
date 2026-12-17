@@ -495,7 +495,7 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const subscription = detail.subscriptions[0];
 		expect(subscription?.cancelAtPeriodEnd).toBe(false);
 		expect(subscription?.canceledAt).toBeNull();
-		expect(subscription?.collectionMethod).toBe("CHARGE_AUTOMATICALLY");
+		expect(subscription?.collectionMethod).toBe("SEND_INVOICE");
 		expect(
 			new Date(subscription?.currentPeriodEnd ?? "").getTime(),
 		).toBeGreaterThan(

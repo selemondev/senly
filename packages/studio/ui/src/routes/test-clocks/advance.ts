@@ -164,9 +164,13 @@ const DUE_EVENTS: Record<
 		record: "Subscription",
 		objectType: "subscription",
 	},
-	dunning: { label: "Payment retry", record: "Invoice", objectType: "invoice" },
+	dunning: {
+		label: "Unpaid invoice check",
+		record: "Invoice",
+		objectType: "invoice",
+	},
 	dunning_reminder: {
-		label: "Dunning reminder",
+		label: "Payment reminder email",
 		record: "Invoice",
 		objectType: "invoice",
 	},
