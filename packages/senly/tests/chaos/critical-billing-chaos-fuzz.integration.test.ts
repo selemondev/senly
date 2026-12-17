@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import {
+	AuditActor,
 	BillingInterval,
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
@@ -7,6 +8,8 @@ import {
 	CreditNoteOutcome,
 	CreditNoteReason,
 	Currency,
+	Discount,
+	DiscountDuration,
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
@@ -14,6 +17,7 @@ import {
 	Product,
 	ProrationBehavior,
 	RefundStatus,
+	TaxBehavior,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -38,6 +42,7 @@ import {
 	comparePhones,
 	maskedPhoneMatches,
 } from "@/core/providers/daraja/utils";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import {
 	agentLineItemRequestSchema,
 	CheckoutSessionCreateRequestSchema,
@@ -132,6 +137,7 @@ describe("chaos & fuzz: billing periods, DST transitions, Daraja phones, and sch
 
 			const first = firstBillingPeriod({
 				start,
+				trialEnd: null,
 				interval,
 				intervalCount: count,
 				zone,
@@ -415,30 +421,25 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				type: Price.ONE_TIME,
 				pricing_model: "FLAT",
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 			const session = await kit.internalAdapter.createCheckoutSession({
 				customer_id: customer.id,
 				customer_email: customer.email,
 				mode: CheckoutSessionMode.PAYMENT,
 				currency: Currency.KES,
-				amount_total: 7_500,
-				amount_subtotal: 7_500,
-				amount_tax: 0,
-				amount_discount: 0,
+				success_url: "/checkout/success",
+				cancel_url: "/checkout/cancel",
 				line_items: [
 					{
 						price_id: price.id,
 						quantity: 1,
-						unit_amount: 7_500,
-						amount: 7_500,
-						currency: Currency.KES,
-						description: "Chaos Item",
 					},
 				],
-				expires_at: Math.floor(Date.now() / 1000) + 3600,
 			});
 
-			const intents = [];
+			const intents: PaymentIntentResponse[] = [];
 			for (let i = 0; i < 6; i += 1) {
 				const pi = await kit.internalAdapter.createPaymentIntent({
 					amount: 7_500,
@@ -506,6 +507,7 @@ describe.skipIf(skip !== null)(
 					apiVersion: DEFAULT_VERSION,
 					requestId: "chaos-stale-0",
 					provider: "DARAJA",
+					providerAccountId: "daraja:default",
 					refundMode: "none",
 				},
 			);
@@ -520,16 +522,18 @@ describe.skipIf(skip !== null)(
 			const discount = await kit.internalAdapter.createDiscount({
 				code: "CHAOSMAX2",
 				name: "Chaos Max 2",
-				type: "PERCENTAGE",
+				type: Discount.PERCENTAGE,
 				percent_off: 10,
 				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 100_000_000,
 				max_uses: 2,
 				max_uses_per_customer: 1,
+				duration: DiscountDuration.ONCE,
 				applies_to_all_products: true,
 				applies_to_all_prices: true,
-				active: true,
+				applies_to_all_customers: true,
+				first_time_customer_only: false,
 			});
 
 			const drafts = [];
@@ -583,6 +587,8 @@ describe.skipIf(skip !== null)(
 				pricing_model: "FLAT",
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 			const monthly2 = await kit.internalAdapter.createPrice({
 				product_id: prod.id,
@@ -592,6 +598,8 @@ describe.skipIf(skip !== null)(
 				pricing_model: "FLAT",
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 			const yearly = await kit.internalAdapter.createPrice({
 				product_id: prod.id,
@@ -601,6 +609,8 @@ describe.skipIf(skip !== null)(
 				pricing_model: "FLAT",
 				billing_interval: BillingInterval.YEAR,
 				billing_interval_count: 1,
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 			seq += 1;
 			const subCust = await kit.internalAdapter.createCustomer({
@@ -614,6 +624,7 @@ describe.skipIf(skip !== null)(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 				trial_period_days: 7,
+				cancel_at_period_end: false,
 				items: [{ price_id: monthly.id, quantity: 1 }],
 			});
 			const cadenceOutcomes = await Promise.allSettled([
@@ -662,15 +673,17 @@ describe.skipIf(skip !== null)(
 					name: `Taxed ${seq}`,
 					type: Product.SERVICE,
 					active: true,
-					tax_rate: 1600,
+					tax: 16,
 				});
-				const basePrice = (33 + Math.floor(rand() * 200)) * 100;
+				const basePrice = (4 + Math.floor(rand() * 20)) * 2_500;
 				const price = await kit.internalAdapter.createPrice({
 					product_id: product.id,
 					unit_amount: basePrice,
 					currency: Currency.KES,
 					type: Price.ONE_TIME,
 					pricing_model: "FLAT",
+					active: true,
+					tax_behavior: TaxBehavior.EXCLUSIVE,
 				});
 				const draft = await kit.internalAdapter.createInvoice({
 					customer_id: customer.id,
@@ -746,23 +759,23 @@ describe.skipIf(skip !== null)(
 						const targetPi = k === 0 ? pi1 : pi2;
 						ops.push(
 							recordExternalReversal(
-								context,
 								kit.internalAdapter,
 								kit.adapter,
 								{
 									paymentIntentId: targetPi.id,
 									amount: Math.min(amt, targetPi.amount),
 									providerReference: `REV_${trial}_${k}`,
-									reason: "chaos_reversal",
+								},
+								{
 									apiVersion: DEFAULT_VERSION,
 									requestId: `chaos-rev-${trial}-${k}`,
+									paymentRegistry: context.paymentRegistry,
 								},
 							),
 						);
 					} else {
 						ops.push(
 							createCreditNote(
-								context,
 								kit.internalAdapter,
 								kit.adapter,
 								{
@@ -774,6 +787,7 @@ describe.skipIf(skip !== null)(
 								{
 									apiVersion: DEFAULT_VERSION,
 									requestId: `chaos-cn-${trial}-${k}`,
+									audit: { actor_type: AuditActor.API },
 								},
 							),
 						);

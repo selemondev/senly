@@ -147,7 +147,6 @@ describe.skipIf(unavailable !== null)(
 				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
-				auto_advance: false,
 			});
 			const taxableLine = await cashAdapter.createInvoiceItem({
 				invoice_id: draft.id,
@@ -381,7 +380,7 @@ describe.skipIf(unavailable !== null)(
 					amount: 10_000,
 					currency: Currency.KES,
 					paymentIntentId: topUp.id,
-					fundedByProvider: { provider: "DARAJA", network: "mpesa:ke" },
+					fundedByProvider: { provider: "DARAJA", name: "mpesa:ke" },
 					idempotencyKey: `topup:${topUp.id}`,
 				},
 				writer,

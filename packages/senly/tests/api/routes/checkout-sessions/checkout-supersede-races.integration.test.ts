@@ -5,6 +5,7 @@ import {
 	PaymentIntentStatus,
 	Price,
 	Product,
+	TaxBehavior,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -63,27 +64,22 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				type: Price.ONE_TIME,
 				pricing_model: "FLAT",
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 			const session = await kit.internalAdapter.createCheckoutSession({
 				customer_id: customer.id,
 				customer_email: customer.email,
 				mode: CheckoutSessionMode.PAYMENT,
 				currency: Currency.KES,
-				amount_total: 10_000,
-				amount_subtotal: 10_000,
-				amount_tax: 0,
-				amount_discount: 0,
+				success_url: "/checkout/success",
+				cancel_url: "/checkout/cancel",
 				line_items: [
 					{
 						price_id: price.id,
 						quantity: 1,
-						unit_amount: 10_000,
-						amount: 10_000,
-						currency: Currency.KES,
-						description: "Digital Pass",
 					},
 				],
-				expires_at: Math.floor(Date.now() / 1000) + 3600,
 			});
 			const pi1 = await kit.internalAdapter.createPaymentIntent({
 				amount: 10_000,
@@ -186,6 +182,7 @@ describe.skipIf(skip !== null)(
 					apiVersion: DEFAULT_VERSION,
 					requestId: "superseded-pi1",
 					provider: "DARAJA",
+					providerAccountId: "daraja:default",
 					refundMode: "none",
 				},
 			);

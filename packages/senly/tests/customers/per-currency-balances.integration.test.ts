@@ -367,7 +367,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					customer_id: customer.id,
 					currency: Currency.KES,
 					collection_method: CollectionMethod.SEND_INVOICE,
-					auto_advance: false,
 				});
 				await internalAdapter.createInvoiceItem({
 					invoice_id: stripPrefix(draft.id),
@@ -375,7 +374,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					description: "KES 100 service",
 					quantity: 1,
 					unit_amount: 10_000,
-					amount: 10_000,
 				});
 				const finalized = await runWithTransaction(db.adapter, () =>
 					internalAdapter.finalizeInvoice(stripPrefix(draft.id), undefined, {

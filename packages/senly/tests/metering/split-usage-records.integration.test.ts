@@ -86,6 +86,7 @@ describe.skipIf(skip !== null)(
 					event_name: "wifi.session",
 					aggregation: UsageAggregation.SUM,
 					aggregation_property: "bytes",
+					active: true,
 				});
 				const product = await kit.internalAdapter.createProduct(
 					productCreateRequestSchema.parse({
