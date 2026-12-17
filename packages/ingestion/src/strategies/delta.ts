@@ -31,6 +31,22 @@ export const idempotencyKey = (parts: readonly string[]) => {
 		: key;
 };
 
+const readingKeys = (device: string, id?: string) => {
+	if (id !== undefined) {
+		const resemblesSplit =
+			/^[a-f0-9]{64}$/.test(device) && /^[1-9]\d*$/.test(id);
+		if (device.includes(":") || id.includes(":") || resemblesSplit) {
+			const digest = createHash("sha256")
+				.update(JSON.stringify([device, id]))
+				.digest("hex");
+			return (index: number) => `delta_${digest}_${index}`;
+		}
+	}
+	const key = id === undefined ? randomUUID() : idempotencyKey([device, id]);
+	return (index: number) =>
+		index === 0 ? key : idempotencyKey([key, String(index)]);
+};
+
 /** Bills each reading as the usage since the last one, such as a Wi-Fi session's bytes sent at logout. */
 export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "delta";
@@ -60,22 +76,19 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 					reportTooLarge(context, value, at);
 					return;
 				}
-				const whole = Math.floor(amount + ROUNDING_SLACK);
+				const whole = Math.max(0, Math.floor(amount + ROUNDING_SLACK));
 				const parts = splitValue(whole);
 				if (!context.runtime.reserveEvents(parts.length)) return;
 				if (id === undefined) this.#carry.set(carryKey, amount - whole);
 				const timestamp = Math.min(at, Date.now());
-				const key =
-					id === undefined
-						? randomUUID()
-						: idempotencyKey([context.device, id]);
+				const keyFor = readingKeys(context.device, id);
 				for (const [index, part] of parts.entries()) {
 					void context.runtime.sendReserved(
 						meterEvent(
 							context,
 							this.name,
 							{ [property]: part },
-							index === 0 ? key : idempotencyKey([key, String(index)]),
+							keyFor(index),
 							timestamp,
 						),
 					);
