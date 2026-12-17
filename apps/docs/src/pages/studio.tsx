@@ -11,8 +11,10 @@ import {
 	DEMO_REFERENCE_URL,
 	demoRoute,
 	SHOTS,
+	shotSrc,
 } from "@/components/studio/shots";
 import { WebhooksDemo } from "@/components/studio/webhooks-demo";
+import { StudioWindow } from "@/components/studio/window";
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
@@ -124,6 +126,39 @@ export default function StudioPage() {
 				link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
 				reverse
 			/>
+			<Band tone="inverse" notch="both">
+				<FeatureSection
+					id="schema-visualizer"
+					label="Database"
+					title="Schema visualizer"
+					lede="Drag PostgreSQL or MySQL tables around the canvas and follow the foreign keys between them."
+					media={
+						<StudioWindow title="Schema canvas">
+							<picture>
+								<source
+									media="(width < 40rem)"
+									srcSet={shotSrc("schema-canvas-mobile")}
+									width={732}
+									height={1394}
+								/>
+								<img
+									src={shotSrc("schema-canvas")}
+									alt="Schema canvas after dragging invoices, with highlighted arrows still connecting to customers and related tables."
+									width={1808}
+									height={1430}
+									loading="lazy"
+									decoding="async"
+									className="block h-auto w-full"
+								/>
+							</picture>
+						</StudioWindow>
+					}
+					link={{
+						label: "Read the schema visualizer guide",
+						href: "/docs/studio/schema-visualizer",
+					}}
+				/>
+			</Band>
 			<StudioClosing />
 		</StudioLayout>
 	);
