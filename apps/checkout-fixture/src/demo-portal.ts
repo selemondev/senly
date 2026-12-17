@@ -11,7 +11,7 @@ const DAY = 86_400;
 type DemoState = {
 	cancelAtPeriodEnd: boolean;
 	defaultMethodId: string;
-	collection: "CHARGE_AUTOMATICALLY" | "SEND_INVOICE";
+	collection: "SEND_INVOICE";
 	added: { id: string; phone: string; approvesAt: number } | null;
 	usd: boolean;
 };
@@ -162,10 +162,7 @@ function createDemoPortalFetch(scenario: string | null) {
 	const state: DemoState = {
 		cancelAtPeriodEnd: false,
 		defaultMethodId: scenario === "stablecoin" ? "" : "pm_fixture_main",
-		collection:
-			scenario === "invoice" || scenario === "stablecoin"
-				? "SEND_INVOICE"
-				: "CHARGE_AUTOMATICALLY",
+		collection: "SEND_INVOICE",
 		added: null,
 		usd: scenario === "stablecoin",
 	};
