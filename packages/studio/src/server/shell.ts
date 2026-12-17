@@ -1,12 +1,11 @@
-import type { HandshakeInfo } from "./handshake";
+import type { HandshakeInfo, StudioEnvironment } from "./handshake";
 
-const BANNER_COLORS: Record<string, string> = {
+const BANNER_COLORS = {
 	development: "#16a34a",
 	test: "#d97706",
 	production: "#dc2626",
-};
+} satisfies Record<StudioEnvironment, string>;
 
-/** Escape markup-bearing values before they land in the HTML shell. */
 const escapeHtml = (value: string): string =>
 	value
 		.replace(/&/g, "&amp;")
@@ -15,7 +14,6 @@ const escapeHtml = (value: string): string =>
 		.replace(/"/g, "&quot;")
 		.replace(/'/g, "&#39;");
 
-/** Phase-1 shell: inert page proving the connection; the React app lands in Phase 2. */
 export const renderShellPage = (
 	handshake: HandshakeInfo,
 ): string => `<!doctype html>

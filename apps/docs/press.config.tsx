@@ -1,0 +1,707 @@
+import { readFile } from "node:fs/promises";
+
+import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
+import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
+import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import { rehypeCodeDefaultOptions, structure } from "fumadocs-core/mdx-plugins";
+import { flexsearchFromSource } from "fumadocs-core/search/flexsearch";
+import { applyMdxPreset } from "fumadocs-mdx/config";
+import { defineDocs } from "fumadocs-mdx/macro";
+import * as Twoslash from "fumadocs-twoslash/ui";
+import {
+	CodeBlockTab,
+	CodeBlockTabs,
+	CodeBlockTabsList,
+} from "fumadocs-ui/components/codeblock";
+import type { LinkItemType } from "fumadocs-ui/layouts/shared";
+import { SearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
+import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
+import { defineConfig } from "fumapress";
+import { fumadocsMdx } from "fumapress/adapters/mdx";
+import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
+import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
+import { createRootLayout } from "fumapress/layouts/root";
+import { linkValidationPlugin } from "fumapress/plugins/link-validation";
+import { llmsPlugin } from "fumapress/plugins/llms.txt";
+import { takumiPlugin } from "fumapress/plugins/takumi";
+import takumiWasm from "fumapress/plugins/takumi.wasm";
+import {
+	Children,
+	type ComponentProps,
+	cloneElement,
+	Fragment,
+	isValidElement,
+	type ReactNode,
+} from "react";
+import remarkMdx from "remark-mdx";
+
+import {
+	ArchitectureFlow,
+	DocsHero,
+	FeatureGrid,
+	FeatureTile,
+	RailCard,
+	RailCardGrid,
+	StepItem,
+	StepRail,
+} from "./src/components/docs";
+import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
+import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
+import { NotebookLayoutMarker } from "./src/components/docs/notebook-layout-marker";
+import { SectionNav } from "./src/components/docs/section-nav";
+import {
+	docsSections,
+	groupNameOf,
+	placementOf,
+	withDocsTabs,
+} from "./src/components/docs/sidebar-icons";
+import { VersionMenu } from "./src/components/docs/version-menu";
+import { FRAMEWORK_CHOICE } from "./src/components/landing/kit/framework";
+import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-command";
+import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
+import { SiteLogo } from "./src/components/site/logo";
+import { MOD_KEY } from "./src/components/site/mod-key";
+import { NAV_MENUS } from "./src/components/site/nav-data";
+import { MobileNavMenu, NavMenu } from "./src/components/site/nav-menu";
+import { SenlyNotFound } from "./src/components/site/not-found";
+import { getOgFonts, getOgImages } from "./src/components/site/og-assets";
+import { docsOgProps, OgImage } from "./src/components/site/og-image";
+import { SenlySearchDialog } from "./src/components/site/search-dialog";
+import { FullSearchTrigger } from "./src/components/site/search-trigger";
+import { siGithubPath } from "./src/lib/brand-paths";
+import { GITHUB_URL } from "./src/lib/site";
+import {
+	getSharedTwoslashTransformer,
+	POPUP_LANGUAGES,
+} from "./src/lib/twoslash";
+
+const NOTEBOOK_LAYOUT_SCRIPT =
+	';if(location.pathname==="/docs"||location.pathname.startsWith("/docs/")){document.documentElement.setAttribute("data-notebook-layout","");document.addEventListener("DOMContentLoaded",function(){if(!document.getElementById("nd-notebook-layout"))document.documentElement.removeAttribute("data-notebook-layout");},{once:true});}';
+
+const SITE_NAME = "Senly";
+const DOCS_FOLDER = "docs";
+
+const CHANGELOG_NAV_ITEM = (
+	<li className="list-none">
+		<a
+			href={`${GITHUB_URL}/releases`}
+			target="_blank"
+			rel="noreferrer"
+			className="site-nav-item"
+		>
+			Changelog
+			<span className="sr-only"> (opens in a new tab)</span>
+		</a>
+	</li>
+);
+
+const CHANGELOG_MENU_ITEM: LinkItemType = {
+	text: "Changelog",
+	url: `${GITHUB_URL}/releases`,
+	external: true,
+	on: "menu",
+};
+
+const MENU_LINKS: LinkItemType[] = [
+	...NAV_MENUS.map((menu) => ({
+		type: "menu" as const,
+		on: "menu" as const,
+		text: menu.text,
+		items: menu.groups.flatMap((group) =>
+			group.links.map(({ text, description, url }) => ({
+				text,
+				description,
+				url,
+			})),
+		),
+	})),
+	CHANGELOG_MENU_ITEM,
+];
+
+// Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
+const GITHUB_LINK: LinkItemType = {
+	type: "icon",
+	url: GITHUB_URL,
+	text: "GitHub",
+	label: "GitHub",
+	external: true,
+	icon: (
+		<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+			<path d={siGithubPath} />
+		</svg>
+	),
+};
+
+const DOCS_LINKS: LinkItemType[] = [
+	{ type: "custom", on: "nav", children: <VersionMenu /> },
+	{
+		text: "Changelog",
+		url: `${GITHUB_URL}/releases`,
+		external: true,
+		on: "nav",
+	},
+	...MENU_LINKS,
+	GITHUB_LINK,
+];
+
+function withSiteName(node: ReactNode): ReactNode {
+	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+	if (node.type === "title") {
+		return <title>{`${node.props.children} | ${SITE_NAME}`}</title>;
+	}
+	if (node.type === Fragment) {
+		return <>{Children.map(node.props.children, withSiteName)}</>;
+	}
+	return node;
+}
+
+const DESCRIPTION_CODE = new RegExp(
+	[
+		String.raw`(?<![\w./@-])(`,
+		String.raw`[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)`,
+		String.raw`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[a-z][a-z0-9_]*)*`,
+		String.raw`|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`,
+		String.raw`|(?!(?:camelCase|macOS|iOS|cURL)(?![\w-]))[a-z]+[A-Z][A-Za-z0-9]*`,
+		String.raw`|\.env(?:\.[a-z]+)*`,
+		String.raw`|(?:IS )?NOT NULL|IS NULL|PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK|DEFAULT|AUTO_INCREMENT`,
+		String.raw`)(?![\w-])`,
+	].join(""),
+);
+
+function withCodeBadges(text: string): ReactNode {
+	const parts = text.split(DESCRIPTION_CODE);
+	if (parts.length === 1) return text;
+	return parts.map((part, index) =>
+		index % 2 === 0 ? (
+			part
+		) : (
+			<code key={part + index} className="docs-description-code">
+				{part}
+			</code>
+		),
+	);
+}
+
+function withDescriptionCode(
+	node: ReactNode,
+	description: string | undefined,
+): ReactNode {
+	if (description === undefined) return node;
+	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+	if (node.type !== Fragment) return node;
+	return (
+		<>
+			{Children.map(node.props.children, (child) =>
+				isValidElement<{ children?: ReactNode }>(child) &&
+				child.props.children === description
+					? cloneElement(child, undefined, withCodeBadges(description))
+					: child,
+			)}
+		</>
+	);
+}
+
+interface MdastNode {
+	type: string;
+	children?: MdastNode[];
+}
+
+function remarkDropIncludePath() {
+	return (tree: MdastNode) => {
+		const strip = (node: MdastNode) => {
+			if (node.type === "code") delete node.children;
+			else node.children?.forEach(strip);
+		};
+		strip(tree);
+	};
+}
+
+function compactApiTables(markdown: string): string {
+	const lines = markdown.split(/\r?\n/);
+	const out: string[] = [];
+	let i = 0;
+
+	while (i < lines.length) {
+		const line = lines[i] ?? "";
+		if (!line.startsWith("|")) {
+			out.push(line);
+			i += 1;
+			continue;
+		}
+
+		const tableLines: string[] = [];
+		while (i < lines.length && (lines[i] ?? "").startsWith("|")) {
+			tableLines.push(lines[i] ?? "");
+			i += 1;
+		}
+
+		const header = (tableLines[0] ?? "").toLowerCase();
+		const isPropertyTable =
+			header.includes("| field |") ||
+			header.includes("| name |") ||
+			header.includes("| status |");
+
+		if (!isPropertyTable) {
+			out.push(...tableLines);
+			continue;
+		}
+
+		const keys = new Set<string>();
+		for (const row of tableLines.slice(2)) {
+			const firstCell = row.split("|")[1]?.trim() ?? "";
+			const cleaned = firstCell.replaceAll("`", "").trim();
+			if (cleaned && !cleaned.startsWith("<")) {
+				const leaf = cleaned.split(".").at(-1)?.replaceAll("[]", "") ?? cleaned;
+				if (leaf) keys.add(leaf);
+			}
+		}
+		if (keys.size > 0) {
+			out.push(`Fields: ${[...keys].join(", ")}`);
+		}
+	}
+
+	return out.join("\n");
+}
+
+const BOILERPLATE_API_HEADING_RE =
+	/^###\s+(?:Parameters|Request body|Example request|Response(?: fields)?\s*\([^)]+\)|Example response\s*\([^)]+\)|Responses)\s*$/gm;
+
+function prepareSearchMarkdown(source: string, url: string): string {
+	let cleaned = source
+		.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+		.replaceAll(/<include\b[\s\S]*?<\/include>/g, "")
+		.replaceAll(/<details>[\s\S]*?<\/details>/g, "")
+		.replaceAll(/```[\s\S]*?```/g, "")
+		.replaceAll(
+			/<ApiEndpoint\s+method="([^"]+)"\s+path="([^"]+)"\s*\/>/g,
+			"$1 $2",
+		)
+		.replaceAll(/<ApiMethodBadge\s+method="([^"]+)"\s*\/>/g, "$1")
+		.replaceAll(/<ApiStatusBadge\s+status="([^"]+)"\s*\/>/g, "$1");
+
+	if (url.startsWith("/docs/api/")) {
+		cleaned = compactApiTables(
+			cleaned.replaceAll(BOILERPLATE_API_HEADING_RE, ""),
+		);
+	}
+
+	return cleaned;
+}
+
+interface StructuredContent {
+	heading: string | undefined;
+	content: string;
+}
+
+interface StructuredPageData {
+	headings: { id: string; content: string }[];
+	contents: StructuredContent[];
+}
+
+const MAX_SECTION_CHARS = 320;
+
+function compactStructuredData(data: StructuredPageData): StructuredPageData {
+	const grouped = new Map<string | undefined, string[]>();
+	const order: (string | undefined)[] = [];
+	for (const item of data.contents) {
+		const trimmed = item.content.replaceAll(/\s+/g, " ").trim();
+		if (!trimmed) continue;
+		let list = grouped.get(item.heading);
+		if (!list) {
+			list = [];
+			grouped.set(item.heading, list);
+			order.push(item.heading);
+		}
+		list.push(trimmed);
+	}
+	const contents: StructuredContent[] = [];
+	for (const heading of order) {
+		const joined = (grouped.get(heading) ?? []).join(" ");
+		if (!joined) continue;
+		const content =
+			joined.length <= MAX_SECTION_CHARS
+				? joined
+				: joined.slice(0, MAX_SECTION_CHARS).replace(/\s+\S*$/, "");
+		if (content) contents.push({ heading, content });
+	}
+	return { headings: data.headings, contents };
+}
+
+const docs = defineDocs({
+	dir: "content",
+	docs: {
+		async: true,
+		schema: pageSchema,
+		lastModified: true,
+		postprocess: {
+			includeProcessedMarkdown: true,
+		},
+		mdxOptions: applyMdxPreset({
+			remarkPlugins: [remarkDropIncludePath],
+			rehypeCodeOptions: {
+				...rehypeCodeDefaultOptions,
+				langs: POPUP_LANGUAGES,
+				icon: {
+					extend: COLORED_CODE_ICONS,
+				},
+				themes: {
+					light: SENLY_CODE_THEME,
+					dark: SENLY_CODE_THEME,
+				},
+				transformers: [
+					...(rehypeCodeDefaultOptions.transformers ?? []),
+					getSharedTwoslashTransformer(),
+				],
+			},
+		}),
+	},
+	meta: {
+		schema: metaSchema,
+	},
+});
+
+export default defineConfig({
+	mode: "static",
+	content: docs.toFumadocsSource(),
+	site: {
+		name: SITE_NAME,
+		baseUrl:
+			process.env.SENLY_DOCS_BETA === "1"
+				? "https://beta.senly.dev"
+				: "https://senly.dev",
+	},
+	meta: {
+		root() {
+			return (
+				<>
+					<meta name="theme-color" content="#f7f7f8" />
+					<link rel="icon" href="/favicon.ico" sizes="any" />
+					<link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
+				</>
+			);
+		},
+	},
+	defaultLayoutProps: {
+		nav: {
+			title: <SiteLogo />,
+			url: "/",
+		},
+		links: [
+			{ type: "custom", on: "nav", children: <NavMenu /> },
+			{ type: "custom", on: "nav", children: CHANGELOG_NAV_ITEM },
+			{ type: "custom", on: "menu", children: <MobileNavMenu /> },
+			CHANGELOG_MENU_ITEM,
+			GITHUB_LINK,
+		],
+		themeSwitch: { enabled: false },
+		slots: { searchTrigger: { sm: SearchTrigger, full: FullSearchTrigger } },
+	},
+	renderRoot: createRootLayout({
+		providerProps: {
+			theme: { defaultTheme: "light", forcedTheme: "light", hotKey: false },
+			search: { SearchDialog: SenlySearchDialog },
+		},
+	}),
+	renderNotFound: () => <SenlyNotFound />,
+	renderPage: createNotebookLayoutPage({
+		treeRoot: DOCS_FOLDER,
+		async render(page) {
+			return {
+				body: (await this.getPageBody(page))?.node,
+				pageProps: {
+					breadcrumb: { includeSeparator: true, includePage: true },
+					tableOfContent: { single: true, style: "clerk" },
+					tableOfContentPopover: { style: "clerk" },
+				},
+			};
+		},
+		renderPage: ({ page, props, next }) =>
+			next({
+				...props,
+				children: withDescriptionCode(props.children, page.data.description),
+			}),
+		renderLayout: ({ props, next }) => {
+			const tree = withDocsTabs(props.tree);
+			return next({
+				...props,
+				children: (
+					<>
+						<NotebookLayoutMarker />
+						{props.children}
+					</>
+				),
+				tree,
+				tabs: false,
+				links: DOCS_LINKS,
+				nav: {
+					...props.nav,
+					mode: "auto",
+					children: (
+						<span data-version-compact="">
+							<VersionMenu />
+						</span>
+					),
+				},
+				sidebar: {
+					...props.sidebar,
+					banner: <SectionNav sections={docsSections(tree)} />,
+				},
+			});
+		},
+	}),
+})
+	.adapters(
+		fumadocsMdx({
+			async getMdxComponents(page) {
+				const loader = await this.getLoader();
+				const repeated = new Set([
+					page.data.title,
+					groupNameOf(loader.getPageTree(page.locale), page.url),
+				]);
+				const previewComponents = page.url.startsWith("/docs/senly-ui/")
+					? await import("./src/components/docs/component-preview").then(
+							(m) => ({
+								ComponentPlayground: m.ComponentPlayground,
+								ComponentPreview: m.ComponentPreview,
+								PreviewGrid: m.PreviewGrid,
+								PreviewTile: m.PreviewTile,
+							}),
+						)
+					: {};
+				const agentComponents =
+					page.url === "/docs/agents" || page.url === "/docs/x402"
+						? await import("./src/components/docs/agent-demos").then((m) => ({
+								AgentOrderDemo: m.AgentOrderDemo,
+								X402RouteDemo: m.X402RouteDemo,
+							}))
+						: {};
+				const pickerComponents =
+					page.url === "/docs"
+						? await import("./src/components/docs/framework-picker").then(
+								(m) => ({
+									FrameworkPicker: m.FrameworkPicker,
+								}),
+							)
+						: {};
+				const secretComponents =
+					page.url === "/docs/manual-setup"
+						? await import("./src/components/docs/secret-generator").then(
+								(m) => ({
+									SecretGenerator: m.SecretGenerator,
+								}),
+							)
+						: {};
+				const apiComponents =
+					page.url.startsWith("/docs/api") ||
+					page.url.startsWith("/docs/errors")
+						? await import("./src/components/docs/api-reference-ui").then(
+								(m) => ({
+									ApiEndpoint: m.ApiEndpoint,
+									ApiMethodBadge: m.ApiMethodBadge,
+									ApiStatusBadge: m.ApiStatusBadge,
+								}),
+							)
+						: {};
+				return {
+					...defaultMdxComponents,
+					...Twoslash,
+					...apiComponents,
+					...previewComponents,
+					...agentComponents,
+					...pickerComponents,
+					...secretComponents,
+					ArchitectureFlow,
+					DocsHero: (props: ComponentProps<typeof DocsHero>) => (
+						<DocsHero
+							{...props}
+							eyebrow={repeated.has(props.eyebrow) ? undefined : props.eyebrow}
+						/>
+					),
+					FeatureGrid,
+					FeatureTile,
+					RailCard,
+					RailCardGrid,
+					StepItem,
+					StepRail,
+					CodeBlockTab,
+					CodeBlockTabs,
+					CodeBlockTabsList,
+					CodeBlockTabsTrigger: CodeTabTrigger,
+					a: createRelativeLink(loader, page),
+					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
+					table: (props: ComponentProps<"table">) => (
+						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">
+							<table {...props} />
+						</div>
+					),
+				};
+			},
+		}),
+	)
+	.plugins(
+		linkValidationPlugin(),
+		llmsPlugin(),
+		{
+			name: "core:flexsearch",
+			createPages({ createApiIsomorphic }) {
+				const render = this.mode === "default" ? "dynamic" : this.mode;
+				const server = flexsearchFromSource(this.getLoader, {
+					document: { tokenize: "forward" },
+					buildIndex: async (page) => {
+						const loader = await this.getLoader();
+						const placement = placementOf(
+							loader.getPageTree(page.locale),
+							page.url,
+						);
+						const overview = page.data.title === "Overview" && placement?.group;
+						const entry = {
+							id: page.url,
+							title: overview || (page.data.title ?? page.path),
+							description: page.data.description,
+							url: page.url,
+							breadcrumbs: [
+								overview
+									? placement?.section
+									: placement?.group || placement?.section,
+							].filter((name): name is string => Boolean(name)),
+						};
+						if (page.absolutePath?.endsWith(".mdx")) {
+							const source = await readFile(page.absolutePath, "utf8");
+							return {
+								...entry,
+								structuredData: compactStructuredData(
+									structure(prepareSearchMarkdown(source, page.url), [
+										remarkMdx,
+									]),
+								),
+							};
+						}
+						for (const adapter of this.adapters) {
+							const structuredData = await adapter[
+								"core:get-structured-data"
+							]?.call(this, page);
+							if (structuredData !== undefined)
+								return { ...entry, structuredData };
+						}
+						throw new Error(`No search content for ${page.path}`);
+					},
+				});
+				createApiIsomorphic({
+					render,
+					path: "/api/search",
+					handler: render === "static" ? server.staticGET : server.GET,
+				});
+			},
+		},
+		{
+			name: "senly-head",
+			configure() {
+				this.interceptPageMeta(({ page, next }) => {
+					const pageTitle = page.data.title ?? SITE_NAME;
+					const ogTitle = `${pageTitle} | ${SITE_NAME}`;
+					const ogAlt = `${pageTitle} | ${SITE_NAME} documentation`;
+					const imagePath =
+						page.url === "/" ? "/index.webp" : `${page.url}.webp`;
+					const imageUrl = this.absoluteUrl(imagePath);
+					return (
+						<>
+							{withSiteName(next())}
+							<meta property="og:type" content="article" />
+							<meta property="og:image:type" content="image/webp" />
+							<meta property="og:image:alt" content={ogAlt} />
+							<meta name="twitter:card" content="summary_large_image" />
+							<meta name="twitter:title" content={ogTitle} />
+							{page.data.description ? (
+								<meta
+									name="twitter:description"
+									content={page.data.description}
+								/>
+							) : null}
+							<meta name="twitter:image" content={imageUrl} />
+							<meta name="twitter:image:alt" content={ogAlt} />
+						</>
+					);
+				});
+				this.interceptRootMeta(({ next }) => (
+					<>
+						{next()}
+						{[interFont, geistFont, geistMonoFont].map((href) => (
+							<link
+								key={href}
+								rel="preload"
+								href={href}
+								as="font"
+								type="font/woff2"
+								crossOrigin=""
+							/>
+						))}
+						<style
+							dangerouslySetInnerHTML={{
+								__html:
+									PACKAGE_MANAGER_CHOICE.css +
+									FRAMEWORK_CHOICE.css +
+									MOD_KEY.css,
+							}}
+						/>
+						<script
+							dangerouslySetInnerHTML={{
+								__html:
+									PACKAGE_MANAGER_CHOICE.script +
+									FRAMEWORK_CHOICE.script +
+									MOD_KEY.script +
+									NOTEBOOK_LAYOUT_SCRIPT,
+							}}
+						/>
+					</>
+				));
+			},
+			configureRoutes({ getRoutes }) {
+				for (const route of getRoutes()) {
+					if (!route.takumiOptions) continue;
+					route.meta.push((props) => {
+						const imagePath =
+							props.path === "/" ? "/index.webp" : `${props.path}.webp`;
+						const imageUrl = this.absoluteUrl(imagePath);
+						return (
+							<>
+								<meta property="og:site_name" content={SITE_NAME} />
+								<meta property="og:type" content="website" />
+								<meta property="og:image:type" content="image/webp" />
+								<meta name="twitter:card" content="summary_large_image" />
+								<meta name="twitter:image" content={imageUrl} />
+							</>
+						);
+					});
+				}
+			},
+		},
+		takumiPlugin({
+			options: {
+				module: takumiWasm,
+				fonts: getOgFonts(),
+				images: getOgImages(),
+				quality: 92,
+			},
+			async generate(page) {
+				const loader = await this.getLoader();
+				const placement = placementOf(
+					loader.getPageTree(page.locale),
+					page.url,
+				);
+				return {
+					node: (
+						<OgImage
+							{...docsOgProps({
+								title: page.data.title ?? SITE_NAME,
+								description: page.data.description,
+								url: page.url,
+								slugs: page.slugs,
+								section: placement?.section,
+								group: placement?.group,
+							})}
+						/>
+					),
+				};
+			},
+		}),
+	);

@@ -1,0 +1,164 @@
+{
+  "name": "@senly/billing-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Framework-free logic, labels, formatting and styles shared by the Senly billing components.",
+  "keywords": [
+    "billing",
+    "components",
+    "senly"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/billing-core"
+  },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/*.css",
+    "./src/styles.css",
+    "./src/styles/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./number-flow": {
+      "dev-source": {
+        "types": "./src/number-flow.ts",
+        "default": "./src/number-flow.ts"
+      },
+      "types": "./dist/number-flow.d.ts",
+      "import": "./dist/number-flow.js",
+      "default": "./dist/number-flow.js"
+    },
+    "./chart": {
+      "dev-source": {
+        "types": "./src/chart/index.ts",
+        "default": "./src/chart/index.ts"
+      },
+      "types": "./dist/chart/index.d.ts",
+      "import": "./dist/chart/index.js",
+      "default": "./dist/chart/index.js"
+    },
+    "./wallets/evm": {
+      "dev-source": {
+        "types": "./src/wallets/evm.ts",
+        "default": "./src/wallets/evm.ts"
+      },
+      "types": "./dist/wallets/evm.d.ts",
+      "import": "./dist/wallets/evm.js",
+      "default": "./dist/wallets/evm.js"
+    },
+    "./wallets/walletconnect": {
+      "dev-source": {
+        "types": "./src/wallets/walletconnect.ts",
+        "default": "./src/wallets/walletconnect.ts"
+      },
+      "types": "./dist/wallets/walletconnect.d.ts",
+      "import": "./dist/wallets/walletconnect.js",
+      "default": "./dist/wallets/walletconnect.js"
+    },
+    "./wallets/solana": {
+      "dev-source": {
+        "types": "./src/wallets/solana.ts",
+        "default": "./src/wallets/solana.ts"
+      },
+      "types": "./dist/wallets/solana.d.ts",
+      "import": "./dist/wallets/solana.js",
+      "default": "./dist/wallets/solana.js"
+    },
+    "./wallets/tron": {
+      "dev-source": {
+        "types": "./src/wallets/tron.ts",
+        "default": "./src/wallets/tron.ts"
+      },
+      "types": "./dist/wallets/tron.d.ts",
+      "import": "./dist/wallets/tron.js",
+      "default": "./dist/wallets/tron.js"
+    },
+    "./styles.css": {
+      "dev-source": "./src/styles.css",
+      "default": "./dist/styles.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "build:assets": "bun scripts/build.ts",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/billing-core/tests"
+  },
+  "dependencies": {
+    "@senly/shared": "workspace:*",
+    "xstate": "^5.33.3"
+  },
+  "devDependencies": {
+    "@solana-mobile/wallet-standard-mobile": "0.7.1",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
+    "@solana/wallet-standard-features": "1.5.0",
+    "@types/bun": "^1.4.4",
+    "@wallet-standard/app": "1.1.1",
+    "@walletconnect/universal-provider": "2.26.1",
+    "jsqr": "1.4.0",
+    "typescript": "7.0.2",
+    "viem": "2.58.8"
+  },
+  "peerDependencies": {
+    "@solana-mobile/wallet-standard-mobile": "^0.7.1",
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
+    "@solana/wallet-standard-features": "^1.5.0",
+    "@wallet-standard/app": "^1.1.1",
+    "@walletconnect/universal-provider": "^2.26.0",
+    "viem": "^2.58.0"
+  },
+  "peerDependenciesMeta": {
+    "@solana-mobile/wallet-standard-mobile": {
+      "optional": true
+    },
+    "@solana-program/token": {
+      "optional": true
+    },
+    "@solana/kit": {
+      "optional": true
+    },
+    "@solana/wallet-standard-features": {
+      "optional": true
+    },
+    "@wallet-standard/app": {
+      "optional": true
+    },
+    "@walletconnect/universal-provider": {
+      "optional": true
+    },
+    "viem": {
+      "optional": true
+    }
+  }
+}

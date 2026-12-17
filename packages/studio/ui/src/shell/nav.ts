@@ -1,20 +1,5 @@
-/**
- * The sidebar's information architecture: every API resource, then the
- * running system, then the raw database lane, then the reference.
- *
- * `to` is set only for surfaces that exist today. Everything else carries the
- * phase that builds it and renders disabled — the nav doubles as the roadmap
- * instead of linking to screens that would lie about being implemented.
- *
- * Every row carries an icon, so the column is uniform rather than a mix of
- * iconned and bare rows at a hanging indent. Where a resource has no obvious
- * shape the icon states what it *does* — a price is an amount, usage is a
- * meter, a benefit is an entitlement.
- *
- * The icons come from lucide-animated (`src/icons`): each is a Motion
- * component whose gesture is authored for that specific glyph, driven from
- * the row's own hover through its imperative handle.
- */
+import type { LetterKey, NumberKey } from "@tanstack/react-hotkeys";
+import type { AnyRouter } from "@tanstack/react-router";
 import type {
 	ForwardRefExoticComponent,
 	HTMLAttributes,
@@ -22,17 +7,22 @@ import type {
 } from "react";
 
 import { BadgePercentIcon } from "../icons/badge-percent";
+import { BanknoteArrowUpIcon } from "../icons/banknote-arrow-up";
 import { BookTextIcon } from "../icons/book-text";
+import { BotIcon } from "../icons/bot";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
+import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
+import { FileMinusIcon } from "../icons/file-minus";
 import { FileTextIcon } from "../icons/file-text";
 import { GaugeIcon } from "../icons/gauge";
 import { HistoryIcon } from "../icons/history";
 import { LayoutGridIcon } from "../icons/layout-grid";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
+import { SchemaIcon } from "../icons/schema";
 import { TerminalIcon } from "../icons/terminal";
 import { TicketIcon } from "../icons/ticket";
 import { TimerIcon } from "../icons/timer";
@@ -41,8 +31,8 @@ import { UsersIcon } from "../icons/users";
 import { WalletIcon } from "../icons/wallet";
 import { WebhookIcon } from "../icons/webhook";
 import { ZapIcon } from "../icons/zap";
+import { shortId } from "../lib/domain-format";
 
-/** What every lucide-animated component exposes so a parent can drive it. */
 export type NavIconHandle = {
 	startAnimation: () => void;
 	stopAnimation: () => void;
@@ -59,103 +49,213 @@ export type NavItem = {
 	label: string;
 	icon: NavIcon;
 	to?: string;
-	phase?: number;
-	/** Leaves the control plane for a separate surface (the docs site). */
 	external?: boolean;
+	goKey?: LetterKey | NumberKey;
+	alsoOwns?: readonly string[];
 };
 
-export type NavGroup = { id: string; label?: string; items: NavItem[] };
+export type NavGroup = {
+	id: string;
+	label?: string;
+	pinned?: boolean;
+	items: NavItem[];
+};
 
 export const NAV_GROUPS: NavGroup[] = [
 	{
-		// Every resource Senly exposes over its API lives here, in the order the
-		// API reference documents them: money first, then the machinery around
-		// it. Grouping by internal subsystem (Catalog/Payments/Billing) split
-		// pages that a developer reaches for together.
-		id: "api",
-		label: "API",
+		id: "billing",
+		label: "Billing",
 		items: [
 			{
 				id: "customers",
 				label: "Customers",
 				icon: UsersIcon,
 				to: "/customers",
+				goKey: "C",
 			},
-			{ id: "products", label: "Products", icon: BoxIcon, phase: 4 },
-			{ id: "prices", label: "Prices", icon: DollarSignIcon, phase: 4 },
-			{ id: "discounts", label: "Discounts", icon: BadgePercentIcon, phase: 4 },
+			{
+				id: "subscriptions",
+				label: "Subscriptions",
+				icon: RefreshCWIcon,
+				to: "/subscriptions",
+				goKey: "S",
+			},
+			{
+				id: "invoices",
+				label: "Invoices",
+				icon: FileTextIcon,
+				to: "/invoices",
+				goKey: "I",
+			},
+			{
+				id: "credit-notes",
+				label: "Credit notes",
+				icon: FileMinusIcon,
+				to: "/credit-notes",
+				goKey: "X",
+			},
+			{
+				id: "usage",
+				label: "Usage",
+				icon: GaugeIcon,
+				to: "/meters",
+				goKey: "U",
+				alsoOwns: ["/usage-events"],
+			},
+		],
+	},
+	{
+		id: "payments",
+		label: "Payments",
+		items: [
 			{
 				id: "payment-intents",
-				label: "Payment Intents",
+				label: "Payment intents",
 				icon: CreditCardIcon,
 				to: "/payment-intents",
+				goKey: "A",
+				alsoOwns: ["/refunds"],
 			},
 			{
 				id: "transactions",
 				label: "Transactions",
 				icon: TrendingUpDownIcon,
 				to: "/transactions",
+				goKey: "T",
 			},
-			// Receipts and payment methods have no Layer A page this phase, so
-			// they open the explorer on their table — a real destination now,
-			// not a dead phase chip. The table route's search self-heals, so a
-			// bare path lands on the table's first page.
 			{
 				id: "receipts",
 				label: "Receipts",
 				icon: ReceiptIcon,
-				to: "/database/payment_receipts",
+				to: "/receipts",
+				goKey: "V",
 			},
 			{
 				id: "payment-methods",
-				label: "Payment Methods",
+				label: "Payment methods",
 				icon: WalletIcon,
-				to: "/database/payment_methods",
+				to: "/payment-methods",
+				goKey: "M",
 			},
 			{
-				id: "subscriptions",
-				label: "Subscriptions",
-				icon: RefreshCWIcon,
-				phase: 5,
+				id: "payouts",
+				label: "Payouts",
+				icon: BanknoteArrowUpIcon,
+				to: "/payouts",
+				goKey: "Z",
 			},
-			{ id: "invoices", label: "Invoices", icon: FileTextIcon, phase: 5 },
-			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
-			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
-			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
-			{ id: "events", label: "Events", icon: ZapIcon, to: "/events" },
-			{ id: "webhooks", label: "Webhooks", icon: WebhookIcon, to: "/webhooks" },
+			{
+				id: "x402-payments",
+				label: "x402 payments",
+				icon: BotIcon,
+				to: "/x402-payments",
+				goKey: "4",
+			},
 		],
 	},
 	{
-		// The running system rather than the API surface: what it did and what
-		// it is doing.
-		id: "system",
-		label: "System",
+		id: "catalog",
+		label: "Catalog",
 		items: [
-			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs" },
-			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
+			{
+				id: "products",
+				label: "Products",
+				icon: BoxIcon,
+				to: "/products",
+				goKey: "P",
+			},
+			{
+				id: "prices",
+				label: "Prices",
+				icon: DollarSignIcon,
+				to: "/prices",
+				goKey: "R",
+			},
+			{
+				id: "discounts",
+				label: "Discounts",
+				icon: BadgePercentIcon,
+				to: "/discounts",
+				goKey: "D",
+			},
+			{
+				id: "checkout",
+				label: "Checkout",
+				icon: CartIcon,
+				to: "/checkout-sessions",
+				goKey: "O",
+				alsoOwns: ["/payment-links", "/promotion-codes"],
+			},
+			{
+				id: "benefits",
+				label: "Benefits",
+				icon: TicketIcon,
+				to: "/benefits",
+				goKey: "N",
+				alsoOwns: ["/benefit-grants"],
+			},
+		],
+	},
+	{
+		id: "developers",
+		label: "Operations",
+		items: [
+			{
+				id: "events",
+				label: "Events",
+				icon: ZapIcon,
+				to: "/events",
+				goKey: "E",
+			},
+			{
+				id: "webhooks",
+				label: "Webhooks",
+				icon: WebhookIcon,
+				to: "/webhooks",
+				goKey: "W",
+				alsoOwns: ["/webhook-deliveries"],
+			},
+			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
+			{ id: "jobs", label: "Jobs", icon: TimerIcon, to: "/jobs", goKey: "J" },
+			{
+				id: "test-clocks",
+				label: "Test clocks",
+				icon: ClockIcon,
+				to: "/test-clocks",
+				goKey: "K",
+			},
 		],
 	},
 	{
 		id: "database",
 		label: "Database",
 		items: [
-			{ id: "tables", label: "Tables", icon: LayoutGridIcon, to: "/database" },
+			{
+				id: "tables",
+				label: "Tables",
+				icon: LayoutGridIcon,
+				to: "/database",
+				goKey: "B",
+			},
+			{
+				id: "schema",
+				label: "Schema",
+				icon: SchemaIcon,
+				to: "/database/schema/map",
+				alsoOwns: ["/database/schema/canvas"],
+			},
 			{
 				id: "sql",
 				label: "SQL",
 				icon: TerminalIcon,
 				to: "/database/console",
+				goKey: "Q",
 			},
 		],
 	},
 	{
-		// The reference is a different kind of surface: a documentation site
-		// generated from the connected instance's OpenAPI document, not a
-		// control-plane page. It sits last, is marked as leaving the app, and
-		// resolves its href at render time because the destination lives on
-		// the connector and needs this run's pairing fragment.
 		id: "reference",
+		pinned: true,
 		items: [
 			{
 				id: "api-reference",
@@ -177,58 +277,96 @@ export const routableNavItems = (): NavItem[] => {
 	return routable;
 };
 
-/**
- * Which nav destination the current path belongs to, or `undefined` for a
- * path no item owns.
- *
- * A section stays lit while the reader is anywhere inside it — the explorer
- * navigates to `/database/<table>` and Tables must not un-highlight there —
- * so membership is a prefix test. But once one destination sits under
- * another (`/database/console` under `/database`) a path matches two items,
- * and two lit rows read as broken, so the longest match wins.
- *
- * The search runs over {@link routableNavItems}, deliberately: any item
- * with a `to` takes part, so a future destination nested under an existing
- * one is disambiguated by being in the nav at all, with nothing to
- * register. `/` is exact-matched or it would own every route.
- */
 export const activeNavTo = (pathname: string): string | undefined => {
 	let active: string | undefined;
+	let matched = 0;
 	for (const item of routableNavItems()) {
 		const to = item.to;
 		if (to === undefined) continue;
-		const inside =
-			to === "/"
-				? pathname === "/"
-				: pathname === to || pathname.startsWith(`${to}/`);
-		if (!inside) continue;
-		if (active === undefined || to.length > active.length) active = to;
+		for (const path of [to, ...(item.alsoOwns ?? [])]) {
+			const inside =
+				path === "/"
+					? pathname === "/"
+					: pathname === path || pathname.startsWith(`${path}/`);
+			if (inside && path.length > matched) {
+				active = to;
+				matched = path.length;
+			}
+		}
 	}
 	return active;
 };
 
-/**
- * The tab title for a path, most specific part first so a row of tabs stays
- * tellable apart when they truncate: `cus_1a2b · Customers · Senly Studio`.
- *
- * The section is the nav destination that owns the path (the same match
- * that lights the rail), and whatever path follows it — a record id, a
- * table name — leads. A path no nav item owns falls back to its own first
- * segment, so `/webhook-deliveries/<id>` still names what it is.
- */
-export const pageTitle = (pathname: string): string => {
+const JOBS_TAB_TITLES = new Map([
+	["runs", "Runs"],
+	["errors", "Errors"],
+	["metrics", "Metrics"],
+	["schedulers", "Schedulers"],
+]);
+
+const SIBLING_TAB_TITLES = {
+	"/benefit-grants": "Grants",
+	"/payment-links": "Payment links",
+	"/promotion-codes": "Promotion codes",
+} as const;
+
+const siblingTab = (
+	pathname: string,
+): { path: string; title: string } | undefined => {
+	for (const [path, title] of Object.entries(SIBLING_TAB_TITLES)) {
+		if (pathname === path || pathname.startsWith(`${path}/`)) {
+			return { path, title };
+		}
+	}
+	return undefined;
+};
+
+const decodeSegment = (segment: string): string => {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+};
+
+const sectionTitleParts = (to: string, rest: string): string[] => {
+	if (to === "/database") return [rest];
+	if (to === "/jobs") {
+		const [tab = "", , id] = rest.split("/");
+		const title = JOBS_TAB_TITLES.get(tab);
+		if (title !== undefined) {
+			return id === undefined ? [title] : [shortId(decodeSegment(id)), title];
+		}
+	}
+	return [shortId(rest)];
+};
+
+export const pageTitle = (
+	pathname: string,
+	{ notFound = false }: { notFound?: boolean } = {},
+): string => {
+	if (notFound) return "Page not found · Senly Studio";
 	const parts: string[] = [];
 	const to = activeNavTo(pathname);
 	const item = routableNavItems().find((entry) => entry.to === to);
-	if (to !== undefined && item !== undefined) {
+	const tab = siblingTab(pathname);
+	if (
+		to !== undefined &&
+		item !== undefined &&
+		(to === "/" || pathname === to || pathname.startsWith(`${to}/`))
+	) {
 		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
-		if (rest !== "") parts.push(rest);
+		if (rest !== "") parts.push(...sectionTitleParts(to, rest));
 		parts.push(item.label);
+	} else if (item !== undefined && tab !== undefined) {
+		const rest = pathname.slice(tab.path.length).replace(/^\/+|\/+$/g, "");
+		if (rest !== "") parts.push(shortId(rest));
+		parts.push(tab.title, item.label);
 	} else {
 		const [section, ...rest] = pathname
 			.split("/")
 			.filter((part) => part !== "");
-		if (rest.length > 0) parts.push(rest.join("/"));
+		if (rest.length > 0) parts.push(shortId(rest.join("/")));
 		if (section !== undefined) {
 			const words = section.replaceAll("-", " ");
 			parts.push(words.charAt(0).toUpperCase() + words.slice(1));
@@ -236,4 +374,12 @@ export const pageTitle = (pathname: string): string => {
 	}
 	parts.push("Senly Studio");
 	return parts.join(" · ");
+};
+
+export const isUnmatched = (
+	router: Pick<AnyRouter, "getMatchedRoutes">,
+	pathname: string,
+): boolean => {
+	const [, rawParams, found] = router.getMatchedRoutes(pathname);
+	return found === undefined || rawParams["**"] !== undefined;
 };

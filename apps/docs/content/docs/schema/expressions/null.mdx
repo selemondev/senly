@@ -1,0 +1,72 @@
+---
+title: "isNull and isNotNull"
+description: "Test column nullability in CHECK constraints and partial unique indexes with isNull() and isNotNull()."
+---
+
+`isNull()` and `isNotNull()` emit `IS NULL` and `IS NOT NULL` predicates. `@senlys/schema` exports both functions. Every `ColumnRef` also exposes `.isNull()` and `.isNotNull()` methods.
+
+## Signatures
+
+```ts title="signatures.ts"
+import type {
+	AnyColumnRef,
+	ExpressionIR,
+	ExpressionValue,
+} from "@senlys/schema";
+// ---cut---
+declare function isNull(
+	expression: ExpressionValue | ExpressionIR | AnyColumnRef,
+): ExpressionIR;
+declare function isNotNull(
+	expression: ExpressionValue | ExpressionIR | AnyColumnRef,
+): ExpressionIR;
+```
+
+## Usage
+
+Use `isNotNull()` in partial unique indexes so only rows with a populated external key participate in uniqueness. Use `isNull()` in `check()` rules for conditional fields.
+
+```ts title="src/schema.ts"
+import {
+	and,
+	check,
+	column,
+	defineTable,
+	isNotNull,
+	isNull,
+	or,
+	unique,
+} from "@senlys/schema";
+
+export const paymentAttempts = defineTable(
+	"payment_attempts",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		status: column.enum("status", ["pending", "succeeded", "failed"]).notNull(),
+		providerRef: column.string("provider_ref", { length: 128 }),
+		failureCode: column.string("failure_code", { length: 64 }),
+	},
+	(table) => [
+		check(
+			"payment_attempts_failure_code_check",
+			or(table.status.ne("failed"), isNotNull(table.failureCode)),
+		),
+		check(
+			"payment_attempts_succeeded_no_failure",
+			or(table.status.ne("succeeded"), isNull(table.failureCode)),
+		),
+		unique("payment_attempts_provider_ref_key")
+			.on(table.providerRef)
+			.where(and(table.providerRef.isNotNull())),
+	],
+);
+```
+
+## MySQL partial-unique optimization
+
+On MySQL, a partial unique index predicate can include `.isNotNull()` on one of the indexed columns. In that case, the MySQL planner omits redundant `IS NOT NULL` terms from the generated emulation column. MySQL already treats `NULL` values as distinct in unique indexes.
+
+## Next steps
+
+- [`check()` helpers](/docs/schema/tables/check-helpers) documents `requiredWhen()`, `exclusiveFields()`, and `atLeastOne()`, which build on `isNull` and `isNotNull`.
+- [Partial indexes](/docs/schema/tables/partial-indexes) documents partial unique index behavior.

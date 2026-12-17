@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: products
- *
- * Source of truth for `productSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, unique } from "@senly/schema";
 
 export const productSchema = defineTable(
@@ -26,9 +20,15 @@ export const productSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		defaultPriceId: column.uuid("default_price_id"),
 		tax: column.integer("tax").default(0).notNull(),
+		taxBasisPoints: column.integer("tax_basis_points"),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+		dunning: column.json("dunning"),
 	},
 	(table) => ({
 		productNameUniqueIdxUnique: unique("product_name_unique_idx")

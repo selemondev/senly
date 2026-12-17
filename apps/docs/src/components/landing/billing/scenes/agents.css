@@ -1,0 +1,1628 @@
+.billing-agent-popover {
+	--bs-ease: var(--senly-ease-control);
+	font-family: var(--senly-font-sans);
+	font-feature-settings: var(--senly-font-features);
+}
+
+.billing-agent,
+.billing-agent-popover {
+	--foreground: var(--senly-color-foreground);
+	--muted: var(--senly-color-muted);
+	--muted-foreground: var(--senly-color-muted-foreground);
+	--secondary: var(--senly-color-secondary);
+	--accent: var(--senly-color-accent);
+	--popover-foreground: var(--senly-color-popover-foreground);
+	--border: var(--senly-color-border);
+}
+
+.billing-agent [class~="border"],
+.billing-agent-popover [class~="border"],
+.billing-agent-popover .divide-y > * {
+	border-color: var(--senly-color-border);
+}
+
+.billing-scene.billing-agent {
+	--number-flow-mask-height: 0.5em;
+
+	position: relative;
+	gap: 0;
+	max-width: none;
+	height: 31.75rem;
+	overflow: hidden;
+	border-radius: var(--senly-radius-surface);
+	background-color: var(--bs-panel);
+	box-shadow: var(--senly-shadow-floating);
+}
+
+.billing-agent__meta {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-agent__num {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.billing-agent :where(button, input, textarea) {
+	font-family: inherit;
+}
+
+.billing-agent__head {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	min-width: 0;
+	padding: 0.875rem 1.125rem;
+}
+
+.billing-agent__who {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.billing-agent__title {
+	font-size: var(--senly-text-lg);
+	font-weight: 600;
+	line-height: var(--senly-leading-lg);
+	letter-spacing: var(--senly-tracking-lg);
+	white-space: nowrap;
+}
+
+.billing-agent__tag {
+	border-left: 1px solid var(--senly-color-border);
+	padding-left: 0.625rem;
+	margin-left: 0.125rem;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__status {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	white-space: nowrap;
+}
+
+.billing-agent__live {
+	position: relative;
+	flex-shrink: 0;
+	width: 0.4375rem;
+	height: 0.4375rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-border-strong);
+	transition: background-color 300ms var(--bs-ease);
+}
+
+.billing-agent__status[data-tone="running"] .billing-agent__live {
+	background-color: var(--senly-color-brand);
+	animation: billing-agent-pulse 1.4s var(--bs-ease) infinite alternate;
+}
+
+@keyframes billing-agent-pulse {
+	to {
+		opacity: 0.35;
+	}
+}
+
+.billing-agent__status[data-tone="warning"] .billing-agent__live {
+	background-color: var(--senly-color-warning);
+}
+
+.billing-agent__status[data-tone="success"] .billing-agent__live {
+	background-color: var(--senly-color-success);
+}
+
+.billing-agent__progress {
+	position: relative;
+	flex-shrink: 0;
+	height: 2px;
+	margin: 0;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--senly-color-raised);
+}
+
+.billing-agent__progress > span {
+	position: absolute;
+	inset-block: 0;
+	left: 0;
+	width: calc(var(--fill) * 100%);
+	border-radius: inherit;
+	background-color: var(--senly-color-brand);
+	transition:
+		width 600ms var(--bs-ease),
+		background-color 300ms var(--bs-ease);
+}
+
+.billing-agent__progress[data-tone="warning"] > span {
+	background-color: var(--senly-color-warning);
+}
+
+.billing-agent__panel {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.billing-agent__scroll {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-height: 0;
+	padding: 1rem 1.25rem;
+	overflow-y: auto;
+	overflow-anchor: none;
+	overscroll-behavior: contain;
+	mask-image: linear-gradient(
+		to bottom,
+		transparent,
+		#000 0.75rem,
+		#000 calc(100% - 0.75rem),
+		transparent
+	);
+}
+
+.billing-agent__scroll > * {
+	flex-shrink: 0;
+}
+
+.billing-agent__swap {
+	display: inline-grid;
+	grid-template-columns: minmax(0, max-content);
+	max-width: 100%;
+	vertical-align: top;
+}
+
+.billing-agent__swap > span {
+	grid-area: 1 / 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	animation: billing-agent-swap 300ms var(--bs-ease) both;
+}
+
+.billing-agent__swap > [data-leaving] {
+	animation: billing-agent-swap-out 300ms var(--bs-ease) both;
+}
+
+@keyframes billing-agent-swap {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes billing-agent-swap-out {
+	to {
+		opacity: 0;
+	}
+}
+
+.billing-agent__enter {
+	animation: billing-agent-enter 400ms var(--bs-ease) both;
+}
+
+@keyframes billing-agent-enter {
+	from {
+		opacity: 0;
+
+		transform: translateY(6px);
+	}
+}
+
+.billing-agent__start {
+	margin-block: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.billing-agent__start-title {
+	font-size: var(--senly-text-lg);
+	font-weight: 600;
+	line-height: var(--senly-leading-lg);
+	letter-spacing: var(--senly-tracking-lg);
+}
+
+.billing-agent__start-text {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	text-wrap: pretty;
+}
+
+.billing-agent__ideas {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin-top: 1rem;
+}
+
+.billing-agent__idea-item {
+	animation: billing-agent-enter 400ms var(--bs-ease) both;
+	animation-delay: calc(var(--i) * 100ms + 80ms);
+}
+
+.billing-agent__idea {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	width: 100%;
+	min-height: 3.25rem;
+	padding: 0.625rem 0.875rem;
+	border: 0;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-panel);
+	box-shadow: var(--senly-shadow-card);
+	color: var(--senly-color-foreground);
+	text-align: left;
+	cursor: pointer;
+	transition:
+		background-color 180ms var(--bs-ease),
+		box-shadow 180ms var(--bs-ease),
+		color 240ms var(--bs-ease),
+		border-radius 240ms var(--bs-ease),
+		transform 160ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 6%,
+		var(--bs-panel)
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 28%, transparent);
+}
+
+.billing-agent__ideas:has([data-selected])
+	.billing-agent__idea:not([data-selected]) {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__idea:active {
+	transform: scale(0.99);
+}
+
+.billing-agent__idea-icon {
+	flex-shrink: 0;
+	width: 1rem;
+	height: 1rem;
+	color: var(--senly-color-muted-foreground);
+	stroke-width: 1.75;
+	transition: color 180ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] .billing-agent__idea-icon {
+	color: var(--senly-color-brand);
+}
+
+.billing-agent__idea-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	line-height: var(--senly-leading-base);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-agent__idea-arrow {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	color: var(--senly-color-muted-foreground);
+	opacity: 0.55;
+	transition:
+		transform 180ms var(--bs-ease),
+		opacity 180ms var(--bs-ease),
+		color 180ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] .billing-agent__idea-arrow {
+	color: var(--senly-color-brand);
+	opacity: 1;
+	transform: translateX(2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent__idea:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 5%,
+			var(--bs-panel)
+		);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
+	}
+
+	.billing-agent__idea:hover .billing-agent__idea-arrow {
+		opacity: 1;
+		transform: translateX(2px);
+	}
+}
+
+.billing-agent__bubble {
+	align-self: flex-end;
+	max-width: 88%;
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--senly-radius-surface) var(--senly-radius-surface)
+		var(--senly-radius-small) var(--senly-radius-surface);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 8%,
+		var(--bs-panel)
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 18%, transparent);
+	text-wrap: pretty;
+	transform-origin: bottom right;
+	animation: billing-agent-bubble 240ms var(--bs-ease) both;
+}
+
+@keyframes billing-agent-bubble {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+
+.billing-agent__reveal {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: 0fr;
+	transition: grid-template-rows 420ms var(--bs-ease);
+}
+
+.billing-agent__reveal[data-open] {
+	grid-template-rows: 1fr;
+}
+
+.billing-agent__reveal > div {
+	min-height: 0;
+	overflow: hidden;
+	opacity: 0;
+
+	transition: opacity var(--senly-duration-surface) var(--bs-ease);
+}
+
+.billing-agent__reveal[data-open] > div {
+	opacity: 1;
+
+	transition: opacity var(--senly-duration-surface) var(--bs-ease);
+}
+
+.billing-agent__plan {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.billing-agent__task {
+	border-top: 1px solid var(--bs-ring);
+	animation: billing-agent-enter 400ms var(--bs-ease) both;
+	animation-delay: calc(var(--i) * 100ms);
+}
+
+.billing-agent__task:first-child {
+	border-top: 0;
+}
+
+.billing-agent__task-head {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	min-height: 2.75rem;
+	padding: 0.5rem 0;
+	border: 0;
+	border-radius: var(--senly-radius-control);
+	background: transparent;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		background-color 150ms var(--bs-ease),
+		box-shadow 150ms var(--bs-ease);
+}
+
+.billing-agent__task-head:disabled {
+	cursor: default;
+}
+
+.billing-agent__task-head:enabled:is(:hover, :focus-visible) {
+	background-color: var(--bs-inset);
+	box-shadow:
+		-0.5rem 0 0 var(--bs-inset),
+		0.5rem 0 0 var(--bs-inset);
+}
+
+.billing-agent__chevron {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	margin-left: -0.25rem;
+	color: var(--senly-color-muted-foreground);
+	opacity: 0.55;
+	transition:
+		transform 220ms var(--bs-ease),
+		opacity 150ms var(--bs-ease);
+}
+
+.billing-agent__chevron[data-open] {
+	opacity: 0.9;
+	transform: rotate(90deg);
+}
+
+.billing-agent__task-head:hover .billing-agent__chevron {
+	opacity: 1;
+}
+
+.billing-agent__task-title {
+	flex: 1;
+	min-width: 0;
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	transition: color 300ms var(--bs-ease);
+}
+
+.billing-agent__task[data-state="input-streaming"] .billing-agent__task-title {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__circle {
+	position: relative;
+	display: grid;
+	flex-shrink: 0;
+	place-items: center;
+	width: 1rem;
+	height: 1rem;
+	border-radius: 999px;
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-input);
+	color: var(--senly-color-card);
+	transition:
+		background-color 300ms var(--bs-ease),
+		box-shadow 300ms var(--bs-ease);
+}
+
+.billing-agent__circle > * {
+	position: absolute;
+	opacity: 0;
+	transform: scale(0.5);
+	transition:
+		opacity 300ms var(--bs-ease),
+		transform 300ms var(--bs-ease);
+}
+
+.billing-agent__circle-spin {
+	width: 1rem;
+	height: 1rem;
+	color: var(--senly-color-brand);
+}
+
+.billing-agent__circle-spin path {
+	transform-box: view-box;
+	transform-origin: center;
+}
+
+.billing-agent__circle[data-state="input-available"]
+	.billing-agent__circle-spin
+	path {
+	animation: billing-agent-spin 800ms linear infinite;
+}
+
+.billing-agent[data-paused]
+	.billing-agent__circle[data-state="input-available"]
+	.billing-agent__circle-spin
+	path {
+	animation-play-state: paused;
+}
+
+@keyframes billing-agent-spin {
+	to {
+		rotate: 360deg;
+	}
+}
+
+.billing-agent__circle-check,
+.billing-agent__circle-x {
+	width: 0.5625rem;
+	height: 0.5625rem;
+}
+
+.billing-agent__circle[data-state="input-available"] {
+	box-shadow: inset 0 0 0 1.5px
+		color-mix(in srgb, var(--senly-color-brand) 20%, transparent);
+}
+
+.billing-agent__circle[data-state="input-available"]
+	.billing-agent__circle-spin,
+.billing-agent__circle[data-state="output-available"]
+	.billing-agent__circle-check,
+.billing-agent__circle[data-state="approval-responded"]
+	.billing-agent__circle-check,
+.billing-agent__circle[data-state="output-denied"] .billing-agent__circle-x {
+	opacity: 1;
+	transform: none;
+}
+
+.billing-agent__circle[data-state="output-available"],
+.billing-agent__circle[data-state="approval-responded"] {
+	background-color: var(--senly-color-success);
+	box-shadow: none;
+}
+
+.billing-agent__circle[data-state="approval-requested"] {
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-warning);
+}
+
+.billing-agent__circle[data-state="output-denied"] {
+	background-color: var(--senly-color-destructive);
+	box-shadow: none;
+	color: var(--senly-color-destructive-foreground);
+}
+
+.billing-agent__step-cost,
+.billing-agent__idea-note,
+.billing-agent__metrics {
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground);
+}
+.billing-agent__step-cost {
+	white-space: nowrap;
+}
+.billing-agent__metrics > span + span::before {
+	content: "·";
+	margin-right: 0.375rem;
+}
+
+.billing-agent__task-body {
+	display: flex;
+	flex-direction: column;
+	padding: 0 0 1rem 1.75rem;
+}
+
+.billing-agent__task-body > * + :not(.billing-agent__reveal),
+.billing-agent__task-body > .billing-agent__reveal > div > * {
+	margin-top: 0.75rem;
+}
+
+.billing-agent__task-text {
+	margin: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	text-wrap: pretty;
+}
+
+.billing-agent__task-body > .billing-agent__metrics {
+	margin-top: 0.25rem;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+.billing-agent__fares,
+.billing-agent__lines,
+.billing-agent__days {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.billing-agent__fares {
+	gap: 0.125rem;
+	padding: 0.25rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+}
+
+.billing-agent__fare,
+.billing-agent__stay {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	padding: 0.5rem 0.75rem;
+	white-space: nowrap;
+}
+
+.billing-agent__fare {
+	border-radius: var(--senly-radius-small);
+}
+
+.billing-agent__fare[data-best] {
+	background-color: var(--bs-panel);
+	box-shadow: var(--senly-shadow-card);
+}
+
+.billing-agent__fare[data-best]::before {
+	position: absolute;
+	inset-block: 0.5rem;
+	left: 0;
+	width: 2px;
+	border-radius: 0 2px 2px 0;
+	background-color: var(--senly-color-brand);
+	content: "";
+}
+
+.billing-agent__stay {
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+}
+
+.billing-agent__carrier {
+	display: grid;
+	flex-shrink: 0;
+	place-items: center;
+	width: 1rem;
+	height: 1rem;
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__fare-times {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.billing-agent__fare-main {
+	overflow: hidden;
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+
+.billing-agent__fare-price {
+	display: flex;
+	flex-shrink: 0;
+	flex-direction: column;
+	align-items: flex-end;
+}
+
+.billing-agent__fare-amount {
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+}
+
+.billing-agent__best {
+	margin-bottom: 0.125rem;
+	padding: 0 0.375rem;
+	border-radius: 999px;
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
+	color: var(--senly-color-brand-emphasis);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm);
+}
+
+.billing-agent__rating {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.billing-agent__rating svg {
+	color: var(--senly-color-muted-foreground);
+	fill: currentColor;
+}
+
+.billing-agent__trend {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__trend svg {
+	flex-shrink: 0;
+	width: 5rem;
+	height: 1.375rem;
+}
+
+.billing-agent__trend-dot {
+	fill: var(--senly-color-success);
+}
+
+.billing-agent__trend-note {
+	min-width: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
+}
+
+.billing-agent__lines {
+	gap: 0.125rem;
+	padding: 0.25rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+}
+
+.billing-agent__line {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.4375rem 0.625rem;
+	border-radius: var(--senly-radius-small);
+	white-space: nowrap;
+}
+
+.billing-agent__days {
+	gap: 0.375rem;
+}
+
+.billing-agent__days > li {
+	display: flex;
+	align-items: baseline;
+	gap: 0.75rem;
+	text-wrap: pretty;
+}
+
+.billing-agent__chip-date {
+	flex-shrink: 0;
+	width: 3rem;
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	font-size: var(--senly-text-sm);
+}
+
+.billing-agent__quote,
+.billing-agent__facts {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	margin: 0;
+}
+
+.billing-agent__quote {
+	padding: 0.75rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+}
+
+.billing-agent__quote > div,
+.billing-agent__facts > div {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.75rem;
+	white-space: nowrap;
+}
+
+.billing-agent__quote dt,
+.billing-agent__facts dt {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__quote dd,
+.billing-agent__facts dd {
+	margin: 0;
+}
+
+.billing-agent__facts dd {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.billing-agent__quote > [data-total],
+.billing-agent__facts > [data-total] {
+	margin-top: 0.375rem;
+	padding-top: 0.5rem;
+	border-top: 1px solid var(--bs-ring);
+}
+
+.billing-agent__quote > [data-total] dt,
+.billing-agent__facts > [data-total] dt {
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+}
+
+.billing-agent__quote > [data-total] dd,
+.billing-agent__facts > [data-total] dd {
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 600;
+}
+
+.billing-agent__quote-val {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.375rem;
+}
+
+.billing-agent .billing-agent__approval {
+	gap: 0;
+	padding: 0.75rem 0.875rem;
+	border: 0;
+	border-radius: var(--senly-radius-surface);
+	background-color: var(--bs-inset);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+}
+
+.billing-agent__budget-meta {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	white-space: normal;
+}
+
+.billing-agent .billing-agent__sr-title {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.billing-agent__budget {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	margin-top: 0.75rem;
+}
+
+.billing-agent__bar {
+	position: relative;
+	height: 0.25rem;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--senly-color-muted);
+}
+
+.billing-agent__bar > span {
+	position: absolute;
+	inset-block: 0;
+	left: 0;
+	width: calc(var(--fill) * 100%);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 35%,
+		var(--senly-color-muted)
+	);
+}
+
+.billing-agent__bar > span[data-new] {
+	left: calc(var(--from) * 100%);
+	background-color: var(--senly-color-brand);
+	transform-origin: left;
+	animation: billing-agent-grow 500ms var(--bs-ease) both;
+}
+
+@keyframes billing-agent-grow {
+	from {
+		transform: scaleX(0);
+	}
+}
+
+.billing-agent__note {
+	margin: 0.5rem 0 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
+}
+
+.billing-agent .billing-agent__actions {
+	justify-content: flex-start;
+	align-self: flex-start;
+	gap: 0.375rem;
+	margin-top: 0.75rem;
+}
+
+.billing-agent .billing-agent__approve[data-pressed] {
+	transform: scale(0.97);
+}
+.billing-agent__summary {
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--bs-ring);
+}
+
+.billing-agent__plan:empty + .billing-agent__summary {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.billing-agent__summary > p {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	text-wrap: pretty;
+}
+
+.billing-agent__summary > p > span {
+	animation: billing-agent-swap 400ms var(--bs-ease) both;
+	animation-delay: calc(var(--w) * 30ms + 400ms);
+}
+
+.billing-agent__summary.billing-agent__enter {
+	animation-delay: 400ms;
+}
+
+.billing-agent__suggestions {
+	animation: billing-agent-enter 400ms var(--bs-ease) 700ms both;
+}
+
+.billing-agent__foot {
+	display: flex;
+	flex-shrink: 0;
+	flex-direction: column;
+	padding: 0.625rem 0.875rem;
+	border-top: 1px solid var(--bs-ring);
+	background-color: var(--bs-inset);
+}
+
+.billing-agent__composer {
+	padding-bottom: 0.5rem;
+}
+
+.billing-agent .billing-agent__composer .senly-input-group {
+	flex-direction: row;
+	align-items: flex-end;
+	min-height: 2.75rem;
+	border: 0;
+	border-radius: var(--senly-radius-surface);
+	background-color: var(--bs-panel);
+	box-shadow: inset 0 0 0 1px var(--bs-ring);
+	transition:
+		box-shadow 150ms var(--bs-ease),
+		min-height 420ms var(--bs-ease);
+}
+
+.billing-agent .billing-agent__composer .senly-input-group:has(textarea:focus) {
+	outline: none;
+	box-shadow: inset 0 0 0 1.5px
+		color-mix(in srgb, var(--senly-color-brand) 55%, transparent);
+}
+
+.billing-agent .billing-agent__composer .senly-input-group__addon--block-end {
+	flex-shrink: 0;
+	align-self: flex-end;
+	width: auto;
+	padding: 0.5rem 0.5rem 0.5rem 0;
+}
+
+.billing-agent .billing-agent__textarea,
+.billing-agent__typed {
+	flex: 1;
+	min-width: 0;
+	min-height: 2.75rem;
+	padding: 0.75rem 0.5rem 0.75rem 1rem;
+	border: 0;
+	border-radius: 0;
+	background-color: transparent;
+	box-shadow: none;
+	outline: none;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	resize: none;
+}
+
+.billing-agent .billing-agent__textarea:focus,
+.billing-agent .billing-agent__textarea:focus-visible {
+	border: 0;
+	box-shadow: none;
+	outline: none;
+}
+
+.billing-agent__typed {
+	color: var(--senly-color-foreground);
+	white-space: pre-wrap;
+}
+
+.billing-agent__caret {
+	display: inline-block;
+	width: 1.5px;
+	height: 1em;
+	margin-left: 1px;
+	background-color: var(--senly-color-brand);
+	vertical-align: -0.15em;
+	animation: billing-agent-caret 1s steps(1) infinite;
+}
+
+@keyframes billing-agent-caret {
+	50% {
+		opacity: 0;
+	}
+}
+
+.billing-agent .billing-agent__send {
+	flex-shrink: 0;
+	width: 1.75rem;
+	height: 1.75rem;
+	border: 0;
+	padding: 0;
+	border-radius: 999px;
+	transition:
+		transform 160ms var(--bs-ease),
+		background-color 150ms var(--bs-ease),
+		color 150ms var(--bs-ease);
+}
+
+.billing-agent .billing-agent__send:disabled {
+	border-color: transparent;
+	background-color: var(--senly-color-muted);
+	box-shadow: none;
+	color: var(--senly-color-muted-foreground);
+	opacity: 1;
+}
+
+.billing-agent .billing-agent__send:not(:disabled):active,
+.billing-agent .billing-agent__send[data-pressed] {
+	transform: scale(0.9);
+}
+
+.billing-agent__bar-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	min-width: 0;
+	min-height: 2.5rem;
+	padding: 0;
+}
+
+.billing-agent .billing-agent__usage {
+	flex-shrink: 0;
+	gap: 0.375rem;
+	height: 1.875rem;
+	border: 0;
+	padding: 0 0.5rem;
+	border-radius: 999px;
+	color: var(--senly-color-foreground);
+	font-family: inherit;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	line-height: var(--senly-leading-sm);
+	white-space: nowrap;
+	transition: background-color 150ms var(--bs-ease);
+}
+
+.billing-agent .billing-agent__usage[data-popup-open] {
+	background-color: var(--senly-color-raised);
+}
+
+.billing-agent__usage-label,
+.billing-agent__unit,
+.billing-agent__usage-sep,
+.billing-agent__clock {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__clock {
+	min-width: 5ch;
+}
+
+.billing-agent__playback {
+	min-width: 5.5rem;
+}
+
+.billing-agent[data-paused] .billing-agent__playback {
+	--senly-color-primary: var(--senly-color-success);
+	--senly-color-primary-foreground: var(--senly-color-success-foreground);
+	--senly-color-primary-hover: color-mix(
+		in srgb,
+		var(--senly-color-success) 88%,
+		black
+	);
+	--senly-color-primary-border: var(--senly-color-primary-hover);
+}
+
+.billing-agent__controls {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+.billing-agent
+	:where(
+		.billing-agent__idea,
+		.billing-agent__task-head,
+		.billing-agent__picker-trigger
+	):focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent__usage:hover,
+	.billing-agent__picker-trigger:hover {
+		background-color: var(--senly-color-raised);
+	}
+}
+.billing-agent__picker-trigger {
+	display: inline-flex;
+	flex-shrink: 1;
+	align-items: center;
+	gap: 0.375rem;
+	min-width: 0;
+	max-width: 12rem;
+	height: 2rem;
+	padding: 0 0.5rem 0 0.375rem;
+	border: 0;
+	border-radius: 999px;
+	background-color: transparent;
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color 150ms var(--bs-ease);
+}
+
+.billing-agent__picker-trigger[data-popup-open] {
+	background-color: var(--senly-color-raised);
+}
+
+.billing-agent__picker-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.billing-agent__model-mark {
+	flex-shrink: 0;
+	width: 1rem;
+	height: 1rem;
+}
+
+.billing-agent-popover.senly-popover {
+	padding: 0;
+	overflow: hidden;
+	border-radius: var(--senly-radius-large);
+}
+
+.billing-agent-picker.senly-popover {
+	display: flex;
+	width: min(34rem, calc(100vw - 2rem));
+	max-width: none;
+	padding: 0;
+	overflow: hidden;
+}
+
+.billing-agent__models {
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	width: 17.25rem;
+	padding: 0.375rem;
+}
+
+.billing-agent__search {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-bottom: 0.375rem;
+	padding: 0 0.5rem;
+	border-bottom: 1px solid var(--senly-color-border);
+	color: var(--senly-color-muted-foreground);
+	transition:
+		border-color 150ms var(--bs-ease),
+		color 150ms var(--bs-ease);
+}
+
+.billing-agent__search:focus-within {
+	border-bottom-color: var(--senly-color-border-strong);
+	color: var(--senly-color-foreground);
+}
+
+.billing-agent__search input,
+.billing-agent__search input:focus,
+.billing-agent__search input:focus-visible {
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	outline: none;
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-sm);
+}
+
+.billing-agent__breakdown > * {
+	gap: 1rem;
+}
+
+.billing-agent__breakdown > * > :last-child {
+	white-space: nowrap;
+}
+
+.billing-agent__breakdown-note {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+
+.billing-agent__breakdown-total {
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.billing-agent-popover [role="option"] {
+	font-size: var(--senly-text-sm);
+	white-space: nowrap;
+}
+
+.billing-agent-popover [role="option"][data-highlighted] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 7%,
+		transparent
+	);
+}
+
+.billing-agent-popover [role="option"][aria-selected="true"] {
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 28%, transparent);
+}
+
+.billing-agent__option-check {
+	flex-shrink: 0;
+	width: 0.8125rem;
+	height: 0.8125rem;
+	color: var(--senly-color-brand);
+}
+
+.billing-agent__option-note {
+	margin: 0;
+	padding: 0.375rem 0.5rem 0.125rem;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	white-space: nowrap;
+}
+
+.billing-agent__option-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.billing-agent__option-name {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-agent__detail {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+	padding: 0.875rem;
+	border-left: 1px solid var(--senly-color-border);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-muted) 55%,
+		var(--senly-color-popover)
+	);
+}
+
+.billing-agent__detail-head {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.billing-agent__detail-text {
+	margin: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
+}
+
+.billing-agent__meters {
+	display: grid;
+	gap: 0.5rem;
+	margin: 0;
+}
+
+.billing-agent__meter {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.billing-agent__meter dt,
+.billing-agent__eyebrow {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	white-space: nowrap;
+}
+
+.billing-agent__meter dd {
+	display: grid;
+	grid-template-columns: repeat(10, minmax(0, 1fr));
+	gap: 2px;
+	margin: 0;
+}
+
+.billing-agent__meter dd > span {
+	height: 0.3125rem;
+	border-radius: 2px;
+	background-color: var(--senly-color-border);
+}
+
+.billing-agent__meter dd[data-tone="good"] > span[data-on] {
+	background-color: var(--senly-color-brand);
+}
+
+.billing-agent__meter dd[data-tone="trade"] > span[data-on] {
+	background-color: var(--senly-color-border-strong);
+}
+
+.billing-agent__config {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding-top: 0.25rem;
+}
+
+.billing-agent__segments {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	padding: 2px;
+	border-radius: var(--senly-radius-control);
+	background-color: var(--senly-color-muted);
+}
+
+.billing-agent__segments > button {
+	height: 1.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: calc(var(--senly-radius-control) - 2px);
+	background: transparent;
+	color: var(--senly-color-muted-foreground);
+	font: inherit;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background-color 150ms var(--bs-ease),
+		color 150ms var(--bs-ease),
+		box-shadow 150ms var(--bs-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent__segments > button[aria-checked="false"]:hover {
+		color: var(--senly-color-foreground);
+	}
+}
+
+.billing-agent__segments > button[aria-checked="true"] {
+	background-color: var(--senly-color-card);
+	box-shadow: var(--senly-shadow-card);
+	color: var(--senly-color-foreground);
+}
+
+.billing-agent__segments > button:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 1px;
+}
+
+@media (max-width: 639px) {
+	.billing-agent-picker.senly-popover {
+		flex-direction: column;
+		width: min(22rem, calc(100vw - 1.5rem));
+	}
+
+	.billing-agent__models {
+		width: auto;
+	}
+
+	.billing-agent__detail {
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--senly-color-border);
+		border-left: 0;
+	}
+
+	.billing-agent__detail-text {
+		display: none;
+	}
+
+	.billing-agent__meters {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 0.75rem;
+	}
+}
+
+@container (max-width: 36rem) {
+	.billing-agent__bar-row {
+		flex-wrap: wrap;
+		row-gap: 0.25rem;
+	}
+
+	.billing-agent__controls {
+		flex-basis: 100%;
+	}
+
+	.billing-agent__picker-trigger {
+		margin-right: auto;
+	}
+}
+
+@container (min-width: 36rem) and (max-width: 41rem) {
+	.billing-agent__clock {
+		display: none;
+	}
+}
+@container (max-width: 20rem) {
+	.billing-agent__usage-label {
+		display: none;
+	}
+}
+@container (max-width: 26rem) {
+	.billing-agent__tag {
+		display: none;
+	}
+
+	.billing-agent__trend {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.25rem;
+	}
+
+	.billing-agent__scroll {
+		padding-inline: 0.75rem;
+	}
+
+	.billing-agent__task-body {
+		padding-left: 0;
+	}
+
+	.billing-agent__head {
+		padding: 0.75rem;
+		gap: 0.5rem;
+	}
+	.billing-agent__foot {
+		padding: 0.5rem;
+	}
+	.billing-agent__idea {
+		min-height: 2.875rem;
+		padding: 0.5rem;
+	}
+	.billing-agent__fare,
+	.billing-agent__stay {
+		gap: 0.375rem;
+		padding: 0.5rem;
+	}
+	.billing-agent__carrier {
+		display: none;
+	}
+	.billing-agent__task-head {
+		gap: 0.5rem;
+	}
+	.billing-agent .billing-agent__usage {
+		padding: 0 0.25rem;
+		gap: 0.25rem;
+	}
+	.billing-agent__idea-note {
+		display: none;
+	}
+
+	.billing-agent__picker-trigger {
+		gap: 0.25rem;
+		padding: 0 0.375rem 0 0.25rem;
+		font-size: var(--senly-text-sm);
+	}
+
+	.billing-agent .billing-agent__approval {
+		padding: 0.75rem;
+	}
+	.billing-agent__task[data-state="approval-requested"]
+		.billing-agent__metrics {
+		display: none;
+	}
+	.billing-agent .billing-agent__actions {
+		width: 100%;
+		flex-wrap: wrap;
+	}
+	.billing-agent .billing-agent__actions .senly-button {
+		--senly-button-padding-inline: 0.5rem;
+		flex-grow: 1;
+	}
+	.billing-agent__task-title .billing-agent__swap > span {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.billing-agent__circle-spin path,
+	.billing-agent__status[data-tone] .billing-agent__live,
+	.billing-agent__caret,
+	.billing-agent__summary > p > span,
+	.billing-agent__bar > span[data-new] {
+		animation: none;
+	}
+
+	.billing-agent__enter,
+	.billing-agent__task,
+	.billing-agent__ideas > li,
+	.billing-agent__bubble,
+	.billing-agent__suggestions,
+	.billing-agent__swap > span {
+		animation-name: billing-agent-word;
+	}
+
+	.billing-agent__swap > [data-leaving] {
+		animation-name: billing-agent-word-out;
+	}
+
+	@keyframes billing-agent-word {
+		from {
+			opacity: 0;
+		}
+	}
+
+	@keyframes billing-agent-word-out {
+		to {
+			opacity: 0;
+		}
+	}
+
+	.billing-agent .billing-agent__approve[data-pressed],
+	.billing-agent .billing-agent__send[data-pressed] {
+		transform: none;
+	}
+
+	.billing-agent__reveal {
+		transition: none;
+	}
+
+	.billing-agent__reveal > div,
+	.billing-agent__reveal[data-open] > div {
+		transition-property: opacity;
+	}
+
+	.billing-agent .billing-agent__composer .senly-input-group {
+		transition-property: box-shadow;
+	}
+}

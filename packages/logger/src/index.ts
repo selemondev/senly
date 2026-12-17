@@ -11,7 +11,6 @@ export type {
 
 export type LogContext = Readonly<LogFieldInput>;
 
-/** Provider-neutral structured logging surface used by Senly. */
 export interface Logger {
 	debug(message: string, context?: LogContext): void;
 	info(message: string, context?: LogContext): void;
@@ -20,6 +19,7 @@ export interface Logger {
 }
 
 export type {
+	AppLoggerOptions,
 	DrainPipelineOptions,
 	LogDrain,
 	LogDrainErrorHandler,
@@ -44,6 +44,7 @@ export {
 	ensureGlobalRegExp,
 	redactLogValue,
 	redactStringValue,
+	registerSecretValues,
 } from "./redact.js";
 export type { SamplingConfig } from "./sampling.js";
 export { shouldKeepLog } from "./sampling.js";

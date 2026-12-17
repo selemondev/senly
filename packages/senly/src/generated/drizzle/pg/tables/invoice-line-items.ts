@@ -8,17 +8,17 @@ import {
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 
-import { currencyType } from "../enums";
 import { discountSchema } from "./discounts";
 import { invoiceSchema } from "./invoices__payment-intents";
+import { meterSchema } from "./meters";
 import { priceSchema } from "./prices__products";
 import { subscriptionItemSchema } from "./subscription-items";
 
@@ -29,14 +29,17 @@ export const invoiceLineItemSchema: any = pgTable(
 		invoiceId: uuid("invoice_id").notNull(),
 		subscriptionItemId: uuid("subscription_item_id"),
 		priceId: uuid("price_id"),
+		meterId: uuid("meter_id"),
 		discountId: uuid("discount_id"),
 		description: text("description").notNull(),
-		quantity: integer("quantity").notNull(),
-		unitAmount: integer("unit_amount").notNull(),
-		amount: integer("amount").notNull(),
-		discountAmount: integer("discount_amount").notNull().default(0),
-		taxAmount: integer("tax_amount").notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		quantity: bigint("quantity", { mode: "number" }).notNull(),
+		unitAmount: bigint("unit_amount", { mode: "number" }).notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		discountAmount: bigint("discount_amount", { mode: "number" })
+			.notNull()
+			.default(0),
+		taxAmount: bigint("tax_amount", { mode: "number" }).notNull().default(0),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		periodStart: timestamp("period_start", {
 			precision: 6,
 			withTimezone: true,
@@ -57,6 +60,10 @@ export const invoiceLineItemSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"invoice_line_items_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.invoiceId],
 			foreignColumns: [invoiceSchema.id],
@@ -77,11 +84,16 @@ export const invoiceLineItemSchema: any = pgTable(
 			foreignColumns: [discountSchema.id],
 			name: "invoice_line_items_discount_id_discounts_id_fk_3",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.meterId],
+			foreignColumns: [meterSchema.id],
+			name: "invoice_line_items_meter_id_meters_id_fk_4",
+		}).onDelete("set null"),
 		index("invoice_line_items_invoice_idx").on(table.invoiceId),
 		index("invoice_line_items_subscription_item_idx").on(
 			table.subscriptionItemId,
 		),
 		index("invoice_line_items_price_idx").on(table.priceId),
-		check("invoice_line_items_quantity_check", sql.raw('"quantity" > 0')),
+		check("invoice_line_items_quantity_check", sql.raw('"quantity" >= 0')),
 	],
 );

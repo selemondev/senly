@@ -1,9 +1,19 @@
+import {
+	HEARTBEAT_ACTIVE_SCRIPT,
+	HEARTBEAT_DEL_SCRIPT,
+	HEARTBEAT_SET_SCRIPT,
+} from "./heartbeat-script.js";
 import type {
+	RateLimitBucket,
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
 } from "./index.js";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
+import {
+	parseRateLimitScriptResults,
+	RATE_LIMIT_CONSUME_SCRIPT,
+	RATE_LIMIT_RELEASE_SCRIPT,
+} from "./rate-limit-script.js";
 
 interface IORedisClient {
 	get(key: string): Promise<string | null>;
@@ -17,6 +27,7 @@ interface IORedisClient {
 		nx: "NX",
 	): Promise<"OK" | null>;
 	del(...keys: string[]): Promise<number>;
+	// STRUCTURAL: matches the foreign ioredis `eval` signature, whose Lua reply type is `Promise<unknown>`.
 	eval(
 		script: string,
 		numberOfKeys: number,
@@ -31,11 +42,32 @@ export const ioRedisAdapter = (
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;
 
+	const consumeAll = async (
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]> => {
+		const now = Date.now();
+		const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
+		// SAFETY: RATE_LIMIT_CONSUME_SCRIPT replies with four integers per key.
+		const reply = (await client.eval(
+			RATE_LIMIT_CONSUME_SCRIPT,
+			buckets.length,
+			...buckets.map(({ key }) => prefixKey(key)),
+			String(now),
+			member,
+			...buckets.flatMap(({ maxRequests, windowSeconds }) => [
+				String(windowSeconds * 1000),
+				String(maxRequests),
+			]),
+		)) as number[];
+		return parseRateLimitScriptResults(reply, member);
+	};
+
 	return {
 		prefixKey,
 		async get<T>(key: string): Promise<T | null> {
 			const data = await client.get(prefixKey(key));
 			if (!data) return null;
+			// SAFETY: Values stored via `set<T>` are JSON-serialized; callers supply the matching type `T`.
 			return JSON.parse(data) as T;
 		},
 
@@ -85,22 +117,40 @@ export const ioRedisAdapter = (
 			maxRequests: number,
 			windowSeconds: number,
 		): Promise<RateLimitConsumeResult> {
-			const now = Date.now();
-			const windowMs = windowSeconds * 1000;
-			const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
-			const prefixedKey = prefixKey(key);
-
-			const [admitted, count, remaining, reset] = (await client.eval(
-				RATE_LIMIT_CONSUME_SCRIPT,
+			const [result] = await consumeAll([{ key, maxRequests, windowSeconds }]);
+			// SAFETY: consumeAll returns one result per bucket.
+			return result as RateLimitConsumeResult;
+		},
+		consumeAll,
+		async release(key: string, member: string): Promise<void> {
+			await client.eval(RATE_LIMIT_RELEASE_SCRIPT, 1, prefixKey(key), member);
+		},
+		async heartbeatSet(
+			key: string,
+			instanceId: string,
+			expiresAtMs: number,
+			ttlMs: number,
+		): Promise<void> {
+			await client.eval(
+				HEARTBEAT_SET_SCRIPT,
 				1,
-				prefixedKey,
-				String(now),
-				String(windowMs),
-				String(maxRequests),
-				member,
-			)) as [number, number, number, number];
-
-			return { admitted: admitted === 1, count, remaining, reset };
+				prefixKey(key),
+				instanceId,
+				String(expiresAtMs),
+				String(ttlMs),
+			);
+		},
+		async heartbeatDel(key: string, instanceId: string): Promise<void> {
+			await client.eval(HEARTBEAT_DEL_SCRIPT, 1, prefixKey(key), instanceId);
+		},
+		async heartbeatActive(key: string, nowMs: number): Promise<boolean> {
+			const result = await client.eval(
+				HEARTBEAT_ACTIVE_SCRIPT,
+				1,
+				prefixKey(key),
+				String(nowMs),
+			);
+			return result === 1;
 		},
 		getRawClient: () => client,
 	};

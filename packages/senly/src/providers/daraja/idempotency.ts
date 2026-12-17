@@ -1,6 +1,5 @@
-import { PaymentProviders } from "@senly/shared";
-
 import { buildProviderEventFingerprint } from "../provider-events";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import type { ParsedSTKCallback } from "./types";
 
 export const DARAJA_PROVIDER_ACCOUNT_ID = "default";
@@ -9,7 +8,7 @@ export const buildDarajaStkEventFingerprint = (
 	callback: ParsedSTKCallback,
 ): string =>
 	buildProviderEventFingerprint({
-		provider: PaymentProviders.DARAJA,
+		provider: DARAJA_PROVIDER_ID,
 		checkout_request_id: callback.checkout_request_id,
 		result_code: callback.result_code,
 		provider_receipt_number: callback.provider_receipt_number ?? null,

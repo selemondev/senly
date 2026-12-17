@@ -1,0 +1,146 @@
+---
+title: "Select"
+description: "Dropdown list for choosing a value from a set of options with keyboard navigation and grouping."
+---
+
+Select opens a listbox popup so the user can choose one option from a list.
+
+<ComponentPreview name="select" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/currency-select.tsx"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senlys/ui/react/select";
+
+export function CurrencySelect() {
+	return (
+		<Select defaultValue="KES">
+			<SelectTrigger>
+				<SelectValue placeholder="Choose currency" />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value="KES">KES</SelectItem>
+				<SelectItem value="USD">USD</SelectItem>
+				<SelectItem value="USDC">USDC</SelectItem>
+				<SelectItem value="USDT">USDT</SelectItem>
+				<SelectItem value="EUR">EUR</SelectItem>
+			</SelectContent>
+		</Select>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CurrencySelect.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senlys/ui/vue/select";
+
+const currency = ref("KES");
+</script>
+
+<template>
+	<Select v-model="currency">
+		<SelectTrigger>
+			<SelectValue placeholder="Choose currency" />
+		</SelectTrigger>
+		<SelectContent>
+			<SelectItem value="KES">KES</SelectItem>
+			<SelectItem value="USD">USD</SelectItem>
+			<SelectItem value="USDC">USDC</SelectItem>
+			<SelectItem value="USDT">USDT</SelectItem>
+			<SelectItem value="EUR">EUR</SelectItem>
+		</SelectContent>
+	</Select>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CurrencySelect.svelte"
+<script lang="ts">
+	import {
+		Select,
+		SelectContent,
+		SelectItem,
+		SelectTrigger,
+		SelectValue,
+	} from "@senlys/ui/svelte/select";
+
+	let currency = $state("KES");
+</script>
+
+<Select type="single" bind:value={currency}>
+	<SelectTrigger>
+		<SelectValue value={currency} placeholder="Choose currency" />
+	</SelectTrigger>
+	<SelectContent>
+		<SelectItem value="KES" label="KES" />
+		<SelectItem value="USD" label="USD" />
+		<SelectItem value="USDC" label="USDC" />
+		<SelectItem value="USDT" label="USDT" />
+		<SelectItem value="EUR" label="EUR" />
+	</SelectContent>
+</Select>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="select"
+		label="Interactive"
+		hint="Choose an invoice currency"
+	/>
+	<PreviewTile
+		name="select-disabled"
+		label="Disabled"
+		hint="Locked currency selection"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop           | Component       | Type                                     | Default     | Description                               |
+| -------------- | --------------- | ---------------------------------------- | ----------- | ----------------------------------------- |
+| `value`        | `Select`        | `string`                                 | `undefined` | Controlled selected value.                |
+| `defaultValue` | `Select`        | `string`                                 | `undefined` | Initial selected value when uncontrolled. |
+| `size`         | `SelectTrigger` | `"default" \| "sm"`                      | `"default"` | Trigger height and padding.               |
+| `side`         | `SelectContent` | `"top" \| "bottom" \| "left" \| "right"` | `"bottom"`  | Preferred popup placement.                |
+| `align`        | `SelectContent` | `"start" \| "center" \| "end"`           | `"start"`   | Alignment against the trigger.            |
+| `sideOffset`   | `SelectContent` | `number`                                 | `4`         | Pixel offset from the trigger.            |
+
+## Exports
+
+- `Select`, `SelectTrigger`, `SelectValue`, `SelectContent`, `SelectGroup`, `SelectLabel`, `SelectItem`, `SelectSeparator`.
+
+## Accessibility
+
+- Opens with `Enter`, `Space`, or `ArrowDown`.
+- Supports type-ahead search while the menu is open and closes on `Escape`.

@@ -3,21 +3,26 @@ export type RateLimitCategory =
 	| "create"
 	| "update"
 	| "delete"
-	| "billing";
+	| "validate";
 
-/** Result of an atomic rate-limit admission attempt. */
 export interface RateLimitConsumeResult {
-	/** Whether this request was admitted into the window. */
 	admitted: boolean;
-	/** Admitted requests currently inside the window (after this attempt). */
+	/** Admitted requests in the window, after this attempt. */
 	count: number;
 	/** Slots still available (`maxRequests - count`, floored at 0). */
 	remaining: number;
 	/** Earliest epoch millisecond a retry can pass if no new requests arrive. */
 	reset: number;
+	/** Entry the attempt added to every bucket; pass it to `release` to uncount the attempt. Absent when any bucket was full. */
+	member?: string;
 }
 
-/** The normalized Redis surface Senly uses, regardless of the underlying client. */
+export interface RateLimitBucket {
+	key: string;
+	maxRequests: number;
+	windowSeconds: number;
+}
+
 export interface RedisClient<TRaw = unknown> {
 	prefixKey: (key: string) => string;
 	get<T>(key: string): Promise<T | null>;
@@ -30,17 +35,32 @@ export interface RedisClient<TRaw = unknown> {
 		maxRequests: number,
 		windowSeconds: number,
 	): Promise<RateLimitConsumeResult>;
+	/** Counts the attempt in every bucket only when all have room; each result's `admitted` says whether its bucket had room. */
+	consumeAll(
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]>;
+	/** Removes the attempt `member` names from the bucket at `key`, freeing its slot. */
+	release?(key: string, member: string): Promise<void>;
+	/** Records an instance heartbeat expiry in a shared hash and refreshes its TTL. */
+	heartbeatSet?(
+		key: string,
+		instanceId: string,
+		expiresAtMs: number,
+		ttlMs: number,
+	): Promise<void>;
+	/** Removes one instance from a heartbeat hash without disturbing other live instances. */
+	heartbeatDel?(key: string, instanceId: string): Promise<void>;
+	/** Returns true when at least one instance in the heartbeat hash has not expired. */
+	heartbeatActive?(key: string, nowMs: number): Promise<boolean>;
 	getRawClient(): TRaw;
 }
 
-/** Provider client and key namespace passed to an adapter. */
 export interface RedisClientConfig<T> {
 	client: T;
 	/** @defaultValue "senly:" */
 	keyPrefix?: string;
 }
 
-/** Mutates sliding-window rate-limit state. */
 export interface RateLimitAction {
 	consume(
 		key: string,
@@ -50,7 +70,6 @@ export interface RateLimitAction {
 	remove(key: string, member: string): Promise<void>;
 }
 
-/** Sliding-window limit applied to a rate-limit category. */
 export interface RateLimitConfig {
 	maxRequests: number;
 	windowSeconds: number;

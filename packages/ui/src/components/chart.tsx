@@ -27,12 +27,14 @@ const ChartContainer = forwardRef<HTMLDivElement, ChartContainerProps>(
 		for (const [key, series] of Object.entries(config)) {
 			if (series.color) colorVars[`--color-${key}`] = series.color;
 		}
+		// SAFETY: React's CSSProperties omits CSS custom property keys (--color-*), which are valid inline styles.
+		const containerStyle = { ...colorVars, ...style } as CSSProperties;
 		return (
 			<div
 				ref={ref}
 				data-slot="chart"
 				className={cn("senly-chart", className)}
-				style={{ ...colorVars, ...style } as CSSProperties}
+				style={containerStyle}
 				{...props}
 			>
 				<ResponsiveContainer width="100%" height="100%">

@@ -1,22 +1,3 @@
-/**
- * The console's SQL editor.
- *
- * CodeMirror is hand-wired rather than wrapped. An `EditorView` is not a
- * React-rendered subtree, so something has to diff the `value` prop against
- * the live document and dispatch only on a real difference;
- * `@uiw/react-codemirror` would stack a second such policy on top of this
- * one and drag the `codemirror` meta-package's basic setup along with it.
- * One effect with `[]` deps owns the view's whole life and destroys it on
- * cleanup, which is exactly what React 19's strict-mode double mount wants:
- * build, destroy, build again. The three push effects below no-op while
- * `view.current` is null, which is the gap between the two.
- *
- * No colour is configured here. `SQL_TAG_STYLES` maps every highlight tag to
- * a class in `editor.css`, and the chrome CodeMirror insists on owning is
- * themed through `var(--senly-color-*)` strings that resolve at paint time.
- * A `data-senly-theme` flip on <html> therefore restyles the editor with no
- * React render and no extension reconfiguration.
- */
 import {
 	autocompletion,
 	closeBrackets,
@@ -26,7 +7,6 @@ import {
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
 	keywordCompletionSource,
-	PostgreSQL,
 	schemaCompletionSource,
 } from "@codemirror/lang-sql";
 import {
@@ -49,16 +29,19 @@ import {
 } from "@codemirror/view";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
-import { formatDialect, postgresql } from "sql-formatter";
+import { formatDialect, mysql, postgresql } from "sql-formatter";
 
-import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract";
+import type {
+	DatabaseDialect,
+	SchemaSnapshot,
+} from "../../../../../src/lanes/database/contract";
 import {
 	columnsBySource,
 	defaultSchemaOf,
 	inScopeColumnSource,
 	runTarget,
 	SQL_TAG_STYLES,
-	sqlLanguage,
+	sqlDialectOf,
 	sqlNamespace,
 	statementAt,
 } from "./editor-language";
@@ -67,18 +50,12 @@ import "./editor.css";
 
 export type SqlEditorProps = {
 	value: string;
-	/** Null while the lane's snapshot is in flight; completion degrades to keywords. */
 	schema: SchemaSnapshot | null;
 	disabled: boolean;
 	onChange: (sql: string) => void;
 	onRun: (sql: string) => void;
 };
 
-/**
- * Chrome only. Every value is a token reference, so this object is written
- * once and paints correctly in both themes; `EditorView.theme`'s generated
- * class is what wins the specificity fight against CodeMirror's defaults.
- */
 const chrome = EditorView.theme({
 	"&": {
 		height: "100%",
@@ -127,25 +104,21 @@ const chrome = EditorView.theme({
 	},
 });
 
-/**
- * `formatDialect` and not `format`: the barrel carries every dialect this
- * connector refuses (`unsupported_dialect`, 501) and costs 75 KB gzipped
- * against 20 KB for this one. Tabs, because the repo indents with tabs.
- */
-const formatDocument = (view: EditorView): boolean => {
+const formatDocument = (
+	view: EditorView,
+	dialect: DatabaseDialect,
+): boolean => {
 	const current = view.state.doc.toString();
 	if (current.trim() === "") return true;
 	let formatted = current;
 	try {
 		formatted = formatDialect(current, {
-			dialect: postgresql,
+			dialect: dialect === "mysql" ? mysql : postgresql,
 			keywordCase: "upper",
 			useTabs: true,
 			expressionWidth: 72,
 		});
 	} catch {
-		// A half-typed statement has no parse, and losing the draft to a
-		// formatter is worse than an unformatted draft. Leave it alone.
 		return true;
 	}
 	if (formatted === current) return true;
@@ -165,6 +138,9 @@ export const SqlEditor = ({
 	onChange,
 	onRun,
 }: SqlEditorProps): ReactElement => {
+	const dialect = schema?.dialect ?? "postgres";
+	const sqlDialect = sqlDialectOf(dialect);
+	const sqlLanguage = sqlDialect.language;
 	const host = useRef<HTMLDivElement>(null);
 	const view = useRef<EditorView | null>(null);
 	const initial = useRef(value);
@@ -172,8 +148,6 @@ export const SqlEditor = ({
 		completion: new Compartment(),
 		editable: new Compartment(),
 	});
-	// The view outlives every render, so its keymap reads the handlers
-	// through a ref: closing over the props would run last render's `onRun`.
 	const handlers = useRef({ onChange, onRun });
 
 	useEffect(() => {
@@ -186,7 +160,7 @@ export const SqlEditor = ({
 		return [
 			sqlLanguage.data.of({
 				autocomplete: schemaCompletionSource({
-					dialect: PostgreSQL,
+					dialect: sqlDialect,
 					schema: sqlNamespace(schema),
 					defaultSchema,
 				}),
@@ -198,7 +172,7 @@ export const SqlEditor = ({
 				),
 			}),
 		];
-	}, [schema]);
+	}, [schema, sqlDialect, sqlLanguage]);
 
 	useEffect(() => {
 		const parent = host.current;
@@ -222,18 +196,12 @@ export const SqlEditor = ({
 					placeholder("SELECT * FROM …"),
 					EditorView.lineWrapping,
 					sqlLanguage,
-					// Keywords are static; the schema half is reconfigured
-					// whenever the snapshot changes.
 					sqlLanguage.data.of({
-						autocomplete: keywordCompletionSource(PostgreSQL, true),
+						autocomplete: keywordCompletionSource(sqlDialect, true),
 					}),
 					completionSlot.of([]),
 					editable.of([]),
 					syntaxHighlighting(HighlightStyle.define(SQL_TAG_STYLES)),
-					// Highest, because `defaultKeymap` binds Mod-Enter to
-					// `insertBlankLine`. `stopPropagation` keeps the event off
-					// the document listener the page's own Mod+Enter uses, so a
-					// run never fires twice.
 					Prec.highest(
 						keymap.of([
 							{
@@ -264,7 +232,7 @@ export const SqlEditor = ({
 								key: "Mod-Shift-f",
 								preventDefault: true,
 								stopPropagation: true,
-								run: formatDocument,
+								run: (target) => formatDocument(target, dialect),
 							},
 						]),
 					),
@@ -293,8 +261,6 @@ export const SqlEditor = ({
 		const instance = view.current;
 		if (instance === null) return;
 		const current = instance.state.doc.toString();
-		// The common case is this render being caused by our own onChange,
-		// where dispatching again would reset the cursor mid-keystroke.
 		if (current === value) return;
 		instance.dispatch({
 			changes: { from: 0, to: current.length, insert: value },

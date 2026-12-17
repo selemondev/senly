@@ -1,66 +1,49 @@
-import type { Session, User } from "better-auth";
+/** The base user of Better Auth (`userSchema` in `@better-auth/core`). An extended Better Auth user still fits. */
+export type BetterAuthUser = {
+	id: string;
+	createdAt: Date;
+	updatedAt: Date;
+	email: string;
+	emailVerified: boolean;
+	name: string;
+	image?: string | null | undefined;
+};
 
-/**
- * The slice of a Better Auth instance the plugin consumes. The `user` and
- * `session` data shapes are Better Auth's own exported types; only the
- * `getSession` callable is declared structurally. Referencing the real
- * `Auth["api"]` (better-auth's `InferAPI` machinery) makes tsc run out of
- * memory, so the instance contract stays shallow while the payload types
- * track the installed better-auth version. Any `betterAuth()` instance is
- * assignable.
- */
+/** The base session of Better Auth (`sessionSchema` in `@better-auth/core`). An extended Better Auth session still fits. */
+export type BetterAuthBaseSession = {
+	id: string;
+	createdAt: Date;
+	updatedAt: Date;
+	userId: string;
+	expiresAt: Date;
+	token: string;
+	ipAddress?: string | null | undefined;
+	userAgent?: string | null | undefined;
+};
+
+/** The slice of a Better Auth instance the plugin uses; shallow because the full `Auth["api"]` type exhausts tsc memory. */
 export type BetterAuthLike = {
 	api: {
 		getSession(input: { headers: Headers }): Promise<BetterAuthSession | null>;
 	};
 };
 
-/** Better Auth's own user type. */
-export type BetterAuthUser = User;
-
-/**
- * The resolved session payload ({ session, user }), built from Better
- * Auth's exported types. Deliberately NOT derived via
- * `Awaited<ReturnType<Auth["api"]["getSession"]>>` — resolving that
- * conditional generic makes tsc consume gigabytes of memory.
- */
+/** The resolved `{ session, user }`; hand-written because the `getSession` generic exhausts tsc memory. */
 export type BetterAuthSession = {
-	session: Session;
-	user: User;
+	session: BetterAuthBaseSession;
+	user: BetterAuthUser;
 };
 
 export type BetterAuthPluginOptions = {
-	/** The application's Better Auth instance. Auth flows stay in Better Auth. */
 	auth: BetterAuthLike;
-	/**
-	 * Value stored in `customer_auth_links.auth_provider`, allowing several
-	 * auth bridges to coexist on the same table.
-	 * @default "better-auth"
-	 */
+	/** Provider name stored on each customer auth link. @default "better-auth" */
 	provider?: string | undefined;
-	/**
-	 * Create a Senly customer the first time an authenticated subject is seen.
-	 * @default true
-	 */
 	autoCreateCustomer?: boolean | undefined;
-	/**
-	 * Shared secret required (as the `x-senly-auth-signature` header) on the
-	 * inbound webhook receivers (`subject-deleted`, `subject-updated`). When
-	 * omitted, the receivers reject all requests — set it to enable
-	 * auth-side cleanup and profile sync.
-	 */
+	/** Standard Webhooks signing secret (`whsec_…`); the `subject-deleted`/`subject-updated` webhooks need valid `webhook-id`, `webhook-timestamp` and `webhook-signature` headers, reject timestamps older than 5 minutes, and reject every request when unset. */
 	webhookSecret?: string | undefined;
-	/**
-	 * Reconcile the linked customer's email/name from the auth session on
-	 * every resolve, and via the `subject-updated` webhook. Better Auth is
-	 * the source of truth for identity, so drift is corrected immediately;
-	 * each correction emits `better_auth.customer_synced`.
-	 * @default true
-	 */
 	syncProfile?: boolean | undefined;
 };
 
-/** A row in the plugin-owned `customer_auth_links` bridge table. */
 export type CustomerAuthLink = {
 	id: string;
 	auth_provider: string;

@@ -1,129 +1,115 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 
-import type { BenchOptions } from "vitest";
-import { bench, describe } from "vitest";
+import type { BenchCompareOptions } from "vitest";
+import { describe, test } from "vitest";
 
-import type { SchemaIR } from "../src/engine/index.js";
 import {
 	buildSchema,
 	generateSQL,
 	generateTriggers,
 } from "../src/engine/index.js";
-import type { TableBuilder } from "../src/index.js";
-import { createTables, FIXTURE_SIZES } from "./fixtures.js";
+import { FIXTURE_SEED } from "./fixtures.js";
+import { plan, prepareFixture, workloads } from "./workloads.js";
 
 const BENCHMARK_OPTIONS = {
 	time: 1_000,
 	warmupTime: 250,
 	iterations: 5,
 	warmupIterations: 2,
-} satisfies BenchOptions;
+} satisfies BenchCompareOptions;
 
-interface Fixture {
-	name: string;
-	tableCount: number;
-	tables: Record<string, TableBuilder>;
-	schema: SchemaIR;
-}
-
-const fixtures: Fixture[] = FIXTURE_SIZES.map(
-	({ name, tables: tableCount }) => {
-		const tables = createTables(tableCount);
-		return {
-			name,
-			tableCount,
-			tables,
-			schema: buildSchema({ tables }),
-		};
-	},
+const fixtures = workloads.map(({ topology, count }) =>
+	prepareFixture(topology, count),
 );
-
-const cpu = os.cpus()[0]?.model ?? "unknown CPU";
-console.info(
-	`[schema benchmark] node=${process.version} platform=${process.platform} arch=${process.arch} cpu=${cpu}`,
+const metadata = {
+	node: process.version,
+	platform: process.platform,
+	arch: process.arch,
+	cpu: os.cpus()[0]?.model,
+	logicalCpus: os.cpus().length,
+	totalMemoryBytes: os.totalmem(),
+	seed: FIXTURE_SEED,
+	options: BENCHMARK_OPTIONS,
+	workloads,
+	afterPreflight: process.memoryUsage(),
+};
+console.info("[schema benchmark]", metadata);
+mkdirSync("benchmark-results", { recursive: true });
+writeFileSync(
+	"benchmark-results/schema-environment.json",
+	JSON.stringify(metadata, null, 2),
 );
+const benchmark = (name: string, fn: () => void): void => {
+	test(name, async ({ bench }) => {
+		await bench(name, fn).run(BENCHMARK_OPTIONS);
+	});
+};
 
 for (const fixture of fixtures) {
-	describe(`${fixture.name} schema (${fixture.tableCount} tables)`, () => {
-		bench(
-			"buildSchema",
-			() => {
-				const schema = buildSchema({ tables: fixture.tables });
-				if (schema.tables.length !== fixture.tableCount) {
-					throw new Error("benchmark schema lost tables");
-				}
-			},
-			BENCHMARK_OPTIONS,
-		);
+	describe(`${fixture.topology} schema (${fixture.count} tables)`, () => {
+		benchmark("buildSchema", () => {
+			const schema = buildSchema(fixture.input);
+			if (schema.tables.length !== fixture.count) {
+				throw new Error("benchmark schema lost tables");
+			}
+		});
 
-		bench(
-			"generateSQL:postgres",
-			() => {
-				const result = generateSQL({
-					dialect: "postgres",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty PostgreSQL output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateSQL:postgres", () => {
+			const result = generateSQL({
+				dialect: "postgres",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty PostgreSQL output");
+		});
 
-		bench(
-			"generateSQL:mysql",
-			() => {
-				const result = generateSQL({
-					dialect: "mysql",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty MySQL output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateSQL:mysql", () => {
+			const result = generateSQL({
+				dialect: "mysql",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty MySQL output");
+		});
 
-		bench(
-			"generateTriggers:postgres",
-			() => {
-				const result = generateTriggers({
-					dialect: "postgres",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty PostgreSQL guards");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateTriggers:postgres", () => {
+			const result = generateTriggers({
+				dialect: "postgres",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty PostgreSQL guards");
+		});
 
-		bench(
-			"generateTriggers:mysql",
-			() => {
-				const result = generateTriggers({
-					dialect: "mysql",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty MySQL guards");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateTriggers:mysql", () => {
+			const result = generateTriggers({
+				dialect: "mysql",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty MySQL guards");
+		});
 
-		bench(
-			"end-to-end",
-			() => {
-				const schema = buildSchema({ tables: fixture.tables });
-				const postgresSQL = generateSQL({ dialect: "postgres", schema });
-				const mysqlSQL = generateSQL({ dialect: "mysql", schema });
-				const postgresTriggers = generateTriggers({
-					dialect: "postgres",
-					schema,
-				});
-				const mysqlTriggers = generateTriggers({ dialect: "mysql", schema });
-				const artifactCount =
-					postgresSQL.sql.length +
-					mysqlSQL.sql.length +
-					postgresTriggers.sql.length +
-					mysqlTriggers.sql.length;
+		for (const dialect of ["postgres", "mysql"] as const) {
+			benchmark(`diffSchema:${dialect}`, () => {
+				const result = plan(fixture.schema, dialect);
+				if (result.refusals.length || result.statements.length === 0)
+					throw new Error("Invalid migration plan");
+			});
+		}
+		benchmark("end-to-end", () => {
+			const schema = buildSchema(fixture.input);
+			const postgresSQL = generateSQL({ dialect: "postgres", schema });
+			const mysqlSQL = generateSQL({ dialect: "mysql", schema });
+			const postgresTriggers = generateTriggers({
+				dialect: "postgres",
+				schema,
+			});
+			const mysqlTriggers = generateTriggers({ dialect: "mysql", schema });
+			const artifactCount =
+				postgresSQL.sql.length +
+				mysqlSQL.sql.length +
+				postgresTriggers.sql.length +
+				mysqlTriggers.sql.length;
 
-				if (artifactCount === 0) throw new Error("empty end-to-end output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+			if (artifactCount === 0) throw new Error("empty end-to-end output");
+		});
 	});
 }

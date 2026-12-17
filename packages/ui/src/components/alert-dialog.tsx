@@ -4,6 +4,7 @@ import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
 
 type AlertDialogProps = ComponentPropsWithoutRef<
@@ -69,6 +70,7 @@ function AlertDialogFooter({
 	return (
 		<div
 			data-slot="alert-dialog-footer"
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 			className={cn("senly-dialog__footer", className)}
 			{...props}
 		/>

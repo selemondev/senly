@@ -1,0 +1,450 @@
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+import {
+	createDomainLane,
+	domainRoutes,
+	matchDomainRoute,
+} from "../src/lanes/domain";
+import type {
+	DomainContext,
+	DomainLane,
+	DomainWriteCallable,
+	DomainWriteCallables,
+} from "../src/lanes/domain";
+import { DOMAIN_LANE_BASE } from "../src/lanes/domain/contract";
+import { buildHandshake, startStudioConnector } from "../src/server/connector";
+import { createRpcJournal, journalPath } from "../src/server/journal";
+import type { RpcJournalEntry } from "../src/server/journal";
+import { generatePairingToken } from "../src/server/security";
+import { bootOnFreePort } from "./support/free-port";
+
+const SESSION_ID = "cs_00000000-0000-4000-8000-000000007500";
+const CUSTOMER_ID = "cus_00000000-0000-4000-8000-000000007501";
+const PRICE_ID = "price_00000000-0000-4000-8000-000000007502";
+const CREATE = {
+	customerId: CUSTOMER_ID,
+	lineItems: [{ priceId: PRICE_ID, quantity: 1 }],
+	successPath: "/checkout/success",
+	cancelPath: "/checkout/cancel",
+	idempotencyKey: "studio-1",
+};
+
+type Recorded = { method: string; args: unknown[] };
+
+const recordingLane = () => {
+	const calls: Recorded[] = [];
+	const record =
+		(method: string) =>
+		(...args: unknown[]): Promise<never> => {
+			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
+			return Promise.resolve({ recorded: method } as never);
+		};
+	const partial: Partial<DomainLane> = {
+		listCheckoutSessions: record("listCheckoutSessions"),
+		getCheckoutSession: record("getCheckoutSession"),
+		createCheckoutSession: record("createCheckoutSession"),
+		expireCheckoutSession: record("expireCheckoutSession"),
+	};
+	// SAFETY: only the checkout session routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
+	return { lane, calls };
+};
+
+const domainUrl = (path: string): URL =>
+	new URL(`http://127.0.0.1${DOMAIN_LANE_BASE}${path}`);
+
+describe("studio domain checkout session routes", () => {
+	it("resolves every checkout session path and verb to its op and lane method", async () => {
+		const detail = `/checkout-sessions/${SESSION_ID}`;
+		const cases: Array<{
+			path: string;
+			method: string;
+			body?: unknown;
+			op: string;
+			status: number;
+			call: Recorded;
+		}> = [
+			{
+				path: "/checkout-sessions",
+				method: "GET",
+				op: "checkout_sessions.list",
+				status: 200,
+				call: { method: "listCheckoutSessions", args: [{ limit: 50 }] },
+			},
+			{
+				path: detail,
+				method: "GET",
+				op: "checkout_sessions.get",
+				status: 200,
+				call: { method: "getCheckoutSession", args: [SESSION_ID] },
+			},
+			{
+				path: "/checkout-sessions",
+				method: "POST",
+				body: CREATE,
+				op: "checkout_sessions.create",
+				status: 201,
+				call: { method: "createCheckoutSession", args: [CREATE] },
+			},
+			{
+				path: `${detail}/expire`,
+				method: "POST",
+				body: {},
+				op: "checkout_sessions.expire",
+				status: 200,
+				call: { method: "expireCheckoutSession", args: [SESSION_ID] },
+			},
+		];
+
+		for (const { path, method, body, op, status, call } of cases) {
+			const { lane, calls } = recordingLane();
+			const url = domainUrl(path);
+			const match = matchDomainRoute(domainRoutes(lane), url, method);
+			if (!match.ok) throw new Error(`expected ${method} ${path} to match`);
+			expect(match.route.op, `${method} ${path}`).toBe(op);
+
+			const result = await match.route.handle(url, body);
+
+			expect(result, `${method} ${path}`).toEqual({
+				status,
+				body: { recorded: call.method },
+			});
+			expect(calls, `${method} ${path}`).toEqual([call]);
+		}
+	});
+
+	it("answers a verb a path lacks with its allow list", () => {
+		const routes = domainRoutes(recordingLane().lane);
+		const allowed = (path: string, method: string) => {
+			const match = matchDomainRoute(routes, domainUrl(path), method);
+			if (match.ok || match.reason !== "method_not_allowed") {
+				throw new Error(`expected ${method} ${path} to be a 405`);
+			}
+			return match.allow;
+		};
+
+		expect(allowed("/checkout-sessions", "DELETE")).toEqual(["GET", "POST"]);
+		expect(allowed(`/checkout-sessions/${SESSION_ID}`, "PUT")).toEqual(["GET"]);
+		expect(allowed(`/checkout-sessions/${SESSION_ID}/expire`, "GET")).toEqual([
+			"POST",
+		]);
+	});
+
+	it("has no complete route", () => {
+		const routes = domainRoutes(recordingLane().lane);
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/checkout-sessions/${SESSION_ID}/complete`),
+				"POST",
+			),
+		).toEqual({ ok: false, reason: "unknown_route" });
+	});
+
+	it("passes the list's own query through, and refuses a bad one first", async () => {
+		const { lane, calls } = recordingLane();
+		const routes = domainRoutes(lane);
+		const list = (query: string) => {
+			const url = domainUrl(`/checkout-sessions?${query}`);
+			const match = matchDomainRoute(routes, url, "GET");
+			if (!match.ok) {
+				throw new Error("expected the checkout session list to match");
+			}
+			return match.route.handle(url);
+		};
+
+		expect(
+			await list(
+				`limit=50&status=EXPIRED&customer=${CUSTOMER_ID}&ending_before=${SESSION_ID}`,
+			),
+		).toMatchObject({ status: 200 });
+		expect(calls).toEqual([
+			{
+				method: "listCheckoutSessions",
+				args: [
+					{
+						limit: 50,
+						status: ["EXPIRED"],
+						customer: CUSTOMER_ID,
+						endingBefore: SESSION_ID,
+					},
+				],
+			},
+		]);
+
+		for (const query of [
+			"status=PAID",
+			"customer=nope",
+			`starting_after=${SESSION_ID}&ending_before=${SESSION_ID}`,
+		]) {
+			const refused = await list(query);
+			expect(refused.status, query).toBe(400);
+			expect(refused.body, query).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("studio domain checkout session refusals over the routes", () => {
+	const apiError = (
+		statusCode: number,
+		errorCode: string,
+		message: string,
+	): Error =>
+		Object.assign(new Error(message), {
+			name: "ENDPOINT_ERROR",
+			cause: Object.assign(new Error(message), { statusCode, errorCode }),
+		});
+
+	const refusingLane = (refusal: Error) => {
+		const writes: string[] = [];
+		const reject =
+			(op: string): DomainWriteCallable =>
+			async () => {
+				writes.push(op);
+				throw refusal;
+			};
+		const unexpected: DomainWriteCallable = async () => {
+			throw new Error("no such write under test here");
+		};
+		const api: DomainWriteCallables = {
+			customers: { create: unexpected, update: unexpected, delete: unexpected },
+			webhookDeliveries: { replay: unexpected },
+			products: {
+				create: unexpected,
+				update: unexpected,
+				delete: unexpected,
+				benefits: { attach: unexpected, detach: unexpected },
+			},
+			prices: {
+				create: unexpected,
+				update: unexpected,
+				archive: unexpected,
+				tiers: { create: unexpected },
+			},
+			discounts: { create: unexpected, update: unexpected, delete: unexpected },
+			invoices: {
+				create: unexpected,
+				update: unexpected,
+				finalize: unexpected,
+				void: unexpected,
+				markUncollectible: unexpected,
+			},
+			invoiceItems: {
+				create: unexpected,
+				retrieve: unexpected,
+				update: unexpected,
+				delete: unexpected,
+			},
+			subscriptions: {
+				update: unexpected,
+				cancel: unexpected,
+				pause: unexpected,
+				resume: unexpected,
+			},
+			checkout: {
+				sessions: {
+					create: reject("checkout.sessions.create"),
+					expire: reject("checkout.sessions.expire"),
+				},
+			},
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
+			paymentMethods: {
+				create: unexpected,
+				update: unexpected,
+				attach: unexpected,
+				detach: unexpected,
+				delete: unexpected,
+			},
+			benefits: { create: unexpected, update: unexpected, delete: unexpected },
+		};
+		const partialCtx: Partial<DomainContext> = {};
+		// SAFETY: checkout write refusal paths throw from the write callables before touching DomainContext.
+		const ctx = partialCtx as DomainContext;
+		const lane = createDomainLane({
+			ctxPromise: Promise.resolve(ctx),
+			api,
+		});
+		const request = async (path: string, body?: Partial<typeof CREATE>) => {
+			const url = domainUrl(path);
+			const match = matchDomainRoute(domainRoutes(lane), url, "POST");
+			if (!match.ok) throw new Error(`expected POST ${path} to match`);
+			return match.route.handle(url, body);
+		};
+		return { request, writes };
+	};
+
+	const expire = `/checkout-sessions/${SESSION_ID}/expire`;
+
+	it("answers each checkout refusal with its code, its status and the api's sentence", async () => {
+		const cases: Array<{
+			refusal: [number, string];
+			path: string;
+			body: Partial<typeof CREATE>;
+			answer: [number, string];
+		}> = [
+			{
+				refusal: [409, "IDEMPOTENCY_IN_PROGRESS"],
+				path: "/checkout-sessions",
+				body: CREATE,
+				answer: [409, "checkout_create_in_progress"],
+			},
+			{
+				refusal: [400, "PRICE_NOT_ACTIVE"],
+				path: "/checkout-sessions",
+				body: CREATE,
+				answer: [400, "invalid_input"],
+			},
+			{
+				refusal: [404, "CUSTOMER_NOT_FOUND"],
+				path: "/checkout-sessions",
+				body: CREATE,
+				answer: [400, "invalid_input"],
+			},
+			{
+				refusal: [400, "SESSION_NOT_OPEN"],
+				path: expire,
+				body: {},
+				answer: [409, "checkout_session_not_open"],
+			},
+			{
+				refusal: [404, "CHECKOUT_SESSION_NOT_FOUND"],
+				path: expire,
+				body: {},
+				answer: [404, "unknown_checkout_session"],
+			},
+		];
+
+		for (const { refusal, path, body, answer } of cases) {
+			const sentence = `the api's sentence for ${refusal[1]}`;
+			const { request } = refusingLane(
+				apiError(refusal[0], refusal[1], sentence),
+			);
+			expect(await request(path, body), `${path} ${refusal[1]}`).toEqual({
+				status: answer[0],
+				body: { code: answer[1], message: sentence },
+			});
+		}
+	});
+
+	it("refuses a bad body with invalid_input and a malformed id with 404, before any write", async () => {
+		const { request, writes } = refusingLane(new Error("unreachable"));
+
+		for (const body of [{ ...CREATE, lineItems: [] }, undefined]) {
+			expect(
+				await request("/checkout-sessions", body),
+				JSON.stringify(body),
+			).toMatchObject({ status: 400, body: { code: "invalid_input" } });
+		}
+		expect(
+			await request("/checkout-sessions/cs_nope/expire", {}),
+		).toMatchObject({
+			status: 404,
+			body: { code: "unknown_checkout_session" },
+		});
+		expect(writes).toEqual([]);
+	});
+});
+
+describe("studio domain checkout session writes on a read-only connector", () => {
+	const sandboxes: string[] = [];
+	const makeRoot = async (): Promise<string> => {
+		const root = join(
+			tmpdir(),
+			`senly-studio-checkout-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(root, { recursive: true });
+		sandboxes.push(root);
+		return root;
+	};
+
+	afterAll(async () => {
+		await Promise.all(
+			sandboxes.map((root) => rm(root, { recursive: true, force: true })),
+		);
+	});
+
+	const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
+		(await readFile(journalPath(root), "utf8").catch(() => ""))
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => {
+				// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
+
+	const entries = async (
+		root: string,
+		expected: number,
+	): Promise<RpcJournalEntry[]> => {
+		for (let attempt = 0; attempt < 80; attempt++) {
+			const found = await readEntries(root);
+			if (found.length >= expected) return found;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			setTimeout(resolve, 25);
+			await promise;
+		}
+		throw new Error(`the journal never reached ${expected} entries`);
+	};
+
+	it("refuses every checkout session write before the lane, and journals each op", async () => {
+		const { lane, calls } = recordingLane();
+		const token = generatePairingToken();
+		const root = await makeRoot();
+		const server = await bootOnFreePort((port) =>
+			startStudioConnector({
+				port,
+				token,
+				handshake: buildHandshake({
+					connectorVersion: "0.0.0",
+					apiVersion: "2026-11-26",
+					appName: "studio-checkout-read-only-test",
+					nodeEnv: "development",
+					readOnly: true,
+					testClocks: false,
+					billingTimeZone: "Africa/Nairobi",
+				}),
+				domain: domainRoutes(lane),
+				journal: createRpcJournal({ root }),
+			}),
+		);
+
+		const writes: Array<[string, unknown]> = [
+			["/checkout-sessions", CREATE],
+			[`/checkout-sessions/${SESSION_ID}/expire`, {}],
+		];
+
+		try {
+			for (const [path, body] of writes) {
+				const response = await fetch(
+					`${server.url}${DOMAIN_LANE_BASE}${path}`,
+					{
+						method: "POST",
+						headers: {
+							"x-studio-token": token,
+							"content-type": "application/json",
+						},
+						body: JSON.stringify(body),
+					},
+				);
+				expect(response.status, path).toBe(403);
+				expect(await response.json()).toMatchObject({ code: "read_only" });
+			}
+
+			const journaled = await entries(root, writes.length);
+			expect(journaled.map((entry) => [entry.op, entry.status])).toEqual([
+				["checkout_sessions.create", 403],
+				["checkout_sessions.expire", 403],
+			]);
+			expect(calls).toEqual([]);
+		} finally {
+			await server.stop();
+		}
+	});
+});

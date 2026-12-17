@@ -1,23 +1,11 @@
-/**
- * The connector's system lane: two GET-only SSE tails under
- * `/api/studio/system` — the logger's default stream (replay plus live) and
- * the booted context's runtime-event bus. Server-only by construction: this
- * module touches node:http and the logger, and must never reach the studio
- * shell; the wire contract it serves lives in `contract.ts`, which is the
- * shared half.
- *
- * The connector mounts these routes behind its existing guard (token header,
- * origin pinning) and reads the CORS origin it already resolved. A route
- * answers its own failures as json before any stream opens; from headers on,
- * the only failure mode is the connection itself, and settlement — counts
- * only, never frame text — reaches the connector's journal through
- * {@link StreamSettler}, exactly once per stream.
- */
-import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+	getRecentLogs,
+	normalizeLogRecord,
+	subscribeToLogs,
+} from "@senly/logger/stream";
+import * as z from "zod";
 
-import { getRecentLogs, subscribeToLogs } from "@senly/logger/stream";
-import type { ZodError } from "zod";
-
+import type { StudioRequest, StudioResponse } from "../../server/transport";
 import {
 	decodeEventStreamQuery,
 	decodeLogStreamQuery,
@@ -57,68 +45,51 @@ export type {
 export { serializeComment, serializeFrame } from "./stream";
 export type { StreamFrame } from "./stream";
 
-/** How a stream reports its close to the connector: counts only. */
 export type StreamSettler = (info: {
 	events: number;
 	streamMs: number;
 }) => void;
 
-/**
- * The booted instance's `$context`, reached structurally: the events tail
- * needs exactly its runtime-event bus, and an app's newer or older core still
- * fits.
- */
 export type SystemContext = {
 	runtimeEvents: {
 		subscribe(listener: (event: RuntimeEventFrame) => void): () => void;
 	};
 };
 
-/**
- * The logger's default stream, reached structurally: `recent` replays the
- * record buffer, `subscribe` follows live, and the subscribe-time filter is
- * applied server-side by the source itself. Typed through the alias so tests
- * inject fakes while the real `@senly/logger/stream` stays the default.
- */
+export interface LogRecord {
+	id?: unknown;
+	level?: unknown;
+	domain?: unknown;
+	outcome?: unknown;
+}
+
 export type LogStreamSource = {
-	recent(
-		filter?: (event: Record<string, unknown>) => boolean,
-	): Array<Record<string, unknown>>;
-	subscribe(
-		listener: (event: Record<string, unknown>) => void,
-		options?: { filter?: (event: Record<string, unknown>) => boolean },
-	): () => void;
+	recent(): Array<LogRecord>;
+	subscribe(listener: (event: LogRecord) => void): () => void;
 };
 
-/** One entry of the table the connector mounts. */
+export type SystemLane = {
+	routes: SystemRoute[];
+};
+
 export type SystemRoute = {
 	method: "GET";
 	op: "logs.stream" | "events.stream";
 	path: string;
 	handle(
-		request: IncomingMessage,
-		response: ServerResponse,
+		request: StudioRequest,
+		response: StudioResponse,
 		url: URL,
 		corsOrigin: string | null,
 		settle: StreamSettler,
 	): Promise<void>;
 };
 
-/**
- * What {@link resolveSystemRoute} decides. A path that exists under another
- * verb is a different answer from a path that does not exist: the first is a
- * bug in the caller's request, the second is a bug in its url.
- */
 export type SystemMatch =
 	| { ok: true; route: SystemRoute }
 	| { ok: false; reason: "unknown_route" }
 	| { ok: false; reason: "method_not_allowed"; allow: string[] };
 
-/**
- * Resolve a request against the lane's route table, exact path match only:
- * these urls carry no ids, so anything else — a trailing slash included — is
- * simply not a route.
- */
 export const resolveSystemRoute = (
 	routes: SystemRoute[],
 	url: URL,
@@ -137,13 +108,8 @@ export const resolveSystemRoute = (
 	};
 };
 
-/**
- * Answer a lane failure as json, before any stream opens. `statusCode` and
- * `setHeader`, never `writeHead`: whether `writeHead` ran stays a marker for
- * "a stream opened", in the connector and in the tests alike.
- */
 const answerJson = (
-	response: ServerResponse,
+	response: StudioResponse,
 	corsOrigin: string | null,
 	code: SystemErrorCode,
 	message: string,
@@ -156,8 +122,7 @@ const answerJson = (
 	response.end(JSON.stringify({ code, message }));
 };
 
-/** One issue is what a caller can act on; the rest repeat the same mistake. */
-const queryMessage = (error: ZodError): string => {
+const queryMessage = (error: z.ZodError): string => {
 	const issue = error.issues[0];
 	return issue === undefined
 		? "the stream query could not be parsed."
@@ -167,36 +132,29 @@ const queryMessage = (error: ZodError): string => {
 const NO_CONTEXT =
 	"the instance's context never booted, so its runtime events cannot be streamed.";
 
-/**
- * Open the stream and own its lifecycle: the `connected` sentinel, the
- * heartbeat comment, and exactly one settlement — on client disconnect
- * (`close` before `writableFinished`), or on a socket that refused or threw
- * on a write. `open` subscribes the tail's own source and returns its
- * unsubscribe; the sentinel frame counts, keepalive comments never do.
- */
 const serveStream = (
-	response: ServerResponse,
+	response: StudioResponse,
 	corsOrigin: string | null,
 	settle: StreamSettler,
 	open: (send: (frame: StreamFrame) => void) => () => void,
 ): void => {
-	response.writeHead(200, {
+	const baseHeaders = {
 		"content-type": "text/event-stream",
 		"cache-control": "no-store",
 		"x-accel-buffering": "no",
-		...(corsOrigin !== null
-			? { "access-control-allow-origin": corsOrigin }
-			: {}),
-	});
-	response.flushHeaders();
+	};
+	response.writeHead(
+		200,
+		corsOrigin !== null
+			? { ...baseHeaders, "access-control-allow-origin": corsOrigin }
+			: baseHeaders,
+	);
+	response.flushHeaders?.();
 
 	let frames = 0;
 	let settled = false;
 	let ended = false;
-	// The unsubscribe handle is late-bound — `open` hands it back only after
-	// the sentinel frame — so it lives in a cell that a stream dying on that
-	// very frame finds empty, never half-initialized.
-	const cleanup: { unsubscribe?: () => void } = {};
+	let unsubscribe: (() => void) | undefined;
 	const openedAt = Date.now();
 
 	const end = (): void => {
@@ -204,22 +162,17 @@ const serveStream = (
 		ended = true;
 		try {
 			response.end();
-		} catch {
-			// The socket is already gone; the settle line is the evidence.
-		}
+		} catch {}
 	};
 
 	const finish = (): void => {
 		if (settled) return;
 		settled = true;
 		clearInterval(heartbeat);
-		cleanup.unsubscribe?.();
+		unsubscribe?.();
 		settle({ events: frames, streamMs: Date.now() - openedAt });
 	};
 
-	// A write that returns false or throws is a dead connection caught by the
-	// heartbeat rather than by silence: settle, then end once — quietly,
-	// because a socket that cannot take a frame cannot take an error either.
 	const writeChunk = (chunk: string): boolean => {
 		if (settled) return false;
 		try {
@@ -252,27 +205,22 @@ const serveStream = (
 		event: "connected",
 		data: { at: new Date().toISOString() },
 	});
-	// Subscribe only if the sentinel frame landed. A client that vanished
-	// between flushHeaders and this point already drove sendFrame → finish,
-	// so settled is set; opening here would leak a listener on a
-	// process-lifetime stream into the now-inert cleanup cell.
-	if (!settled) cleanup.unsubscribe = open(sendFrame);
+	if (!settled) unsubscribe = open(sendFrame);
 
 	response.on("close", () => {
 		if (!response.writableFinished) finish();
 	});
 };
 
-/** The record's own `id`, when it has one — what `Last-Event-ID` names. */
-const recordId = (record: Record<string, unknown>): string | null =>
-	typeof record.id === "string" ? record.id : null;
+const stringSchema = z.string();
 
-/**
- * The resumption point: the `Last-Event-ID` header first, the query's
- * `last_event_id` second — the SDK route's own ordering.
- */
+const recordId = (record: LogRecord): string | null => {
+	const parsed = stringSchema.safeParse(record.id);
+	return parsed.success ? parsed.data : null;
+};
+
 const lastEventIdFrom = (
-	request: IncomingMessage,
+	request: StudioRequest,
 	query: LogStreamQuery,
 ): string | undefined => {
 	const header = request.headers["last-event-id"];
@@ -282,95 +230,63 @@ const lastEventIdFrom = (
 		: query.lastEventId;
 };
 
-/**
- * The logs filter, built only when a filter was asked for: the source treats
- * a missing filter and an always-true one differently in cost, not in
- * behavior.
- */
-const logFilterFor = (
-	query: LogStreamQuery,
-): ((event: Record<string, unknown>) => boolean) | undefined => {
-	if (
-		query.level === undefined &&
-		query.domain === undefined &&
-		query.outcome === undefined
-	) {
-		return undefined;
-	}
-	return (event) =>
-		(query.level === undefined || event.level === query.level) &&
-		(query.domain === undefined || event.domain === query.domain) &&
-		(query.outcome === undefined || event.outcome === query.outcome);
-};
+const matchesLogFilters = (record: LogRecord, query: LogStreamQuery): boolean =>
+	(query.level === undefined || record.level === query.level) &&
+	(query.domain === undefined || record.domain === query.domain) &&
+	(query.outcome === undefined || record.outcome === query.outcome);
 
-/**
- * The buffer half of resumption, on the SDK route's exact rule: slice after
- * the id when the buffer holds it, replay everything when it does not — a
- * reader that fell off the world gets the whole history, not nothing.
- */
 const replayAfter = (
-	records: Array<Record<string, unknown>>,
+	records: Array<LogRecord>,
 	lastEventId: string | undefined,
-): Array<Record<string, unknown>> => {
+): Array<LogRecord> => {
 	if (lastEventId === undefined) return records;
 	const seen = records.findIndex((record) => recordId(record) === lastEventId);
 	return seen >= 0 ? records.slice(seen + 1) : records;
 };
 
-/**
- * The events filter, on the SDK stream's own matches: `type` is the frame's
- * own field, while the object ref lives where the runtime event keeps it, in
- * the structured payload's `apiEvent`.
- */
+const eventFrameDataSchema = z.object({
+	apiEvent: z
+		.object({
+			objectType: z.unknown().optional(),
+			objectId: z.unknown().optional(),
+		})
+		.optional(),
+});
+
 const matchesEventFilters = (
 	frame: RuntimeEventFrame,
 	query: EventStreamQuery,
 ): boolean => {
 	if (query.type !== undefined && frame.type !== query.type) return false;
-	const data = frame.data as {
-		apiEvent?: { objectType?: unknown; objectId?: unknown };
-	} | null;
+	if (query.objectType === undefined && query.objectId === undefined) {
+		return true;
+	}
+	const parsed = eventFrameDataSchema.safeParse(frame.data);
+	const apiEvent = parsed.success ? parsed.data.apiEvent : undefined;
 	if (
 		query.objectType !== undefined &&
-		data?.apiEvent?.objectType !== query.objectType
+		apiEvent?.objectType !== query.objectType
 	) {
 		return false;
 	}
-	if (
-		query.objectId !== undefined &&
-		data?.apiEvent?.objectId !== query.objectId
-	) {
+	if (query.objectId !== undefined && apiEvent?.objectId !== query.objectId) {
 		return false;
 	}
 	return true;
 };
 
 export const createSystemLane = (input: {
-	/**
-	 * The booted instance's `$context`, as a promise: the events tail resolves
-	 * it before any headers move, and a context that never boots answers as
-	 * `no_context` json rather than as a stream that never frames.
-	 */
 	ctxPromise: Promise<SystemContext>;
-	/**
-	 * The logger's default stream. Injectable so tests fake it; the default
-	 * is the real `@senly/logger/stream` — the same module-level stream the
-	 * SDK's own log route reads, so the connector sees the instance's records
-	 * exactly when both resolve the same module.
-	 */
 	logStream?: LogStreamSource;
-}): { routes: SystemRoute[] } => {
-	// Fold the rejection once, at construction: a context that never boots
-	// would otherwise leave an unhandled rejection behind and kill the
-	// connector before any request arrives.
+}): SystemLane => {
 	const context = input.ctxPromise.then(
 		(ctx) => ({ ok: true as const, ctx }),
 		(cause: unknown) => ({ ok: false as const, cause }),
 	);
 
 	const source: LogStreamSource = input.logStream ?? {
-		recent: (filter) => getRecentLogs(filter),
-		subscribe: (listener, options) => subscribeToLogs(listener, options),
+		recent: () => getRecentLogs(),
+		subscribe: (listener) => subscribeToLogs(listener),
 	};
 
 	const logsRoute: SystemRoute = {
@@ -388,22 +304,22 @@ export const createSystemLane = (input: {
 				);
 				return;
 			}
-			const filter = logFilterFor(parsed.data);
+			const query = parsed.data;
 			serveStream(response, corsOrigin, settle, (send) => {
-				// Replay the buffer, then subscribe — the SDK route's own
-				// ordering, with the same one-record miss a reader between the
-				// two halves accepts there.
+				const sendRecord = (record: LogRecord): void =>
+					send({ id: recordId(record), event: "log", data: record });
 				const replay = replayAfter(
-					source.recent(filter),
-					lastEventIdFrom(request, parsed.data),
+					source
+						.recent()
+						.map(normalizeLogRecord)
+						.filter((record) => matchesLogFilters(record, query)),
+					lastEventIdFrom(request, query),
 				);
-				for (const entry of replay) {
-					send({ id: recordId(entry), event: "log", data: entry });
-				}
-				return source.subscribe(
-					(event) => send({ id: recordId(event), event: "log", data: event }),
-					{ filter },
-				);
+				for (const record of replay) sendRecord(record);
+				return source.subscribe((event) => {
+					const record = normalizeLogRecord(event);
+					if (matchesLogFilters(record, query)) sendRecord(record);
+				});
 			});
 		},
 	};

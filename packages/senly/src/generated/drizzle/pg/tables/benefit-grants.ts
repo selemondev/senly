@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash benefit_grants: sha256:060fb1c5d6519d35 */
+/* source-hash benefit_grants: sha256:1f411cbd26e66f19 */
 
 import { sql } from "drizzle-orm";
 import {
@@ -33,6 +33,7 @@ export const benefitGrantSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		subscriptionId: uuid("subscription_id"),
 		paymentIntentId: uuid("payment_intent_id"),
+		subscriptionSeatId: uuid("subscription_seat_id"),
 		status: benefitGrantStatus("status").notNull().default("PENDING"),
 		grantedAt: timestamp("granted_at", {
 			precision: 6,
@@ -40,6 +41,11 @@ export const benefitGrantSchema: any = pgTable(
 			mode: "date",
 		}),
 		revokedAt: timestamp("revoked_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		expiresAt: timestamp("expires_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
@@ -58,7 +64,9 @@ export const benefitGrantSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -87,12 +95,29 @@ export const benefitGrantSchema: any = pgTable(
 		),
 		index("benefit_grants_benefit_idx").on(table.benefitId),
 		index("benefit_grants_subscription_idx").on(table.subscriptionId),
+		index("benefit_grants_payment_intent_idx").on(table.paymentIntentId),
+		index("benefit_grants_expires_idx").on(table.expiresAt),
+		index("benefit_grants_subscription_seat_idx").on(table.subscriptionSeatId),
 		uniqueIndex("benefit_grants_subscription_scoped_idx")
 			.on(table.benefitId, table.customerId, table.subscriptionId)
-			.where(sql.raw('"subscription_id" IS NOT NULL')),
-		uniqueIndex("benefit_grants_customer_scoped_idx")
-			.on(table.benefitId, table.customerId)
+			.where(
+				sql.raw(
+					'("subscription_id" IS NOT NULL) AND ("subscription_seat_id" IS NULL)',
+				),
+			),
+		uniqueIndex("benefit_grants_seat_scoped_idx")
+			.on(table.benefitId, table.subscriptionSeatId)
+			.where(sql.raw('"subscription_seat_id" IS NOT NULL')),
+		uniqueIndex("benefit_grants_payment_scoped_idx")
+			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.where(sql.raw('"subscription_id" IS NULL')),
+		uniqueIndex("benefit_grants_manual_scoped_idx")
+			.on(table.benefitId, table.customerId)
+			.where(
+				sql.raw(
+					'("subscription_id" IS NULL) AND ("payment_intent_id" IS NULL)',
+				),
+			),
 		check(
 			"benefit_grants_granted_at_check",
 			sql.raw(

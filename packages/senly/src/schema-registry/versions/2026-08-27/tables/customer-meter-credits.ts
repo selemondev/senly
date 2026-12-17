@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: customer_meter_credits
- *
- * Source of truth for `customerMeterCreditSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -19,9 +13,11 @@ export const customerMeterCreditSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
 		meterId: column.uuid("meter_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
+		balanceSequence: column.bigint("balance_sequence").default(0n).notNull(),
 		benefitGrantId: column.uuid("benefit_grant_id"),
 		description: column.text("description"),
+		expiresAt: column.timestamptz("expires_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
@@ -53,9 +49,6 @@ export const customerMeterCreditSchema = defineTable(
 			.columns(table.benefitGrantId)
 			.references((schema) => schema.benefitGrantSchema!.id!)
 			.onDelete("set_null"),
-		// Credits are granted units of liability: inserted when a grant wins its
-		// CAS, never revised. immutable() makes that a database guarantee rather
-		// than a convention.
 		customerMeterCreditsImmutable: immutable(),
 	}),
 );

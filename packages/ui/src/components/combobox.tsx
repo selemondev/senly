@@ -5,23 +5,11 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { useFieldRequired } from "./field";
+import { CheckIcon } from "./icons";
 
-function CheckIcon() {
-	return (
-		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-			<path
-				d="M13 4.5 6.5 11 3.5 8"
-				stroke="currentColor"
-				strokeWidth="2"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	);
-}
-
-function Combobox(
-	props: ComponentPropsWithoutRef<typeof ComboboxPrimitive.Root>,
+function Combobox<Value, Multiple extends boolean | undefined = false>(
+	props: ComboboxPrimitive.Root.Props<Value, Multiple>,
 ) {
 	return <ComboboxPrimitive.Root {...props} />;
 }
@@ -30,10 +18,12 @@ const ComboboxInput = forwardRef<
 	HTMLInputElement,
 	ComponentPropsWithoutRef<typeof ComboboxPrimitive.Input>
 >(function ComboboxInput({ className, ...props }, ref) {
+	const required = useFieldRequired();
 	return (
 		<ComboboxPrimitive.Input
 			ref={ref}
 			data-slot="combobox-input"
+			aria-required={required || undefined}
 			className={cn("senly-input", className)}
 			{...props}
 		/>

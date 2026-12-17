@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "./src/vue",
+    "./src/lib/utils.ts",
+    "./src/styles.d.ts",
+    "./tests/vue",
+    "./vite.config.ts"
+  ],
+  "compilerOptions": {
+    "composite": false,
+    "rootDir": "../..",
+    "jsx": "preserve"
+  }
+}

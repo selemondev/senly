@@ -4,6 +4,10 @@ import { createAppLogger } from "@senly/logger";
 
 export type { AsyncLocalStorage };
 
+interface GlobalWithAsyncLocalStorage {
+	AsyncLocalStorage?: typeof AsyncLocalStorage;
+}
+
 const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 	import(
 		/* @vite-ignore */
@@ -12,12 +16,10 @@ const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 	)
 		.then((mod) => mod.AsyncLocalStorage)
 		.catch((err) => {
-			if ("AsyncLocalStorage" in globalThis) {
-				return (
-					globalThis as unknown as {
-						AsyncLocalStorage: typeof AsyncLocalStorage;
-					}
-				).AsyncLocalStorage;
+			// SAFETY: Cloudflare Workers and compatible runtimes expose AsyncLocalStorage on globalThis when node:async_hooks cannot be imported.
+			const globalWithAls = globalThis as GlobalWithAsyncLocalStorage;
+			if (globalWithAls.AsyncLocalStorage) {
+				return globalWithAls.AsyncLocalStorage;
 			}
 			if (typeof window !== "undefined") {
 				return null;

@@ -12,7 +12,6 @@ type DateRangeField = "start" | "end";
 
 type DateRangePreset = {
 	label: string;
-	/** Range the preset produces from an anchor day (the start date, else `minDate`). */
 	range: (anchor: Date) => DateRange;
 };
 
@@ -26,7 +25,6 @@ type DateRangePickerProps = Omit<
 	value?: DateRange;
 	defaultValue?: DateRange;
 	onChange?: (range: DateRange) => void;
-	/** Earliest selectable day; days before it are disabled. Defaults to today. */
 	minDate?: Date;
 	presets?: DateRangePreset[];
 	locale?: string;
@@ -51,7 +49,6 @@ function isSameDay(a: Date | undefined, b: Date | undefined) {
 	);
 }
 
-/** Calendar days between two dates; DST-safe because both are local midnight. */
 function daysBetween(from: Date, to: Date) {
 	return Math.round(
 		(Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) -
@@ -71,7 +68,6 @@ const DEFAULT_PRESETS: DateRangePreset[] = [
 	{
 		label: "Weekend",
 		range: (anchor) => {
-			// Saturday on or after the anchor, through Sunday.
 			const saturday = addDays(anchor, (6 - anchor.getDay() + 7) % 7);
 			return { from: saturday, to: addDays(saturday, 1) };
 		},

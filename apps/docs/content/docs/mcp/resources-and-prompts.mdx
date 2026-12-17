@@ -1,0 +1,25 @@
+---
+title: Resources & prompts
+description: Built-in MCP resources and guided prompts exposed by @senlys/mcp.
+---
+
+In addition to its 17 tools, `@senlys/mcp` exposes official MCP resources (`registerResource` and `ResourceTemplate`) and guided prompts (`registerPrompt`).
+
+## Resources
+
+| URI                       | MIME type          | Description                                                                                                              |
+| ------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `senly://env/schema`      | `text/plain`       | Full Varlock-compatible `.env.schema` template covering core, database, Redis, MCP, M-Pesa, Stripe, and email providers. |
+| `senly://errors/{code}`   | `application/json` | Resource template resolving any canonical Senly error code to its definition and guidance.                               |
+| `senly://openapi/summary` | `application/json` | Compact grouped tag summary and operation count for the live core and plugin OpenAPI spec.                               |
+| `senly://docs/{slug}`     | `text/markdown`    | Resource template serving the latest Senly documentation page by slug.                                                   |
+
+## Prompts
+
+### `audit-env-safety`
+
+Guides the assistant to invoke `senly_env_check` and `senly_scan_leaks`, then report missing required variables or hardcoded secrets. It suggests a Varlock `.env.schema` update via `senly_env_scaffold` without printing raw values.
+
+### `diagnose-billing-error`
+
+Accepts an `errorCode` argument and guides the assistant to look up its canonical meaning via `senly_lookup_error`. It then locates safe read-only OpenAPI endpoints via `senly_search_api` to diagnose the root cause.

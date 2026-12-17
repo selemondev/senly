@@ -4,10 +4,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	check,
 	foreignKey,
 	index,
-	integer,
 	pgTable,
 	timestamp,
 	uniqueIndex,
@@ -27,12 +27,15 @@ export const customerMeterCreditBalanceSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
 		meterId: uuid("meter_id").notNull(),
-		available: integer("available").notNull().default(0),
+		available: bigint("available", { mode: "number" }).notNull().default(0),
+		sequence: bigint("sequence", { mode: "number" }).notNull().default(0),
 		updatedAt: timestamp("updated_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({

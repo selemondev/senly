@@ -1,0 +1,63 @@
+---
+title: "Senly's tables"
+description: "Inspect billing.$schema, generate SQL for Senly's core and plugin tables, and manage the senly_tables ownership registry."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Every Senly instance exposes its compiled schema through `billing.$schema`. Senly Schema tracks table ownership in the `senly_tables` registry table.
+
+## Accessing Senly's compiled schema (`billing.$schema`)
+
+`billing.$schema` is a compiled `SchemaIR` with all core Senly billing tables plus the tables and extensions from every plugin in `createSenly({ version: "2026-11-26", plugins })`.
+
+The CLI [`migrate`](/docs/cli/migrate) and [`generate`](/docs/cli/generate) commands inspect `billing.$schema` automatically. To emit SQL or plan a migration without the CLI, pass `billing.$schema` directly to `@senlys/schema/engine`:
+
+```ts title="scripts/senly-sql.ts"
+import { generateSQL, generateTriggers } from "@senlys/schema/engine";
+
+import { billing } from "../src/billing";
+
+const ddl = generateSQL({ dialect: "postgres", schema: billing.$schema });
+const guards = generateTriggers({
+	dialect: "postgres",
+	schema: billing.$schema,
+});
+
+for (const statement of [...ddl.sql, ...guards.sql]) {
+	console.log(statement);
+}
+```
+
+See [Migrations](/docs/database/migrations) for startup version rules (`SENLY_SCHEMA_VERSION` and `senly_migrations`).
+
+## The `senly_tables` ownership registry
+
+When you plan migrations with `diffSchema`, Senly Schema uses the `senly_tables` table (`REGISTRY_TABLE`) to record which owner declared each table:
+
+| Column       | Type                               | Purpose                      |
+| ------------ | ---------------------------------- | ---------------------------- |
+| `table_name` | `varchar(64) not null primary key` | Physical SQL table name      |
+| `owner`      | `varchar(128) not null`            | `"app"` or `"plugin:<name>"` |
+
+`introspect` loads `senly_tables` alongside database tables. With this registry, `diffSchema` recognizes when you remove a plugin instead of treating a missing plugin table as an accidental rename.
+
+## Generating registry statements manually
+
+`registrySQL(dialect, tables)` returns the `CREATE TABLE IF NOT EXISTS` and upsert statements for `senly_tables`. `diffSchema` emits these statements automatically with `kind: "registry"` in every migration plan:
+
+```ts title="scripts/registry.ts"
+import { REGISTRY_TABLE, ownerKey, registrySQL } from "@senlys/schema/engine";
+
+import { billing } from "../src/billing";
+
+const statements = registrySQL("postgres", billing.$schema.tables);
+console.log(REGISTRY_TABLE); // "senly_tables"
+console.log(ownerKey(billing.$schema.tables[0]?.owner));
+```
+
+<Callout type="info">
+	If you manage `senly_tables` through `diffSchema`, you do not need to call
+	`registrySQL` manually. `plan.statements` already includes the required
+	`registry` statements.
+</Callout>

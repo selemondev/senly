@@ -50,6 +50,11 @@ export const webhookDeliverySchema: any = pgTable(
 			mode: "date",
 		}),
 		trigger: webhookTrigger("trigger").notNull().default("SYSTEM"),
+		payloadRedactedAt: timestamp("payload_redacted_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -61,7 +66,9 @@ export const webhookDeliverySchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -81,6 +88,10 @@ export const webhookDeliverySchema: any = pgTable(
 		index("webhook_deliveries_event_idx").on(table.eventId),
 		index("webhook_deliveries_status_idx").on(table.status, table.createdAt),
 		index("webhook_deliveries_retry_idx").on(table.status, table.nextRetryAt),
+		index("webhook_deliveries_redaction_idx").on(
+			table.payloadRedactedAt,
+			table.createdAt,
+		),
 		check("webhook_deliveries_attempts_check", sql.raw('"attempts" >= 0')),
 	],
 );

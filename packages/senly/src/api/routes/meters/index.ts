@@ -1,21 +1,29 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
+import { type Clock, now, realClock, runWithClock } from "@/core/context/clock";
+import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import { usageEventResponse } from "@/core/db/adapters/internal/responses/usage";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { stableStringify } from "@/core/idempotency";
+import { USAGE_MAX_FUTURE_MS } from "@/core/metering/usage-time";
+import { enqueueMeterUsageRebuild } from "@/core/queue/queues/jobs";
 import type {
 	MeterCreate,
 	MeterList,
 	MeterUpdate,
 	MeterUsageQuery,
-	UsageEventCreate,
+	MeterUsageRebuild,
+	UsageEventBatchCreateRequest,
+	UsageEventCreateRequest,
 	UsageEventList,
+	UsageEventResponse,
 } from "@/core/schemas";
 import {
 	meterCreateSchema,
@@ -23,13 +31,30 @@ import {
 	meterRetrieveSchema,
 	meterUpdateSchema,
 	meterUsageQuerySchema,
+	meterUsageRebuildSchema,
+	usageEventBatchCreateSchema,
 	usageEventCreateSchema,
 	usageEventListSchema,
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
+import { enqueueThresholdChecks } from "@/core/subscriptions/threshold-invoicing";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type {
+	PaymentContext,
+	UsageAlertEvaluation,
+} from "@/core/types/context";
+import type { DbCustomer, DbMeter } from "@/core/types/db/schema/db";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	fireUsageAlerts,
+	reportUsageCapRelease,
+} from "@/core/usage-alerts/fire";
 
 import { createPaymentEndpoint } from "../..";
+import { resolveCustomerClock } from "../customer-clock";
+
+const METER_EVENT_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
 
 const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
 	versionMiddleware,
@@ -41,10 +66,267 @@ const notFound = (message: string, code: string): never => {
 };
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
 });
+
+const METER_ROLLUP_SETTLE_MS = 60 * 1000;
+
+const requireMeterQueues = (
+	queues: InternalQueues | undefined,
+	action: string,
+): InternalQueues => {
+	if (!queues) {
+		throw new ApiError(
+			`Background jobs are not configured, so ${action}`,
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+	}
+	return queues;
+};
+
+const settleMeterRollups = async (queues: InternalQueues, meterId: string) => {
+	await enqueueMeterUsageRebuild(
+		queues,
+		{ meter_id: meterId, mark_ready: true },
+		{ delay: METER_ROLLUP_SETTLE_MS },
+	);
+	await enqueueMeterUsageRebuild(queues, { meter_id: meterId });
+};
+
+type MeterEventContext = {
+	context: PaymentContext & { requestId?: string };
+	request?: Request;
+};
+
+const assertSameMeterEvent = (
+	stored: UsageEventResponse,
+	request: UsageEventCreateRequest,
+) => {
+	if (
+		stableStringify(stored.properties) !==
+			stableStringify(request.properties) ||
+		(request.timestamp !== undefined &&
+			stored.timestamp !== Math.floor(request.timestamp.getTime() / 1000))
+	) {
+		throw new IdempotencyKeyReuseError("meter_event.create");
+	}
+};
+
+type MeterEventLookups = {
+	customers: Map<string, DbCustomer>;
+	meters: Map<string, DbMeter[]>;
+	replays: Map<string, UsageEventResponse>;
+	clocks: Map<string, Clock>;
+	thresholdChecks: Map<string, { testClockId: string | null; eventId: string }>;
+};
+
+const replayKeyOf = (
+	customerId: string,
+	eventName: string,
+	idempotencyKey: string,
+) => JSON.stringify([stripPrefix(customerId), eventName, idempotencyKey]);
+
+const loadMeterEventLookups = async (
+	context: PaymentContext,
+	bodies: readonly UsageEventCreateRequest[],
+): Promise<MeterEventLookups> => {
+	const { findAll } = getAdapterOperations(context.adapter);
+	const customerRows = await findAll("customers", [
+		{
+			field: "external_id",
+			value: [...new Set(bodies.map((body) => body.external_customer_id))],
+			operator: "in",
+		},
+		{ field: "deleted", value: false },
+	]);
+	const meterRows = await findAll("meters", [
+		{
+			field: "event_name",
+			value: [...new Set(bodies.map((body) => body.event_name))],
+			operator: "in",
+		},
+		{ field: "active", value: true },
+	]);
+	const replayRows =
+		customerRows.length === 0
+			? []
+			: await findAll("usage_events", [
+					{
+						field: "customer_id",
+						value: customerRows.map((row) => row.id),
+						operator: "in",
+					},
+					{
+						field: "idempotency_key",
+						value: [...new Set(bodies.map((body) => body.idempotency_key))],
+						operator: "in",
+					},
+				]);
+	const meters = new Map<string, DbMeter[]>();
+	for (const meter of meterRows) {
+		meters.set(meter.event_name, [
+			...(meters.get(meter.event_name) ?? []),
+			meter,
+		]);
+	}
+	const clocks = new Map<string, Clock>();
+	for (const row of customerRows) {
+		if (row.test_clock_id === null || clocks.has(row.test_clock_id)) continue;
+		clocks.set(
+			row.test_clock_id,
+			await resolveRowClock(context.internalAdapter, row.test_clock_id),
+		);
+	}
+	return {
+		customers: new Map(
+			customerRows.flatMap((row) =>
+				row.external_id === null ? [] : [[row.external_id, row]],
+			),
+		),
+		meters,
+		replays: new Map(
+			replayRows.flatMap((row) =>
+				row.customer_id === null || row.idempotency_key === null
+					? []
+					: [
+							[
+								replayKeyOf(row.customer_id, row.name, row.idempotency_key),
+								usageEventResponse(row),
+							],
+						],
+			),
+		),
+		clocks,
+		thresholdChecks: new Map(),
+	};
+};
+
+const recordMeterEvent = async (
+	ctx: MeterEventContext,
+	body: UsageEventCreateRequest,
+	lookups: MeterEventLookups,
+): Promise<UsageEventResponse> => {
+	const { internalAdapter } = ctx.context;
+	const customerRow = lookups.customers.get(body.external_customer_id);
+	const customer = customerRow && {
+		id: addPrefix("customers", customerRow.id),
+		test_clock_id: testClockRef(customerRow.test_clock_id),
+	};
+	const clock = customerRow?.test_clock_id
+		? (lookups.clocks.get(customerRow.test_clock_id) ?? realClock)
+		: realClock;
+	const replayKey =
+		customerRow &&
+		replayKeyOf(customerRow.id, body.event_name, body.idempotency_key);
+	let measured: UsageAlertEvaluation[] | undefined;
+	const event = await runWithClock(clock, async () => {
+		const replay = replayKey && lookups.replays.get(replayKey);
+		if (replay) return replay;
+		const current = now();
+		const timestamp = body.timestamp ?? current;
+		const offset = timestamp.getTime() - current.getTime();
+		if (offset > USAGE_MAX_FUTURE_MS) {
+			throw new ApiError(
+				`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
+				"TIMESTAMP_IN_FUTURE",
+				400,
+				{ param: "timestamp" },
+			);
+		}
+		if (-offset > METER_EVENT_MAX_AGE_MS) {
+			throw new ApiError(
+				`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
+				"TIMESTAMP_TOO_OLD",
+				400,
+				{ param: "timestamp" },
+			);
+		}
+		try {
+			return await internalAdapter.createUsageEvent(
+				{ ...body, timestamp },
+				{
+					onUsageAlertsMeasured: (evaluations) => {
+						measured = evaluations;
+					},
+					...(customerRow && {
+						resolved: {
+							customer: customerRow,
+							meters: lookups.meters.get(body.event_name) ?? [],
+						},
+					}),
+				},
+			);
+		} catch (error) {
+			if (
+				customer &&
+				error instanceof ApiError &&
+				error.errorCode === "USAGE_LIMIT_REACHED"
+			) {
+				await fireUsageAlerts(ctx, {
+					customer_id: customer.id,
+					event_name: body.event_name,
+				});
+			}
+			throw error;
+		}
+	});
+	assertSameMeterEvent(event, body);
+	if (replayKey) lookups.replays.set(replayKey, event);
+	const customerId = event.customer_id;
+	if (measured && customerId) {
+		const evaluations = measured;
+		await runWithClock(clock, () =>
+			fireUsageAlerts(
+				ctx,
+				{ customer_id: customerId, event_name: body.event_name },
+				evaluations,
+			),
+		);
+	}
+	if (customer) {
+		lookups.thresholdChecks.set(stripPrefix(customer.id), {
+			testClockId: customer.test_clock_id,
+			eventId: event.id,
+		});
+	}
+	return event;
+};
+
+const enqueueRecordedThresholdChecks = async (
+	ctx: MeterEventContext,
+	lookups: MeterEventLookups,
+) => {
+	for (const [
+		customerId,
+		{ testClockId, eventId },
+	] of lookups.thresholdChecks) {
+		try {
+			await enqueueThresholdChecks(ctx.context, customerId, testClockId);
+		} catch (error) {
+			ctx.context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "threshold_check_enqueue_failed",
+						usageEventId: eventId,
+					},
+				},
+			);
+		}
+	}
+};
+
+const usageLimitResponse = errorResponseOpenApi(
+	409,
+	"The event would take usage past a usage alert's limit with stop_at_limit; nothing is recorded",
+	["USAGE_LIMIT_REACHED"],
+);
+
+const idempotencyKeyReuseResponse = errorResponseOpenApi(
+	422,
+	"The idempotency key was already used for this customer and event name with different properties or timestamp",
+	["IDEMPOTENCY_KEY_REUSE"],
+);
 
 export const createMeter = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -55,19 +337,32 @@ export const createMeter = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: meterCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as MeterCreate },
 				openapi: openapi({
 					summary: "Create a meter",
 					tags: ["Meters"],
 					description: "Create a usage meter.",
-					responses: responses("Meter created", "201"),
+					responses: {
+						...responses("Meter created", "201"),
+						"409": errorResponseOpenApi(
+							409,
+							"A meter with this slug already exists",
+							["METER_ALREADY_EXISTS"],
+						),
+					},
 				}),
 			},
 		},
-		async (ctx) =>
-			ctx.json(await ctx.context.internalAdapter.createMeter(ctx.body), {
-				status: 201,
-			}),
+		async (ctx) => {
+			const queues = requireMeterQueues(
+				ctx.context.internalQueues,
+				"a meter cannot be created",
+			);
+			const meter = await ctx.context.internalAdapter.createMeter(ctx.body);
+			await settleMeterRollups(queues, meter.id);
+			return ctx.json(meter, { status: 201 });
+		},
 	);
 export const retrieveMeter = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -82,7 +377,12 @@ export const retrieveMeter = (r: RateLimiters) =>
 					summary: "Retrieve a meter",
 					tags: ["Meters"],
 					description: "Retrieve a usage meter.",
-					responses: responses("Meter retrieved"),
+					responses: {
+						...responses("Meter retrieved"),
+						"404": errorResponseOpenApi(404, "Meter not found", [
+							"METER_NOT_FOUND",
+						]),
+					},
 				}),
 			},
 		},
@@ -105,12 +405,26 @@ export const updateMeter = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			body: meterUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as MeterUpdate },
 				openapi: openapi({
 					summary: "Update a meter",
 					tags: ["Meters"],
-					description: "Update a usage meter.",
-					responses: responses("Meter updated"),
+					description:
+						"Update a usage meter. Once a price uses the meter, event_name, filter, " +
+						"aggregation and aggregation_property cannot change (409 METER_IN_USE). A meter that a " +
+						"subscription which has not ended bills cannot be deactivated (409 METER_IN_USE).",
+					responses: {
+						...responses("Meter updated"),
+						"404": errorResponseOpenApi(404, "Meter not found", [
+							"METER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["METER_IN_USE"],
+						),
+					},
 				}),
 			},
 		},
@@ -120,9 +434,23 @@ export const updateMeter = (r: RateLimiters) =>
 			);
 			if (!existing)
 				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
-			return ctx.json(
-				await ctx.context.internalAdapter.updateMeter(ctx.params.id, ctx.body),
+			const billingFieldsSent =
+				ctx.body.event_name !== undefined ||
+				ctx.body.filter !== undefined ||
+				ctx.body.aggregation !== undefined ||
+				ctx.body.aggregation_property !== undefined;
+			const queues = billingFieldsSent
+				? requireMeterQueues(
+						ctx.context.internalQueues,
+						"a meter's event_name, filter, aggregation or aggregation_property cannot change",
+					)
+				: undefined;
+			const updated = await ctx.context.internalAdapter.updateMeter(
+				ctx.params.id,
+				ctx.body,
 			);
+			if (queues) await settleMeterRollups(queues, updated.id);
+			return ctx.json(updated);
 		},
 	);
 export const listMeters = (r: RateLimiters) =>
@@ -134,12 +462,15 @@ export const listMeters = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: meterListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as MeterList },
 				openapi: openapi({
 					summary: "List meters",
 					tags: ["Meters"],
 					description: "List usage meters.",
-					responses: responses("Meters listed"),
+					responses: {
+						...responses("Meters listed"),
+					},
 				}),
 			},
 		},
@@ -166,12 +497,20 @@ export const getMeterUsage = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			query: meterUsageQuerySchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as MeterUsageQuery },
 				openapi: openapi({
 					summary: "Retrieve meter usage",
 					tags: ["Meters"],
-					description: "Calculate customer usage and available credits.",
-					responses: responses("Meter usage calculated"),
+					description:
+						"Calculate customer usage in the period. available_credits is the credit balance after all usage not yet invoiced; " +
+						"credited_usage and billable_usage split the period's usage between credits and charges.",
+					responses: {
+						...responses("Meter usage calculated"),
+						"404": errorResponseOpenApi(404, "Meter not found", [
+							"METER_NOT_FOUND",
+						]),
+					},
 				}),
 			},
 		},
@@ -202,19 +541,179 @@ export const createMeterEvent = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: usageEventCreateSchema,
 			metadata: {
-				$Infer: { body: {} as UsageEventCreate },
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { body: {} as UsageEventCreateRequest },
 				openapi: openapi({
 					summary: "Create a meter event",
 					tags: ["Meters"],
-					description: "Record an idempotent meter event.",
-					responses: responses("Meter event recorded", "201"),
+					description:
+						"Record an idempotent meter event. The idempotency key is scoped to the " +
+						"customer and event name, so one request id can record several event names. Sending the same key again " +
+						"with the same properties and timestamp returns the stored event; different properties or a different " +
+						"timestamp are refused (422 IDEMPOTENCY_KEY_REUSE). A timestamp more than " +
+						"5 minutes after the current time is refused (400 TIMESTAMP_IN_FUTURE), and one more than 35 days before it " +
+						"is refused (400 TIMESTAMP_TOO_OLD). An event dated before the open billing period of a " +
+						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD). A subscription with a metered, " +
+						"tiered or volume price keeps its ended period open until metering.finalizationGraceMinutes (60 by default) " +
+						"after the period end, when its renewal invoice bills that period's usage. An event that takes a period's " +
+						"usage past a usage alert with stop_at_limit is refused (409 USAGE_LIMIT_REACHED); an event dated in an " +
+						"ended period still open in the grace counts against that period.",
+					responses: {
+						...responses("Meter event recorded", "201"),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, no active meter for the event, an invalid meter property, or a timestamp outside the accepted window",
+							[
+								"INVALID_METER_PROPERTY",
+								"NO_ACTIVE_METER",
+								"TIMESTAMP_IN_FUTURE",
+								"TIMESTAMP_IN_INVOICED_PERIOD",
+								"TIMESTAMP_TOO_OLD",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": usageLimitResponse,
+						"422": idempotencyKeyReuseResponse,
+					},
 				}),
 			},
 		},
-		async (ctx) =>
-			ctx.json(await ctx.context.internalAdapter.createUsageEvent(ctx.body), {
-				status: 201,
-			}),
+		async (ctx) => {
+			const lookups = await loadMeterEventLookups(ctx.context, [ctx.body]);
+			const event = await recordMeterEvent(ctx, ctx.body, lookups);
+			await enqueueRecordedThresholdChecks(ctx, lookups);
+			return ctx.json(event, { status: 201 });
+		},
+	);
+
+export const createMeterEventBatch = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events/batch",
+		{
+			method: "POST",
+			operationId: "createMeterEventBatch",
+			use: use(r, "create"),
+			body: usageEventBatchCreateSchema,
+			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { body: {} as UsageEventBatchCreateRequest },
+				openapi: openapi({
+					summary: "Create meter events in a batch",
+					tags: ["Meters"],
+					description:
+						"Record 1 to 100 meter events in order, each under the same rules as Create a meter event. " +
+						"The first refused event fails the request with that event's error and its index in param " +
+						"(events.<index>.<field>); events before it stay recorded. Sending the same batch again " +
+						"returns the recorded events by idempotency key and records the rest.",
+					responses: {
+						...responses("Meter events recorded", "201"),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, no active meter for an event, an invalid meter property, or a timestamp outside the accepted window",
+							[
+								"INVALID_METER_PROPERTY",
+								"NO_ACTIVE_METER",
+								"TIMESTAMP_IN_FUTURE",
+								"TIMESTAMP_IN_INVOICED_PERIOD",
+								"TIMESTAMP_TOO_OLD",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Customer not found",
+							["CUSTOMER_NOT_FOUND"],
+							{ includeParam: true },
+						),
+						"409": usageLimitResponse,
+						"422": idempotencyKeyReuseResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const data: UsageEventResponse[] = [];
+			const lookups = await loadMeterEventLookups(ctx.context, ctx.body.events);
+			for (const [index, body] of ctx.body.events.entries()) {
+				try {
+					data.push(await recordMeterEvent(ctx, body, lookups));
+				} catch (error) {
+					await enqueueRecordedThresholdChecks(ctx, lookups);
+					if (!(error instanceof ApiError)) throw error;
+					const parsedParam = z.string().safeParse(error.context?.param);
+					const field = parsedParam.success ? `.${parsedParam.data}` : "";
+					throw new ApiError(error.message, error.errorCode, error.statusCode, {
+						...error.context,
+						param: `events.${index}${field}`,
+					});
+				}
+			}
+			await enqueueRecordedThresholdChecks(ctx, lookups);
+			return ctx.json(
+				{ object: "list", data, has_more: false },
+				{ status: 201 },
+			);
+		},
+	);
+
+export const rebuildMeterUsage = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters/:id/rebuild_usage",
+		{
+			method: "POST",
+			operationId: "rebuildMeterUsage",
+			use: use(r, "update"),
+			params: meterRetrieveSchema,
+			body: meterUsageRebuildSchema,
+			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { body: {} as MeterUsageRebuild },
+				openapi: openapi({
+					summary: "Rebuild meter usage rollups",
+					tags: ["Meters"],
+					description:
+						"Start a rebuild of a meter's hourly usage rollups from its meter events " +
+						"that are not canceled, one customer per transaction: for one customer when customer_id is given " +
+						"and for every customer otherwise. The response carries the rebuild id. Running it again gives the " +
+						"same rollups. Returns 503 SERVICE_UNAVAILABLE when the rebuild cannot start.",
+					responses: {
+						...responses("Meter usage rebuild queued", "202"),
+						"404": errorResponseOpenApi(404, "Meter not found", [
+							"METER_NOT_FOUND",
+						]),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const meter = await ctx.context.internalAdapter.findMeterById(
+				ctx.params.id,
+			);
+			if (!meter)
+				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			const queues = requireMeterQueues(
+				ctx.context.internalQueues,
+				"meter usage cannot be rebuilt",
+			);
+			const customerId = ctx.body.customer_id;
+			const job = await enqueueMeterUsageRebuild(queues, {
+				meter_id: ctx.params.id,
+				...(customerId ? { customer_id: customerId } : { mark_ready: true }),
+			});
+			return ctx.json(
+				{
+					object: "meter_usage_rebuild" as const,
+					id: job.id ?? "",
+					meter_id: addPrefix("meters", stripPrefix(ctx.params.id)),
+					customer_id: customerId
+						? addPrefix("customers", stripPrefix(customerId))
+						: null,
+					status: "queued" as const,
+				},
+				{ status: 202 },
+			);
+		},
 	);
 export const retrieveMeterEvent = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -228,8 +727,14 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "Retrieve a meter event",
 					tags: ["Meters"],
-					description: "Retrieve a meter event.",
-					responses: responses("Meter event retrieved"),
+					description:
+						"Retrieve a meter event. A canceled event carries canceled_at in Unix seconds.",
+					responses: {
+						...responses("Meter event retrieved"),
+						"404": errorResponseOpenApi(404, "Meter event not found", [
+							"METER_EVENT_NOT_FOUND",
+						]),
+					},
 				}),
 			},
 		},
@@ -245,6 +750,72 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 			return ctx.json(result);
 		},
 	);
+export const cancelMeterEvent = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelMeterEvent",
+			use: use(r, "update"),
+			params: usageEventRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Cancel a meter event",
+					tags: ["Meters"],
+					description:
+						"Cancel a meter event within 24 hours of recording it, while its billing period is not invoiced. " +
+						"A canceled event leaves meter usage, invoices and the meter event list, and keeps canceled_at. " +
+						"Canceling a canceled event returns it unchanged. An event recorded more than 24 hours ago is " +
+						"refused (409 METER_EVENT_CANCEL_WINDOW_CLOSED), and one dated in an invoiced billing period is " +
+						"refused (409 METER_EVENT_PERIOD_INVOICED).",
+					responses: {
+						...responses("Meter event canceled"),
+						"404": errorResponseOpenApi(404, "Meter event not found", [
+							"METER_EVENT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The event was recorded more than 24 hours ago, or its billing period is invoiced",
+							[
+								"METER_EVENT_CANCEL_WINDOW_CLOSED",
+								"METER_EVENT_PERIOD_INVOICED",
+							],
+						),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { internalAdapter } = ctx.context;
+			const existing = await internalAdapter.findUsageEventById(ctx.params.id);
+			if (!existing)
+				notFound(
+					`Meter event ${ctx.params.id} not found`,
+					"METER_EVENT_NOT_FOUND",
+				);
+			const clock = existing?.customer_id
+				? await resolveCustomerClock(internalAdapter, existing.customer_id)
+				: await resolveRowClock(internalAdapter, null);
+			const canceled = await runWithClock(clock, () =>
+				internalAdapter.cancelUsageEvent(ctx.params.id),
+			);
+			if (!canceled)
+				notFound(
+					`Meter event ${ctx.params.id} not found`,
+					"METER_EVENT_NOT_FOUND",
+				);
+			const customerId = canceled?.customer_id;
+			if (canceled && customerId && !existing?.canceled_at) {
+				await runWithClock(clock, () =>
+					reportUsageCapRelease(ctx, {
+						customer_id: customerId,
+						event_name: canceled.event_name,
+					}),
+				);
+			}
+			return ctx.json(canceled);
+		},
+	);
 export const listMeterEvents = (r: RateLimiters) =>
 	createPaymentEndpoint(
 		"/meter_events",
@@ -254,12 +825,15 @@ export const listMeterEvents = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: usageEventListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as UsageEventList },
 				openapi: openapi({
 					summary: "List meter events",
 					tags: ["Meters"],
-					description: "List meter events.",
-					responses: responses("Meter events listed"),
+					description: "List meter events that are not canceled.",
+					responses: {
+						...responses("Meter events listed"),
+					},
 				}),
 			},
 		},

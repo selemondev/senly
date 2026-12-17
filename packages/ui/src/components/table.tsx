@@ -1,24 +1,73 @@
 "use client";
 
 import type { ComponentPropsWithoutRef } from "react";
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 
 import { cn } from "../lib/utils";
 
-const Table = forwardRef<HTMLTableElement, ComponentPropsWithoutRef<"table">>(
-	function Table({ className, ...props }, ref) {
-		return (
-			<div data-slot="table-container" className="senly-table__container">
-				<table
-					ref={ref}
-					data-slot="table"
-					className={cn("senly-table", className)}
-					{...props}
-				/>
-			</div>
-		);
+type TableProps = ComponentPropsWithoutRef<"table"> & {
+	density?: "default" | "compact";
+	stickyFirstColumn?: boolean;
+	stickyLastColumn?: boolean;
+};
+
+const EDGE_SLACK_PX = 1;
+
+const Table = forwardRef<HTMLTableElement, TableProps>(function Table(
+	{
+		className,
+		density = "default",
+		stickyFirstColumn = false,
+		stickyLastColumn = false,
+		...props
 	},
-);
+	ref,
+) {
+	const containerRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		const container = containerRef.current;
+		if (container === null) return;
+		const update = (): void => {
+			const hidden = container.scrollWidth - container.clientWidth;
+			const start = Math.abs(container.scrollLeft);
+			container.toggleAttribute("data-overflow-start", start > EDGE_SLACK_PX);
+			container.toggleAttribute(
+				"data-overflow-end",
+				hidden - start > EDGE_SLACK_PX,
+			);
+		};
+		update();
+		container.addEventListener("scroll", update, { passive: true });
+		const observer = new ResizeObserver(update);
+		observer.observe(container);
+		if (container.firstElementChild !== null) {
+			observer.observe(container.firstElementChild);
+		}
+		return () => {
+			container.removeEventListener("scroll", update);
+			observer.disconnect();
+		};
+	}, []);
+
+	return (
+		<div
+			ref={containerRef}
+			data-slot="table-container"
+			className="senly-table__container"
+		>
+			<table
+				ref={ref}
+				data-slot="table"
+				data-density={density === "compact" ? "compact" : undefined}
+				data-sticky-first={stickyFirstColumn ? "" : undefined}
+				data-sticky-last={stickyLastColumn ? "" : undefined}
+				className={cn("senly-table", className)}
+				{...props}
+			/>
+		</div>
+	);
+});
 
 const TableHeader = forwardRef<
 	HTMLTableSectionElement,
@@ -118,6 +167,7 @@ const TableCaption = forwardRef<
 	);
 });
 
+export type { TableProps };
 export {
 	Table,
 	TableBody,

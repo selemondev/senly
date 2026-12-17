@@ -1,0 +1,209 @@
+.rdp-root {
+	--rdp-accent-color: blue;
+	--rdp-accent-background-color: #f0f0ff;
+	--rdp-day-height: 44px;
+	--rdp-day-width: 44px;
+	--rdp-day_button-border-radius: 100%;
+	--rdp-day_button-border: 2px solid transparent;
+	--rdp-day_button-height: 42px;
+	--rdp-day_button-width: 42px;
+	--rdp-selected-border: 2px solid var(--rdp-accent-color);
+	--rdp-disabled-opacity: 0.5;
+	--rdp-outside-opacity: 0.75;
+	--rdp-today-color: var(--rdp-accent-color);
+	--rdp-months-gap: 2rem;
+	--rdp-nav_button-disabled-opacity: 0.5;
+	--rdp-nav_button-height: 2.25rem;
+	--rdp-nav_button-width: 2.25rem;
+	--rdp-nav-height: 2.75rem;
+	--rdp-range_middle-background-color: var(--rdp-accent-background-color);
+	--rdp-range_middle-color: inherit;
+	--rdp-range_start-color: white;
+	--rdp-range_start-background: linear-gradient(
+		var(--rdp-gradient-direction),
+		transparent 50%,
+		var(--rdp-range_middle-background-color) 50%
+	);
+	--rdp-range_start-date-background-color: var(--rdp-accent-color);
+	--rdp-range_end-background: linear-gradient(
+		var(--rdp-gradient-direction),
+		var(--rdp-range_middle-background-color) 50%,
+		transparent 50%
+	);
+	--rdp-range_end-color: white;
+	--rdp-range_end-date-background-color: var(--rdp-accent-color);
+	--rdp-weekday-opacity: 0.75;
+	--rdp-weekday-padding: 0.5rem 0rem;
+	--rdp-weekday-text-align: center;
+	--rdp-gradient-direction: 90deg;
+
+	position: relative;
+	box-sizing: border-box;
+}
+
+.rdp-root[dir="rtl"] {
+	--rdp-gradient-direction: -90deg;
+}
+
+.rdp-root * {
+	box-sizing: border-box;
+}
+
+.rdp-day {
+	width: var(--rdp-day-width);
+	height: var(--rdp-day-height);
+	text-align: center;
+}
+
+.rdp-day_button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--rdp-day_button-width);
+	height: var(--rdp-day_button-height);
+	margin: 0;
+	border: var(--rdp-day_button-border);
+	border-radius: var(--rdp-day_button-border-radius);
+	background: none;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.rdp-day_button:disabled {
+	cursor: revert;
+}
+
+.rdp-button_next,
+.rdp-button_previous {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--rdp-nav_button-width);
+	height: var(--rdp-nav_button-height);
+	margin: 0;
+	border: none;
+	background: none;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	appearance: none;
+}
+
+.rdp-button_next:disabled,
+.rdp-button_next[aria-disabled="true"],
+.rdp-button_previous:disabled,
+.rdp-button_previous[aria-disabled="true"] {
+	opacity: var(--rdp-nav_button-disabled-opacity);
+	cursor: revert;
+}
+
+.rdp-chevron {
+	display: inline-block;
+	fill: var(--rdp-accent-color);
+}
+
+.rdp-root[dir="rtl"] .rdp-nav .rdp-chevron {
+	transform: rotate(180deg);
+	transform-origin: 50%;
+}
+
+.rdp-month_caption {
+	display: flex;
+	align-content: center;
+	height: var(--rdp-nav-height);
+	font-weight: bold;
+	font-size: large;
+}
+
+.rdp-months {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--rdp-months-gap);
+	max-width: fit-content;
+}
+
+.rdp-month_grid {
+	border-collapse: collapse;
+}
+
+.rdp-nav {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	display: flex;
+	align-items: center;
+	height: var(--rdp-nav-height);
+}
+
+.rdp-weekday {
+	opacity: var(--rdp-weekday-opacity);
+	padding: var(--rdp-weekday-padding);
+	font-weight: 500;
+	font-size: smaller;
+	text-align: var(--rdp-weekday-text-align);
+	text-transform: var(--rdp-weekday-text-transform);
+}
+
+.rdp-today:not(.rdp-outside) {
+	color: var(--rdp-today-color);
+}
+
+.rdp-selected {
+	font-weight: bold;
+	font-size: large;
+}
+
+.rdp-selected .rdp-day_button {
+	border: var(--rdp-selected-border);
+}
+
+.rdp-outside {
+	opacity: var(--rdp-outside-opacity);
+}
+
+.rdp-disabled:not(.rdp-selected) {
+	opacity: var(--rdp-disabled-opacity);
+}
+
+.rdp-hidden {
+	visibility: hidden;
+	color: var(--rdp-range_start-color);
+}
+
+.rdp-range_start {
+	background: var(--rdp-range_start-background);
+}
+
+.rdp-range_start .rdp-day_button {
+	background-color: var(--rdp-range_start-date-background-color);
+	color: var(--rdp-range_start-color);
+}
+
+.rdp-range_middle {
+	background-color: var(--rdp-range_middle-background-color);
+}
+
+.rdp-range_middle .rdp-day_button {
+	border: unset;
+	border-radius: unset;
+	color: var(--rdp-range_middle-color);
+}
+
+.rdp-range_end {
+	background: var(--rdp-range_end-background);
+	color: var(--rdp-range_end-color);
+}
+
+.rdp-range_end .rdp-day_button {
+	background-color: var(--rdp-range_end-date-background-color);
+	color: var(--rdp-range_start-color);
+}
+
+.rdp-range_start.rdp-range_end {
+	background: revert;
+}

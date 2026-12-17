@@ -1,49 +1,39 @@
-/**
- * Unit coverage for handleBenefitFulfillmentSweep (Slice 6 core). Drives the
- * handler directly with a hand-built PaymentContext + stubbed internal adapter
- * (no Redis/Postgres), the same isolation style as the benefits-portal route
- * test. Exercises the two decision branches — re-drive (attempts under the cap)
- * vs terminal-fail (attempts at the cap) — plus per-row error isolation.
- *
- * Live-pg gap: the real `findStalePendingBenefitFulfillments` query, the CAS
- * atomicity of `updateBenefitFulfillmentStatusIfCurrent`, and the actual plugin
- * re-enqueue are covered against the in-memory fake here; a pg-harness would be
- * needed to prove the SQL and cross-connection races end-to-end.
- */
+// The stubbed adapter leaves the real SQL and cross-connection CAS races uncovered here.
 
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
-import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/worker";
+import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
+import type { BenefitFulfillmentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { ApiVersion } from "@/core/utils/version";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const GRANT_ID = "bgr_0001";
 const BENEFIT_ID = "ben_discord_0001";
 const CUSTOMER_ID = "cus_0001";
 const SUBSCRIPTION_ID = "sub_0001";
 
-// created_at is unix SECONDS. "Recent" is within the sweep's 30-day give-up
-// window (so it re-drives); "old" is past it (so it terminal-fails by age).
-const RECENT_SECONDS = Math.floor(Date.now() / 1000) - 3600; // 1h ago
-const OLD_SECONDS = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60; // 40d ago
+const RECENT_SECONDS = Math.floor(Date.now() / 1000) - 3600;
+const OLD_SECONDS = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60;
 
-type FulfillmentRow = {
-	id: string;
-	object: "benefit_fulfillment";
-	benefit_grant_id: string;
-	provider: string;
-	status: BenefitFulfillmentStatus;
-	external_ref: string | null;
-	attempts: number;
-	last_error: string | null;
-	delivered_at: number | null;
-	metadata: Record<string, unknown> | null;
-	created_at: number;
-	updated_at: number;
+type FulfillmentRow = BenefitFulfillmentResponse;
+
+type FulfillmentPatch = Parameters<
+	PaymentContext["internalAdapter"]["updateBenefitFulfillmentStatusIfCurrent"]
+>[2];
+
+type SweepSpies = {
+	casCalls: Array<{ id: string; current: string[]; patch: FulfillmentPatch }>;
+	createdEvents: Array<{ type: string; object_id?: string }>;
 };
+
+const createSpies = (): SweepSpies => ({
+	casCalls: [],
+	createdEvents: [],
+});
 
 const makeFulfillment = (
 	overrides: Partial<FulfillmentRow> = {},
@@ -65,13 +55,10 @@ const makeFulfillment = (
 
 const buildInternalAdapter = (
 	fulfillments: FulfillmentRow[],
-	spies: {
-		casCalls: Array<{ id: string; current: string[]; patch: unknown }>;
-		createdEvents: Array<{ type: string; object_id?: string }>;
-	},
-	overrides: Partial<PaymentContext["internalAdapter"]> = {},
+	spies: SweepSpies,
+	overrides: Fake<PaymentContext["internalAdapter"]> = {},
 ) =>
-	({
+	partialFake<PaymentContext["internalAdapter"]>({
 		findStalePendingBenefitFulfillments: async () => fulfillments,
 		findStaleRetriableFailedBenefitFulfillments: async () => [],
 		findBenefitGrantById: async (id: string) =>
@@ -96,45 +83,46 @@ const buildInternalAdapter = (
 		updateBenefitFulfillmentStatusIfCurrent: async (
 			id: string,
 			current: string[],
-			patch: unknown,
+			patch: FulfillmentPatch,
 		) => {
 			spies.casCalls.push({ id, current, patch });
 			const row = fulfillments.find((f) => f.id === id);
 			if (!row) return null;
 			return {
 				...row,
-				...(patch as Record<string, unknown>),
+				...patch,
 			};
 		},
-		createEvent: async (event: { type: string; object_id?: string }) => {
+		createEvent: async (event) => {
 			spies.createdEvents.push({
 				type: event.type,
 				object_id: event.object_id,
 			});
 			return { id: "evt_0001", type: event.type };
 		},
+		bumpCustomerStateVersion: async () => 1,
 		...overrides,
-	}) as unknown as PaymentContext["internalAdapter"];
+	});
 
 const buildContext = (
 	internalAdapter: PaymentContext["internalAdapter"],
 	hookCalls: unknown[],
 ) =>
-	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+	partialFake<PaymentContext>({
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		appName: "Test",
 		baseURL: "https://merchant.example.com",
 		tunnelURL: undefined,
 		internalAdapter,
-		runtimeEvents: { emit: (e: unknown) => e },
+		runtimeEvents: { emit: <T>(e: T) => e },
 		logger: { error: () => {}, warn: () => {}, info: () => {} },
 		plugins: [
 			{
 				id: "discord",
 				plugin: {
 					hooks: {
-						onBenefitGranted: async (event: unknown) => {
+						onBenefitGranted: async (event) => {
 							hookCalls.push(event);
 						},
 					},
@@ -142,18 +130,17 @@ const buildContext = (
 				pluginContext: {},
 			},
 		],
-	}) as unknown as PaymentContext;
+	});
 
-const noopQueues = {} as unknown as InternalQueues;
-const noopAdapter = {} as unknown as DBAdapter;
-const API_VERSION = "2026-08-27" as ApiVersion;
+const noopQueues = partialFake<InternalQueues>({});
+const noopAdapter = partialFake<DBAdapter>({
+	transaction: (fn) => fn(partialFake<DBAdapter>({})),
+});
+const API_VERSION: ApiVersion = "2026-11-26";
 
 describe("handleBenefitFulfillmentSweep", () => {
 	it("re-drives a stuck fulfillment under the attempt cap via onBenefitGranted", async () => {
-		const spies = {
-			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
-			createdEvents: [] as Array<{ type: string; object_id?: string }>,
-		};
+		const spies = createSpies();
 		const hookCalls: unknown[] = [];
 		const adapter = buildInternalAdapter(
 			[makeFulfillment({ attempts: 3 })],
@@ -170,7 +157,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 1, failed: 0, retried: 0 });
-		// Re-drive replays the grant lifecycle hook with the real benefit type...
 		expect(hookCalls).toEqual([
 			{
 				benefitGrantId: GRANT_ID,
@@ -180,16 +166,12 @@ describe("handleBenefitFulfillmentSweep", () => {
 				subscriptionId: SUBSCRIPTION_ID,
 			},
 		]);
-		// ...and never touches the fulfillment status or emits an event.
 		expect(spies.casCalls).toHaveLength(0);
 		expect(spies.createdEvents).toHaveLength(0);
 	});
 
-	it("terminal-fails a fulfillment at the attempt cap and emits benefit_fulfillment.failed", async () => {
-		const spies = {
-			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
-			createdEvents: [] as Array<{ type: string; object_id?: string }>,
-		};
+	it("terminal-fails a fulfillment at the attempt cap and emits benefit_fulfillment.failed and customer.state_changed", async () => {
+		const spies = createSpies();
 		const hookCalls: unknown[] = [];
 		const adapter = buildInternalAdapter(
 			[makeFulfillment({ attempts: 10 })],
@@ -206,7 +188,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 1, retried: 0 });
-		// CAS PENDING -> FAILED with the exhausted-attempts reason.
 		expect(spies.casCalls).toHaveLength(1);
 		expect(spies.casCalls[0]?.current).toEqual([
 			BenefitFulfillmentStatus.PENDING,
@@ -215,21 +196,43 @@ describe("handleBenefitFulfillmentSweep", () => {
 			status: BenefitFulfillmentStatus.FAILED,
 			last_error: "exceeded max delivery attempts",
 		});
-		// Durable event persisted for webhook fan-out; no re-drive.
 		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
 			{ type: "benefit_fulfillment.failed", object_id: "bfl_0001" },
 		]);
 		expect(hookCalls).toHaveLength(0);
 	});
 
+	it("surfaces a crashed Slack invitation without sending a second invite", async () => {
+		const spies = createSpies();
+		const calls: unknown[] = [];
+		const adapter = buildInternalAdapter(
+			[
+				makeFulfillment({
+					provider: "SLACK_CONNECT",
+					metadata: { invite_unconfirmed: true },
+					attempts: 1,
+				}),
+			],
+			spies,
+		);
+		await handleBenefitFulfillmentSweep(
+			buildContext(adapter, calls),
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+		expect(calls).toEqual([]);
+		expect(spies.casCalls[0]?.patch).toMatchObject({
+			status: "FAILED",
+			attempts: 10,
+			last_error: expect.stringContaining("Verify the invitation"),
+		});
+	});
 	it("terminal-fails a fulfillment that has been PENDING past the age cap (attempts never accumulated)", async () => {
-		const spies = {
-			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
-			createdEvents: [] as Array<{ type: string; object_id?: string }>,
-		};
+		const spies = createSpies();
 		const hookCalls: unknown[] = [];
-		// attempts stays low (the never-connected case never increments it), but the
-		// row has been PENDING > 30 days — age is the reliable give-up signal.
 		const adapter = buildInternalAdapter(
 			[makeFulfillment({ attempts: 0, created_at: OLD_SECONDS })],
 			spies,
@@ -253,24 +256,16 @@ describe("handleBenefitFulfillmentSweep", () => {
 	});
 
 	it("retries a FAILED fulfillment under the attempt cap: resets to PENDING and re-drives", async () => {
-		const spies = {
-			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
-			createdEvents: [] as Array<{ type: string; object_id?: string }>,
-		};
+		const spies = createSpies();
 		const hookCalls: unknown[] = [];
-		// A hard-failed row still under budget (attempts < 10). This is the recovery
-		// route for no-reconnect integrations (Slack). No PENDING rows this run.
 		const failedRow = makeFulfillment({
 			status: BenefitFulfillmentStatus.FAILED,
 			attempts: 2,
 			last_error: "customer has no email",
 		});
 		const adapter = buildInternalAdapter([failedRow], spies, {
-			findStalePendingBenefitFulfillments:
-				(async () => []) as unknown as PaymentContext["internalAdapter"]["findStalePendingBenefitFulfillments"],
-			findStaleRetriableFailedBenefitFulfillments: (async () => [
-				failedRow,
-			]) as unknown as PaymentContext["internalAdapter"]["findStaleRetriableFailedBenefitFulfillments"],
+			findStalePendingBenefitFulfillments: async () => [],
+			findStaleRetriableFailedBenefitFulfillments: async () => [failedRow],
 		});
 		const context = buildContext(adapter, hookCalls);
 
@@ -283,7 +278,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 1 });
-		// Reset FAILED -> PENDING (the machine's RETRY) so the normal flow re-applies.
 		expect(spies.casCalls[0]?.current).toEqual([
 			BenefitFulfillmentStatus.FAILED,
 		]);
@@ -291,26 +285,22 @@ describe("handleBenefitFulfillmentSweep", () => {
 			status: BenefitFulfillmentStatus.PENDING,
 			last_error: null,
 		});
-		// Re-driven via the grant hook; no terminal-fail event.
 		expect(hookCalls).toHaveLength(1);
-		expect(spies.createdEvents).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
 	});
 
 	it("isolates a per-row failure so the rest of the batch still processes", async () => {
-		const spies = {
-			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
-			createdEvents: [] as Array<{ type: string; object_id?: string }>,
-		};
+		const spies = createSpies();
 		const hookCalls: unknown[] = [];
 		const rows = [
 			makeFulfillment({ id: "bfl_boom", attempts: 1 }),
 			makeFulfillment({ id: "bfl_ok", attempts: 1 }),
 		];
-		// The FIRST grant lookup throws; the second resolves normally, proving one
-		// row's failure does not abort the batch.
 		let calls = 0;
 		const adapter = buildInternalAdapter(rows, spies, {
-			findBenefitGrantById: (async () => {
+			findBenefitGrantById: async () => {
 				calls += 1;
 				if (calls === 1) throw new Error("boom");
 				return {
@@ -320,7 +310,7 @@ describe("handleBenefitFulfillmentSweep", () => {
 					subscription_id: SUBSCRIPTION_ID,
 					status: "GRANTED",
 				};
-			}) as unknown as PaymentContext["internalAdapter"]["findBenefitGrantById"],
+			},
 		});
 		const context = buildContext(adapter, hookCalls);
 
@@ -332,8 +322,98 @@ describe("handleBenefitFulfillmentSweep", () => {
 			API_VERSION,
 		);
 
-		// Scanned both; the failing row is swallowed, the healthy row re-drives.
 		expect(result).toEqual({ scanned: 2, redriven: 1, failed: 0, retried: 0 });
 		expect(hookCalls).toHaveLength(1);
+	});
+
+	it("terminal-fails a PENDING fulfillment whose grant was revoked without re-driving it", async () => {
+		const spies = createSpies();
+		const hookCalls: unknown[] = [];
+		const adapter = buildInternalAdapter(
+			[makeFulfillment({ attempts: 1 })],
+			spies,
+			{
+				findBenefitGrantById: async () => ({
+					id: GRANT_ID,
+					benefit_id: BENEFIT_ID,
+					customer_id: CUSTOMER_ID,
+					subscription_id: SUBSCRIPTION_ID,
+					status: "REVOKED",
+				}),
+			},
+		);
+		const context = buildContext(adapter, hookCalls);
+
+		const result = await handleBenefitFulfillmentSweep(
+			context,
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+
+		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 0 });
+		expect(spies.casCalls).toEqual([
+			{
+				id: "bfl_0001",
+				current: [BenefitFulfillmentStatus.PENDING],
+				patch: {
+					status: BenefitFulfillmentStatus.FAILED,
+					last_error: "benefit grant is REVOKED",
+					attempts: 10,
+				},
+			},
+		]);
+		expect(hookCalls).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
+	});
+
+	it("terminal-fails a stale FAILED fulfillment whose grant was revoked instead of retrying it", async () => {
+		const spies = createSpies();
+		const hookCalls: unknown[] = [];
+		const failedRow = makeFulfillment({
+			status: BenefitFulfillmentStatus.FAILED,
+			attempts: 2,
+			last_error: "github api 500",
+		});
+		const adapter = buildInternalAdapter([failedRow], spies, {
+			findStalePendingBenefitFulfillments: async () => [],
+			findStaleRetriableFailedBenefitFulfillments: async () => [failedRow],
+			findBenefitGrantById: async () => ({
+				id: GRANT_ID,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				subscription_id: SUBSCRIPTION_ID,
+				status: "REVOKED",
+			}),
+		});
+		const context = buildContext(adapter, hookCalls);
+
+		const result = await handleBenefitFulfillmentSweep(
+			context,
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+
+		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 0 });
+		expect(spies.casCalls).toEqual([
+			{
+				id: "bfl_0001",
+				current: [BenefitFulfillmentStatus.FAILED],
+				patch: {
+					status: BenefitFulfillmentStatus.FAILED,
+					last_error: "benefit grant is REVOKED",
+					attempts: 10,
+				},
+			},
+		]);
+		expect(hookCalls).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
 	});
 });

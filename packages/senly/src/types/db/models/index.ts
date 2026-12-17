@@ -12,6 +12,7 @@ export type BaseModelNames =
 	| "discount_products"
 	| "discount_prices"
 	| "discount_customers"
+	| "discount_codes"
 	| "discount_redemptions"
 	| "subscription"
 	| "subscription_items"
@@ -24,7 +25,6 @@ export type BaseModelNames =
 	| "webhook_deliveries"
 	| "checkout_sessions"
 	| "checkout_session_line_items"
-	| "session_events"
 	| "payment_intents"
 	| "transactions"
 	| "audit_logs";

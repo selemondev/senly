@@ -1,0 +1,95 @@
+---
+title: Kbd
+description: Displays a keyboard key or shortcut badge inside buttons, menus, and tooltips.
+---
+
+`Kbd` styles a native `<kbd>` element as a subtle keycap with `--senly-muted`, `--senly-border`, and `--senly-font-mono`.
+
+<ComponentPreview name="kbd" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { Button } from "@senlys/ui/react/button";
+import { Kbd } from "@senlys/ui/react/kbd";
+
+export function QuickSearchButton() {
+	return (
+		<Button variant="outline">
+			Search invoices <Kbd>⌘</Kbd>
+			<Kbd>K</Kbd>
+		</Button>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import { Kbd } from "@senlys/ui/vue/kbd";
+</script>
+
+<template>
+	<Button variant="outline"> Search invoices <Kbd>⌘</Kbd><Kbd>K</Kbd> </Button>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Button } from "@senlys/ui/svelte/button";
+import { Kbd } from "@senlys/ui/svelte/kbd";
+</script>
+
+<Button variant="outline">
+	Search invoices <Kbd>⌘</Kbd><Kbd>K</Kbd>
+</Button>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="kbd"
+		label="Inline shortcuts"
+		hint="Standalone keyboard chords"
+	/>
+	<PreviewTile
+		name="kbd-in-button"
+		label="Inside buttons"
+		hint="Action buttons with shortcut hints"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-billing-settings"
+	pattern
+	title="Shortcut hint footer"
+	description="Kbd shortcut paired with a primary save button."
+/>
+
+## Props
+
+`Kbd` accepts all standard HTML `<kbd>` attributes. Pass `className` in React or `class` in Vue and Svelte.
+
+## Accessibility
+
+- Wrap each physical key in its own `Kbd` element instead of combining a chord into one tag. Screen readers then announce the sequence accurately.

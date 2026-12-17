@@ -7,20 +7,6 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * The Phase 3 domain routes: the route table the connector mounts, and the
- * one write on this half of the lane — a delivery retry — round-tripped
- * through a booted connector against real PostgreSQL and Redis.
- *
- * The route-table half needs no instance: `matchDomainRoute` is pure and each
- * route answers its own malformed query, so a lane whose methods only record
- * their calls is enough to prove which op a path and verb resolve to, and
- * that a bad query is refused before the lane is ever reached.
- *
- * The retry half is worthless against a hand-built context: what it asserts
- * is that studio's retry and the api's replay are the same code path, so it
- * boots the app's own instance and drives the real `$api` callable.
- */
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -50,26 +36,32 @@ import type { RpcJournalEntry } from "../src/server/journal";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
 
-/** A public id of the given resource: a fixed uuid behind the sdk's prefix. */
 const publicId = (prefix: string, tail: string): string =>
 	`${prefix}00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 
 const PI_ID = publicId("pi_", "1000");
 const WHD_ID = publicId("whd_", "6000");
 const WE_ID = publicId("we_", "5000");
+const RECEIPT_ID = publicId("", "7000");
+const PM_ID = publicId("pm_", "8000");
+const CUS_ID = publicId("cus_", "9000");
+const BEN_ID = publicId("ben_", "a000");
+const BGR_ID = publicId("bgr_", "b000");
+const PROD_ID = publicId("prod_", "c000");
 
-/** A lane whose every method records its call and answers a marker. */
 type Recorded = { method: string; args: unknown[] };
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		overview: record("overview"),
+		money: record("money"),
 		listCustomers: record("listCustomers"),
 		getCustomer: record("getCustomer"),
 		createCustomer: record("createCustomer"),
@@ -79,6 +71,25 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		getPaymentIntent: record("getPaymentIntent"),
 		listTransactions: record("listTransactions"),
 		getTransaction: record("getTransaction"),
+		listReceipts: record("listReceipts"),
+		getReceipt: record("getReceipt"),
+		listPaymentMethods: record("listPaymentMethods"),
+		getPaymentMethod: record("getPaymentMethod"),
+		createPaymentMethod: record("createPaymentMethod"),
+		updatePaymentMethod: record("updatePaymentMethod"),
+		attachPaymentMethod: record("attachPaymentMethod"),
+		detachPaymentMethod: record("detachPaymentMethod"),
+		makeDefaultPaymentMethod: record("makeDefaultPaymentMethod"),
+		deletePaymentMethod: record("deletePaymentMethod"),
+		listBenefits: record("listBenefits"),
+		getBenefit: record("getBenefit"),
+		createBenefit: record("createBenefit"),
+		updateBenefit: record("updateBenefit"),
+		deleteBenefit: record("deleteBenefit"),
+		attachBenefitProduct: record("attachBenefitProduct"),
+		detachBenefitProduct: record("detachBenefitProduct"),
+		listBenefitGrants: record("listBenefitGrants"),
+		getBenefitGrant: record("getBenefitGrant"),
 		listEvents: record("listEvents"),
 		getEvent: record("getEvent"),
 		listWebhookEndpoints: record("listWebhookEndpoints"),
@@ -86,7 +97,9 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		listWebhookDeliveries: record("listWebhookDeliveries"),
 		getWebhookDelivery: record("getWebhookDelivery"),
 		retryWebhookDelivery: record("retryWebhookDelivery"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the phase 3 domain routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -109,6 +122,8 @@ describe("studio domain phase 3 route table", () => {
 			[`/payment-intents/${PI_ID}`, "GET", "payment_intents.get"],
 			["/transactions", "GET", "transactions.list"],
 			[`/transactions/${publicId("txn_", "2000")}`, "GET", "transactions.get"],
+			["/receipts", "GET", "receipts.list"],
+			[`/receipts/${RECEIPT_ID}`, "GET", "receipts.get"],
 			["/events", "GET", "events.list"],
 			[`/events/${publicId("evt_", "4000")}`, "GET", "events.get"],
 			["/webhooks", "GET", "webhook_endpoints.list"],
@@ -130,12 +145,10 @@ describe("studio domain phase 3 route table", () => {
 	});
 
 	it("distinguishes the wrong verb from the wrong path", () => {
-		// The detail path exists; POST does not — the connector owes a 405.
 		expect(
 			matchDomainRoute(routes, domainUrl(`/payment-intents/${PI_ID}`), "POST"),
 		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["GET"] });
 
-		// The retry path exists under POST only — GET is a 405, not a 404.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -144,7 +157,6 @@ describe("studio domain phase 3 route table", () => {
 			),
 		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
 
-		// A segment past the retry tail is a url that names no route at all.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -164,7 +176,6 @@ describe("studio domain phase 3 route table", () => {
 
 		expect(result.status).toBe(400);
 		expect(result.body).toMatchObject({ code: "invalid_query" });
-		// The decode failed first: the lane was never asked to read.
 		expect(calls).toEqual([]);
 	});
 
@@ -179,7 +190,459 @@ describe("studio domain phase 3 route table", () => {
 		expect(result.status).toBe(200);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.method).toBe("listWebhookDeliveries");
-		expect(calls[0]?.args[0]).toMatchObject({ limit: 25, endpointId: WE_ID });
+		expect(calls[0]?.args[0]).toMatchObject({ limit: 50, endpointId: WE_ID });
+	});
+
+	it("refuses a malformed receipt query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.list");
+
+		for (const query of ["?match=paid", "?starting_after=in_123"]) {
+			const result = await route.handle(domainUrl(`/receipts${query}`));
+			expect(result.status).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes a receipt list's match and search through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.list");
+
+		const result = await route.handle(
+			domainUrl("/receipts?match=unmatched&search=SLK4"),
+		);
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([
+			{
+				method: "listReceipts",
+				args: [{ limit: 50, match: ["unmatched"], search: "SLK4" }],
+			},
+		]);
+	});
+
+	it("hands the receipt detail its bare id", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.get");
+
+		const result = await route.handle(domainUrl(`/receipts/${RECEIPT_ID}`));
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([{ method: "getReceipt", args: [RECEIPT_ID] }]);
+	});
+});
+
+describe("studio domain payment method routes", () => {
+	const { lane } = recordingLane();
+	const routes = domainRoutes(lane);
+
+	it("resolves each payment method path and verb to its op", () => {
+		const cases: Array<[string, string, string]> = [
+			["/payment-methods", "GET", "payment_methods.list"],
+			[`/payment-methods/${PM_ID}`, "GET", "payment_methods.get"],
+			["/payment-methods", "POST", "payment_methods.create"],
+			[`/payment-methods/${PM_ID}`, "PUT", "payment_methods.update"],
+			[`/payment-methods/${PM_ID}/attach`, "POST", "payment_methods.attach"],
+			[`/payment-methods/${PM_ID}/detach`, "POST", "payment_methods.detach"],
+			[
+				`/payment-methods/${PM_ID}/default`,
+				"POST",
+				"payment_methods.make_default",
+			],
+			[`/payment-methods/${PM_ID}`, "DELETE", "payment_methods.delete"],
+		];
+		for (const [path, method, op] of cases) {
+			const match = matchDomainRoute(routes, domainUrl(path), method);
+			if (!match.ok) throw new Error(`expected ${path} ${method} to match`);
+			expect(match.route.op).toBe(op);
+		}
+
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/payment-methods/${PM_ID}/detach`),
+				"GET",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
+	});
+
+	it("refuses a malformed payment method query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "payment_methods.list");
+
+		for (const query of [
+			"?state=active",
+			"?customer=pm_123",
+			`?starting_after=${CUS_ID}`,
+		]) {
+			const result = await route.handle(domainUrl(`/payment-methods${query}`));
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes the customer, state and phone search through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "payment_methods.list");
+
+		const result = await route.handle(
+			domainUrl(
+				`/payment-methods?customer=${CUS_ID}&state=detached&search=0712`,
+			),
+		);
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([
+			{
+				method: "listPaymentMethods",
+				args: [
+					{ limit: 50, customer: CUS_ID, state: ["detached"], search: "0712" },
+				],
+			},
+		]);
+	});
+
+	it("hands each write its id and body, and answers a create with 201", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+		const create = { customer_id: CUS_ID, phone_number: "+254712345678" };
+		const patch = { metadata: { label: "Work" } };
+		const attach = { customer_id: CUS_ID };
+
+		const created = await routeByOp(table, "payment_methods.create").handle(
+			domainUrl("/payment-methods"),
+			create,
+		);
+		expect(created.status).toBe(201);
+		await routeByOp(table, "payment_methods.get").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+		);
+		await routeByOp(table, "payment_methods.update").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+			patch,
+		);
+		await routeByOp(table, "payment_methods.attach").handle(
+			domainUrl(`/payment-methods/${PM_ID}/attach`),
+			attach,
+		);
+		await routeByOp(table, "payment_methods.detach").handle(
+			domainUrl(`/payment-methods/${PM_ID}/detach`),
+		);
+		await routeByOp(table, "payment_methods.make_default").handle(
+			domainUrl(`/payment-methods/${PM_ID}/default`),
+		);
+		await routeByOp(table, "payment_methods.delete").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+		);
+
+		expect(calls).toEqual([
+			{ method: "createPaymentMethod", args: [create] },
+			{ method: "getPaymentMethod", args: [PM_ID] },
+			{ method: "updatePaymentMethod", args: [PM_ID, patch] },
+			{ method: "attachPaymentMethod", args: [PM_ID, attach] },
+			{ method: "detachPaymentMethod", args: [PM_ID] },
+			{ method: "makeDefaultPaymentMethod", args: [PM_ID] },
+			{ method: "deletePaymentMethod", args: [PM_ID] },
+		]);
+	});
+});
+
+describe("studio domain benefit routes", () => {
+	const { lane } = recordingLane();
+	const routes = domainRoutes(lane);
+
+	it("resolves each benefit and grant path and verb to its op", () => {
+		const cases: Array<[string, string, string]> = [
+			["/benefits", "GET", "benefits.list"],
+			[`/benefits/${BEN_ID}`, "GET", "benefits.get"],
+			["/benefits", "POST", "benefits.create"],
+			[`/benefits/${BEN_ID}`, "PUT", "benefits.update"],
+			[`/benefits/${BEN_ID}`, "DELETE", "benefits.delete"],
+			[`/benefits/${BEN_ID}/products`, "POST", "benefits.attach_product"],
+			[
+				`/benefits/${BEN_ID}/products/${PROD_ID}`,
+				"DELETE",
+				"benefits.detach_product",
+			],
+			["/benefit-grants", "GET", "benefit_grants.list"],
+			[`/benefit-grants/${BGR_ID}`, "GET", "benefit_grants.get"],
+		];
+		for (const [path, method, op] of cases) {
+			const match = matchDomainRoute(routes, domainUrl(path), method);
+			if (!match.ok) throw new Error(`expected ${path} ${method} to match`);
+			expect(match.route.op).toBe(op);
+		}
+
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/products`),
+				"PUT",
+			),
+		).toEqual({
+			ok: false,
+			reason: "method_not_allowed",
+			allow: expect.arrayContaining(["GET", "POST"]),
+		});
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/products/${PROD_ID}`),
+				"POST",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["DELETE"] });
+		expect(
+			matchDomainRoute(routes, domainUrl(`/benefit-grants/${BGR_ID}`), "PUT"),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["GET"] });
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/files/${PROD_ID}`),
+				"DELETE",
+			),
+		).toEqual({ ok: false, reason: "unknown_route" });
+	});
+
+	it("refuses a malformed benefit or grant query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+
+		for (const query of [
+			"?type=PHYSICAL",
+			"?state=archived",
+			`?starting_after=${BGR_ID}`,
+		]) {
+			const result = await routeByOp(table, "benefits.list").handle(
+				domainUrl(`/benefits${query}`),
+			);
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		for (const query of [
+			"?status=ACTIVE",
+			`?benefit=${PROD_ID}`,
+			"?fulfillment=SENT",
+		]) {
+			const result = await routeByOp(table, "benefit_grants.list").handle(
+				domainUrl(`/benefit-grants${query}`),
+			);
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes each list's filters through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+
+		await routeByOp(table, "benefits.list").handle(
+			domainUrl("/benefits?type=CREDITS&state=inactive&search=api"),
+		);
+		await routeByOp(table, "benefit_grants.list").handle(
+			domainUrl(
+				`/benefit-grants?status=GRANTED&benefit=${BEN_ID}&customer=${CUS_ID}&fulfillment=FAILED`,
+			),
+		);
+
+		expect(calls).toEqual([
+			{
+				method: "listBenefits",
+				args: [
+					{ limit: 50, type: ["CREDITS"], state: ["inactive"], search: "api" },
+				],
+			},
+			{
+				method: "listBenefitGrants",
+				args: [
+					{
+						limit: 50,
+						status: ["GRANTED"],
+						benefit: BEN_ID,
+						customer: CUS_ID,
+						fulfillment: ["FAILED"],
+					},
+				],
+			},
+		]);
+	});
+
+	it("hands each read and write its ids and body, and answers a create with 201", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+		const create = {
+			type: "FEATURE_FLAG",
+			name: "Beta",
+			slug: "beta",
+			properties: { flag: "beta" },
+		};
+		const patch = { active: false };
+		const attach = { productId: PROD_ID };
+
+		const created = await routeByOp(table, "benefits.create").handle(
+			domainUrl("/benefits"),
+			create,
+		);
+		expect(created.status).toBe(201);
+		await routeByOp(table, "benefits.get").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+		);
+		await routeByOp(table, "benefits.update").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+			patch,
+		);
+		await routeByOp(table, "benefits.attach_product").handle(
+			domainUrl(`/benefits/${BEN_ID}/products`),
+			attach,
+		);
+		await routeByOp(table, "benefits.detach_product").handle(
+			domainUrl(`/benefits/${BEN_ID}/products/${PROD_ID}`),
+		);
+		await routeByOp(table, "benefits.delete").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+		);
+		await routeByOp(table, "benefit_grants.get").handle(
+			domainUrl(`/benefit-grants/${BGR_ID}`),
+		);
+
+		expect(calls).toEqual([
+			{ method: "createBenefit", args: [create] },
+			{ method: "getBenefit", args: [BEN_ID] },
+			{ method: "updateBenefit", args: [BEN_ID, patch] },
+			{ method: "attachBenefitProduct", args: [BEN_ID, attach] },
+			{ method: "detachBenefitProduct", args: [BEN_ID, PROD_ID] },
+			{ method: "deleteBenefit", args: [BEN_ID] },
+			{ method: "getBenefitGrant", args: [BGR_ID] },
+		]);
+	});
+});
+
+describe("studio domain payment method writes on a read-only connector", () => {
+	const sandboxes: string[] = [];
+
+	afterAll(async () => {
+		await Promise.all(
+			sandboxes.map((root) => rm(root, { recursive: true, force: true })),
+		);
+	});
+
+	const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
+		(await readFile(journalPath(root), "utf8").catch(() => ""))
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => {
+				// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
+
+	const entries = async (
+		root: string,
+		expected: number,
+	): Promise<RpcJournalEntry[]> => {
+		for (let attempt = 0; attempt < 80; attempt++) {
+			const found = await readEntries(root);
+			if (found.length >= expected) return found;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			setTimeout(resolve, 25);
+			await promise;
+		}
+		throw new Error(`the journal never reached ${expected} entries`);
+	};
+
+	it("refuses every payment method and benefit write with 403 before the lane, and journals each op", async () => {
+		const { lane, calls } = recordingLane();
+		const token = generatePairingToken();
+		const root = join(
+			tmpdir(),
+			`senly-studio-payment-methods-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(root, { recursive: true });
+		sandboxes.push(root);
+		const server = await bootOnFreePort((port) =>
+			startStudioConnector({
+				port,
+				token,
+				handshake: buildHandshake({
+					connectorVersion: "0.0.0",
+					apiVersion: "2026-11-26",
+					appName: "studio-payment-methods-read-only-test",
+					nodeEnv: "development",
+					readOnly: true,
+					testClocks: false,
+					billingTimeZone: "Africa/Nairobi",
+				}),
+				domain: domainRoutes(lane),
+				journal: createRpcJournal({ root }),
+			}),
+		);
+
+		const writes: Array<[string, string, unknown]> = [
+			[
+				"POST",
+				"/payment-methods",
+				{ customer_id: CUS_ID, phone_number: "+254712345678" },
+			],
+			["PUT", `/payment-methods/${PM_ID}`, { metadata: { label: "Work" } }],
+			["POST", `/payment-methods/${PM_ID}/attach`, { customer_id: CUS_ID }],
+			["POST", `/payment-methods/${PM_ID}/detach`, {}],
+			["POST", `/payment-methods/${PM_ID}/default`, undefined],
+			["DELETE", `/payment-methods/${PM_ID}`, undefined],
+			[
+				"POST",
+				"/benefits",
+				{
+					type: "FEATURE_FLAG",
+					name: "Beta",
+					slug: "beta",
+					properties: { flag: "beta" },
+				},
+			],
+			["PUT", `/benefits/${BEN_ID}`, { active: false }],
+			["DELETE", `/benefits/${BEN_ID}`, undefined],
+			["POST", `/benefits/${BEN_ID}/products`, { productId: PROD_ID }],
+			["DELETE", `/benefits/${BEN_ID}/products/${PROD_ID}`, undefined],
+		];
+
+		try {
+			for (const [method, path, body] of writes) {
+				const init: RequestInit = {
+					method,
+					headers: {
+						"x-studio-token": token,
+						"content-type": "application/json",
+					},
+				};
+				if (body !== undefined) {
+					init.body = JSON.stringify(body);
+				}
+				const response = await fetch(
+					`${server.url}${DOMAIN_LANE_BASE}${path}`,
+					init,
+				);
+				expect(response.status, `${method} ${path}`).toBe(403);
+				expect(await response.json()).toMatchObject({ code: "read_only" });
+			}
+
+			const journaled = await entries(root, writes.length);
+			expect(journaled.map((entry) => [entry.op, entry.status])).toEqual([
+				["payment_methods.create", 403],
+				["payment_methods.update", 403],
+				["payment_methods.attach", 403],
+				["payment_methods.detach", 403],
+				["payment_methods.make_default", 403],
+				["payment_methods.delete", 403],
+				["benefits.create", 403],
+				["benefits.update", 403],
+				["benefits.delete", 403],
+				["benefits.attach_product", 403],
+				["benefits.detach_product", 403],
+			]);
+			expect(calls).toEqual([]);
+		} finally {
+			await server.stop();
+		}
 	});
 });
 
@@ -198,7 +661,6 @@ describe.skipIf(writeSkip !== null)(
 		};
 		let lane: DomainLane;
 
-		/** The seeded delivery's bare uuid (the column value) and public id. */
 		const deliveryUuid = "00000000-0000-4000-8000-0000000000cc";
 		const endpointUuid = "00000000-0000-4000-8000-0000000000aa";
 		const eventUuid = "00000000-0000-4000-8000-0000000000bb";
@@ -219,15 +681,11 @@ describe.skipIf(writeSkip !== null)(
 			(await readFile(journalPath(root), "utf8").catch(() => ""))
 				.split("\n")
 				.filter((line) => line !== "")
-				// SAFETY: the journal writes one entry per line.
-				.map((line) => JSON.parse(line) as RpcJournalEntry);
+				.map((line) => {
+					// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+					return JSON.parse(line) as RpcJournalEntry;
+				});
 
-		// The journal lands from the response's `finish` listener a tick after
-		// `fetch` resolves, and through a serialized append chain, so the entry
-		// arrives after `fetch` returns. Fake timers cannot drive this: the work
-		// awaited is a real http server plus real filesystem writes, not a timer
-		// in code under test — so poll the observable condition and let a
-		// failure name it, rather than sleep a guessed duration.
 		const lastEntry = async (root: string): Promise<RpcJournalEntry> => {
 			for (let attempt = 0; attempt < 80; attempt++) {
 				const entries = await readEntries(root);
@@ -244,31 +702,27 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the app
-			// module: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
+			process.env.SENLY_SECRET =
+				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never
-			// imports; the suite reaches the members the lane reaches, structurally.
+			// SAFETY: the test only reads $context, $api and $queues, which createSenly returns with these shapes.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
-				secret: "studio-retry-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the adapter's
-				// structural client surface, as the core suites do.
+				// SAFETY: ioredis 6 client matches the adapter's structural client contract.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
-			// A failed delivery is the natural retry candidate: an active
-			// endpoint, the event it carried, and the delivery that missed.
 			await kit.pool.query(
 				`insert into webhook_endpoints
 				 (id, url, description, enabled_events, is_active, api_version,
-				  deleted, deleted_at, created_at, updated_at)
-				 values ($1, $2, $3, $4::jsonb, true, '2026-08-27', false, null, now(), now())`,
+				  deleted, deleted_at, secret_sealed, created_at, updated_at)
+				 values ($1, $2, $3, $4::jsonb, true, '2026-11-26', false, null, 'sealed-for-test', now(), now())`,
 				[
 					endpointUuid,
 					"https://hooks.example.test/retry",
@@ -282,7 +736,7 @@ describe.skipIf(writeSkip !== null)(
 				  delivery_count, successful_deliveries, failed_deliveries,
 				  last_delivery_status, last_delivered_at, created_at)
 				 values ($1, 'payment_intent.succeeded', '{}'::jsonb, null, null,
-				         '2026-08-27', 'retry-seed', 1, 0, 1, 'FAILED', null, now())`,
+				         '2026-11-26', 'retry-seed', 1, 0, 1, 'FAILED', null, now())`,
 				[eventUuid],
 			);
 			await kit.pool.query(
@@ -311,8 +765,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -332,7 +784,6 @@ describe.skipIf(writeSkip !== null)(
 		it("retries a delivery: it flips to PENDING with a next-retry stamp", async () => {
 			const summary = await lane.retryWebhookDelivery(deliveryPublicId);
 
-			// The api's own verdict, not an echo: the row really moved.
 			expect(summary.status).toBe("PENDING");
 			const row = await kit.pool.query<{ next_retry_at: Date | null }>(
 				`select "next_retry_at" from "webhook_deliveries" where "id" = $1`,
@@ -351,10 +802,12 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-retry-test",
 						nodeEnv: "development",
 						readOnly: false,
+						testClocks: false,
+						billingTimeZone: "Africa/Nairobi",
 					}),
 					domain: domainRoutes(lane),
 					journal,
@@ -393,10 +846,12 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-retry-test",
 						nodeEnv: "development",
 						readOnly: true,
+						testClocks: false,
+						billingTimeZone: "Africa/Nairobi",
 					}),
 					domain: domainRoutes(lane),
 					journal,
@@ -413,7 +868,6 @@ describe.skipIf(writeSkip !== null)(
 				expect(response.status).toBe(403);
 				expect(await response.json()).toMatchObject({ code: "read_only" });
 
-				// The path is known, so the journal still names the op it refused.
 				expect(await lastEntry(root)).toMatchObject({
 					op: "webhook_deliveries.retry",
 					status: 403,

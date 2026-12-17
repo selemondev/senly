@@ -1,0 +1,105 @@
+{
+  "ResponseRefID": "9b34-4602-99a1-0135181c5e0268292",
+  "ResponseCode": "1000",
+  "ResponseMessage": "Success",
+  "Response": [
+    [
+      {
+        "transactionId": "UL6030GPW5",
+        "trxDate": "2026-12-06T13:27:13+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "CONTRACT",
+        "amount": "1.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GPZH",
+        "trxDate": "2026-12-07T08:49:21+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "TEST",
+        "amount": "1.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GNM0",
+        "trxDate": "2026-12-07T09:26:49+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "1500.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GPZQ",
+        "trxDate": "2026-12-07T09:36:48+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "1544.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GPZX",
+        "trxDate": "2026-12-07T10:09:50+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "100.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GNM9",
+        "trxDate": "2026-12-07T10:09:51+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "1000.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GPZY",
+        "trxDate": "2026-12-07T10:09:52+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "10000.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GQ00",
+        "trxDate": "2026-12-07T10:21:07+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "GEQCM6I2F2",
+        "amount": "1000.00",
+        "organizationname": "Safaricom Daraja 0"
+      },
+      {
+        "transactionId": "UL7030GQ1D",
+        "trxDate": "2026-12-07T11:46:51+03:00",
+        "msisdn": "apigee2",
+        "sender": "MPESA",
+        "transactiontype": "c2b-paybill-debi",
+        "billreference": "CAFETEST1",
+        "amount": "1.00",
+        "organizationname": "Safaricom Daraja 0"
+      }
+    ]
+  ],
+  "CurrentPage": 0,
+  "PageSize": 10,
+  "TotalPages": 1,
+  "HasNext": false,
+  "HasPrevious": false,
+  "TotalRecords": 9
+}

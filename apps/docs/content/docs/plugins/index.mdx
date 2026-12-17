@@ -1,0 +1,95 @@
+---
+title: Overview
+description: Extend Senly with lifecycle hooks, retried background jobs, API endpoints, custom tables, and benefit delivery.
+---
+
+A plugin is a TypeScript module built with `defineSenlyPlugin()` and passed to `createSenly({ version: "2026-11-26", plugins: [...] })`. Plugins execute inside the same application process as Senly. They share its database adapter, structured logger, and background job queues.
+
+## What plugins are used for
+
+| Use case                                | What you build                                                                                                                                       | Guide                                                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Grant access with benefits              | Inspect benefit settings before save, then grant or revoke access in external services when grants change.                                           | [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits)                              |
+| Sync records to another system          | Push customers, subscriptions, paid invoices, and refunds to a CRM, ERP, or analytics pipeline with durable hooks and retried jobs.                  | [Sync records to another system](/docs/plugins/guides/sync-records)                                        |
+| Add API endpoints and events            | Mount server SDK methods, public HTTP routes, webhook receivers, or sibling helpers with rate limits and typed errors. Emit custom webhook events.   | [Add API endpoints](/docs/plugins/guides/api-endpoints)                                                    |
+| Store plugin data in tables             | Declare plugin-owned tables with Schema so migrations and queries use the same database as core billing records.                                     | [Store plugin data in tables](/docs/plugins/guides/plugin-tables)                                          |
+| Custom tax rules and invoice references | Replace built-in line-tax math with `calculateLineTax`, or send finalized invoices to an external system and save receipts in `external_references`. | [Build a plugin](/docs/plugins/build-a-plugin) and [Custom line tax](/docs/plugins/guides/custom-line-tax) |
+
+## Plugins and webhooks
+
+| Mechanism                  | When to choose it                                                                                                                                                                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Webhooks](/docs/webhooks) | An external service or separate microservice receives HTTP notifications about billing events.                                                                                                                                           |
+| Plugin                     | Domain logic lives in the same TypeScript application. Plugins add transactional hooks, retried jobs, endpoints, and custom tables. They also support benefit rules, line-tax math, and `external_references` in [Studio](/docs/studio). |
+
+## Four ways Senly and a plugin communicate
+
+Senly interacts with every plugin through four channels:
+
+1. Startup registration: `createSenly()` collects all plugins and tests IDs, namespaces, tables, events, and tax-calculator uniqueness. It links endpoints, middlewares, and job queues, calls `init(ctx)` in array order, and starts plugin job workers. Any error in these phases aborts startup.
+2. Post-commit hooks: Lifecycle hooks under `hooks` fire after billing state commits. Senly records event-backed hooks in `plugin_hook_deliveries` inside the same database transaction and executes them in order after commit. Hooks cannot modify or roll back saved records.
+3. Callbacks through context: Plugins call back into Senly through `SenlyPluginContext` (`ctx`). They can enqueue background jobs, emit declared events, write namespaced invoice references, record reporting values, and queue emails. They can also write structured logs, call sibling server endpoints, attach rate limits, and dispatch customer lifecycle signals.
+4. Answer calls: Senly waits for a direct result from `validateBenefit` before a benefit write and from `calculateLineTax` inside the database transaction. Throwing an error or returning an invalid tax split rejects the operation.
+
+## Minimal plugin
+
+A valid plugin needs only a lowercase package-style `id`. Adding a single hook logs every paid invoice after payment commits:
+
+```ts title="src/plugins/audit-paid.ts"
+import { defineSenlyPlugin } from "@senlys/core";
+
+export const auditPaid = defineSenlyPlugin({
+	id: "audit-paid",
+	hooks: {
+		onInvoicePaid({ invoiceId, invoice }, ctx) {
+			ctx.logger.info("Invoice paid", {
+				invoiceId,
+				total: invoice.total,
+				currency: invoice.currency,
+			});
+		},
+	},
+});
+```
+
+Register the plugin in `createSenly()`:
+
+```ts title="src/billing.ts"
+// @filename: plugins/audit-paid.ts
+import { defineSenlyPlugin } from "@senlys/core";
+export const auditPaid = defineSenlyPlugin({ id: "audit-paid" });
+// @filename: billing.ts
+// ---cut---
+import { createSenly } from "@senlys/core";
+
+import { auditPaid } from "./plugins/audit-paid";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [auditPaid],
+});
+```
+
+## Built-in plugins
+
+Official plugins ship under `@senlys/core/plugins`:
+
+| Factory                | Plugin ID     | Purpose                                                                                                                      | Documentation                                                 |
+| ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `betterAuth({ auth })` | `better-auth` | Links Better Auth users to Senly customers and syncs email updates when `email_verified` is `true`.                          | [Better Auth](/docs/plugins/built-in/better-auth)             |
+| `cloudflare()`         | `tunnel`      | Exposes a local development server over HTTPS on Cloudflare for provider callbacks.                                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
+| `splits(options?)`     | `splits`      | Splits collected payments across recipients with ledger balances, refund offsets, and mobile money payouts.                  | [Splits](/docs/plugins/built-in/splits)                       |
+| `whatsapp(options?)`   | `whatsapp`    | Sends Meta Cloud API invoice templates, authenticates Quick Reply pay buttons, and invoices WhatsApp Catalog orders.         | [WhatsApp](/docs/plugins/built-in/whatsapp)                   |
+| `telegram(options?)`   | `telegram`    | Gates paid Telegram channels on benefits, links accounts with deep links, starts bot checkouts, and authenticates Mini Apps. | [Telegram](/docs/plugins/built-in/telegram)                   |
+| `github(options)`      | `github`      | Connects customer GitHub accounts and invites or removes repository collaborators.                                           | [GitHub](/docs/benefits/github)                               |
+| `discord(options)`     | `discord`     | Connects customer Discord accounts and assigns or revokes server roles on benefit grants.                                    | [Discord](/docs/benefits/discord)                             |
+| `slack(options)`       | `slack`       | Invites customers to Slack Connect channels when a benefit is granted.                                                       | [Slack](/docs/benefits/slack)                                 |
+
+## Next steps
+
+- [Build a plugin](/docs/plugins/build-a-plugin): Walkthrough that queues retried work on `onInvoicePaid` and stores external invoice references.
+- [Rules](/docs/plugins/best-practices/rules): Runtime rules and patterns for hooks, jobs, money, stability, errors, endpoints, tables, and tests.
+- [Reference](/docs/plugins/reference): Exact types and tables for every `SenlyPlugin` field, `SenlyPluginContext` member, hook, helper, and startup rule.

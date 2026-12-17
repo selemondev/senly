@@ -13,7 +13,8 @@
     // noEmit means rootDir only shapes the (unused) output layout; widening
     // it to the workspace root is what lets the harness import resolve.
     "rootDir": "../..",
-    "incremental": false,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tests.tsbuildinfo",
     "noEmit": true,
     "paths": {
       "@/core/*": ["../senly/src/*"],

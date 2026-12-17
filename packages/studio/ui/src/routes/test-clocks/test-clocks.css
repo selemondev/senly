@@ -1,0 +1,43 @@
+.test-clock-advance__grid {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.test-clock-advance__steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.test-clock-advance__to {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+	width: 100%;
+}
+
+.test-clock-advance__field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 100%;
+	max-width: 20rem;
+}
+
+.test-clock-advance__picker {
+	min-width: 0;
+}
+
+.test-clock-failure {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.test-clock-failure > p {
+	margin: 0;
+}

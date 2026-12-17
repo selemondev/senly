@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["./tests", "./src"],
+  "exclude": ["./tests/upgrade/fixtures"],
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tests.tsbuildinfo",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "rootDir": "../..",
+    "paths": {
+      "@/core/*": ["../senly/src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
+    },
+    "types": ["node", "bun"]
+  }
+}

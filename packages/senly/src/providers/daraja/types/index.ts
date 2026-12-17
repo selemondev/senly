@@ -1,8 +1,12 @@
+import type { JsonValue } from "@/core/utils/metadata";
+
+import type { DarajaApp } from "../apps";
 import type { createDarajaClient } from "../client";
 
 export type TokenData = {
 	access_token: string;
 	expiresAt: number;
+	refreshAt?: number;
 };
 
 export type TokenConfig = {
@@ -18,8 +22,6 @@ export interface STKPushRequest {
 	amount: number;
 	account_reference: string;
 	transaction_desc?: string;
-	callback_url?: string;
-	/** Per-transaction callback token appended to the CallBackURL (opt-in). */
 	callback_token?: string;
 }
 
@@ -81,7 +83,7 @@ export interface STKCallbackBody {
 			CallbackMetadata?: {
 				Item: Array<{
 					Name: string;
-					Value: string | number;
+					Value?: string | number;
 				}>;
 			};
 		};
@@ -94,13 +96,9 @@ export interface ParsedSTKCallback {
 	result_code: number;
 	result_desc: string;
 	success: boolean;
-	/** Only present on success */
 	amount?: number;
-	/** Only present on success */
 	provider_receipt_number?: string;
-	/** Only present on success */
 	transaction_date?: string;
-	/** Only present on success */
 	phone_number?: string;
 }
 
@@ -176,19 +174,19 @@ export interface TransactionStatusResultBody {
 	Result: {
 		ConversationID: string;
 		OriginatorConversationID: string;
-		ResultCode: number;
+		ResultCode: number | string;
 		ResultDesc: string;
-		ResultType: number;
+		ResultType: number | string;
 		TransactionID?: string;
 		ReferenceData?: {
 			ReferenceItem?:
-				| { Key: string; Value?: string }
-				| Array<{ Key: string; Value?: string }>;
+				| { Key: string; Value?: string | number }
+				| Array<{ Key: string; Value?: string | number }>;
 		};
 		ResultParameters?: {
 			ResultParameter?:
-				| Array<{ Key: string; Value?: string }>
-				| { Key: string; Value?: string };
+				| Array<{ Key: string; Value?: string | number }>
+				| { Key: string; Value?: string | number };
 		};
 	};
 }
@@ -196,7 +194,7 @@ export interface TransactionStatusResultBody {
 export interface ParsedTransactionStatusResult {
 	conversation_id: string;
 	originator_conversation_id: string;
-	result_code: number;
+	result_code: number | string;
 	result_desc: string;
 	result_type: number;
 	transaction_id?: string;
@@ -204,12 +202,11 @@ export interface ParsedTransactionStatusResult {
 	result_parameters: Record<string, string | undefined>;
 	transaction_status?: string;
 	receipt_no?: string;
-	/** Internal minor units (normalized from the provider's whole shillings). */
 	amount?: number;
 }
 
 export interface TransactionStatusTimeoutBody {
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
 export interface ReversalRequest {
@@ -229,58 +226,121 @@ export interface ReversalResponse {
 	ResponseDescription: string;
 }
 
-// ─── Pull Transactions (inbound-C2B recovery for discarded callbacks) ───
-
 export interface PullRegisterUrlsRequest {
 	short_code?: string;
-	/** Safaricom MSISDN on the shortcode KYC (Org portal). */
 	nominated_number: string;
 	callback_url: string;
 }
 
 export interface PullRegisterUrlsResponse {
 	ResponseStatus?: string;
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
 export interface PullTransactionsRequest {
 	short_code?: string;
-	/** "YYYY-MM-DD HH:mm:ss" — window capped at 48h of history by Daraja. */
 	start_date: string;
 	end_date: string;
-	/** Offset pagination (row to start from), not a page number. */
 	offset?: number;
 }
 
 export interface PullTransactionsResponse {
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
-/** One pulled C2B transaction, normalized (amount in internal minor units). */
 export interface ParsedPullTransaction {
 	transaction_id: string;
 	trx_date: string;
-	/** Parsed epoch ms of `trx_date`, or null if unparseable. */
 	transaction_at: number | null;
 	msisdn: string;
 	transaction_type: string;
 	bill_ref_number: string;
-	/** Internal minor units (normalized from the provider's whole shillings). */
 	amount: number;
 }
 
 export interface ParsedPullTransactions {
 	response_code: string;
-	/** ResponseCode 1001 (or a zero-row page) — empty, NOT an error. */
 	empty: boolean;
-	/**
-	 * Count of rows the provider actually returned on this page, BEFORE malformed
-	 * rows are dropped from `transactions`. Pagination must page on this raw count
-	 * (short-page detection and offset advance) — using the surviving-row count
-	 * would end the sweep early and drift the offset whenever any row fails to parse.
-	 */
 	total_returned: number;
 	transactions: ParsedPullTransaction[];
+}
+
+export type B2CCommandId =
+	| "SalaryPayment"
+	| "BusinessPayment"
+	| "PromotionPayment";
+
+export interface B2CPaymentRequest {
+	originator_conversation_id: string;
+	phone_number: string;
+	amount: number;
+	command_id: B2CCommandId;
+	remarks: string;
+	occasion?: string;
+	result_url?: string;
+	timeout_url?: string;
+}
+
+export interface B2CPaymentResponse {
+	OriginatorConversationID: string;
+	ConversationID: string;
+	ResponseCode: string;
+	ResponseDescription: string;
+}
+
+export interface ParsedB2CResult {
+	conversation_id: string;
+	originator_conversation_id: string;
+	result_code: number | string;
+	result_desc: string;
+	result_type: number;
+	success: boolean;
+	transaction_id?: string;
+	transaction_receipt?: string;
+	amount?: number;
+	recipient_is_registered_customer?: boolean;
+	receiver_party_public_name?: string;
+	completed_at?: number;
+	charges_paid_account_funds?: number;
+	utility_account_funds?: number;
+	working_account_funds?: number;
+	result_parameters: Record<string, string | undefined>;
+}
+
+export interface AccountBalanceRequest {
+	app?: DarajaApp;
+	remarks?: string;
+	result_url?: string;
+	timeout_url?: string;
+}
+
+export interface AccountBalanceResponse {
+	OriginatorConversationID: string;
+	ConversationID: string;
+	ResponseCode: string;
+	ResponseDescription: string;
+}
+
+export interface AccountBalanceAccount {
+	name: string;
+	currency: string;
+	current: number;
+	available: number;
+	reserved: number;
+	uncleared: number;
+}
+
+export interface ParsedAccountBalanceResult {
+	conversation_id: string;
+	originator_conversation_id: string;
+	result_code: number | string;
+	result_desc: string;
+	result_type: number;
+	success: boolean;
+	transaction_id?: string;
+	accounts: AccountBalanceAccount[];
+	completed_at?: number;
+	result_parameters: Record<string, string | undefined>;
 }
 
 export type DarajaClient = ReturnType<typeof createDarajaClient>;

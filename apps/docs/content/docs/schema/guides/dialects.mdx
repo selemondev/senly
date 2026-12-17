@@ -1,0 +1,49 @@
+---
+title: "Dialect differences"
+description: "Understand how @senlys/schema maps types, collations, constraints, and triggers across PostgreSQL and MySQL."
+---
+
+Senly Schema enforces the shared rules of PostgreSQL and MySQL so valid data, constraints, and errors match on both databases. When one database lacks a native feature, Senly Schema emits deterministic emulation DDL or rejects non-portable constructs at compile time.
+
+## Column types and domain checks
+
+| Column        | PostgreSQL DDL                            | MySQL DDL                                                   | Portable rule added                                  |
+| ------------- | ----------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------- |
+| `id`          | `bigserial primary key`                   | `bigint auto_increment primary key`                         | None                                                 |
+| `uuid`        | `uuid`                                    | `varchar(36) character set ascii collate ascii_bin`         | MySQL: lowercase canonical UUID regex `CHECK`        |
+| `string(n)`   | `varchar(n) collate pg_catalog.ucs_basic` | `varchar(n) character set utf8mb4 collate utf8mb4_0900_bin` | MySQL: `locate(char(0), col) = 0`                    |
+| `text`        | `text collate pg_catalog.ucs_basic`       | `text character set utf8mb4 collate utf8mb4_0900_bin`       | MySQL: `locate(char(0), col) = 0`                    |
+| `boolean`     | `boolean`                                 | `boolean` (`tinyint(1)`)                                    | MySQL: `col in (false, true)`                        |
+| `timestamptz` | `timestamp(6) with time zone`             | `datetime(6)`                                               | Both: `1000-01-01` to `9999-12-31` + `isfinite` (PG) |
+| `timestamp`   | `timestamp(6) without time zone`          | `datetime(6)`                                               | Both: `1000-01-01` to `9999-12-31` + `isfinite` (PG) |
+| `date`        | `date`                                    | `date`                                                      | Both: `1000-01-01` to `9999-12-31` + `isfinite` (PG) |
+| `json`        | `jsonb`                                   | `json`                                                      | None (parenthesized default on MySQL)                |
+| `enum`        | `CREATE TYPE ... AS ENUM`                 | `enum(...)`                                                 | MySQL: `senly_enum_<table>_<col>` `CHECK`            |
+
+## Indexes and key-width limits
+
+| Rule                       | Behavior                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| InnoDB key budgets         | MySQL InnoDB caps index keys at `3072` bytes (up to 4 bytes per `utf8mb4` character) and cannot index `text` or `json` without prefixing. `buildSchema()` enforces a 2,600-byte B-tree ceiling (`unportable_btree_index_width`) and a 3,072-byte unique or primary key limit (`unportable_unique_key`, `unportable_primary_key_width`). |
+| Partial unique indexes     | PostgreSQL emits `CREATE UNIQUE INDEX ... WHERE (...)`. MySQL emits a stored generated `tinyint` column (`senly_<index>`) and indexes that column alongside the key columns.                                                                                                                                                            |
+| Non-unique partial indexes | `buildSchema()` rejects non-unique partial indexes with `unportable_partial_index`. MySQL cannot enforce or represent non-unique filtered indexes identically.                                                                                                                                                                          |
+
+## Foreign keys and referential actions
+
+| Rule                     | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identical integer widths | Foreign keys linking `integer` and `bigint` (or `column.id()`) fail with `unportable_foreign_key_width`. MySQL rejects mismatched key widths.                                                                                                                                                                                                                                                                                                                          |
+| No `SET DEFAULT`         | `onDelete` and `onUpdate` accept only `"cascade"`, `"restrict"`, `"no_action"`, and `"set_null"` (on nullable columns). MySQL InnoDB rejects `SET DEFAULT`.                                                                                                                                                                                                                                                                                                            |
+| MySQL action emulation   | For cross-table `cascade` and `set_null` actions, MySQL emits `BEFORE DELETE` and `BEFORE UPDATE` triggers on the parent table (`senly_fk_*`). These triggers preserve row-level mutation guards and generated predicate columns. `buildSchema()` rejects self-referential writing actions on tables with mutation guards, `CHECK` constraints, or partial-unique predicates (`unportable_self_referential_guard_action`, `unportable_self_referential_check_action`). |
+
+## Mutation guards
+
+| Dialect    | Emitted guard mechanism                                                                                                                                                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Uses a PL/pgSQL trigger function (`senly_guard_<table>()`) attached to `BEFORE UPDATE`, `BEFORE DELETE`, and `BEFORE TRUNCATE` with `ENABLE ALWAYS TRIGGER`. Raises SQLSTATE `ST001` with prefix `senly_immutability_violation`.                                                 |
+| MySQL      | Uses `BEFORE UPDATE` and `BEFORE DELETE` triggers (`senly_guard_<table>_update`, `senly_guard_<table>_delete`) plus a sentinel child table (`senly_truncate_<hash>`) with a foreign key so `TRUNCATE` fails. Raises SQLSTATE `ST001` with prefix `senly_immutability_violation`. |
+
+## Next steps
+
+- [Refusals reference](/docs/schema/reference/refusals) lists every portability refusal and how to inspect live databases for them.
+- [Identifiers reference](/docs/schema/reference/identifiers) explains the 63-character limit and case collision rules.

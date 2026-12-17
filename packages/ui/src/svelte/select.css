@@ -1,0 +1,16 @@
+:where(.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+	:where(
+		.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]
+	) {
+		outline-color: Highlight;
+	}
+}
+
+:where(.senly-select__positioner > .senly-select) {
+	z-index: 52;
+}

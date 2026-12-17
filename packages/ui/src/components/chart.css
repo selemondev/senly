@@ -7,19 +7,22 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
 	letter-spacing: var(--senly-tracking, 0em);
+	font-variant-numeric: tabular-nums;
 }
 
 :where(.senly-chart .recharts-cartesian-grid line) {
 	stroke: var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-:where(.senly-chart .recharts-cartesian-axis-tick text),
-:where(.senly-chart .recharts-cartesian-axis line) {
+:where(.senly-chart .recharts-cartesian-axis-tick-value) {
 	fill: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-chart .recharts-cartesian-axis-line),
+:where(.senly-chart .recharts-cartesian-axis-tick-line) {
 	stroke: var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-/* Floating surface: edge comes from the shadow. */
 :where(.senly-chart__tooltip) {
 	border: none;
 	border-radius: var(--senly-radius-large, 0.5rem);

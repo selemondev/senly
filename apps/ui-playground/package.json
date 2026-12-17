@@ -8,19 +8,26 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "oxlint ."
+    "test:e2e": "e2e run",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --project tsconfig.json"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@senly/ui": "workspace:*",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
+    "embla-carousel": "^8.6.0",
+    "embla-carousel-react": "^8.6.0",
+    "react": "^19.3.1",
+    "react-day-picker": "^10.0.2",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.18.1",
     "recharts": "^3.10.1"
   },
   "devDependencies": {
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.5",
-    "@vitejs/plugin-react": "^4.4.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "typescript": "7.0.2",
-    "vite": "^6.3.5"
+    "vite": "^8.3.8"
   }
 }

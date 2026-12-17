@@ -1,0 +1,169 @@
+---
+title: Carousel
+description: Touch-friendly horizontal or vertical slide strip built on Embla Carousel.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`Carousel` displays a scrollable sequence of cards or slides with previous/next controls, keyboard navigation, and optional imperative access to the Embla API.
+
+<Callout type="info">
+	Install `embla-carousel` along with your framework adapter:
+	`embla-carousel-react`, `embla-carousel-vue`, or `embla-carousel-svelte`.
+</Callout>
+
+<ComponentPreview name="carousel" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import {
+	Carousel,
+	CarouselContent,
+	CarouselItem,
+	CarouselNext,
+	CarouselPrevious,
+} from "@senlys/ui/react/carousel";
+
+const plans = ["Starter", "Growth", "Scale"];
+
+export function PlanCarousel() {
+	return (
+		<Carousel opts={{ align: "start" }}>
+			<CarouselContent>
+				{plans.map((name) => (
+					<CarouselItem key={name}>
+						<Card>
+							<CardHeader>
+								<CardTitle>{name}</CardTitle>
+							</CardHeader>
+							<CardContent>Compare limits and billing terms.</CardContent>
+						</Card>
+					</CarouselItem>
+				))}
+			</CarouselContent>
+			<CarouselPrevious />
+			<CarouselNext />
+		</Carousel>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
+import {
+	Carousel,
+	CarouselContent,
+	CarouselItem,
+	CarouselNext,
+	CarouselPrevious,
+} from "@senlys/ui/vue/carousel";
+
+const plans = ["Starter", "Growth", "Scale"];
+</script>
+
+<template>
+	<Carousel :opts="{ align: 'start' }">
+		<CarouselContent>
+			<CarouselItem v-for="name in plans" :key="name">
+				<Card>
+					<CardHeader>
+						<CardTitle>{{ name }}</CardTitle>
+					</CardHeader>
+					<CardContent>Compare limits and billing terms.</CardContent>
+				</Card>
+			</CarouselItem>
+		</CarouselContent>
+		<CarouselPrevious />
+		<CarouselNext />
+	</Carousel>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
+import {
+	Carousel,
+	CarouselContent,
+	CarouselItem,
+	CarouselNext,
+	CarouselPrevious,
+} from "@senlys/ui/svelte/carousel";
+
+const plans = ["Starter", "Growth", "Scale"];
+</script>
+
+<Carousel opts={{ align: "start" }}>
+	<CarouselContent>
+		{#each plans as name (name)}
+			<CarouselItem>
+				<Card>
+					<CardHeader>
+						<CardTitle>{name}</CardTitle>
+					</CardHeader>
+					<CardContent>Compare limits and billing terms.</CardContent>
+				</Card>
+			</CarouselItem>
+		{/each}
+	</CarouselContent>
+	<CarouselPrevious />
+	<CarouselNext />
+</Carousel>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="carousel-multi"
+	title="Multiple slides per view"
+	description="Show two cards side by side using basis-1/2."
+/>
+
+## Exports
+
+| Export             | Role                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `Carousel`         | Root region providing Embla context and keyboard handlers.                                                           |
+| `CarouselContent`  | Scrollable viewport and slide track.                                                                                 |
+| `CarouselItem`     | Individual slide wrapper (`role="group"`, `aria-roledescription="slide"`).                                           |
+| `CarouselPrevious` | Button that scrolls to the previous slide and disables at the start.                                                 |
+| `CarouselNext`     | Button that scrolls to the next slide and disables at the end.                                                       |
+| `useCarousel`      | Hook or composable returning `api`, `scrollPrev`, `scrollNext`, `canScrollPrev`, `canScrollNext`, and `orientation`. |
+
+## Props
+
+| Prop          | Type                                            | Default        | Description                                                                   |
+| ------------- | ----------------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
+| `orientation` | `"horizontal" \| "vertical"`                    | `"horizontal"` | Slide scroll direction.                                                       |
+| `opts`        | `EmblaOptionsType`                              | `undefined`    | Options forwarded to Embla Carousel (such as `align`, `loop`, or `dragFree`). |
+| `setApi`      | `(api: EmblaCarouselType \| undefined) => void` | `undefined`    | Callback receiving the Embla API instance once mounted.                       |
+
+## Accessibility
+
+- `Carousel` sets `role="region"` and `aria-roledescription="carousel"`.
+- Left and right arrow keys navigate horizontal carousels when focus is inside the carousel.

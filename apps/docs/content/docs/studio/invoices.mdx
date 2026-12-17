@@ -1,0 +1,45 @@
+---
+title: "Invoices"
+description: "Edit draft invoices, manage line items, finalize or void bills, inspect dunning progress, download PDFs, and issue credit notes in Studio."
+---
+
+The Invoices view (`G` then `I`) tracks every invoice from draft creation through collection, payment, or credit adjustment.
+
+## Statuses and filtering
+
+Filter invoices by status (`DRAFT`, `OPEN`, `PAID`, `VOID`, `UNCOLLECTIBLE`) or by customer. Open invoices past their due date display a `Past due` badge in the list and header.
+
+Open an invoice to inspect these sections:
+
+| Section          | Details                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Lines and totals | Each line item description, linked price, quantity, unit amount, VAT, subtotal, and total in the invoice ISO currency. |
+| Collection       | Collection method, attempt count, and next scheduled retry during dunning.                                             |
+| Linked records   | Payment intents, receipts, transactions, credit notes, events, and plugin `external_references`.                       |
+| PDF download     | Finalized invoices provide a Download PDF action.                                                                      |
+
+## Draft invoices and lifecycle actions
+
+While an invoice stays in `DRAFT`, you can edit its properties (`E`) and manage line items. Press `A` to add a line item from a catalog price or with a custom minor-unit amount. You can also edit or remove existing lines.
+
+After a draft has at least one line item, use the header actions to change its status:
+
+| Action             | Result                                                                                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finalize           | Locks the invoice, assigns a sequential invoice number, and moves it to `OPEN` (or `PAID` if customer balance covers it). Finalizing an empty draft fails with `invoice_has_no_lines`. |
+| Void               | Marks a `DRAFT` or `OPEN` invoice as `VOID`. You cannot undo this action.                                                                                                              |
+| Mark uncollectible | Moves an `OPEN` invoice to `UNCOLLECTIBLE`.                                                                                                                                            |
+
+Editing lines after finalization returns `invoice_not_draft`. Concurrent status transitions return `invoice_status_changed` or `payment_in_progress`.
+
+## Credit notes
+
+On an eligible finalized invoice, open the Credit notes card to create a credit note for specific lines or amounts. You can refund the payment method, credit the customer balance in the invoice currency, or reduce the amount due.
+
+Each credit note has a detail page (`/credit-notes/$id`) with line breakdowns, PDF download, and a Void action when eligible. Voiding a credit note fails with `credit_note_not_voidable` if the invoice is closed or the customer already spent the credited balance. Crediting past the remaining amount fails with `credit_note_amount_exceeded`.
+
+## Related
+
+- [Invoices](/docs/invoices): Invoice states, sequential numbering, and API operations.
+- [Dunning](/docs/subscriptions/dunning): Automatic retry schedules and past-due handling.
+- [Credit notes](/docs/credit-notes): Refunding and crediting finalized invoices.

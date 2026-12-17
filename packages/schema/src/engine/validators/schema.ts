@@ -14,7 +14,7 @@ import type {
 	SchemaIssue,
 	TableIR,
 } from "../ir.js";
-import { isPortableSqlText, parsePortableRegexPattern } from "../patterns.js";
+import { isPortableRegexPattern, isPortableSqlText } from "../patterns.js";
 import { validateDerivedNames } from "./derived-names.js";
 import {
 	tableExpressionRoots,
@@ -85,6 +85,42 @@ const fitsCharacterLimit = (value: string, limit: number): boolean => {
 
 type LiteralDomainContext = "default" | "expression" | "guard";
 
+const isStringValue = (value: ExpressionValue): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isBooleanValue = (value: ExpressionValue): value is boolean =>
+	value === true || value === false;
+
+const isNumberValue = (value: ExpressionValue): value is number =>
+	Number.isFinite(value) ||
+	Number.isNaN(value) ||
+	value === Infinity ||
+	value === -Infinity;
+
+const isNonFiniteNumber = (value: ExpressionValue): boolean =>
+	Number.isNaN(value) || value === Infinity || value === -Infinity;
+
+const isSafeIntegerValue = (value: ExpressionValue): value is number =>
+	Number.isSafeInteger(value);
+
+const isFiniteNumberValue = (value: ExpressionValue): value is number =>
+	Number.isFinite(value);
+
+const isBigIntValue = (value: ExpressionValue): value is bigint =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isUnknownString = (value: unknown): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isUnknownObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
+const isStringPropertyKey = (key: PropertyKey): key is string =>
+	Object.prototype.toString.call(key) === "[object String]";
+
 const literalMatchesColumnDomain = (
 	column: ColumnIR,
 	value: ExpressionValue,
@@ -93,7 +129,7 @@ const literalMatchesColumnDomain = (
 	if (value === null) return context === "expression";
 	if (column.type === "string") {
 		return (
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableSqlText(value) &&
 			(context === "expression" ||
 				fitsCharacterLimit(value, column.length ?? 191))
@@ -101,58 +137,46 @@ const literalMatchesColumnDomain = (
 	}
 	if (column.type === "text") {
 		return (
-			context !== "default" &&
-			typeof value === "string" &&
-			isPortableSqlText(value)
+			context !== "default" && isStringValue(value) && isPortableSqlText(value)
 		);
 	}
 	if (column.type === "uuid") {
-		return typeof value === "string" && UUID_LITERAL.test(value);
+		return isStringValue(value) && UUID_LITERAL.test(value);
 	}
 	if (column.type === "integer") {
-		if (typeof value !== "number" || !Number.isSafeInteger(value)) return false;
+		if (!isSafeIntegerValue(value)) return false;
 		return (
 			context === "expression" || (value >= INTEGER_MIN && value <= INTEGER_MAX)
 		);
 	}
 	if (column.type === "bigint") {
-		if (typeof value === "bigint") {
+		if (isBigIntValue(value)) {
 			return (
 				context === "expression" || (value >= BIGINT_MIN && value <= BIGINT_MAX)
 			);
 		}
-		return (
-			context === "expression" &&
-			typeof value === "number" &&
-			Number.isSafeInteger(value)
-		);
+		return context === "expression" && isSafeIntegerValue(value);
 	}
 	if (column.type === "id") {
 		if (context === "default") return false;
-		if (typeof value === "bigint") {
+		if (isBigIntValue(value)) {
 			return (
 				context === "expression" || (value >= BIGINT_MIN && value <= BIGINT_MAX)
 			);
 		}
-		return (
-			context === "expression" &&
-			typeof value === "number" &&
-			Number.isSafeInteger(value)
-		);
+		return context === "expression" && isSafeIntegerValue(value);
 	}
 	if (column.type === "decimal") {
 		return (
-			(typeof value === "string" &&
+			(isStringValue(value) &&
 				decimalLiteralFits(value, column.precision, column.scale)) ||
-			(context === "expression" &&
-				typeof value === "number" &&
-				Number.isFinite(value))
+			(context === "expression" && isFiniteNumberValue(value))
 		);
 	}
-	if (column.type === "boolean") return typeof value === "boolean";
+	if (column.type === "boolean") return isBooleanValue(value);
 	if (column.type === "enum") {
 		return (
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableSqlText(value) &&
 			(column.enumValues ?? []).includes(value)
 		);
@@ -160,29 +184,18 @@ const literalMatchesColumnDomain = (
 	if (column.type === "date") {
 		return (
 			context !== "default" &&
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableDateLiteral(value)
 		);
 	}
 	return false;
 };
 
-/**
- * Every column name an expression reads, as a list. Thin adapter over the
- * shared Set-based walker in `mysql-emulation.ts`.
- */
 const expressionColumnsOf = (expression: ExpressionIR): string[] => [
 	...expressionColumns(expression),
 ];
 
-/**
- * The `senly_` prefix belongs to objects this package derives: guard triggers
- * and functions, emulation columns, enum-domain CHECKs. An authored object
- * with that prefix either collides with a derived one (claimColumn's raw
- * throw, a duplicate trigger) or is silently excluded from the oracle's drift
- * comparison, which filters `senly_*` emulation columns by prefix
- * (`harness/oracle/observed.ts`).
- */
+// `senly_` names are reserved for derived objects; an authored one collides or is hidden from the oracle's drift check.
 const validateReservedPrefix = (
 	issues: SchemaIssue[],
 	name: string,
@@ -200,13 +213,17 @@ const validateReservedPrefix = (
 	});
 };
 
-const isRawExpression = (
-	expression: unknown,
-): expression is { kind: "raw"; sql: unknown } =>
-	typeof expression === "object" &&
-	expression !== null &&
-	"kind" in expression &&
-	expression.kind === "raw";
+const isRawExpression = (expression: ExpressionIR): boolean => {
+	if (
+		Object(expression) !== expression ||
+		expression instanceof Function ||
+		!("kind" in expression)
+	) {
+		return false;
+	}
+	const kind: string = expression.kind;
+	return kind === "raw";
+};
 
 const isPortableJsonValue = (root: unknown): root is JsonValue => {
 	const stack: unknown[] = [root];
@@ -214,18 +231,17 @@ const isPortableJsonValue = (root: unknown): root is JsonValue => {
 
 	while (stack.length > 0) {
 		const value = stack.pop();
-		if (value === null || typeof value === "boolean") {
+		if (value === null || value === true || value === false) {
 			continue;
 		}
-		if (typeof value === "string") {
+		if (isUnknownString(value)) {
 			if (isPortableSqlText(value)) continue;
 			return false;
 		}
-		if (typeof value === "number") {
-			if (Number.isFinite(value)) continue;
-			return false;
+		if (Number.isFinite(value)) {
+			continue;
 		}
-		if (typeof value !== "object" || seen.has(value)) return false;
+		if (!isUnknownObject(value) || seen.has(value)) return false;
 		seen.add(value);
 
 		if (Array.isArray(value)) {
@@ -241,7 +257,7 @@ const isPortableJsonValue = (root: unknown): root is JsonValue => {
 		const descriptors = Object.getOwnPropertyDescriptors(value);
 		const keys = Reflect.ownKeys(descriptors);
 		if (
-			keys.some((key) => typeof key !== "string" || !isPortableSqlText(key))
+			keys.some((key) => !isStringPropertyKey(key) || !isPortableSqlText(key))
 		) {
 			return false;
 		}
@@ -355,13 +371,7 @@ const validateColumnDefinition = (
 	}
 	if (column.type === "enum") {
 		const values = column.enumValues ?? [];
-		// PostgreSQL enum labels are bounded by NAMEDATALEN: "at most
-		// 63 bytes" (https://www.postgresql.org/docs/current/datatype-enum.html).
-		// MySQL's ENUM members are far longer, so an over-long label produced DDL
-		// that MySQL accepted and PostgreSQL rejected on `CREATE TYPE` — the FIRST
-		// statement it emits, so the whole artifact died. The existing length check
-		// below cannot catch it: `column.enum` DERIVES `length` from the values
-		// themselves, so it is satisfied by construction.
+		// PostgreSQL caps enum labels at 63 bytes; the length check below misses it because `length` comes from the values.
 		for (const value of values) {
 			const size = utf8ByteLength(String(value));
 			if (size <= 63) continue;
@@ -379,7 +389,8 @@ const validateColumnDefinition = (
 			new Set(values).size !== values.length ||
 			values.some(
 				(value) =>
-					typeof value !== "string" ||
+					Object(value) === value ||
+					Object.prototype.toString.call(value) !== "[object String]" ||
 					value.length === 0 ||
 					value.trim() !== value ||
 					!isPortableSqlText(value),
@@ -556,9 +567,9 @@ const expressionFamilyForColumn = (column: ColumnIR): ExpressionFamily => {
 
 const expressionFamilyForValue = (value: ExpressionValue): ExpressionFamily => {
 	if (value === null) return "null";
-	if (typeof value === "number" || typeof value === "bigint") return "numeric";
-	if (typeof value === "boolean") return "boolean";
-	if (typeof value === "string") return "string_literal";
+	if (isNumberValue(value) || isBigIntValue(value)) return "numeric";
+	if (isBooleanValue(value)) return "boolean";
+	if (isStringValue(value)) return "string_literal";
 	return "invalid";
 };
 
@@ -624,7 +635,6 @@ const guardHelperName = (guard: MutationGuardIR): string => {
 	return guard.operations.includes("update") ? "immutable()" : "undeletable()";
 };
 
-/** Validate mutation-guard structure and predicate values. */
 const validateMutationGuards = (
 	tables: TableIR[],
 	issues: SchemaIssue[],
@@ -667,10 +677,7 @@ const validateMutationGuards = (
 			}
 			for (const value of guard.predicate.values) {
 				const family = expressionFamilyForValue(value);
-				if (
-					family === "invalid" ||
-					(typeof value === "number" && !Number.isFinite(value))
-				) {
+				if (family === "invalid" || isNonFiniteNumber(value)) {
 					issues.push({
 						level: "error",
 						code: "invalid_expression_value",
@@ -704,6 +711,27 @@ const validateMutationGuards = (
 						message: `Table "${table.name}" declares ${helper} with a value outside column "${guard.predicate.column}"'s declared domain.`,
 						table: table.name,
 						column: guard.predicate.column,
+						constraint: guard.name,
+					});
+				}
+			}
+			for (const writable of guard.predicate.writable ?? []) {
+				if (!findColumnByName(table, writable)) {
+					issues.push({
+						level: "error",
+						code: "invalid_guard_column",
+						message: `Table "${table.name}" declares ${helper} with writable column "${writable}", which the table does not have.`,
+						table: table.name,
+						column: writable,
+						constraint: guard.name,
+					});
+				} else if (writable === guard.predicate.column) {
+					issues.push({
+						level: "error",
+						code: "writable_freeze_column",
+						message: `Table "${table.name}" declares ${helper} with its own column "${writable}" as writable. A frozen row could then leave the frozen state.`,
+						table: table.name,
+						column: writable,
 						constraint: guard.name,
 					});
 				}
@@ -840,9 +868,8 @@ const validateExpressionFamilies = (
 					const family = expressionFamilyForValue(expression.value);
 					if (
 						family === "invalid" ||
-						(typeof expression.value === "number" &&
-							!Number.isFinite(expression.value)) ||
-						(typeof expression.value === "string" &&
+						isNonFiniteNumber(expression.value) ||
+						(isStringValue(expression.value) &&
 							!isPortableSqlText(expression.value))
 					) {
 						report(
@@ -910,10 +937,7 @@ const validateExpressionFamilies = (
 					}
 					for (const value of expression.values) {
 						const valueFamily = expressionFamilyForValue(value);
-						if (
-							valueFamily === "invalid" ||
-							(typeof value === "number" && !Number.isFinite(value))
-						) {
+						if (valueFamily === "invalid" || isNonFiniteNumber(value)) {
 							report(
 								"invalid_expression_value",
 								"contains a membership value that cannot be rendered as a finite SQL scalar.",
@@ -938,11 +962,11 @@ const validateExpressionFamilies = (
 						);
 					} else if (
 						expression.kind === "matches" &&
-						!parsePortableRegexPattern(expression.pattern)
+						!isPortableRegexPattern(expression.pattern)
 					) {
 						report(
 							"unportable_regex_pattern",
-							"uses a regular expression outside the portable literal-substring subset. PostgreSQL and MySQL use different regex engines; use a literal pattern or enforce the richer format in application code.",
+							`uses the regular expression ${JSON.stringify(expression.pattern)}, outside the portable subset: a literal substring with an optional start anchor, or a fully anchored run of ASCII letter/digit classes with fixed repeats such as "^[A-Z]{3}$". PostgreSQL and MySQL use different regex engines; rewrite the pattern in that subset or enforce it in application code.`,
 						);
 					}
 					if (
@@ -1211,10 +1235,7 @@ const validatePortableConstructs = (
 		const authoredCheckColumns = new Set(
 			table.checks.flatMap((check) => [...expressionColumns(check.expression)]),
 		);
-		// MySQL lowers a partial unique to a stored generated column that reads
-		// predicate columns. InnoDB refuses native referential actions on those
-		// columns, as it does for CHECK inputs. Reuse the generator simplification
-		// so validation and generation agree on the read set.
+		// The MySQL partial-unique emulation reads predicate columns, which InnoDB bars native actions on; reuse the generator's read set.
 		const emulationReads = new Set<string>();
 		for (const partial of table.uniques) {
 			if (!partial.where) continue;
@@ -1838,11 +1859,7 @@ export const validateTables = (
 	validateEmptyKeys(tables, issues);
 };
 
-/**
- * Every enum column sharing one `enumName` must declare the SAME value list.
- *
- * `column.enum` derives the type name from the COLUMN name (`${name}_enum`).
- */
+/** Enum columns sharing an `enumName` must declare the same values. */
 const validateEnumTypeConsistency = (
 	tables: TableIR[],
 	issues: SchemaIssue[],
@@ -1923,10 +1940,7 @@ const validateEnumTypeConsistency = (
 	}
 };
 
-/**
- * The newer shared PostgreSQL/MySQL ceiling is enforced separately by
- * `unportable_btree_index_width`.
- */
+// The shared key-width ceiling is enforced separately by `unportable_btree_index_width`.
 const validatePrimaryKeyPortability = (
 	tables: TableIR[],
 	issues: SchemaIssue[],

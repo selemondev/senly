@@ -1,0 +1,138 @@
+---
+title: MQTT Devices
+description: Subscribe to MQTT broker topics and stream solar, water, and Wi-Fi hotspot telemetry into Senly hardware strategies.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="MQTT telemetry"
+	headline="Stream MQTT device telemetry into Senly meters"
+	summary="`subscribe()` from `@senlys/ingestion/mqtt` connects an MQTT.js 5 client to `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy` and parses topic levels and JSON or binary payloads."
+/>
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ingestion@next mqtt
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/ingestion@next mqtt
+```
+
+```bash tab="yarn"
+yarn add @senlys/ingestion@next mqtt
+```
+
+```bash tab="bun"
+bun add @senlys/ingestion@next mqtt
+```
+
+`@senlys/ingestion/mqtt` accepts any client matching `MqttClientLike`, which `mqtt.connect()` in [MQTT.js](https://github.com/mqttjs/MQTT.js) 5 returns. It works with Mosquitto, EMQX, HiveMQ, VerneMQ, and AWS IoT Core.
+
+## Example: PAYGO solar meters
+
+This example subscribes to solar inverter telemetry published to `sites/{customer}/meters/{device}/energy`, converts cumulative kWh readings into whole watt-hours (`scale: 1000`), and persists checkpoints in Redis:
+
+<include meta='twoslash title="src/solar.ts"'>
+	../../../snippets/ingestion.ts
+</include>
+
+### Details
+
+| Aspect                    | Behavior                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Meter                     | `event_name: "solar.energy"`, `SUM` over `wh`.                                                                                                                            |
+| Topic extraction          | `{customer}` maps directly to Senly's `external_customer_id`. `{device}` isolates each inverter's checkpoint history.                                                     |
+| Payload reading           | For `{ "kwh": 1234.567, "read_at": "2026-12-01T10:01:00Z" }`, `value: "kwh"` reads the cumulative register and `at: "read_at"` preserves the device timestamp.            |
+| Persistent broker session | Connect with a fixed `clientId` and `clean: false`, then call `subscribe()` immediately. The broker queues QoS 1 messages during restarts and delivers them on reconnect. |
+| Clean shutdown            | `subscription.close()` stops listening and drains in-flight messages while keeping the broker session intact. `ingestion.close()` flushes checkpoints and the outbox.     |
+
+## Example: Wi-Fi hotspots
+
+Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counters during a session, and a final summary at disconnect. Pair `CounterStrategy` with `wrap: 2 ** 32` for live counters, and pair `DeltaStrategy` keyed by session ID for closed sessions:
+
+<include meta='twoslash title="src/wifi.ts"'>
+	../../../snippets/ingestion-wifi.ts
+</include>
+
+## Topic patterns
+
+`topic` supports standard MQTT wildcards plus named parameter levels:
+
+| Pattern              | Behavior                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `{name}`             | Compiles to a single-level `+` wildcard at the broker and exposes the matched segment on `message.params[name]`. |
+| `+`                  | Matches any single topic level without capturing it.                                                             |
+| `#`                  | Matches all remaining topic levels when placed at the end of a topic.                                            |
+| `$share/<group>/...` | Subscribes to an MQTT 5 shared subscription group and strips the prefix when matching incoming topics.           |
+
+<Callout type="warn" title="Shared subscriptions are for DeltaStrategy only">
+	Use `$share/<group>/` only with `DeltaStrategy` pipelines. Do not use shared
+	subscriptions with `CounterStrategy` or `GaugeStrategy`. Shared subscriptions
+	distribute messages across multiple worker processes, which breaks the
+	single-writer baseline that counters and gauges require.
+</Callout>
+
+## Options
+
+| Option       | Type                                                                | Default                                  | Description                                                                                                     |
+| ------------ | ------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `topic`      | `string`                                                            | required                                 | Topic filter supporting `{name}` levels, `+`, trailing `#`, or a `$share/<group>/` prefix.                      |
+| `pipeline`   | `IngestionPipeline<ReadingClient>`                                  | required                                 | Hardware pipeline created with `.strategy(...).ingest(...)`.                                                    |
+| `value`      | `MessageField<number \| undefined>`                                 | bare JSON number (for example, `1234.5`) | Numeric reading extracted from the message.                                                                     |
+| `at`         | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading as epoch milliseconds, an ISO 8601 string, or a `Date`.                                |
+| `customer`   | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`. This field can be async to look up a device-to-customer binding in your database. |
+| `device`     | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and used in the checkpoint key.                                           |
+| `id`         | `MessageField<string \| undefined>`                                 | None                                     | Stable producer ID for `DeltaStrategy`. Without an ID, every delivery counts.                                   |
+| `maxPending` | `number`                                                            | `10000`                                  | Maximum queued and running messages across all topics for this subscription.                                    |
+| `qos`        | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service level requested from the broker.                                                        |
+
+### Dot paths vs. reader functions
+
+`value`, `at`, `customer`, `device`, and `id` each accept either option:
+
+- A dot path into the parsed JSON payload, such as `"energy.total_kwh"`.
+- A reader function `(message: MqttMessage) => ...` that receives `{ topic, params, payload, json }`. Use a reader function for binary payloads (CBOR, Protobuf, Modbus frames), unit conversions, or async database lookups for `customer`.
+
+## Reading identity and redelivery
+
+Upgrade note: earlier versions hashed the topic and payload by default, so review delta subscriptions before upgrading. Two pulses of `1` on the same topic now count as two units. An unidentified retry also counts again.
+
+| Strategy | Redelivery behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delta    | Each message represents additional usage. Set `id: "sequence"` and `at: "measured_at"` when the publisher supplies a unique sequence and stable timestamp. A late reading with a different ID still counts. Retries across reconnects and restarts must keep the device, ID, timestamp, and value stable. If sequences reset, include the producer boot ID in the reading ID. A missing ID or an `undefined` reader result gives each delivery a fresh key. Reusing a key with a different timestamp or value can cause a billing conflict. |
+| Counter  | Senly bills changes in the register, so repeating the same value adds nothing. This strategy ignores `id` and skips readings older than its latest accepted timestamp.                                                                                                                                                                                                                                                                                                                                                                      |
+| Gauge    | Senly integrates the rate over time. Equal values at different times can add usage, while a repeated timestamp adds no elapsed time. This strategy ignores `id` and skips older readings.                                                                                                                                                                                                                                                                                                                                                   |
+
+Use the device timestamp for counters and gauges, and persist checkpoints across restarts. A replay without `at` receives a new arrival time.
+
+To keep the previous hash behavior, import `mqttContentId` from `@senlys/ingestion/mqtt` and pass `id: mqttContentId`. Use this only when identical topic and payload bytes always represent the same reading. It can collapse real usage, and even a whitespace change in JSON creates a different hash.
+
+QoS 0 allows loss, QoS 1 allows redelivery, and QoS 2 deduplicates within the MQTT protocol exchange. Effective QoS also depends on the publisher and broker. MQTT acknowledgment ends at the broker boundary, so no QoS level makes broker acknowledgment atomic with billing persistence. A publisher can also send the same reading again at the application level under any QoS.
+
+## Ordering, errors, and lifecycle
+
+| Behavior                                                | Details                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backpressure                                            | `subscription.stats()` returns `pending`, `limit`, `saturated`, and cumulative `rejected`. A full subscription refuses incoming messages and reports `QUEUE_FULL`. The downstream ingestion queue enforces its own [capacity limit](/docs/ingestion#handling-a-full-queue). Neither refusal guarantees broker redelivery, so retain a replayable source for billable data. |
+| Per-topic ordering                                      | The subscriber processes messages on the same topic in arrival order so counter comparisons stay sequential.                                                                                                                                                                                                                                                               |
+| Invalid messages                                        | The subscriber skips any message without a resolvable customer or numeric value, or where a reader throws. It reports each skipped message to `onError` with `code: "INVALID_MESSAGE"`.                                                                                                                                                                                    |
+| `subscription.close()` vs. `subscription.unsubscribe()` | `close()` detaches the listener and waits for in-flight messages while keeping the broker subscription active for the next restart. `unsubscribe()` sends an MQTT `UNSUBSCRIBE` packet to the broker before closing.                                                                                                                                                       |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Hardware Meters"
+		description="Learn how CounterStrategy, GaugeStrategy, and DeltaStrategy account for rollovers, reboots, and gaps."
+		href="/docs/ingestion/hardware"
+	/>
+	<Card
+		title="Usage Alerts & Caps"
+		description="Trigger alerts or hard caps when a solar or Wi-Fi customer exhausts prepaid credits."
+		href="/docs/usage-limits"
+	/>
+</Cards>

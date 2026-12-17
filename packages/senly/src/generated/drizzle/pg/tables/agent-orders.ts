@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -19,12 +20,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import {
-	agentOrderStatus,
-	checkoutSession,
-	currencyType,
-	providerType,
-} from "../enums";
+import { agentOrderStatus, checkoutSession } from "../enums";
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
 import { agentQuoteSchema } from "./agent-quotes";
@@ -47,10 +43,10 @@ export const agentOrderSchema: any = pgTable(
 		authorizationPolicyId: uuid("authorization_policy_id").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		mode: checkoutSession("mode").notNull().default("PAYMENT"),
-		currency: currencyType("currency").notNull().default("KES"),
-		provider: providerType("provider").notNull().default("DARAJA"),
+		currency: varchar("currency", { length: 3 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		status: agentOrderStatus("status").notNull().default("REQUIRES_APPROVAL"),
-		totalAmount: integer("total_amount").notNull(),
+		totalAmount: bigint("total_amount", { mode: "number" }).notNull(),
 		approvalRequired: boolean("approval_required").notNull().default(true),
 		requiredApprovals: integer("required_approvals").notNull().default(1),
 		approvalCount: integer("approval_count").notNull().default(0),
@@ -90,9 +86,15 @@ export const agentOrderSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"agent_orders_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.quoteId],
 			foreignColumns: [agentQuoteSchema.id],
@@ -136,7 +138,6 @@ export const agentOrderSchema: any = pgTable(
 		index("agent_orders_customer_idx").on(table.customerId),
 		index("agent_orders_checkout_session_idx").on(table.checkoutSessionId),
 		uniqueIndex("agent_orders_quote_idx").on(table.quoteId),
-		check("agent_orders_payment_mode_check", sql.raw("\"mode\" = 'PAYMENT'")),
 		check(
 			"agent_orders_approval_required_check",
 			sql.raw('"approval_required" = true'),

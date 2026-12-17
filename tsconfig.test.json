@@ -1,0 +1,46 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/test.tsbuildinfo",
+    "jsx": "react-jsx",
+    "paths": {
+      "@/core/*": ["./packages/senly/src/*"],
+      "@/test-support/*": ["./packages/senly/tests/support/*"],
+      "@senly/billing-core": ["./packages/billing-core/src/index.ts"],
+      "@senly/billing-core/test-support": [
+        "./packages/billing-core/tests/support/wallet-simulation.ts"
+      ],
+      "@/*": ["./packages/schema/src/*"]
+    },
+    "types": ["node", "bun"]
+  },
+  "include": [
+    "tools/test/**/*.ts",
+    "packages/senly/tests/support/load-bullmq.ts",
+    "packages/ui/src/styles.d.ts",
+    "apps/**/*.test.ts",
+    "apps/**/*.test.tsx",
+    "apps/**/*.spec.ts",
+    "apps/**/*.spec.tsx",
+    "packages/**/*.test.ts",
+    "packages/**/*.test.tsx",
+    "packages/**/*.spec.ts",
+    "packages/**/*.spec.tsx"
+  ],
+  "exclude": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "packages/studio/ui/**",
+    "packages/studio/reference/**",
+    "packages/svelte/**",
+    "packages/vue/**",
+    "packages/ui/tests/vue/**",
+    "packages/ui/tests/svelte/**"
+  ]
+}

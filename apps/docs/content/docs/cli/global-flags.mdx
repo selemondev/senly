@@ -1,0 +1,128 @@
+---
+title: "Global flags"
+description: Shared CLI flags accepted by every command, billing file discovery rules, and non-interactive terminal behavior.
+---
+
+Every Senly CLI command accepts a shared set of global flags. Pass them before or after the command name.
+
+## Available global flags
+
+| Flag                | Short | Value   | Description                                                                   |
+| ------------------- | ----- | ------- | ----------------------------------------------------------------------------- |
+| `--help`            | `-h`  | boolean | Print command help and exit without making changes.                           |
+| `--version`         | `-v`  | boolean | Print the CLI version and exit.                                               |
+| `--json`            |       | boolean | Print a single JSON document on stdout and disable interactive prompts.       |
+| `--cwd <DIR>`       |       | path    | Execute inside `<DIR>` instead of the current working directory.              |
+| `--config <FILE>`   |       | path    | Path to the billing file when stored outside the default candidate locations. |
+| `--debug`           | `-d`  | boolean | Print diagnostics and stack traces on stderr, with secrets redacted.          |
+| `--no-color`        |       | boolean | Turn off ANSI color output.                                                   |
+| `--non-interactive` |       | boolean | Disable all prompts and fail with the missing option if input is required.    |
+
+Commands that load the billing file also accept `--runtime <node|bun>`. This applies to `migrate`, `generate`, `rehash`, `doctor`, `listen`, `trigger`, `clocks`, `dev pay`, `studio`, `paybill register-urls`, `providers accept-account`, `mcp`, and `agents` (`add`, `list`, `remove`, `run`).
+
+## Billing file discovery
+
+When you omit `--config`, the CLI searches relative to `--cwd` (or the current directory). It tests all seven `.ts` paths in order first, then tests all seven `.js` paths in the same order:
+
+1. `src/billing.ts`
+2. `lib/billing.ts`
+3. `billing.ts`
+4. `src/lib/billing.ts`
+5. `server/utils/billing.ts`
+6. `src/lib/server/billing.ts`
+7. `app/lib/billing.server.ts`
+8. `src/billing.js`
+9. `lib/billing.js`
+10. `billing.js`
+11. `src/lib/billing.js`
+12. `server/utils/billing.js`
+13. `src/lib/server/billing.js`
+14. `app/lib/billing.server.js`
+
+Testing every `.ts` candidate before any `.js` candidate gives `lib/billing.ts` priority over `src/billing.js`.
+
+These paths match the files that [`senly init`](/docs/cli/init) creates, so most repositories do not need `--config`. The billing file must export a `createSenly(...)` instance as `billing`, `default`, or a named export on the module.
+
+When no billing file exists, the CLI exits with `1` and `config_not_found`. When the file throws while loading or exports no `createSenly(...)` instance, the CLI exits with `1` and `invalid_config`.
+
+## Non-interactive mode
+
+The CLI switches to non-interactive mode automatically when any of these conditions apply:
+
+- You pass `--non-interactive` or `--json`.
+- `CI` is set to a truthy value.
+- Any of the 11 coding agent variables is truthy: `AI_AGENT`, `AUGMENT_AGENT`, `CLAUDECODE`, `CLAUDE_CODE`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `COPILOT_MODEL`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, or `REPL_ID`.
+- `stdin` or `stderr` is not a TTY.
+
+In non-interactive mode, commands never wait on prompts. Commands that write files or change data require explicit flags such as `--yes` (`-y`) or `--database <name>`. Without those flags, they exit with code `2` and `confirmation_required`.
+
+## Color and terminal control
+
+- `--no-color` disables ANSI color output.
+- Any non-empty `NO_COLOR` value (including `NO_COLOR=0`) disables ANSI color output and overrides `FORCE_COLOR`.
+- `FORCE_COLOR` forces ANSI color output in non-TTY logs unless set to `0` or `false`, which disables color.
+- `TERM=dumb` disables ANSI color output (unless `FORCE_COLOR` overrides it) and switches status glyphs from Unicode (`✓` and `✗`) to plain ASCII (`+` and `x`).
+
+## Built-in `help` command
+
+The CLI includes a `help` command for inspecting command usage without network access:
+
+- `help [command...]`: Prints help for a command or subcommand (equivalent to `<command> --help`).
+- `help --all`: Lists every command with its summary, or emits every command's full schema with `--json`.
+- `help search <words>`: Prints up to 10 matching commands ranked by where the search words appear.
+
+## Examples
+
+Run `doctor` inside a monorepo package and emit JSON:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next doctor --cwd apps/web --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor --cwd apps/web --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor --cwd apps/web --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor --cwd apps/web --json
+```
+
+Run `migrate --dry-run` against a custom billing file:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next migrate --config src/server/senly.ts --dry-run
+```
+
+Inspect resolved flags and command metadata in JSON:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next migrate --help --json
+```

@@ -1,0 +1,92 @@
+---
+title: "buildSchema"
+description: "Compile tables and plugins into a frozen, immutable SchemaIR with buildSchema()."
+---
+
+`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, inspects structure and cross-dialect portability, and returns a frozen `SchemaIR`. When `buildSchema()` finds any error-level issue, it throws [`SchemaError`](/docs/schema/engine/errors).
+
+## Signature
+
+```ts title="Signature"
+import type {
+	ComposePlugins,
+	SchemaIR,
+	SchemaPlugin,
+	TableBuilder,
+	TableIR,
+} from "@senlys/schema/engine";
+// ---cut---
+declare function buildSchema<
+	TTables extends Record<string, TableBuilder | TableIR>,
+	TPlugins extends readonly SchemaPlugin[],
+>(input: {
+	tables?: TTables;
+	plugins?: TPlugins;
+	schemaVersion?: string;
+}): SchemaIR<ComposePlugins<TTables, TPlugins>>;
+```
+
+| Parameter       | Type                                      | Description                                                              |
+| --------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| `tables`        | `Record<string, TableBuilder \| TableIR>` | Application tables keyed by TypeScript schema key.                       |
+| `plugins`       | `readonly SchemaPlugin[]`                 | Plugins sorted topologically by `dependsOn`.                             |
+| `schemaVersion` | `string`                                  | Optional ISO date (`YYYY-MM-DD`) pinning versioned portability refusals. |
+
+## Usage
+
+```ts title="src/db/schema.ts"
+import { column, definePlugin, defineTable, foreignKey } from "@senlys/schema";
+import { buildSchema } from "@senlys/schema/engine";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull().unique(),
+});
+
+export const notesPlugin = definePlugin({
+	name: "notes",
+	tables: (schema) => ({
+		notes: schema.table(
+			"notes",
+			{
+				id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+				customerId: column.uuid("customer_id").notNull(),
+				body: column.text("body").notNull(),
+			},
+			(table) => [
+				foreignKey("notes_customer_fk")
+					.columns(table.customerId)
+					.references((s) => s.customers!.id!)
+					.onDelete("cascade"),
+			],
+		),
+	}),
+});
+
+export const schema = buildSchema({
+	tables: { customers },
+	plugins: [notesPlugin],
+});
+```
+
+## Compilation order
+
+1. Inspect inputs and plugin metadata. `buildSchema()` rejects invalid or duplicate plugin names (`invalid_plugin_name`, `duplicate_plugin_name`) and registers application tables with owner `"app"`.
+2. Order plugins. `buildSchema()` sorts `plugins` topologically by `dependsOn` and rejects missing dependencies (`missing_plugin_dependency`) and cycles (`cyclic_plugin_dependency`).
+3. Collect plugin tables and extensions. `buildSchema()` calls each plugin's `tables` callback and applies `extend` callbacks in dependency order. It rejects column overrides (`unsafe_column_override`) and external mutation guards (`plugin_mutation_guard_unsupported`).
+4. Resolve foreign keys. `buildSchema()` evaluates `.references((schema) => ...)` resolvers against the complete schema graph and inspects column compatibility.
+5. Inspect portability and freeze the result. `buildSchema()` tests identifiers, domains, expressions, and dialect rules, then filters versioned refusals against `schemaVersion`. If errors remain, it throws `SchemaError`. Otherwise it freezes and returns `SchemaIR`.
+
+## Versioned refusals with `schemaVersion`
+
+Passing an ISO date such as `"2026-08-27"` to `schemaVersion` skips versioned portability refusals introduced after that date while enforcing all baseline structural rules. Any string that is not a valid `YYYY-MM-DD` date or predates `"2026-08-27"` fails with `invalid_schema_version`.
+
+## Performance and reuse
+
+Call `buildSchema()` once at startup or build time and export the resulting `SchemaIR`. Passing that exact reference to `generateSQL`, `generateTriggers`, or `diffSchema` reuses the compiled snapshot without repeating compilation.
+
+## Next steps
+
+- [`defineSchema`](/docs/schema/engine/define-schema) documents the alias for `buildSchema`.
+- [`SchemaError`](/docs/schema/engine/errors) documents error codes and issue inspection.
+- [Refusals reference](/docs/schema/reference/refusals) lists versioned portability refusals.

@@ -1,0 +1,318 @@
+.pf-invoices {
+	--pf-inv-at-1: calc(-9.25rem - 1px);
+	--pf-inv-at-2: calc(-4.75rem - 1px);
+	--pf-inv-dx: 0px;
+}
+
+.pf-invoices__marker {
+	--pf-inv-dx: -1px;
+}
+
+.pf-invoices-mask {
+	mask-image: linear-gradient(
+		to bottom,
+		black calc(75% - 6px),
+		transparent calc(100% - 12px)
+	);
+}
+
+.pf-invoices__current {
+	animation: pf-invoices-current var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__fill {
+	opacity: 0;
+	transform: scaleY(0);
+	transform-origin: top;
+}
+
+.pf-invoices__fill--a {
+	animation: pf-invoices-fill-a var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__fill--b {
+	animation: pf-invoices-fill-b var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__label--finalised {
+	animation: pf-invoices-label-finalised var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__label--soon {
+	animation: pf-invoices-label-soon var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__label--today {
+	animation: pf-invoices-label-today var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__note--soon {
+	animation: pf-invoices-note-soon var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__note--today {
+	animation: pf-invoices-note-today var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__envelope--soon {
+	opacity: 0;
+	animation: pf-invoices-envelope-soon var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__done--soon {
+	animation: pf-invoices-done-soon var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__upcoming {
+	opacity: 0;
+}
+
+.pf-invoices__upcoming--soon {
+	animation: pf-invoices-upcoming-soon var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-invoices__upcoming--today {
+	animation: pf-invoices-upcoming-today var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+@keyframes pf-invoices-current {
+	0% {
+		opacity: 1;
+		transform: none;
+	}
+	3.5% {
+		opacity: 0;
+		transform: none;
+	}
+	3.571% {
+		opacity: 0;
+		transform: translate(var(--pf-inv-dx), var(--pf-inv-at-1));
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6.429%,
+	15% {
+		opacity: 1;
+		transform: translate(var(--pf-inv-dx), var(--pf-inv-at-1));
+	}
+	18.571%,
+	30% {
+		opacity: 1;
+		transform: translate(var(--pf-inv-dx), var(--pf-inv-at-2));
+	}
+	33.571%,
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes pf-invoices-fill-a {
+	0% {
+		opacity: 0;
+		transform: scaleY(0);
+	}
+	15% {
+		opacity: 1;
+		transform: scaleY(0);
+	}
+	18.571%,
+	36.429% {
+		opacity: 1;
+		transform: scaleY(1);
+	}
+	40% {
+		opacity: 0;
+		transform: scaleY(1);
+	}
+	100% {
+		opacity: 0;
+		transform: scaleY(0);
+	}
+}
+
+@keyframes pf-invoices-fill-b {
+	0% {
+		opacity: 0;
+		transform: scaleY(0);
+	}
+	30% {
+		opacity: 1;
+		transform: scaleY(0);
+	}
+	33.571%,
+	36.429% {
+		opacity: 1;
+		transform: scaleY(1);
+	}
+	40% {
+		opacity: 0;
+		transform: scaleY(1);
+	}
+	100% {
+		opacity: 0;
+		transform: scaleY(0);
+	}
+}
+
+@keyframes pf-invoices-label-finalised {
+	0%,
+	3.571% {
+		color: var(--color-fd-muted-foreground);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6.429%,
+	15% {
+		color: var(--color-fd-foreground);
+	}
+	18.571%,
+	100% {
+		color: var(--color-fd-muted-foreground);
+	}
+}
+
+@keyframes pf-invoices-label-soon {
+	0%,
+	15% {
+		color: var(--color-fd-muted-foreground);
+	}
+	18.571%,
+	30% {
+		color: var(--color-fd-foreground);
+	}
+	33.571%,
+	100% {
+		color: var(--color-fd-muted-foreground);
+	}
+}
+
+@keyframes pf-invoices-label-today {
+	0% {
+		color: var(--color-fd-foreground);
+	}
+	3.571%,
+	30% {
+		color: var(--color-fd-muted-foreground);
+	}
+	33.571%,
+	100% {
+		color: var(--color-fd-foreground);
+	}
+}
+
+@keyframes pf-invoices-note-soon {
+	0% {
+		opacity: 1;
+		filter: blur(0);
+	}
+	3.571% {
+		opacity: 0;
+		filter: blur(0);
+	}
+	18.571% {
+		opacity: 0;
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	21.429%,
+	100% {
+		opacity: 1;
+		filter: blur(0);
+	}
+}
+
+@keyframes pf-invoices-note-today {
+	0% {
+		opacity: 1;
+		filter: blur(0);
+	}
+	3.571% {
+		opacity: 0;
+		filter: blur(0);
+	}
+	33.571% {
+		opacity: 0;
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	36.429%,
+	100% {
+		opacity: 1;
+		filter: blur(0);
+	}
+}
+
+@keyframes pf-invoices-envelope-soon {
+	0% {
+		opacity: 0;
+		filter: blur(0);
+	}
+	18.571% {
+		opacity: 0;
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	21.429%,
+	30% {
+		opacity: 1;
+		filter: blur(0);
+	}
+	32.857%,
+	100% {
+		opacity: 0;
+		filter: blur(0);
+	}
+}
+
+@keyframes pf-invoices-done-soon {
+	0% {
+		opacity: 1;
+	}
+	3.571%,
+	27.857% {
+		opacity: 0;
+	}
+	29.286%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes pf-invoices-upcoming-soon {
+	0% {
+		opacity: 0;
+	}
+	3.571%,
+	29.286% {
+		opacity: 1;
+	}
+	30%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes pf-invoices-upcoming-today {
+	0% {
+		opacity: 0;
+	}
+	3.571%,
+	33.571% {
+		opacity: 1;
+	}
+	35%,
+	100% {
+		opacity: 0;
+	}
+}

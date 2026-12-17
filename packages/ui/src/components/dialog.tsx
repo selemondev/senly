@@ -4,7 +4,9 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
+import { XIcon } from "./icons";
 
 type DialogProps = ComponentPropsWithoutRef<typeof DialogPrimitive.Root>;
 
@@ -30,28 +32,17 @@ const DialogClose = forwardRef<
 	);
 });
 
-function XIcon() {
-	return (
-		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-			<path
-				d="M12 4 4 12M4 4l8 8"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-			/>
-		</svg>
-	);
-}
-
 type DialogContentProps = ComponentPropsWithoutRef<
 	typeof DialogPrimitive.Popup
 > & {
 	showClose?: boolean;
+	/** Opens and closes with no animation, for surfaces summoned from the keyboard. */
+	instant?: boolean;
 };
 
 const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 	function DialogContent(
-		{ className, children, showClose = true, ...props },
+		{ className, children, showClose = true, instant = false, ...props },
 		ref,
 	) {
 		return (
@@ -59,11 +50,13 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 				<DialogPrimitive.Backdrop
 					data-slot="dialog-backdrop"
 					className="senly-dialog__backdrop"
+					data-instant={instant ? "" : undefined}
 				/>
 				<DialogPrimitive.Popup
 					ref={ref}
 					data-slot="dialog-content"
 					className={cn("senly-dialog", className)}
+					data-instant={instant ? "" : undefined}
 					{...props}
 				>
 					{children}
@@ -102,6 +95,7 @@ function DialogFooter({
 	return (
 		<div
 			data-slot="dialog-footer"
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 			className={cn("senly-dialog__footer", className)}
 			{...props}
 		/>

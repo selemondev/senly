@@ -1,19 +1,24 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import {
+	Field,
+	FieldControl,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { ListFilter, X } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -27,6 +32,8 @@ import type {
 	FilterOperator,
 	RowFilter,
 } from "../../../../src/lanes/database/contract";
+
+import "../domain.css";
 
 const OPERATOR_LABELS: Record<FilterOperator, string> = {
 	eq: "=",
@@ -44,49 +51,48 @@ const OPERATOR_LABELS: Record<FilterOperator, string> = {
 const OPERATORS = filterOperatorSchema.options;
 
 type FilterProps = {
-	columns: ColumnMeta[];
+	columns: ColumnMeta[] | null;
 	filters: RowFilter[];
 	onChange: (next: RowFilter[]) => void;
 };
 
-/**
- * The toolbar's `Filters` control: one button that opens the add-filter form.
- * Filters are the URL's, not the component's — this only proposes the next
- * list. The page turns it into a `navigate({ replace: true })`, so a filtered
- * view is always a link someone else can open.
- */
 export const FilterPopover = ({
 	columns,
 	filters,
 	onChange,
 }: FilterProps): ReactElement => {
 	const [open, setOpen] = useState(false);
-	// The default is derived, not seeded into state: this control mounts while
-	// the schema is still loading, and a seeded `columns[0]` would stay empty
-	// forever once the columns arrive.
 	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
-	const column = chosenColumn ?? columns[0]?.name ?? "";
+	const column =
+		columns?.find((item) => item.name === chosenColumn)?.name ??
+		columns?.[0]?.name ??
+		"";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
-	// Submit stays enabled: pressing it with no value is what surfaces the
-	// message saying what is missing, rather than a button that says nothing.
 	const [attempted, setAttempted] = useState(false);
 
 	const unary = UNARY_OPERATORS.includes(operator);
+	const missingColumn = column === "";
 	const missingValue = !unary && value === "";
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (!next) setAttempted(false);
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<Button
-						variant={filters.length === 0 ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={filters.length > 0}
 						size="sm"
-						className="db-toolbar__button"
 					/>
 				}
 			>
-				<ListFilter aria-hidden="true" />
+				<ListFilter aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Filters</span>
 				{filters.length === 0 ? null : (
 					<Badge variant="outline">{filters.length}</Badge>
@@ -98,8 +104,15 @@ export const FilterPopover = ({
 					className="db-filters__form"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (missingValue) {
+						if (missingColumn || missingValue) {
 							setAttempted(true);
+							event.currentTarget
+								.querySelector<HTMLElement>(
+									missingColumn
+										? '[role="combobox"]'
+										: 'input:not([type="hidden"])',
+								)
+								?.focus();
 							return;
 						}
 						onChange([
@@ -111,23 +124,33 @@ export const FilterPopover = ({
 						setOpen(false);
 					}}
 				>
-					<Field className="db-filters__field">
+					<Field
+						required
+						className="db-filters__field"
+						invalid={attempted && missingColumn}
+					>
 						<FieldLabel>Column</FieldLabel>
-						<Select
-							value={column}
-							onValueChange={(next: unknown) => setChosenColumn(String(next))}
-						>
-							<SelectTrigger className="db-filters__control" translate="no">
+						<Select value={column} onValueChange={setChosenColumn}>
+							<SelectTrigger
+								className="db-filters__control"
+								translate="no"
+								aria-invalid={attempted && missingColumn ? true : undefined}
+							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{columns.map((meta) => (
+								{(columns ?? []).map((meta) => (
 									<SelectItem key={meta.name} value={meta.name} translate="no">
 										{meta.name}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
+						{attempted && missingColumn ? (
+							<FieldError match>
+								This table has no columns to filter on.
+							</FieldError>
+						) : null}
 					</Field>
 
 					<Field className="db-filters__field">
@@ -159,6 +182,7 @@ export const FilterPopover = ({
 
 					{unary ? null : (
 						<Field
+							required
 							className="db-filters__field"
 							invalid={attempted && missingValue}
 						>
@@ -177,8 +201,7 @@ export const FilterPopover = ({
 						</Field>
 					)}
 
-					{/* Disabled only while the schema has not named a column yet. */}
-					<Button type="submit" size="sm" disabled={column === ""}>
+					<Button type="submit" size="sm" pending={columns === null}>
 						Add filter
 					</Button>
 				</form>
@@ -187,45 +210,36 @@ export const FilterPopover = ({
 	);
 };
 
-/**
- * The applied filters, as removable chips. Rendered under the toolbar only
- * when there is at least one — an empty strip would eat a row of the grid.
- */
 export const FilterChips = ({
 	filters,
 	onChange,
 }: Omit<FilterProps, "columns">): ReactElement => (
 	<div className="db-filters">
 		{filters.map((filter, index) => (
-			<span
-				// Two identical filters are allowed (they narrow nothing, but
-				// the URL may carry them), so the index is part of the key.
+			<div
 				key={`${index}:${filter.column}:${filter.operator}:${filter.value ?? ""}`}
-				className="db-filters__chip"
+				className="domain-chip-group domain-chip-group--filter"
 			>
-				<span
-					className="db-filters__chip-column"
-					title={filter.column}
-					translate="no"
+				<Badge
+					variant="outline"
+					className="domain-chip"
+					title={describeFilter(filter)}
 				>
-					{filter.column}
-				</span>
-				<span className="db-filters__chip-operator">
-					{OPERATOR_LABELS[filter.operator]}
-				</span>
-				{UNARY_OPERATORS.includes(filter.operator) ? null : (
-					<span
-						className="db-filters__chip-value"
-						title={filter.value}
-						translate="no"
-					>
-						{filter.value}
+					<span className="db-filters__chip-column" translate="no">
+						{filter.column}
 					</span>
-				)}
+					<span className="db-filters__chip-operator">
+						{OPERATOR_LABELS[filter.operator]}
+					</span>
+					{UNARY_OPERATORS.includes(filter.operator) ? null : (
+						<span className="db-filters__chip-value" translate="no">
+							{filter.value}
+						</span>
+					)}
+				</Badge>
 				<Button
 					variant="ghost"
 					size="icon-xs"
-					className="db-filters__chip-remove"
 					aria-label={`Remove filter on ${filter.column}`}
 					onClick={() =>
 						onChange(filters.filter((_, position) => position !== index))
@@ -233,7 +247,7 @@ export const FilterChips = ({
 				>
 					<X aria-hidden="true" />
 				</Button>
-			</span>
+			</div>
 		))}
 
 		<Button variant="ghost" size="xs" onClick={() => onChange([])}>
@@ -242,10 +256,6 @@ export const FilterChips = ({
 	</div>
 );
 
-/**
- * One filter as the sentence a reader would say — `first_name = Amina`,
- * `external_id is null` — for copy that has to name what matched nothing.
- */
 export const describeFilter = (filter: RowFilter): string =>
 	UNARY_OPERATORS.includes(filter.operator)
 		? `${filter.column} ${OPERATOR_LABELS[filter.operator]}`

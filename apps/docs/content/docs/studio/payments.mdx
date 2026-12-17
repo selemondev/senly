@@ -1,0 +1,47 @@
+---
+title: "Payments"
+description: "Inspect payment intents, transactions, payment methods, checkout sessions, receipts, payouts, and agent payments in Studio."
+---
+
+Studio groups every payment object under the API section of the sidebar. You can trace money movement from checkout start to settlement, reconciliation, or payout. Studio displays every amount in integer minor units formatted in its recorded ISO currency, with no cross-currency conversion.
+
+## Payment intents, transactions, and methods
+
+| View            | Shortcut     | Contents                                                                                                                                                                                                                                                              |
+| --------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payment intents | `G` then `A` | Lists every collection attempt with amount, currency, status, linked customer, and source (invoice, subscription, or direct API call). Open an intent to inspect its Attempt timeline, Callbacks, Reconciliation, Transactions, Refunds, and structured error fields. |
+| Transactions    | `G` then `T` | Shows ledger entries recorded for charges, refunds, payouts, and adjustments.                                                                                                                                                                                         |
+| Payment methods | `G` then `M` | Lists saved payment methods attached to customers, their state, and linked intents.                                                                                                                                                                                   |
+
+## Checkout sessions and payment links
+
+Open Checkout (`G` then `O`) to switch between Checkout sessions (`/checkout-sessions`), Payment links (`/payment-links`), and Promotion codes (`/promotion-codes`).
+
+- Create checkout sessions from Studio for testing, copy hosted checkout URLs, and monitor session expiration or completion.
+- Inspect payment links, line items, and completed sessions.
+
+## Unmatched receipts and resolution
+
+The Receipts view (`G` then `V`) shows incoming provider payment receipts and how they matched payment attempts. When a receipt does not match automatically, open its detail page. Review candidate attempts (with shortfall and timestamp deltas) and submit a resolution:
+
+| Resolution               | Behavior                                                           |
+| ------------------------ | ------------------------------------------------------------------ |
+| Apply to payment attempt | Links the receipt to a matching open attempt and optional invoice. |
+| Credit customer balance  | Credits the settled amount to a customer per-currency balance.     |
+| Ignore receipt           | Marks the receipt ignored with an audit note.                      |
+
+For settled balance-funded receipts, you can also reassign the balance credit to another customer. Studio enforces safety guards before applying: `receipt_competing_hints`, `receipt_screening_blocked`, `receipt_predates_attempt`, and `receipt_already_applied`.
+
+## Payouts and x402 agent payments
+
+| View          | Shortcut     | Contents                                                                                                                                                                                                                                                                                                  |
+| ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payouts       | `G` then `Z` | Lists outbound payouts, recipient identifiers, provider callbacks, and settlement status. You can process pending payouts or cancel eligible ones. Studio reports `payout_already_processing`, `payout_outcome_unknown`, and `payout_balance_insufficient` when a transfer needs reconciliation or funds. |
+| x402 payments | `G` then `4` | Lists paid agent requests (`/x402-payments`). For paid-but-undelivered payments, you can mark the payment as kept or issue a refund from the detail page.                                                                                                                                                 |
+
+## Related
+
+- [Checkout](/docs/checkout): Create checkout sessions and payment links in code.
+- [Payment methods](/docs/payments/methods): Supported methods and customer attachment.
+- [Providers](/docs/payments): Configure payment providers on your Senly instance.
+- [Refunds](/docs/studio/refunds): Issue and reconcile refunds in Studio.

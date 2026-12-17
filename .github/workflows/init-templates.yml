@@ -1,0 +1,58 @@
+name: Init templates
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "packages/cli/src/commands/init/**"
+      - "packages/cli/src/core/project.ts"
+      - "packages/cli/tests/template-builds.test.ts"
+      - "packages/senly/package.json"
+      - "packages/senly/src/utils/optional-package.ts"
+      - "tools/test/bunfig.packed.toml"
+      - ".github/workflows/init-templates.yml"
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - "packages/cli/src/commands/init/**"
+      - "packages/cli/src/core/project.ts"
+      - "packages/cli/tests/template-builds.test.ts"
+      - "packages/senly/package.json"
+      - "packages/senly/src/utils/optional-package.ts"
+      - "tools/test/bunfig.packed.toml"
+      - ".github/workflows/init-templates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build every init template
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HUSKY: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Build packages
+        run: bunx turbo build --filter='./packages/*'
+
+      - name: Scaffold, install and build each template
+        run: bun run test:template-builds

@@ -1,0 +1,19 @@
+.platform-grid {
+	--pf-cycle: 14s;
+	--pf-ease: cubic-bezier(0.23, 1, 0.32, 1);
+	--pf-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.platform-grid [data-pf-anim] {
+	animation-play-state: paused !important;
+}
+
+.platform-grid[data-playing] > li:not(:hover) [data-pf-anim] {
+	animation-play-state: running !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.platform-grid [data-pf-anim] {
+		animation: none !important;
+	}
+}

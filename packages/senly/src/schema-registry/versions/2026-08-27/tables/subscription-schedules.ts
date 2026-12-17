@@ -1,17 +1,10 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_schedules
- *
- * Source of truth for `subscriptionScheduleSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
-	check,
 	column,
 	defineTable,
 	foreignKey,
 	index,
-	or,
-	positiveWhenPresent,
+	nonNegative,
+	unique,
 } from "@senly/schema";
 
 export const subscriptionScheduleSchema = defineTable(
@@ -26,20 +19,20 @@ export const subscriptionScheduleSchema = defineTable(
 			})
 			.default("PENDING")
 			.notNull(),
-		scheduledAt: column.timestamptz("scheduled_at").notNull(),
-		newPriceId: column.uuid("new_price_id"),
-		newQuantity: column.integer("new_quantity"),
-		newPaymentMethodId: column.uuid("new_payment_method_id"),
-		cancelAtScheduledTime: column
-			.boolean("cancel_at_scheduled_time")
-			.default(false)
-			.notNull(),
-		executedAt: column.timestamptz("executed_at"),
+		phases: column.json("phases").default([]).notNull(),
+		appliedPhases: column.integer("applied_phases").default(0).notNull(),
+		nextPhaseAt: column.timestamptz("next_phase_at"),
+		completedAt: column.timestamptz("completed_at"),
+		canceledAt: column.timestamptz("canceled_at"),
 		failedAt: column.timestamptz("failed_at"),
-		error: column.text("error"),
+		lastError: column.json("last_error"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		subscriptionScheduleSubscriptionIdxIndex: index(
@@ -48,21 +41,17 @@ export const subscriptionScheduleSchema = defineTable(
 		subscriptionScheduleCustomerIdxIndex: index(
 			"subscription_schedule_customer_idx",
 		).on(table.customerId),
-		subscriptionScheduleStatusScheduledIdxIndex: index(
-			"subscription_schedule_status_scheduled_idx",
-		).on(table.status, table.scheduledAt),
-		subscriptionScheduleHasChangeCheck: check(
-			"subscription_schedule_has_change",
-			or(
-				table.newPriceId.isNotNull(),
-				table.newQuantity.isNotNull(),
-				table.newPaymentMethodId.isNotNull(),
-				table.cancelAtScheduledTime.eq(true),
-			),
-		),
-		subscriptionScheduleQuantityPositiveCheck: positiveWhenPresent(
-			"subscription_schedule_quantity_positive",
-			table.newQuantity,
+		subscriptionScheduleStatusNextPhaseIdxIndex: index(
+			"subscription_schedule_status_next_phase_idx",
+		).on(table.status, table.nextPhaseAt),
+		subscriptionSchedulePendingIdxUnique: unique(
+			"subscription_schedule_pending_idx",
+		)
+			.on(table.subscriptionId)
+			.when(table.status.eq("PENDING")),
+		subscriptionScheduleAppliedPhasesCheck: nonNegative(
+			"subscription_schedule_applied_phases_non_negative",
+			table.appliedPhases,
 		),
 		subscriptionSchedulesSubscriptionIdSubscriptionsIdFk0ForeignKey: foreignKey(
 			"subscription_schedules_subscription_id_subscriptions_id_fk_0",
@@ -76,16 +65,5 @@ export const subscriptionScheduleSchema = defineTable(
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
-		subscriptionSchedulesNewPriceIdPricesIdFk2ForeignKey: foreignKey(
-			"subscription_schedules_new_price_id_prices_id_fk_2",
-		)
-			.columns(table.newPriceId)
-			.references((schema) => schema.priceSchema!.id!)
-			.onDelete("restrict"),
-		subscriptionSchedulesNewPaymentMethodIdPaymentMethodsIdFk3ForeignKey:
-			foreignKey("subscription_schedules_new_payment_method_fk")
-				.columns(table.newPaymentMethodId)
-				.references((schema) => schema.paymentMethodSchema!.id!)
-				.onDelete("set_null"),
 	}),
 );

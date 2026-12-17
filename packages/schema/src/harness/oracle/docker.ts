@@ -1,13 +1,7 @@
-/**
- * Start throwaway PostgreSQL and MySQL containers with the Docker CLI. The
- * harness needs only start, readiness, and stop operations, so an orchestration
- * dependency would add no behavior.
- */
+// Only start, readiness and stop are needed, so the Docker CLI replaces an orchestration dependency.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
 
-// Explicit release lines make major and LTS selection reviewable. Patch images
-// can advance within each configured line.
+// Pinned to release lines so major and LTS changes get reviewed; patch images still advance.
 export const POSTGRES_IMAGE = "postgres:18-alpine";
 export const MYSQL_IMAGE = "mysql:9.7";
 
@@ -20,13 +14,7 @@ export const sleep = (ms: number): Promise<void> =>
 export const dockerAvailable = (): boolean =>
 	spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 
-/**
- * Why the oracle cannot run, or `undefined` when it can.
- *
- * Returned rather than thrown so the suite can skip with a stated reason. A
- * silently skipped oracle is indistinguishable from a passing one, which is the
- * failure mode worth designing and keeping out.
- */
+/** Returns why the oracle can't run instead of throwing, so the suite skips with a stated reason. */
 export const oracleUnavailableReason = (): string | undefined => {
 	if (process.env.SENLY_SCHEMA_ORACLE === "0") {
 		return "SENLY_SCHEMA_ORACLE=0";
@@ -34,22 +22,6 @@ export const oracleUnavailableReason = (): string | undefined => {
 	if (!dockerAvailable()) return "docker is not available";
 	return undefined;
 };
-
-export const freePort = async (): Promise<number> =>
-	new Promise((resolve, reject) => {
-		const server = createServer();
-		server.once("error", reject);
-		server.listen(0, "127.0.0.1", () => {
-			const address = server.address();
-			if (typeof address === "string" || address === null) {
-				server.close();
-				reject(new Error("could not determine a free port"));
-				return;
-			}
-			const { port } = address;
-			server.close(() => resolve(port));
-		});
-	});
 
 export interface Container {
 	id: string;
@@ -60,9 +32,45 @@ export interface Container {
 const docker = (args: string[]): string =>
 	execFileSync("docker", args, { encoding: "utf8" }).trim();
 
+const OWNER_LABEL = "senly.test.owner";
+
+const isAlive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && "code" in error && error.code === "EPERM";
+	}
+};
+
+let orphansRemoved = false;
+
+const removeContainersOfDeadOwners = (): void => {
+	if (orphansRemoved) return;
+	orphansRemoved = true;
+	const listed = spawnSync(
+		"docker",
+		[
+			"ps",
+			"--filter",
+			`label=${OWNER_LABEL}`,
+			"--format",
+			`{{.ID}} {{.Label "${OWNER_LABEL}"}}`,
+		],
+		{ encoding: "utf8" },
+	);
+	if (listed.status !== 0) return;
+	const orphans = listed.stdout.split("\n").flatMap((line) => {
+		const [id, owner] = line.trim().split(" ");
+		return id && owner && !isAlive(Number(owner)) ? [id] : [];
+	});
+	if (orphans.length > 0) {
+		spawnSync("docker", ["kill", ...orphans], { stdio: "ignore" });
+	}
+};
+
 export const startContainer = async (options: {
 	image: string;
-	port: number;
 	containerPort: number;
 	env: Record<string, string>;
 	/** Resolves once the server accepts connections. */
@@ -70,12 +78,15 @@ export const startContainer = async (options: {
 	/** Extra arguments after the image name. */
 	command?: string[];
 }): Promise<Container> => {
+	removeContainersOfDeadOwners();
 	const args = [
 		"run",
 		"--rm",
 		"-d",
+		"--label",
+		`${OWNER_LABEL}=${process.pid}`,
 		"-p",
-		`${options.port}:${options.containerPort}`,
+		`127.0.0.1::${options.containerPort}`,
 	];
 	for (const [key, value] of Object.entries(options.env)) {
 		args.push("-e", `${key}=${value}`);
@@ -91,12 +102,28 @@ export const startContainer = async (options: {
 		}
 	};
 
+	let port: number;
+	try {
+		const [binding = ""] = docker([
+			"port",
+			id,
+			`${options.containerPort}/tcp`,
+		]).split("\n");
+		port = Number(binding.slice(binding.lastIndexOf(":") + 1));
+		if (!Number.isInteger(port) || port <= 0) {
+			throw new Error(`unexpected port binding for ${id}: ${binding}`);
+		}
+	} catch (error) {
+		stop();
+		throw error;
+	}
+
 	const deadline = Date.now() + READY_TIMEOUT_MS;
 	let lastError: unknown;
 	while (Date.now() < deadline) {
 		try {
-			await options.ready(options.port);
-			return { id, port: options.port, stop };
+			await options.ready(port);
+			return { id, port, stop };
 		} catch (error) {
 			lastError = error;
 			await sleep(READY_POLL_MS);

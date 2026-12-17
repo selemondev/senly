@@ -1,0 +1,71 @@
+---
+title: "json"
+description: "Store structured JSON documents with TypeScript type narrowing using column.json()."
+---
+
+`column.json()` stores JSON data as `jsonb` on PostgreSQL and `json` on MySQL. Chain `.$type<T>()` to narrow the TypeScript row type from `unknown` to `T` without changing the generated DDL.
+
+## Signature
+
+```ts title="Signature"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function json(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+```
+
+| Property                | Value                                   |
+| ----------------------- | --------------------------------------- |
+| PostgreSQL type         | `jsonb`                                 |
+| MySQL type              | `json`                                  |
+| Default TypeScript type | `unknown` (narrowed with `.$type<T>()`) |
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, type InferSelect } from "@senlys/schema";
+
+interface WebhookMetadata {
+	retries: number;
+	tags: string[];
+}
+
+export const webhooks = defineTable("webhooks", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	metadata: column
+		.json("metadata")
+		.$type<WebhookMetadata>()
+		.notNull()
+		.default({ retries: 0, tags: [] }),
+});
+
+export type Webhook = InferSelect<typeof webhooks>;
+```
+
+When emitting SQL, `.default(value)` renders `'{"retries":0,"tags":[]}'::jsonb` on PostgreSQL and `default ('{"retries":0,"tags":[]}')` (a parenthesized expression default) on MySQL.
+
+## Portable JSON defaults
+
+Defaults on `column.json()` must contain only values that serialize without data loss (`invalid_json_default_value`):
+
+- Finite numbers (no `NaN`, `Infinity`, or `-Infinity`)
+- Valid UTF-16 strings without NUL characters
+- Booleans and `null`
+- Dense arrays (no sparse holes)
+- Plain objects without prototype chains or reference cycles
+
+## Replacing SQL arrays
+
+Senly Schema rejects native SQL array columns with `unsupported_array_column` because PostgreSQL enforces element types while MySQL has no array type. Store array fields in `column.json()` narrowed with `.$type<T[]>()`.
+
+## Restrictions
+
+- `column.json()` rejects or omits `.unique()`, `.index()`, and `.primaryKey()` because MySQL InnoDB cannot index `JSON` values directly (`unportable_primary_key_width`, `unportable_btree_index_width`).
+- You cannot compare `json` columns with expression operators such as `eq()` or `gt()` (`incompatible_expression_operands`), and you cannot use them with `freezeWhen()`.
+
+## Next steps
+
+- [$type](/docs/schema/modifiers/type) documents narrowing JSON column types.
+- [Infer types](/docs/schema/types/infer) documents `InferSelect` and `InferInsert`.

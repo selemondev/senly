@@ -1,0 +1,160 @@
+---
+title: Tron
+description: Accept USDT on Tron and Tron Nile with a receiving address and a TronGrid API key.
+---
+
+Senly accepts USDT on Tron and on the Tron Nile test network.
+
+## Variables
+
+Set the address variable and the API key variable to activate a Tron network. You need no extra packages or code.
+
+| Network   | Slug        | Assets | Required variables                                   |
+| --------- | ----------- | ------ | ---------------------------------------------------- |
+| Tron      | `tron`      | USDT   | `SENLY_TRON_ADDRESS`, `SENLY_TRON_API_KEY`           |
+| Tron Nile | `tron_nile` | USDT   | `SENLY_TRON_NILE_ADDRESS`, `SENLY_TRON_NILE_API_KEY` |
+
+| Variable suffix | Secret | Meaning                                                                                                                  |
+| --------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `_ADDRESS`      | No     | The base58 address that receives payments. It starts with `T`.                                                           |
+| `_API_KEY`      | Yes    | The TronGrid API key. Senly sends it as the `TRON-PRO-API-KEY` header.                                                   |
+| `_API_URL`      | Yes    | Optional HTTP API base URL. Tron defaults to `https://api.trongrid.io`, and Nile defaults to `https://nile.trongrid.io`. |
+| `_VERIFY_URL`   | Yes    | Optional second HTTP API base URL that corroborates each payment.                                                        |
+| `_ASSETS`       | No     | `USDT`. When set, this variable cannot be empty. Senly refuses `USDC` because USDC is not issued on Tron.                |
+
+Senly loads the USDT contracts from its registry, so you do not set contract addresses in environment variables.
+
+| Network   | Asset | Contract                             |
+| --------- | ----- | ------------------------------------ |
+| Tron      | USDT  | `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` |
+| Tron Nile | USDT  | `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf` |
+
+## Setup
+
+1. Pick the address that receives payments.
+2. Activate that address on-chain by sending it TRX or USDT from another account.
+3. Create an API key in the [TronGrid dashboard](https://www.trongrid.io).
+4. Set `SENLY_TRON_ADDRESS` to the address and `SENLY_TRON_API_KEY` to the key.
+5. Run [`doctor`](/docs/cli/doctor) and make sure that every Tron diagnostic passes.
+
+An address that was never activated fails the diagnostic with `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`, and checkout hides Tron. Send one transfer of TRX or USDT to the address from another account to activate it. Keep some USDT on the address before the first payment, though Senly makes no fee assumption for it.
+
+## Buyer fees
+
+A USDT transfer on Tron uses energy and bandwidth. The buyer's wallet pays for both with staked TRX or by burning TRX.
+
+| Rule          | Behavior                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Fee asset     | The buyer needs TRX alongside USDT. A wallet with USDT and no TRX cannot send the payment.                                   |
+| Out of energy | A transfer that exhausts its energy fails on-chain. The buyer still pays the TRX burned up to that point, and no USDT moves. |
+| Wallet cap    | The browser wallet sets a fee limit of 100 TRX. The buyer pays only the TRX the transfer burns.                              |
+
+## Request pacing
+
+TronGrid meters each API key in Credits. Senly sends at most 1 request per second to each source, with a burst of 1. Senly also lengthens the Tron diagnostic timeout to match that pace.
+
+## Verify URL
+
+`SENLY_TRON_VERIFY_URL` sets a second source that corroborates each payment.
+
+| Rule              | Behavior                                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One source        | Without this variable, one TronGrid source both finds and finalizes each payment. `doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.                   |
+| Distinct endpoint | Use a different operator for production. Repeating the API URL fails with `STABLECOIN_RPC_URL_INVALID`.                                                   |
+| TronGrid routes   | `SENLY_TRON_VERIFY_URL` must serve TronGrid's `/v1` routes, such as `/v1/contracts/{address}/events`. Hosts like publicnode return `404` on those routes. |
+| No key            | Senly sends no API key to `SENLY_TRON_VERIFY_URL`.                                                                                                        |
+
+Both Nile and mainnet allow a single source if you trust it for both the transfer and the solidified block. Two URLs can still point to the same upstream service, so inspect who operates each endpoint before relying on corroboration.
+
+When `SENLY_TRON_VERIFY_URL` is set, both sources must agree on the final transfer. A stale, unavailable, or conflicting second source blocks settlement. Inspect solidified block heights, route support, and rate limits, then restore the endpoint and run `senly doctor` again.
+
+## Prices in USD
+
+USDT equals USD at one to one. Senly never converts a price from another currency.
+
+Each price paid on Tron needs a USD amount, either as a USD price or as a USD entry in `currency_options`. For example, a Pro plan at KES 1,500 a month offers Tron once its price carries a USD 11.50 option. A `SAVE10` promotion code applies to that USD amount directly.
+
+## Limits and rules
+
+| Rule            | Behavior                                                                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Per transaction | Minimum is USD 1.00 and maximum is USD 10,000 (the asset's `max_amount`).                                                                                                     |
+| High value      | A refund or `paymentReceipts.resolve` call of USD 1,000 or more (the asset's `high_value_from`) waits for approval through the [approvals API](/docs/api/operator-approvals). |
+| Address         | Use a 34-character base58 address starting with `T`. Any other value fails with `STABLECOIN_RECEIVING_ADDRESS_INVALID`.                                                       |
+| Address change  | Changing the receiving address puts the network in `account_pending` with `receiving_account_changed` until an operator approves the change.                                  |
+| Asset           | USDT only. Setting `SENLY_TRON_ASSETS=USDC` fails with `STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK`.                                                                              |
+
+## Test mode
+
+`tron_nile` uses the Nile test network with a test USDT token that Tether does not issue. Get TRX for Nile from the [Nile faucet](https://nileex.io/join/getJoinPage). A live instance keeps `tron_nile` inactive with `test_network_on_live_instance`.
+
+## Doctor checks
+
+[`doctor`](/docs/cli/doctor) lists each provider as active or names its missing variables. For each active Tron network, `doctor` inspects these conditions:
+
+| Code                                     | Meaning                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `STABLECOIN_CHAIN_MISMATCH`              | The source serves another chain than the network's genesis block.       |
+| `PAYMENT_NETWORK_STALLED`                | The latest block is too old.                                            |
+| `STABLECOIN_HISTORY_UNAVAILABLE`         | The source does not serve older blocks.                                 |
+| `STABLECOIN_CONTRACT_NOT_DEPLOYED`       | The USDT contract is missing on this network.                           |
+| `STABLECOIN_DECIMALS_MISMATCH`           | The USDT contract does not use 6 decimals.                              |
+| `STABLECOIN_ASSET_PAUSED`                | The USDT contract is paused or deprecated.                              |
+| `STABLECOIN_ASSET_FEE_ENABLED`           | The USDT contract charges a transfer fee.                               |
+| `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`   | The USDT contract blacklists the address.                               |
+| `STABLECOIN_RECEIVING_ACCOUNT_EMPTY`     | A warning: the address has no USDT.                                     |
+| `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY` | The address is not activated. Send it TRX or USDT from another account. |
+| `STABLECOIN_VERIFY_SOURCE_UNSET`         | A warning: `SENLY_TRON_VERIFY_URL` is unset.                            |
+
+A failure with `STABLECOIN_ASSET_PAUSED` or `STABLECOIN_RECEIVING_ADDRESS_BLOCKED` pauses settlement on the network. Transfers that arrive during the pause do not settle and emit `payment_receipt.needs_review`. Once the diagnostic passes, live attempts settle and remaining transfers wait for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
+
+## Browser wallets
+
+By default, the buyer sends the amount manually. `tronWallets` from `@senlys/react/wallets/tron` lets the buyer approve the transfer in TronLink. Vue and Svelte use `@senlys/vue/wallets/tron` and `@senlys/svelte/wallets/tron` with no extra package required.
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { tronWallets } from "@senlys/react/wallets/tron";
+
+const wallets = [tronWallets()];
+
+export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
+	<Checkout client={client} merchant={{ name: "Acme" }} wallets={wallets} />
+);
+```
+
+| Feature          | Behavior                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------- |
+| Desktop          | The TronLink browser extension lists itself in checkout.                                             |
+| Phone            | Checkout shows "Open in TronLink", which opens the checkout page inside the TronLink mobile browser. |
+| No WalletConnect | WalletConnect is not offered on Tron.                                                                |
+| Fee errors       | A wallet without enough TRX for the fee fails with `insufficient_fee_funds`.                         |
+| Approval only    | The wallet approves the transfer. Senly never asks the wallet to sign a message.                     |
+
+## Why Tron is hidden in checkout
+
+Checkout hides Tron when any of these conditions applies:
+
+- `SENLY_TRON_ADDRESS` or `SENLY_TRON_API_KEY` is unset (`missing_variable`).
+- A variable breaks its rule (`invalid_variable`), such as `STABLECOIN_RPC_URL_INVALID`.
+- A test network is set on a live instance (`test_network_on_live_instance`).
+- The receiving address changed and waits for approval (`receiving_account_changed`).
+- A `doctor` diagnostic fails, such as `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`.
+- The price has no USD amount, or the amount is under USD 1.00 or over USD 10,000.
+
+## Custody and compliance
+
+| Area                    | Responsibility                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Private keys            | Senly stores no private key and never moves funds. Payments land on the merchant's address.                |
+| Refunds                 | The merchant sends each refund from a wallet. Senly records the refund and inspects the transfer on-chain. |
+| Payouts                 | Senly sends no USDT payouts. [Payouts](/docs/payments/payouts) use M-PESA B2C only.                        |
+| Screening and licensing | Sanctions screening, tax, and money-transmission licenses belong to the merchant.                          |
+
+## Going live
+
+1. Test the flow on `tron_nile` with the `SENLY_TRON_NILE_*` variables.
+2. Set the `tron` variables on the live instance.
+3. Run `doctor` and make sure that every Tron diagnostic passes.
+4. Pay a test invoice of USD 1.00, the asset's minimum, in USDT.
+5. Make sure that the payment settles and the USDT reaches the address.

@@ -1,0 +1,150 @@
+---
+title: "Installation"
+description: "Install Senly UI, add the required peer dependency for React, Vue, or Svelte 5, and import tokens.css."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Install Senly UI alongside the primitive library for your framework. All peer dependencies are optional, so you install only what your application uses.
+
+## Requirements
+
+| Framework | Minimum version | Core peer dependency        |
+| --------- | --------------- | --------------------------- |
+| React     | `18.2.0`        | `@base-ui/react` (`^1.9.0`) |
+| Vue       | `3.5.0`         | `reka-ui` (`^2.11.0`)       |
+| Svelte    | `5.57.0`        | `bits-ui` (`^2.20.6`)       |
+
+## Setup
+
+<Steps>
+<Step>
+
+### Install the package and framework primitive
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ui@next @base-ui/react
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/ui@next @base-ui/react
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/ui@next @base-ui/react
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/ui@next @base-ui/react
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ui@next reka-ui
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/ui@next reka-ui
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/ui@next reka-ui
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/ui@next reka-ui
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ui@next bits-ui
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/ui@next bits-ui
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/ui@next bits-ui
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/ui@next bits-ui
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+</Step>
+<Step>
+
+### Import `tokens.css` once at your app root
+
+`tokens.css` loads the `Inter Variable` font and defines all `--senly-*` CSS custom properties for light and dark themes. Import it once in your root layout or entry file:
+
+```ts title="src/main.ts"
+import "@senlys/ui/tokens.css";
+```
+
+</Step>
+<Step>
+
+### Import a component
+
+Each component subpath imports its own CSS file automatically. You do not need to import component stylesheets by hand.
+
+```tsx title="src/example.tsx"
+import { Button } from "@senlys/ui/react/button";
+
+export function Example() {
+	return <Button variant="default">Continue</Button>;
+}
+```
+
+</Step>
+</Steps>
+
+## Optional component peer dependencies
+
+A few components rely on a specialized library. If you use those components, install their peer dependencies:
+
+| Component                                                  | React peer               | Vue peer                               | Svelte peer                               |
+| ---------------------------------------------------------- | ------------------------ | -------------------------------------- | ----------------------------------------- |
+| Calendar, Date Picker, Date Range Picker, Date Time Picker | `react-day-picker`       | `@internationalized/date`              | `@internationalized/date`                 |
+| Carousel                                                   | `embla-carousel-react`   | `embla-carousel`, `embla-carousel-vue` | `embla-carousel`, `embla-carousel-svelte` |
+| Resizable                                                  | `react-resizable-panels` | None                                   | `paneforge`                               |
+| Chart                                                      | `recharts`               | None                                   | None                                      |
+
+<Callout type="info">
+	Components import CSS files directly from JavaScript entry points. Your
+	bundler or runtime must process CSS imports (Vite, Next.js, Nuxt, SvelteKit,
+	Astro, or Bun).
+</Callout>
+
+## Importing CSS files separately
+
+If you need a component stylesheet without its JavaScript module, import it from `@senlys/ui/css/<name>.css`:
+
+```css title="src/app.css"
+@import "@senlys/ui/tokens.css";
+@import "@senlys/ui/css/button.css";
+```
+
+## Next steps
+
+- [Theming](/docs/senly-ui/theming): Switch light and dark mode or override tokens.
+- [Tokens](/docs/senly-ui/tokens): Full list of `--senly-*` variables.
+- [React](/docs/senly-ui/react), [Vue](/docs/senly-ui/vue), or [Svelte](/docs/senly-ui/svelte): Framework setup and conventions.

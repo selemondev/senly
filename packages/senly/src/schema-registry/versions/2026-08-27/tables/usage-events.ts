@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: usage_events
- *
- * Source of truth for `usageEventSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const usageEventSchema = defineTable(
@@ -19,6 +13,7 @@ export const usageEventSchema = defineTable(
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
 		timestamp: column.timestamptz("timestamp").notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		canceledAt: column.timestamptz("canceled_at"),
 	},
 	(table) => ({
 		usageEventsCustomerNameIdxIndex: index("usage_events_customer_name_idx").on(
@@ -29,13 +24,20 @@ export const usageEventSchema = defineTable(
 		usageEventsNameTimestampIdxIndex: index(
 			"usage_events_name_timestamp_idx",
 		).on(table.name, table.timestamp),
+		usageEventsTimestampIdIdxIndex: index("usage_events_timestamp_id_idx").on(
+			table.timestamp,
+			table.id,
+		),
 		usageEventsCustomerIdIdxIndex: index("usage_events_customer_id_idx").on(
 			table.customerId,
 		),
-		usageEventsIdempotencyKeyIdxUnique: unique(
-			"usage_events_idempotency_key_idx",
+		usageEventsCustomerIdNameTimestampIdxIndex: index(
+			"usage_events_customer_id_name_timestamp_idx",
+		).on(table.customerId, table.name, table.timestamp),
+		usageEventsCustomerIdempotencyKeyIdxUnique: unique(
+			"usage_events_customer_idempotency_key_idx",
 		)
-			.on(table.idempotencyKey)
+			.on(table.customerId, table.name, table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
 		usageEventsCustomerIdCustomersIdFk0ForeignKey: foreignKey(
 			"usage_events_customer_id_customers_id_fk_0",

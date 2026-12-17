@@ -5,7 +5,9 @@ import { useRender } from "@base-ui/react/use-render";
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 import { createContext, forwardRef, useContext, useState } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 interface SidebarContextValue {
 	open: boolean;
@@ -74,10 +76,11 @@ function SidebarProvider({
 
 type SidebarProps = ComponentPropsWithoutRef<"aside"> & {
 	side?: "left" | "right";
+	collapsible?: "offcanvas" | "icon";
 };
 
 const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(
-	{ side = "left", className, ...props },
+	{ side = "left", collapsible = "offcanvas", className, ...props },
 	ref,
 ) {
 	const { open } = useSidebar();
@@ -87,7 +90,9 @@ const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(
 			data-slot="sidebar"
 			data-side={side}
 			data-state={open ? "expanded" : "collapsed"}
+			data-collapsible={collapsible}
 			className={cn("senly-sidebar", className)}
+			inert={!open && collapsible === "offcanvas"}
 			{...props}
 		/>
 	);
@@ -132,9 +137,58 @@ function makeDiv(slot: string, base: string) {
 }
 
 const SidebarHeader = makeDiv("sidebar-header", "senly-sidebar__header");
-const SidebarContent = makeDiv("sidebar-content", "senly-sidebar__content");
-const SidebarFooter = makeDiv("sidebar-footer", "senly-sidebar__footer");
-const SidebarGroup = makeDiv("sidebar-group", "senly-sidebar__group");
+
+type SidebarContentProps = ComponentPropsWithoutRef<"div"> & {
+	density?: "default" | "compact";
+};
+
+const SidebarContent = forwardRef<HTMLDivElement, SidebarContentProps>(
+	function SidebarContent({ className, density = "default", ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-content"
+				data-density={density === "compact" ? "compact" : undefined}
+				className={cn("senly-sidebar__content", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
+const SidebarFooter = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<"div">
+>(function SidebarFooter({ className, ...props }, ref) {
+	return (
+		<div
+			ref={ref}
+			data-slot="sidebar-footer"
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
+			className={cn("senly-sidebar__footer", className)}
+			{...props}
+		/>
+	);
+});
+
+type SidebarGroupProps = ComponentPropsWithoutRef<"div"> & {
+	pinned?: boolean;
+};
+
+const SidebarGroup = forwardRef<HTMLDivElement, SidebarGroupProps>(
+	function SidebarGroup({ className, pinned = false, ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-group"
+				data-pinned={pinned ? "" : undefined}
+				className={cn("senly-sidebar__group", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
 const SidebarGroupLabel = makeDiv(
 	"sidebar-group-label",
 	"senly-sidebar__group-label",
@@ -175,34 +229,49 @@ const SidebarMenuItem = forwardRef<
 
 type SidebarMenuButtonProps = ComponentPropsWithoutRef<"button"> & {
 	isActive?: boolean;
-	/**
-	 * Replaces the `<button>` with another element, Base UI style — e.g.
-	 * `render={<Link to="/customers" />}` for a nav row that is a real link.
-	 */
 	render?: useRender.RenderProp;
+	tooltip?: string;
 };
 
 const SidebarMenuButton = forwardRef<HTMLElement, SidebarMenuButtonProps>(
-	function SidebarMenuButton({ className, isActive, render, ...props }, ref) {
-		return useRender({
+	function SidebarMenuButton(
+		{ className, isActive, render, tooltip, ...props },
+		ref,
+	) {
+		const collapsed = useContext(SidebarContext)?.open === false;
+		const iconOnly = collapsed && tooltip !== undefined;
+		const button = useRender({
 			defaultTagName: "button",
 			render,
 			ref,
 			props: mergeProps(
 				{
-					// `type` belongs to the default button only, not to a rendered link.
 					type: render ? undefined : "button",
 					className: cn("senly-sidebar__menu-button", className),
 					"data-slot": "sidebar-menu-button",
 					"data-active": isActive ? "true" : undefined,
+					"aria-label": iconOnly ? tooltip : undefined,
 				},
 				props,
 			),
 		});
+		if (!iconOnly) return button;
+		return (
+			<Tooltip>
+				<TooltipTrigger render={button} />
+				<TooltipContent side="right">{tooltip}</TooltipContent>
+			</Tooltip>
+		);
 	},
 );
 
-export type { SidebarProps, SidebarProviderProps };
+export type {
+	SidebarContentProps,
+	SidebarGroupProps,
+	SidebarMenuButtonProps,
+	SidebarProps,
+	SidebarProviderProps,
+};
 export {
 	Sidebar,
 	SidebarContent,

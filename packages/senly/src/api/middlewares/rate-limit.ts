@@ -1,7 +1,16 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, rateLimitGuidance } from "@senly/errors";
+import { isDevelopment } from "@senly/std-env";
 
+import { realClock } from "@/core/context/clock";
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { RateLimitStore } from "@/core/redis/store";
+import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
+import {
+	getRateLimitClientId,
+	isReplayedCallbackRequest,
+	resolveTrustedIpHeaders,
+} from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentMiddleware } from "./middleware";
@@ -11,10 +20,16 @@ const DEFAULT_LIMITS: Record<RateLimitCategory, RateLimitConfig> = {
 	create: { maxRequests: 200, windowSeconds: 60 },
 	update: { maxRequests: 200, windowSeconds: 60 },
 	delete: { maxRequests: 100, windowSeconds: 60 },
-	billing: { maxRequests: 50, windowSeconds: 60 },
+	validate: { maxRequests: 1000, windowSeconds: 60 },
 } as const;
 
-/** Human-readable, config-derived window unit ("minute", "2 hours", "5 seconds"). */
+export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
+	Object.keys(DEFAULT_LIMITS),
+);
+
+// Fetch handlers get no socket address, so development skips this warning rather than telling loopback callers apart.
+let warnedMissingClientIp = false;
+
 export const describeWindow = (seconds: number): string => {
 	if (seconds % 3600 === 0) {
 		const hours = seconds / 3600;
@@ -33,41 +48,77 @@ export const formatRateLimitMessage = (
 ): string =>
 	`Rate limit exceeded. Maximum ${maxRequests} requests per ${describeWindow(windowSeconds)}.`;
 
-/**
- * The `Retry-After` for a rejection, in whole seconds. Never zero or negative:
- * capacity opens at `resetSeconds`, so a client retrying now must wait at least
- * one second. `resetSeconds` is already ceil-rounded from the exact epoch-ms.
- */
 export const computeRateLimitRetryAfter = (
 	resetSeconds: number,
 	nowSeconds: number,
 ): number => Math.max(1, resetSeconds - nowSeconds);
 
+export type RateLimitResult = {
+	rateLimit?: {
+		limit: number;
+		remaining: number;
+		reset: number;
+		category: string;
+	};
+};
+
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,
 	config: RateLimitConfig,
+	enabled = true,
 ) =>
-	createPaymentMiddleware(async (ctx) => {
+	createPaymentMiddleware(async (ctx): Promise<RateLimitResult> => {
+		if (!enabled || !ctx.request) {
+			return {};
+		}
+		if (
+			isSimulatorRequest(ctx.request) ||
+			isReplayedCallbackRequest(ctx.request)
+		) {
+			return {};
+		}
+
+		const clientId = getRateLimitClientId(ctx.request, ctx.context.options);
+		if (
+			!clientId &&
+			!warnedMissingClientIp &&
+			!isDevelopment() &&
+			(resolveTrustedIpHeaders(ctx.context.options).length > 0 ||
+				ctx.context.options.trustSocketAddress === true)
+		) {
+			warnedMissingClientIp = true;
+			ctx.context.logger.logWarning(
+				"A request carried no usable client IP in trustedIpHeaders or the connection's remote address, so it was rate limited in the bucket shared by every such caller. Check that the proxy sets one of those headers, or that the server passes its connection to billing.handler.",
+				{
+					domain: "runtime",
+					action: "rate_limit.client_ip_missing",
+					outcome: "degraded",
+				},
+			);
+		}
+
 		const { maxRequests, windowSeconds } = config;
-		const { admitted, remaining, reset } = await store.consume(
-			key,
+		const consumed = await store.consumeUnlessRedisDown(
+			clientId ? `${key}:${clientId}` : key,
 			maxRequests,
 			windowSeconds,
+			ctx.context.logger,
 		);
+		if (!consumed) return {};
+		const { admitted, remaining, reset } = consumed;
 		const resetSeconds = Math.ceil(reset / 1000);
 
-		ctx.setHeader("X-RateLimit-Limit", maxRequests.toString());
-		ctx.setHeader("X-RateLimit-Remaining", remaining.toString());
-		ctx.setHeader("X-RateLimit-Reset", resetSeconds.toString());
+		const headers = {
+			"X-RateLimit-Limit": maxRequests.toString(),
+			"X-RateLimit-Remaining": remaining.toString(),
+			"X-RateLimit-Reset": resetSeconds.toString(),
+		};
 
 		if (!admitted) {
 			const now = getCurrentUnixTimestamp();
 			const retryAfter = computeRateLimitRetryAfter(resetSeconds, now);
-
-			ctx.setHeader("Retry-After", retryAfter.toString());
-
-			throw new ApiError(
+			const error = new ApiError(
 				formatRateLimitMessage(maxRequests, windowSeconds),
 				"RATE_LIMIT_EXCEEDED",
 				429,
@@ -79,8 +130,15 @@ export const createSlidingWindowRateLimitMiddleware = (
 					category: key,
 				},
 				ctx.context.requestId,
-				Date.now(),
+				realClock.now().getTime(),
 			);
+			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
+			error.guidance = rateLimitGuidance(retryAfter);
+			throw error;
+		}
+
+		for (const [name, value] of Object.entries(headers)) {
+			ctx.setHeader(name, value);
 		}
 
 		return {
@@ -96,9 +154,11 @@ export const createSlidingWindowRateLimitMiddleware = (
 export const createRateLimitMiddleware = (
 	store: RateLimitStore,
 	category: RateLimitCategory,
+	options?: RateLimitOptions,
 ) =>
 	createSlidingWindowRateLimitMiddleware(
 		store,
 		category,
-		DEFAULT_LIMITS[category],
+		options?.limits?.[category] ?? DEFAULT_LIMITS[category],
+		options?.enabled,
 	);

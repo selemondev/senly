@@ -1,58 +1,639 @@
 name: CI
 
 on:
-  push:
-    branches: [main, dev]
   pull_request:
-    branches: [main, dev]
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HUSKY: "0"
 
 jobs:
-  checks:
-    name: Lint, type-check, build, test, and commitlint
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Block anti-slop findings on changed lines
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bun tools/oxlint/anti-slop-gate.ts --base "$BASE_SHA"
+
+      - name: Block growth of the provider import baseline
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASELINE: tools/oxlint/senly/provider-import-boundary-baseline.json
+        run: |
+          git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
+          count='[.[] | length] | add // 0'
+          base=$(git show "$BASE_SHA:$BASELINE" | jq "$count")
+          head=$(jq "$count" "$BASELINE")
+          if [ "$head" -gt "$base" ]; then
+            echo "::error file=$BASELINE::The baseline grew from $base to $head pairs. Remove the new provider imports instead of listing them."
+            exit 1
+          fi
+
+      - name: Block growth of the currency literal baseline
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASELINE: tools/oxlint/senly/currency-literal-baseline.json
+        run: |
+          git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
+          count='[.[]] | add // 0'
+          base=$(git show "$BASE_SHA:$BASELINE" | jq "$count")
+          head=$(jq "$count" "$BASELINE")
+          if [ "$head" -gt "$base" ]; then
+            echo "::error file=$BASELINE::The baseline grew from $base to $head literals. Take the currency from the object, the input or its parent instead of listing them."
+            exit 1
+          fi
+
+      - name: Check formatting
+        run: bun run fmt:check
+
+      - name: Test lint rules
+        run: bun run test:lint-rules
+
+  check:
+    name: Type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Type-check packages, root files and tests
+        run: bun run check
+
+  build-packages:
+    name: Build packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Build packages
+        run: bunx turbo build --filter='./packages/*'
+
+      - name: Upload package builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-dist
+          path: |
+            packages/**/dist/
+            !packages/**/node_modules/**
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build docs and published types
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Build Studio demo
+        run: bunx turbo build --only --filter=@senly/studio-demo
+
+      - name: Build docs
+        run: bunx turbo build --only --filter=@senly/docs
+
+      - name: Type-check published declarations
+        run: bun run check:dist
+
+  test:
+    name: Test (${{ matrix.shard }}/4)
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
-      HUSKY: "0"
+      SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
+      SENLY_TEST_MYSQL_URL_8_0: mysql://root:senly@127.0.0.1:3380
+      SENLY_TEST_MYSQL_URL_8_4: mysql://root:senly@127.0.0.1:3384
+      SENLY_TEST_MYSQL_URL_9_7: mysql://root:senly@127.0.0.1:3397
+    steps:
+      - name: Start databases
+        run: |
+          docker run -d --name senly-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=senly --tmpfs /var/lib/postgresql/data \
+            postgres:16-alpine \
+            -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          for version in 8.0 8.4 9.7; do
+            docker run -d --name "senly-mysql-${version}" -p "127.0.0.1:33${version//./}:3306" \
+              -e MYSQL_ROOT_PASSWORD=senly --tmpfs /var/lib/mysql \
+              "mysql:${version}" --max-connections=500
+          done
+          (docker pull --quiet redis:7-alpine; docker pull --quiet postgres:18-alpine) >/dev/null &
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Wait for databases
+        run: |
+          deadline=$((SECONDS + 180))
+          until docker exec senly-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null; do
+            [ "$SECONDS" -lt "$deadline" ] || { docker logs senly-postgres; exit 1; }
+            sleep 1
+          done
+          for version in 8.0 8.4 9.7; do
+            until docker exec "senly-mysql-${version}" mysql -h127.0.0.1 -uroot -psenly -e "select 1" >/dev/null 2>&1; do
+              [ "$SECONDS" -lt "$deadline" ] || { docker logs "senly-mysql-${version}"; exit 1; }
+              sleep 1
+            done
+          done
+
+      - name: Test packages
+        env:
+          SHARD: ${{ matrix.shard }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          timings="$RUNNER_TEMP/test-timings-shard-${SHARD}.json"
+          cp .github/test-timings.json "$timings"
+          args=(--parallel --shard="${SHARD}/4" --timings="$timings")
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
+            args+=(--update-timings)
+          fi
+          bun test "${args[@]}"
+
+      - name: Test CLI capture
+        if: matrix.shard == 1
+        run: bun run test:cli-capture
+
+      - name: Upload recorded test durations
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-timings-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  billing-fuzz:
+    needs: build-packages
+    uses: ./.github/workflows/billing-fuzz.yml
+    with:
+      package-artifact: packages-dist
+
+  test-frameworks:
+    name: Test Vue and Svelte
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Test Vue
+        run: bun run --cwd packages/vue test
+
+      - name: Test Svelte
+        run: bun run --cwd packages/svelte test
+
+  test-chain-nodes:
+    name: Test against anvil, solana-test-validator and the Tron simulator
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FOUNDRY_VERSION: v1.10.1
+      AGAVE_VERSION: v4.4.2
+      AGAVE_SHA256: 165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
+      SENLY_REQUIRE_CHAIN_NODES: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Restore anvil
+        id: anvil-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.foundry/versions/foundry-rs/foundry/${{ env.FOUNDRY_VERSION }}/anvil
+          key: anvil-${{ runner.os }}-${{ runner.arch }}-${{ env.FOUNDRY_VERSION }}
+
+      - name: Install anvil
+        if: steps.anvil-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+          cache: "false"
+
+      - name: Restore solana-test-validator
+        id: agave-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.agave/${{ env.AGAVE_VERSION }}
+          key: agave-${{ runner.os }}-${{ runner.arch }}-${{ env.AGAVE_VERSION }}
+
+      - name: Install solana-test-validator
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/solana-release.tar.bz2"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$archive" \
+            "https://github.com/anza-xyz/agave/releases/download/${AGAVE_VERSION}/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "${AGAVE_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$HOME/.agave/$AGAVE_VERSION"
+          tar -xjf "$archive" -C "$HOME/.agave/$AGAVE_VERSION" --strip-components=2 \
+            solana-release/bin/solana-test-validator
+          rm "$archive"
+
+      - name: Put the pinned chain nodes on PATH
+        run: |
+          echo "$HOME/.foundry/versions/foundry-rs/foundry/$FOUNDRY_VERSION" >> "$GITHUB_PATH"
+          echo "$HOME/.agave/$AGAVE_VERSION" >> "$GITHUB_PATH"
+
+      - name: Show chain node versions
+        run: |
+          anvil --version
+          solana-test-validator --version
+
+      - name: Test against the chain nodes
+        run: |
+          bun test --parallel \
+            packages/senly/tests/providers/stablecoins/evm-anvil-conformance.integration.test.ts \
+            packages/senly/tests/providers/stablecoins/solana-validator-conformance.integration.test.ts \
+            packages/senly/tests/providers/stablecoins/tron-simulator.test.ts \
+            packages/cli/tests/commands/dev-anvil.integration.test.ts \
+            packages/cli/tests/commands/dev-solana.integration.test.ts \
+            packages/billing-core/tests/wallets/evm-wallets.test.ts \
+            packages/billing-core/tests/wallets/solana-wallets.test.ts
+
+      - name: Test against live Tron Nile
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SENLY_TRON_NILE_LIVE: "1"
+          DOTENV_PRIVATE_KEY_CI: ${{ secrets.DOTENV_PRIVATE_KEY_CI }}
+        run: |
+          bunx @dotenvx/dotenvx@2.38.2 run -f .env.ci -- \
+            bun test packages/senly/tests/providers/stablecoins/tron-nile-live.integration.test.ts
+
+  test-mysql:
+    name: Test on MySQL ${{ matrix.mysql.version }}
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql:
+          - version: "8.0"
+            image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+          - version: "8.4"
+            image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+          - version: "9.7"
+            image: mysql:9.7@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_PASSWORD: senly
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+      mysql:
+        image: ${{ matrix.mysql.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: senly
+        ports:
+          - 127.0.0.1:3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -psenly"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 90
+    env:
+      SENLY_TEST_MYSQL_VERSION: ${{ matrix.mysql.version }}
+      SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
+    steps:
+      - name: Raise the MySQL connection limit
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$MYSQL_CONTAINER" mysql -h127.0.0.1 -uroot -psenly \
+            -e "set global max_connections = 500; select version();"
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Test generated-column swaps, races and partial unique indexes
+        run: |
+          export "SENLY_TEST_MYSQL_URL_${SENLY_TEST_MYSQL_VERSION//./_}=mysql://root:senly@127.0.0.1:3306"
+          bun test --parallel \
+            packages/cli/tests/migrations/capture-source-ids.integration.test.ts \
+            packages/cli/tests/migrations/discount-value-split.integration.test.ts \
+            packages/cli/tests/migrations/payer-identifiers.integration.test.ts \
+            packages/cli/tests/migrations/provider-ledger-accounts.integration.test.ts \
+            packages/cli/tests/migrations/reverse-provider-ledger-accounts.integration.test.ts \
+            packages/cli/tests/commands/migrate-lock.integration.test.ts \
+            packages/senly/tests/payments/settle-expiry-recovery-race.integration.test.ts \
+            packages/senly/tests/idempotency/released-key-race-dialects.integration.test.ts \
+            packages/senly/tests/db/deadlock-retry.integration.test.ts \
+            packages/senly/tests/db/dialect-deadlock-and-lock-wait.integration.test.ts \
+            packages/cli/tests/migrations/x402-payments.integration.test.ts \
+            packages/senly/tests/schemas/unique-key-lengths.integration.test.ts \
+            packages/senly/tests/db/mysql-partial-unique-and-guards.integration.test.ts \
+            packages/senly/tests/db/mysql-parity.integration.test.ts
+
+  timings:
+    name: Merge recorded test durations
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+
+      - name: Download shard durations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-timings-shard-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+
+      - name: Merge into the recorded durations
+        run: bun tools/ci/test-timings.ts .github/test-timings.json "$RUNNER_TEMP"/shards/*.json
+
+      - name: Upload merged durations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings
+          path: .github/test-timings.json
+          if-no-files-found: error
+          retention-days: 7
+
+  cli-runtimes:
+    name: CLI on ${{ matrix.name }}
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Node 24
+            runtime: node
+            node-version: "24"
+          - name: current Node
+            runtime: node
+            node-version: current
+          - name: current Bun
+            runtime: bun
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Set up Node
+        if: matrix.runtime == 'node'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run the built CLI
+        run: ${{ matrix.runtime }} packages/cli/scripts/smoke.mjs
+
+  package-manifests:
+    name: Package manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+
+      - name: Block install scripts and check repository fields
+        run: bun tools/release/check-package-manifests.ts
+
+  pack:
+    name: Pack file lists
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: List and check every package tarball
+        run: |
+          version=$(jq -r .version package.json)
+          bun tools/release/pack-all.ts --out "$RUNNER_TEMP/pack" --version "$version"
+          bun tools/release/check-pack.ts --tarballs "$RUNNER_TEMP/pack" --list
+          bun test tools/release/supply-chain.test.ts
+
+  commitlint:
+    name: Commitlint
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Set up workspace
+        uses: ./.github/actions/setup
         with:
-          bun-version: 1.3.14
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Lint
-        run: bun run lint
-
-      - name: Type-check root
-        run: bun run typecheck
-
-      - name: Type-check packages
-        run: bun run check-types
-
-      - name: Build packages
-        run: bun run build
-
-      - name: Test packages
-        run: bun run test
+          turbo-cache: "false"
 
       - name: Lint commits
-        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+
+  ci:
+    name: CI
+    if: always()
+    needs:
+      [
+        lint,
+        check,
+        build-packages,
+        build,
+        test,
+        billing-fuzz,
+        test-frameworks,
+        test-chain-nodes,
+        test-mysql,
+        timings,
+        cli-runtimes,
+        commitlint,
+        package-manifests,
+        pack,
+      ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check needed jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          BILLING_FUZZ: ${{ needs.billing-fuzz.result }}
+        run: |
+          echo "Job results: $RESULTS"
+          if [ "$BILLING_FUZZ" != success ]; then
+            echo "::error::Billing fuzz tests did not pass ($BILLING_FUZZ)."
+            exit 1
+          fi
+          for result in $RESULTS; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+              exit 1
+            fi
+          done

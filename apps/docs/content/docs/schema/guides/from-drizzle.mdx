@@ -1,0 +1,84 @@
+---
+title: "Coming from Drizzle"
+description: "Map Drizzle ORM table, column, index, foreign key, and migration patterns to @senlys/schema."
+---
+
+If you use Drizzle ORM (`pgTable` and `mysqlTable`), Senly Schema follows a similar TypeScript-first style. You write one table definition, and Senly Schema emits portable DDL for both PostgreSQL and MySQL.
+
+## Side-by-side comparison
+
+| Concept           | Drizzle (`pgTable`)                                | Senly Schema                                                                |
+| ----------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| Table builder     | `pgTable("name", cols, extra)`                     | `defineTable("name", cols, extra)`                                          |
+| Surrogate auto ID | `bigserial("id", { mode: "bigint" }).primaryKey()` | `column.id()`                                                               |
+| UUIDv7 key        | `uuid("id").primaryKey()`                          | `column.uuid("id").runtimeDefaultUuidV7().primaryKey()`                     |
+| Bounded string    | `varchar("email", { length: 320 })`                | `column.string("email", { length: 320 })`                                   |
+| Enum column       | `pgEnum("status", [...])`                          | `column.enum("status", [...] as const, { enumName: "status" })`             |
+| Timestamp         | `timestamp("created_at", { withTimezone: true })`  | `column.timestamptz("created_at")`                                          |
+| JSON with type    | `jsonb("meta").$type<T>()`                         | `column.json("meta").$type<T>()`                                            |
+| Foreign key       | `.references(() => parent.id)`                     | `foreignKey("fk").columns(table.parentId).references((s) => s.parent!.id!)` |
+| Row types         | `typeof table.$inferSelect`                        | `InferSelect<typeof table>` / `InferPhysicalSelect<typeof table>`           |
+
+## Table definition example
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	unique,
+	type InferInsert,
+	type InferSelect,
+} from "@senlys/schema";
+
+export const accounts = defineTable(
+	"accounts",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		slug: column.string("slug", { length: 80 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [unique("accounts_slug_key").on(table.slug)],
+);
+
+export const invoices = defineTable(
+	"invoices",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		accountId: column.uuid("account_id").notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		status: column
+			.enum("status", ["draft", "open", "paid"], {
+				enumName: "invoice_status",
+			})
+			.notNull()
+			.default("draft"),
+	},
+	(table) => [
+		foreignKey("invoices_account_fk")
+			.columns(table.accountId)
+			.references((schema) => schema.accounts!.id!)
+			.onDelete("restrict"),
+		index("invoices_account_idx").on(table.accountId),
+	],
+);
+
+export type Invoice = InferSelect<typeof invoices>;
+export type NewInvoice = InferInsert<typeof invoices>;
+```
+
+## Key differences from Drizzle
+
+| Difference                     | Details                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Single portable definition     | You write one `defineTable()` definition instead of separate `pgTable` and `mysqlTable` schemas.                                                                                                                     |
+| Compile-time portability rules | `buildSchema()` rejects constructs that work on one database and fail or behave differently on the other. Examples include mismatched foreign-key integer widths, SQL array columns, and non-unique partial indexes. |
+| Deferred foreign keys          | `buildSchema()` resolves foreign keys after it collects all application tables and plugin tables. This order prevents circular import issues.                                                                        |
+| No query runtime               | Senly Schema generates DDL and plans migrations. Continue using Drizzle, Kysely, `pg`, or `mysql2` for runtime queries.                                                                                              |
+
+## Next steps
+
+- [Query with Kysely or Drizzle](/docs/schema/guides/query) explains using inferred row types and sharing a database pool.
+- [Dialect differences](/docs/schema/guides/dialects) explains portability rules across PostgreSQL and MySQL.

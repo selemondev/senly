@@ -1,10 +1,11 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: customers
- *
- * Source of truth for `customerSchema` at the pre-production 2026-08-27 baseline.
- */
-import { and, column, defineTable, index, unique } from "@senly/schema";
+import {
+	and,
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	unique,
+} from "@senly/schema";
 
 export const customerSchema = defineTable(
 	"customers",
@@ -19,8 +20,16 @@ export const customerSchema = defineTable(
 		externalId: column.string("external_id", { length: 255 }),
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
+		testClockId: column.uuid("test_clock_id"),
+		stateVersion: column.integer("state_version").default(0).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+		timeZone: column.string("time_zone", { length: 64 }),
+		accountReference: column.string("account_reference", { length: 20 }),
 	},
 	(table) => ({
 		customerFirstNameIdxIndex: index("customer_first_name_idx").on(
@@ -29,11 +38,21 @@ export const customerSchema = defineTable(
 		customerPhoneNumberIdxUnique: unique("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.when(and(table.phoneNumber.isNotNull(), table.deleted.eq(false))),
-		customerEmailIdxUnique: unique("customer_email_idx")
-			.on(table.email)
-			.when(table.deleted.eq(false)),
+		customerAccountReferenceIdxUnique: unique("customer_account_reference_idx")
+			.on(table.accountReference)
+			.when(table.accountReference.isNotNull()),
+		customerEmailIdxIndex: index("customer_email_idx").on(table.email),
 		customerExternalIdIdxUnique: unique("customer_external_id_idx")
 			.on(table.externalId)
 			.when(and(table.externalId.isNotNull(), table.deleted.eq(false))),
+		customersTestClockIdxIndex: index("customers_test_clock_idx").on(
+			table.testClockId,
+		),
+		customersTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"customers_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

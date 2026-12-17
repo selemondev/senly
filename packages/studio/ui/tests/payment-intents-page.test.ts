@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	paymentIntentStatusLabel,
+	providerReferenceFields,
+	transactionReceipt,
+} from "../src/routes/payment-intents/format";
+import {
 	initialPaymentIntentsSearch,
 	paymentIntentQueryFromSearch,
 	paymentIntentsSearchSchema,
@@ -14,20 +19,20 @@ describe("paymentIntentQueryFromSearch", () => {
 		expect(
 			paymentIntentQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("forwards the status and customer filters when set", () => {
 		expect(
 			paymentIntentQueryFromSearch({
 				...initialPaymentIntentsSearch,
-				status: "FAILED",
+				status: ["FAILED"],
 				customer: CUSTOMER,
 			}),
-		).toMatchObject({ status: "FAILED", customer: CUSTOMER });
+		).toMatchObject({ status: ["FAILED"], customer: CUSTOMER });
 	});
 
 	it("omits the filters when they are absent", () => {
@@ -38,21 +43,21 @@ describe("paymentIntentQueryFromSearch", () => {
 });
 
 describe("paymentIntentsSearchSchema", () => {
-	it("keeps the cursor, trail and filters a shared link carries", () => {
+	it("keeps the cursor, page and filters a shared link carries", () => {
 		expect(
 			paymentIntentsSearchSchema.parse({
 				limit: "50",
 				status: "SUCCEEDED",
 				customer: CUSTOMER,
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
-			status: "SUCCEEDED",
+			status: ["SUCCEEDED"],
 			customer: CUSTOMER,
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 		});
 	});
 
@@ -61,8 +66,109 @@ describe("paymentIntentsSearchSchema", () => {
 			paymentIntentsSearchSchema.parse({
 				limit: "abc",
 				status: "WEIRD",
-				trail: 7,
+				page: "x",
 			}),
-		).toEqual({ limit: 25, trail: [] });
+		).toEqual({ limit: 50 });
+	});
+});
+
+describe("paymentIntentStatusLabel", () => {
+	it("labels a known status and shows an unknown one as sent", () => {
+		expect(paymentIntentStatusLabel("REQUIRES_ACTION")).toBe("Requires action");
+		expect(paymentIntentStatusLabel("ON_HOLD")).toBe("ON_HOLD");
+	});
+});
+
+describe("providerReferenceFields", () => {
+	it("reads provider keys on an intent recovered by status query", () => {
+		expect(
+			providerReferenceFields({
+				ResponseCode: "0",
+				ResponseDescription:
+					"The service request has been accepted successsfully",
+				MerchantRequestID: "29115-34620561-1",
+				CheckoutRequestID: "ws_CO_2600811",
+				ResultCode: "0",
+				ResultDesc: "The service request is processed successfully.",
+				checkout_request_id: "ws_CO_2600811",
+			}),
+		).toEqual({
+			receipt: null,
+			requestId: "ws_CO_2600811",
+			merchantRequestId: "29115-34620561-1",
+			result: "The service request is processed successfully.",
+		});
+	});
+	it("falls back to PascalCase request ids and prefers the worker's keys", () => {
+		expect(
+			providerReferenceFields({
+				MerchantRequestID: "daraja-merchant",
+				CheckoutRequestID: "ws_CO_daraja",
+				merchant_request_id: "worker-merchant",
+			}),
+		).toEqual({
+			receipt: null,
+			requestId: "ws_CO_daraja",
+			merchantRequestId: "worker-merchant",
+			result: null,
+		});
+	});
+	it("answers nulls for metadata that is absent or not an object", () => {
+		const none = {
+			receipt: null,
+			requestId: null,
+			merchantRequestId: null,
+			result: null,
+		};
+		expect(providerReferenceFields(null)).toEqual(none);
+		expect(providerReferenceFields("x")).toEqual(none);
+	});
+	it("reads the result from a parsed callback's snake_case fields", () => {
+		expect(
+			providerReferenceFields({
+				merchant_request_id: "29115-34620561-1",
+				checkout_request_id: "ws_CO_2600811",
+				result_code: 0,
+				result_desc: "The service request is processed successfully.",
+				success: true,
+				amount: 987500,
+				provider_receipt_number: "Q2Z7NH",
+			}),
+		).toEqual({
+			receipt: "Q2Z7NH",
+			requestId: "ws_CO_2600811",
+			merchantRequestId: "29115-34620561-1",
+			result: "The service request is processed successfully.",
+		});
+	});
+	it("keeps the fields it can read when others are missing, blank or mistyped", () => {
+		expect(
+			providerReferenceFields({
+				provider_receipt_number: "Q2Z7NH",
+				checkout_request_id: 42,
+				ResultDesc: "  ",
+			}),
+		).toEqual({
+			receipt: "Q2Z7NH",
+			requestId: null,
+			merchantRequestId: null,
+			result: null,
+		});
+	});
+});
+
+describe("transactionReceipt", () => {
+	it("reads the receipt a transaction's provider metadata carries", () => {
+		expect(transactionReceipt({ receiptNumber: "Q2Z7NH", balance: {} })).toBe(
+			"Q2Z7NH",
+		);
+	});
+	it("answers null when the key is absent, blank or not a string", () => {
+		expect(
+			transactionReceipt({ transactionDate: "20260514101010" }),
+		).toBeNull();
+		expect(transactionReceipt({ receiptNumber: "  " })).toBeNull();
+		expect(transactionReceipt({ receiptNumber: 42 })).toBeNull();
+		expect(transactionReceipt(null)).toBeNull();
 	});
 });

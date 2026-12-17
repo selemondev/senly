@@ -1,0 +1,67 @@
+---
+title: "InferSelect and InferInsert"
+description: "Derive TypeScript select and insert row types directly from table definitions using camelCase property keys."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`InferSelect<typeof table>` and `InferInsert<typeof table>` compute TypeScript row types keyed by the property names in your `defineTable` column map.
+
+## Basic usage
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	type InferInsert,
+	type InferSelect,
+} from "@senlys/schema";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull(),
+	displayName: column.string("display_name", { length: 120 }),
+	active: column.boolean("active").notNull().default(true),
+	createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+});
+
+export type Customer = InferSelect<typeof customers>;
+export type NewCustomer = InferInsert<typeof customers>;
+
+export const input: NewCustomer = {
+	email: "ada@example.com",
+};
+```
+
+## Type mapping by column type
+
+| Column builder                                      | `InferSelect` field type | Notes                                         |
+| --------------------------------------------------- | ------------------------ | --------------------------------------------- |
+| `column.id()`, `column.bigint()`                    | `bigint`                 | Uses JS `bigint` to preserve 64-bit precision |
+| `column.integer()`                                  | `number`                 | 32-bit signed integer                         |
+| `column.uuid()`, `column.string()`, `column.text()` | `string`                 | Allows `null` when nullable                   |
+| `column.decimal()`                                  | `string`                 | Decimal string avoids floating-point rounding |
+| `column.date()`                                     | `string`                 | ISO date string (`YYYY-MM-DD`)                |
+| `column.timestamp()`, `column.timestamptz()`        | `Date`                   | JavaScript `Date`                             |
+| `column.boolean()`                                  | `boolean`                | Strict `true` or `false`                      |
+| `column.enum()`, `column.enumOf()`                  | Literal union or TS enum | Derived from enum values                      |
+| `column.json()`                                     | `unknown` or `T`         | Narrow with `.$type<T>()`                     |
+
+Every nullable column adds `| null` in both `InferSelect` and `InferInsert`.
+
+## Required vs. optional keys in `InferInsert`
+
+A property is optional in `InferInsert` when any of these conditions apply:
+
+- The column is nullable (default behavior when you omit `.notNull()`).
+- The column has `.default(...)` or `.defaultNow()`.
+- The column has `.runtimeDefaultUuidV7()`.
+- The column has `.autoIncrement()` or uses `column.id()`.
+
+All other columns are required in `InferInsert`.
+
+<Callout type="info">
+	When a SQL driver or query builder returns snake_case physical column names,
+	use [`InferPhysicalSelect` and
+	`InferPhysicalInsert`](/docs/schema/types/physical).
+</Callout>

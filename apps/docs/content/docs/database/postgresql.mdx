@@ -1,0 +1,120 @@
+---
+title: "PostgreSQL"
+description: "Connect Senly to PostgreSQL using a pg connection pool and review startup tests."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Senly stores its billing tables in your PostgreSQL database. Pass a `pg` `Pool` to `createSenly()` so your application and Senly share one connection pool.
+
+<Steps>
+<Step>
+
+### Install packages
+
+```bash tab="npm" tab-group="senly-pm"
+npm install pg
+npm install -D @types/pg
+```
+
+```bash tab="pnpm"
+pnpm add pg
+pnpm add -D @types/pg
+```
+
+```bash tab="yarn"
+yarn add pg
+yarn add -D @types/pg
+```
+
+```bash tab="bun"
+bun add pg
+bun add -d @types/pg
+```
+
+</Step>
+<Step>
+
+### Configure the pool
+
+Set `DATABASE_URL` in your environment and pass a `Pool` instance to `createSenly()`:
+
+```bash title=".env"
+DATABASE_URL=postgres://localhost:5432/acme
+```
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+</Step>
+<Step>
+
+### Apply migrations
+
+Before you start the server, create Senly's tables:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next migrate
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next migrate
+```
+
+The CLI loads the `database` pool from your billing file. See [Migrations](/docs/database/migrations) for `--dry-run`, SQL generation, and deploy ordering.
+
+</Step>
+</Steps>
+
+## Accepted values
+
+| `database` value                                                  | Notes                                   |
+| ----------------------------------------------------------------- | --------------------------------------- |
+| A `pg` `Pool`                                                     | Recommended.                            |
+| A Kysely `PostgresDialect`, `{ dialect, type }` or `{ db, type }` | See [Kysely](/docs/database/kysely).    |
+| An adapter factory function                                       | Starts without the schema version test. |
+
+With a `pg` pool or Kysely instance, Senly tests the stored schema version at startup and refuses traffic against an incompatible database. Passing an adapter factory disables that test and logs a warning. See [Migrations](/docs/database/migrations#schema-version-check).
+
+## Startup checks
+
+| Test         | Fails when                                                                         | Fix                                                                       |
+| ------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Schema       | Senly's tables are missing, or the stored schema version does not match the build. | Run `senly migrate` with the active build.                                |
+| Decimals     | A 38-digit `NUMERIC` value changes when Senly reads it back.                       | Remove any custom `pg` parser for `NUMERIC` (type `1700`).                |
+| Transactions | The database adapter lacks transaction support.                                    | Pass the `pg` pool directly, or pass Kysely without `transaction: false`. |
+
+Money and decimal columns must reach Senly as strings. If you call `types.setTypeParser(1700, ...)` to parse `NUMERIC` columns as JavaScript numbers, startup stops with `LossyDecimalError`.
+
+## Production
+
+- Connect every server instance and the CLI to the same PostgreSQL database. Before you start a new release, run `senly migrate`.
+- Run `npx @senlys/cli@next doctor` to test connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
+
+## Next steps
+
+- [Migrations](/docs/database/migrations): Keep Senly's schema aligned across releases.
+- [Redis](/docs/redis): Configure the required Redis service.
+- [MySQL](/docs/database/mysql): Review setup and differences for MySQL.

@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["./src", "./package.json"],
+  "compilerOptions": {
+    "types": ["node", "bun"],
+    "paths": {
+      "@/core/*": ["../senly/src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
+    }
+  }
+}

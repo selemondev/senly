@@ -21,6 +21,7 @@ import type {
 	TableExtension,
 	TableExtraIR,
 	TableIR,
+	TableRef,
 } from "./ir.js";
 import { sameColumn, sameTable } from "./validators/equivalence.js";
 import {
@@ -36,10 +37,7 @@ import {
 	validateTables,
 } from "./validators/schema.js";
 
-/**
- * Only compiler outputs enter this set. Frozen hand-built IR must still pass
- * full validation before a generator can consume it.
- */
+// Only compiler outputs enter this set; hand-built IR, even frozen, must still pass full validation.
 const trustedCompiledSchemas = new WeakSet<object>();
 
 export interface BuildSchemaInput<
@@ -51,26 +49,112 @@ export interface BuildSchemaInput<
 > {
 	tables?: TTables;
 	plugins?: TPlugins;
-	/**
-	 * The supported schema version this compile targets (ISO date), if it is a
-	 * pinned release rather than authoring. Pins before the package baseline are
-	 * invalid. A versioned refusal applies only when its `since`
-	 * is at or before this, so a future refusal does not retroactively invalidate
-	 * an earlier supported pin. Absent ⇒ authoring: every refusal applies.
-	 */
+	/** Pinned release date (ISO); refusals added after it are skipped. Absent applies every refusal. */
 	schemaVersion?: string;
 }
 
-const isSchemaIR = (schema: SchemaInput | unknown): schema is SchemaIR =>
-	typeof schema === "object" &&
-	schema !== null &&
-	"kind" in schema &&
-	schema.kind === "schema";
+const FUNCTION_TAGS = new Set([
+	"[object Function]",
+	"[object AsyncFunction]",
+	"[object GeneratorFunction]",
+	"[object AsyncGeneratorFunction]",
+]);
 
-// STRUCTURAL: re-checks an object that only claims to be canonical `SchemaIR`;
-// naming the parameter `SchemaIR` would assert the thing this verifies.
-const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
-	if (!isSchemaIR(schema)) return [];
+const EXTRA_KINDS = new Set([
+	"index",
+	"unique",
+	"foreign_key",
+	"check",
+	"mutation_guard",
+]);
+
+// STRUCTURAL: runtime check for callable values without `typeof`.
+const isCallable = (value: unknown): boolean =>
+	value instanceof Function ||
+	(Object(value) === value &&
+		FUNCTION_TAGS.has(Object.prototype.toString.call(value)));
+
+// STRUCTURAL: runtime check for primitive strings without `typeof`.
+const isStringValue = (value: unknown): boolean =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isString = (value: unknown): value is string => isStringValue(value);
+
+// STRUCTURAL: runtime check for non-null non-function objects without `typeof`.
+const isNonNullObjectValue = (value: unknown): boolean =>
+	Object(value) === value && !isCallable(value);
+
+const isNonNullObject = (value: unknown): value is object =>
+	isNonNullObjectValue(value);
+
+// STRUCTURAL: runtime check for plain objects (`Object.prototype` or `null` prototype) without `typeof`.
+const isPlainObjectValue = (value: unknown): boolean => {
+	if (!isNonNullObjectValue(value) || Array.isArray(value)) {
+		return false;
+	}
+	const prototype = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+};
+
+const isPlainObject = (value: unknown): value is object =>
+	isPlainObjectValue(value);
+
+interface IrProducer {
+	// STRUCTURAL: unverified builder candidates may return any value from `$ir()` before validation.
+	$ir(): unknown;
+}
+
+interface TableExtraIrForTableProducer {
+	// STRUCTURAL: unverified extra candidates may return any value from `$irForTable()` before validation.
+	$irForTable(table: TableRef<Record<string, ColumnIR>>): unknown;
+}
+
+const isIrProducer = (value: unknown): value is IrProducer =>
+	isNonNullObject(value) && "$ir" in value && isCallable(value.$ir);
+
+const isTableExtraIrForTableProducer = (
+	value: unknown,
+): value is TableExtraIrForTableProducer =>
+	isNonNullObject(value) &&
+	"$irForTable" in value &&
+	isCallable(value.$irForTable);
+
+const isTableIR = (value: unknown): value is TableIR =>
+	isPlainObject(value) &&
+	"kind" in value &&
+	value.kind === "table" &&
+	"name" in value &&
+	isStringValue(value.name) &&
+	"columns" in value &&
+	isPlainObjectValue(value.columns) &&
+	"indexes" in value &&
+	Array.isArray(value.indexes) &&
+	"uniques" in value &&
+	Array.isArray(value.uniques) &&
+	"foreignKeys" in value &&
+	Array.isArray(value.foreignKeys) &&
+	"checks" in value &&
+	Array.isArray(value.checks);
+
+const isTableExtraIR = (value: unknown): value is TableExtraIR =>
+	isPlainObject(value) &&
+	"kind" in value &&
+	EXTRA_KINDS.has(String(value.kind));
+
+const isTableExtension = (value: unknown): value is TableExtension =>
+	isPlainObject(value) &&
+	(!("columns" in value) ||
+		value.columns === undefined ||
+		isPlainObjectValue(value.columns)) &&
+	(!("extras" in value) ||
+		value.extras === undefined ||
+		isCallable(value.extras));
+
+const isSchemaIR = (schema: SchemaInput): schema is SchemaIR =>
+	isNonNullObjectValue(schema) && "kind" in schema && schema.kind === "schema";
+
+const canonicalSchemaIssues = (schema: SchemaIR): SchemaIssue[] => {
 	if (!Array.isArray(schema.tables) || !Array.isArray(schema.issues)) {
 		return [
 			{
@@ -92,10 +176,10 @@ const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
 	if (
 		schema.issues.some(
 			(issue) =>
-				!isPlainRecord(issue) ||
+				!isPlainObjectValue(issue) ||
 				(issue.level !== "error" && issue.level !== "warning") ||
-				typeof issue.code !== "string" ||
-				typeof issue.message !== "string",
+				!isStringValue(issue.code) ||
+				!isStringValue(issue.message),
 		)
 	) {
 		return [
@@ -108,32 +192,12 @@ const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
 	}
 	return [];
 };
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return false;
-	}
-	const prototype = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
-};
-// STRUCTURAL: decodes one element of that claimed schema into `TableIR`, so its
-// input is a table-shaped candidate and not yet a table.
+
+// STRUCTURAL: decodes a table-shaped candidate from that unverified schema into `TableIR`.
 const toTableIR = (value: unknown): TableIR | undefined => {
-	if (typeof value !== "object" || value === null) return undefined;
-	const table =
-		"$ir" in value && typeof value.$ir === "function" ? value.$ir() : value;
-	if (
-		!isPlainRecord(table) ||
-		table.kind !== "table" ||
-		typeof table.name !== "string" ||
-		!isPlainRecord(table.columns) ||
-		!Array.isArray(table.indexes) ||
-		!Array.isArray(table.uniques) ||
-		!Array.isArray(table.foreignKeys) ||
-		!Array.isArray(table.checks)
-	) {
-		return undefined;
-	}
-	return table as unknown as TableIR;
+	if (!isNonNullObjectValue(value)) return undefined;
+	const table = isIrProducer(value) ? value.$ir() : value;
+	return isTableIR(table) ? table : undefined;
 };
 
 const invalidCallbackResult = (
@@ -148,14 +212,13 @@ const invalidCallbackResult = (
 		plugin,
 	});
 };
-// STRUCTURAL: the version arrives off the same object that only claims to be
-// canonical `SchemaIR`, so `string | undefined` is a claim until this checks it.
+// STRUCTURAL: the version comes off an unverified schema object, so its type is a claim until checked.
 const validateSchemaVersion = (
 	version: unknown,
 	issues: SchemaIssue[],
 ): void => {
 	if (version === undefined) return;
-	if (typeof version !== "string") {
+	if (!isString(version)) {
 		issues.push({
 			level: "error",
 			code: "invalid_schema_version",
@@ -222,8 +285,11 @@ const cloneTable = (table: TableIR): TableIR => ({
 	...table,
 	owner: cloneOwner(table.owner),
 	columns: Object.fromEntries(
-		Object.entries(table.columns).map(([key, column]) => [key, { ...column }]),
-	) as Record<string, ColumnIR>,
+		Object.entries(table.columns).map(([key, column]): [string, ColumnIR] => [
+			key,
+			{ ...column },
+		]),
+	),
 	indexes: table.indexes.map((index) => ({
 		...index,
 		columns: index.columns.map((column) => ({ ...column })),
@@ -366,10 +432,10 @@ const applyExtension = (
 		}
 		const column = toColumnIR(input);
 		if (
-			!isPlainRecord(column) ||
+			!isPlainObjectValue(column) ||
 			column.kind !== "column" ||
-			typeof column.name !== "string" ||
-			typeof column.type !== "string"
+			!isStringValue(column.name) ||
+			!isStringValue(column.type)
 		) {
 			invalidCallbackResult(
 				issues,
@@ -391,8 +457,7 @@ const applyExtension = (
 			table.ownership.columns[propertyName] = pluginOwner(pluginName);
 			continue;
 		}
-		// Tables can merge definitions across owners, but each column has one owner.
-		// Reject every column redeclaration; its shape selects only the diagnostic.
+		// Each column has one owner, so any redeclaration is rejected; its shape only picks the message.
 		if (sameColumn(existing, column)) {
 			issues.push({
 				level: "error",
@@ -419,30 +484,20 @@ const applyExtension = (
 	if (
 		rawExtras !== undefined &&
 		!Array.isArray(rawExtras) &&
-		!isPlainRecord(rawExtras)
+		!isPlainObjectValue(rawExtras)
 	) {
 		invalidCallbackResult(issues, pluginName, `extend("${tableName}").extras`);
 		return;
 	}
-	// STRUCTURAL: `extras` is whatever a plugin's callback returned, so this
-	// cannot claim `TableExtraIR` before resolving and checking it.
+	// STRUCTURAL: `extras` is whatever a plugin callback returned, unchecked until resolved here.
 	const resolveExtra = (extra: unknown): TableExtraIR | undefined => {
-		if (typeof extra !== "object" || extra === null) return undefined;
-		const resolved =
-			"$irForTable" in extra && typeof extra.$irForTable === "function"
-				? extra.$irForTable(tableRef)
-				: "$ir" in extra && typeof extra.$ir === "function"
-					? extra.$ir()
-					: extra;
-		if (
-			!isPlainRecord(resolved) ||
-			!["index", "unique", "foreign_key", "check", "mutation_guard"].includes(
-				String(resolved.kind),
-			)
-		) {
-			return undefined;
-		}
-		return resolved as unknown as TableExtraIR;
+		if (!isNonNullObjectValue(extra)) return undefined;
+		const resolved = isTableExtraIrForTableProducer(extra)
+			? extra.$irForTable(tableRef)
+			: isIrProducer(extra)
+				? extra.$ir()
+				: extra;
+		return isTableExtraIR(resolved) ? resolved : undefined;
 	};
 	const extras: TableExtraIR[] = [];
 	for (const [propertyName, extra] of Array.isArray(rawExtras)
@@ -513,9 +568,7 @@ const applyExtension = (
 		if (extra.kind === "check")
 			appendExtra(table.checks, table.ownership.checks, extra, "check");
 		if (extra.kind === "mutation_guard") {
-			// Mutation guards control accepted DML. An extending plugin must not
-			// change the owning table's security policy, so guards belong in
-			// `plugin.tables`, not `extend`.
+			// Guards set the owning table's security policy, so an extending plugin may not add them.
 			issues.push({
 				level: "error",
 				code: "plugin_mutation_guard_unsupported",
@@ -787,11 +840,7 @@ const markOwnershipRecordOrphaned = (
 		]),
 	);
 
-/**
- * Return an immutable schema copy that marks one removed plugin's artifacts as
- * orphaned. The function preserves every artifact and appends one warning so a
- * caller can reconcile ownership without an implicit destructive change.
- */
+/** Marks a removed plugin's artifacts as orphaned with a warning instead of deleting them. */
 export const markPluginArtifactsOrphaned = (
 	schema: SchemaIR,
 	pluginName: string,
@@ -837,11 +886,7 @@ export const markPluginArtifactsOrphaned = (
 		],
 	});
 
-/**
- * Compose tables and plugins into immutable schema IR. Resolves deferred
- * foreign keys, validates structure and portability, and throws `SchemaError`
- * when any error-level issue remains.
- */
+/** Compiles tables and plugins into immutable schema IR; throws `SchemaError` on any error-level issue. */
 export const buildSchema = <
 	TTables extends Record<string, TableBuilder | TableIR> = Record<
 		string,
@@ -852,16 +897,20 @@ export const buildSchema = <
 	input: BuildSchemaInput<TTables, TPlugins>,
 ): SchemaIR<ComposePlugins<TTables, TPlugins>> => {
 	const issues: SchemaIssue[] = [];
-	const record = isPlainRecord(input) ? input : {};
-	if (!isPlainRecord(input)) {
+	const inputIsPlain = isPlainObjectValue(input);
+	const record: BuildSchemaInput<TTables, TPlugins> = inputIsPlain ? input : {};
+	if (!inputIsPlain) {
 		issues.push({
 			level: "error",
 			code: "invalid_schema_input",
 			message: "Schema input must be a plain object.",
 		});
 	}
-	const tables = isPlainRecord(record.tables) ? record.tables : {};
-	if (record.tables !== undefined && !isPlainRecord(record.tables)) {
+	const tables =
+		record.tables !== undefined && isPlainObjectValue(record.tables)
+			? record.tables
+			: {};
+	if (record.tables !== undefined && !isPlainObjectValue(record.tables)) {
 		issues.push({
 			level: "error",
 			code: "invalid_schema_input",
@@ -877,10 +926,12 @@ export const buildSchema = <
 		});
 	}
 	const schemaVersion =
-		typeof record.schemaVersion === "string" ? record.schemaVersion : undefined;
+		record.schemaVersion !== undefined && isStringValue(record.schemaVersion)
+			? record.schemaVersion
+			: undefined;
 	if (
 		record.schemaVersion !== undefined &&
-		typeof record.schemaVersion !== "string"
+		!isStringValue(record.schemaVersion)
 	) {
 		issues.push({
 			level: "error",
@@ -891,16 +942,13 @@ export const buildSchema = <
 	const plugins: SchemaPlugin[] = [];
 	for (const rawPlugin of rawPlugins) {
 		if (
-			!isPlainRecord(rawPlugin) ||
-			typeof rawPlugin.name !== "string" ||
+			!isPlainObjectValue(rawPlugin) ||
+			!isStringValue(rawPlugin.name) ||
 			(rawPlugin.dependsOn !== undefined &&
 				(!Array.isArray(rawPlugin.dependsOn) ||
-					!rawPlugin.dependsOn.every(
-						(dependency) => typeof dependency === "string",
-					))) ||
-			(rawPlugin.tables !== undefined &&
-				typeof rawPlugin.tables !== "function") ||
-			(rawPlugin.extend !== undefined && typeof rawPlugin.extend !== "function")
+					!rawPlugin.dependsOn.every(isStringValue))) ||
+			(rawPlugin.tables !== undefined && !isCallable(rawPlugin.tables)) ||
+			(rawPlugin.extend !== undefined && !isCallable(rawPlugin.extend))
 		) {
 			issues.push({
 				level: "error",
@@ -910,7 +958,7 @@ export const buildSchema = <
 			});
 			continue;
 		}
-		plugins.push(rawPlugin as unknown as SchemaPlugin);
+		plugins.push(rawPlugin);
 	}
 	const registry = new Map<string, TableIR>();
 	const pluginNames = new Set<string>();
@@ -958,6 +1006,7 @@ export const buildSchema = <
 	}
 
 	const table: PluginSchemaBuilder<LooseSchemaTables>["table"] = defineTable;
+	// SAFETY: `extendTable` is a type-level identity helper; `applyExtension` normalizes each column input via `toColumnIR` and validates `extras` at compile time.
 	const extendTable = ((_name, extension) =>
 		extension) as PluginSchemaBuilder<LooseSchemaTables>["extendTable"];
 
@@ -970,7 +1019,7 @@ export const buildSchema = <
 
 	for (const plugin of orderedPlugins) {
 		const pluginTables = plugin.tables?.(schemaBuilder);
-		if (plugin.tables && !isPlainRecord(pluginTables)) {
+		if (plugin.tables && !isPlainObjectValue(pluginTables)) {
 			invalidCallbackResult(issues, plugin.name, "tables");
 			continue;
 		}
@@ -995,28 +1044,16 @@ export const buildSchema = <
 
 	for (const plugin of orderedPlugins) {
 		const extensions = plugin.extend?.(schemaBuilder);
-		if (plugin.extend && !isPlainRecord(extensions)) {
+		if (plugin.extend && !isPlainObjectValue(extensions)) {
 			invalidCallbackResult(issues, plugin.name, "extend");
 			continue;
 		}
 		for (const [tableName, extension] of Object.entries(extensions ?? {})) {
-			if (
-				!isPlainRecord(extension) ||
-				(extension.columns !== undefined &&
-					!isPlainRecord(extension.columns)) ||
-				(extension.extras !== undefined &&
-					typeof extension.extras !== "function")
-			) {
+			if (!isTableExtension(extension)) {
 				invalidCallbackResult(issues, plugin.name, `extend["${tableName}"]`);
 				continue;
 			}
-			applyExtension(
-				registry,
-				tableName,
-				extension as unknown as TableExtension,
-				plugin.name,
-				issues,
-			);
+			applyExtension(registry, tableName, extension, plugin.name, issues);
 		}
 	}
 
@@ -1028,11 +1065,9 @@ export const buildSchema = <
 	};
 	resolveForeignKeys(schema.tables, issues);
 	validateTables(schema.tables, issues);
-	// The pin is compared LEXICOGRAPHICALLY against each refusal's `since`,
-	// which is only sound for real ISO calendar dates.
+	// The pin is compared as a string against each `since`, which is only sound for real ISO dates.
 	validateSchemaVersion(schemaVersion, issues);
-	// A pinned compile drops refusals newer than the pin. Authoring keeps every
-	// refusal. Baseline validation is never versioned and therefore never filtered.
+	// A pinned compile drops refusals newer than the pin; baseline validation is never filtered.
 	const gated = filterVersionedRefusals(issues, schemaVersion);
 	schema.issues = gated;
 	throwOnErrors(gated);

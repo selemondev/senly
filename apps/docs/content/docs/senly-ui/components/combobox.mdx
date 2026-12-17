@@ -1,0 +1,150 @@
+---
+title: "Combobox"
+description: "Searchable autocomplete input paired with a filterable popup list."
+---
+
+Combobox pairs a text input with a filterable dropdown list. Use Combobox when the user needs to search through many options such as countries, currencies, or customers.
+
+<ComponentPreview name="combobox" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/network-combobox.tsx"
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@senlys/ui/react/combobox";
+
+const networks = ["Solana", "Base", "Arbitrum", "Polygon", "TRON"];
+
+export function NetworkCombobox() {
+	return (
+		<Combobox items={networks}>
+			<ComboboxInput placeholder="Search networks..." />
+			<ComboboxContent>
+				<ComboboxEmpty>No matching network.</ComboboxEmpty>
+				<ComboboxList>
+					{(network: string) => (
+						<ComboboxItem key={network} value={network}>
+							{network}
+						</ComboboxItem>
+					)}
+				</ComboboxList>
+			</ComboboxContent>
+		</Combobox>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/NetworkCombobox.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@senlys/ui/vue/combobox";
+
+const selected = ref("Solana");
+const networks = ["Solana", "Base", "Arbitrum", "Polygon", "TRON"];
+</script>
+
+<template>
+	<Combobox v-model="selected">
+		<ComboboxInput placeholder="Search networks..." />
+		<ComboboxContent>
+			<ComboboxEmpty>No matching network.</ComboboxEmpty>
+			<ComboboxList>
+				<ComboboxItem
+					v-for="network in networks"
+					:key="network"
+					:value="network"
+				>
+					{{ network }}
+				</ComboboxItem>
+			</ComboboxList>
+		</ComboboxContent>
+	</Combobox>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/NetworkCombobox.svelte"
+<script lang="ts">
+	import {
+		Combobox,
+		ComboboxContent,
+		ComboboxEmpty,
+		ComboboxInput,
+		ComboboxItem,
+		ComboboxList,
+	} from "@senlys/ui/svelte/combobox";
+
+	let selected = $state("Solana");
+	const networks = ["Solana", "Base", "Arbitrum", "Polygon", "TRON"];
+</script>
+
+<Combobox type="single" bind:value={selected}>
+	<ComboboxInput placeholder="Search networks..." />
+	<ComboboxContent>
+		<ComboboxEmpty>No matching network.</ComboboxEmpty>
+		<ComboboxList>
+			{#each networks as network (network)}
+				<ComboboxItem value={network} label={network} />
+			{/each}
+		</ComboboxList>
+	</ComboboxContent>
+</Combobox>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="combobox-grouped"
+		label="Grouped options"
+		hint="Categorized with group labels and separators"
+	/>
+	<PreviewTile
+		name="combobox-disabled"
+		label="Disabled in a field"
+		hint="Locked value with label and helper text"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Combobox`: Root state container.
+- `ComboboxInput`: Text input that filters the list.
+- `ComboboxContent`: Positioned popup surface (`sideOffset` defaults to `4`).
+- `ComboboxList`: Scrollable list of matching items.
+- `ComboboxItem`: Selectable option.
+- `ComboboxGroup`, `ComboboxGroupLabel`, `ComboboxSeparator`: Optional section grouping.
+- `ComboboxEmpty`: Message shown when no items match the query.
+
+## Accessibility
+
+- Implements the ARIA combobox pattern with `ArrowUp`, `ArrowDown`, `Enter`, and `Escape`.

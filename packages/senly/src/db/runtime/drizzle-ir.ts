@@ -1,10 +1,3 @@
-// The Drizzle compile target of the Portable Schema.
-//
-// This IR is *derived*, never authored: `toDrizzleIR()` lowers the canonical
-// Schema IR from `@senly/schema/engine` into the flat, serialisable shape
-// Senly's runtime layer compiles into executable Drizzle objects. The
-// canonical IR remains the single source of truth for schema representation.
-
 import type {
 	ColumnIR as CanonicalColumnIR,
 	ReferentialAction as CanonicalReferentialAction,
@@ -19,7 +12,6 @@ import {
 	toSchemaIR,
 } from "@senly/schema/engine";
 
-// IR Version — bump when the IR shape changes in a breaking way
 export const IR_VERSION = 2;
 
 export type ColumnType =
@@ -39,7 +31,6 @@ export type ColumnType =
 
 export type PortableDefault = string | number | boolean | null;
 
-/** A structured (object/array) default for a `json` column. */
 export interface JsonDefault {
 	readonly kind: "json";
 	readonly value: unknown;
@@ -60,7 +51,6 @@ export interface ForeignKeyRef {
 
 export interface CheckConstraint {
 	readonly name: string;
-	/** Dialect-rendered SQL predicate. */
 	readonly expression: string;
 }
 
@@ -71,13 +61,10 @@ export interface ColumnIR {
 	readonly notNull: boolean;
 	readonly unique: boolean;
 	readonly autoIncrement: boolean;
-	/** PostgreSQL array column (MySQL lowers arrays to `json`). */
 	readonly array: boolean;
 	readonly default: PortableDefault | JsonDefault | null;
 	readonly defaultNow: boolean;
-	/** Application-generated value on insert (e.g. UUIDv7 primary keys). */
 	readonly generated: "uuidv7" | null;
-	/** Set the column to the current time on every update, application-side. */
 	readonly onUpdateNow: boolean;
 	readonly length: number | null;
 	readonly precision: number | null;
@@ -92,11 +79,6 @@ export interface IndexIR {
 	readonly name: string;
 	readonly columns: readonly string[];
 	readonly unique: boolean;
-	/**
-	 * Dialect-rendered partial-index predicate (PostgreSQL `WHERE`). MySQL DDL
-	 * lowers predicate uniques differently (generated predicate column); at
-	 * runtime the predicate carries no query-composition behavior.
-	 */
 	readonly where: string | null;
 }
 
@@ -127,7 +109,6 @@ export interface SchemaIR {
 }
 
 export interface ToDrizzleIROptions {
-	/** Target dialect; check/predicate expressions are rendered against it. */
 	dialect: Dialect;
 }
 
@@ -156,9 +137,22 @@ const referentialAction = (
 	return action;
 };
 
-const columnType = (
-	column: CanonicalColumnIR,
-): { type: ColumnType; autoIncrement: boolean } => {
+interface LoweredColumnType {
+	readonly type: ColumnType;
+	readonly autoIncrement: boolean;
+}
+
+interface LoweredColumnDefault {
+	readonly default: PortableDefault | JsonDefault | null;
+	readonly defaultNow: boolean;
+}
+
+const isBigInt = (
+	value: string | number | boolean | bigint | null,
+): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const columnType = (column: CanonicalColumnIR): LoweredColumnType => {
 	const base = column.array ? column.array.elementType : column.type;
 	switch (base) {
 		case "id":
@@ -173,14 +167,14 @@ const columnType = (
 const columnDefault = (
 	table: CanonicalTableIR,
 	column: CanonicalColumnIR,
-): { default: PortableDefault | JsonDefault | null; defaultNow: boolean } => {
+): LoweredColumnDefault => {
 	const value = column.default;
 	if (!value) return { default: null, defaultNow: false };
 	if (value.kind === "now") return { default: null, defaultNow: true };
 	if (value.kind === "json") {
 		return { default: { kind: "json", value: value.value }, defaultNow: false };
 	}
-	if (typeof value.value === "bigint") {
+	if (isBigInt(value.value)) {
 		if (
 			value.value > BigInt(Number.MAX_SAFE_INTEGER) ||
 			value.value < BigInt(Number.MIN_SAFE_INTEGER)
@@ -326,11 +320,6 @@ const toDrizzleTable = (dialect: Dialect, table: CanonicalTableIR): TableIR => {
 	};
 };
 
-/**
- * Lower a Portable Schema (DSL input or canonical Schema IR) to the Drizzle
- * compile target. Check constraints and partial-index predicates are rendered
- * to SQL against the given dialect, so the result is dialect-specific.
- */
 export const toDrizzleIR = (
 	schema: SchemaInput,
 	options: ToDrizzleIROptions,

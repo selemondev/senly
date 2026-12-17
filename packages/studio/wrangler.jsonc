@@ -1,20 +1,14 @@
 {
-	// Assets-only Worker: studio.senly.app serves the shell UI's static build
-	// and nothing else. No `main` — there is no server-side code to run; the
-	// dashboard talks to the user's local connector straight from the browser.
-	"name": "senly-studio-ui",
+	"name": "senly-studio",
 	"compatibility_date": "2026-09-10",
-	"assets": {
-		// Produced by `bun run build:studio` (turbo -> `vite build ui`).
-		"directory": "./ui/dist",
-		// The shell is a client-routed SPA: unknown paths must fall back to
-		// index.html instead of 404ing, or a deep link reload breaks.
-		"not_found_handling": "single-page-application",
-	},
 	"routes": [
 		{
-			"pattern": "studio.senly.app",
+			"pattern": "studio.senly.dev",
 			"custom_domain": true,
 		},
 	],
+	"assets": {
+		"directory": "./hosted-dist",
+		"not_found_handling": "single-page-application",
+	},
 }

@@ -1,22 +1,34 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	// The docs workspace is upstream-theme template content; its scripts
-	// reference tooling that does not exist in this repo.
-	"ignoreWorkspaces": ["docs"],
-	// Root workspace link so tooling and REPL sessions can import the facade
-	// by package name; no root script imports it.
 	"ignoreDependencies": ["@senly/core"],
 	"workspaces": {
+		"apps/docs": {
+			"entry": [
+				"press.config.tsx",
+				"src/app.css",
+				"src/pages/**/*.{ts,tsx}",
+				"snippets/**/*.ts",
+				"e2e.config.ts",
+				"tests/**/*.e2e.ts",
+			],
+			"ignoreDependencies": ["@iconify-json/logos"],
+		},
+		"apps/docs/snippets/ui": {
+			"entry": ["react/*.tsx", "vue/*.vue", "svelte/*.svelte"],
+		},
+		"apps/ui-playground": {
+			"entry": ["e2e.config.ts", "tests/**/*.e2e.ts"],
+		},
 		"packages/ui": {
-			// shadcn CLI + tailwind are used interactively (components.json) and
-			// by the generated component CSS, not imported from src.
 			"ignoreDependencies": ["shadcn", "tailwindcss", "tw-animate-css"],
 		},
+		"packages/svelte": {
+			"ignoreDependencies": ["@fontsource-variable/inter", "@senly/ui"],
+		},
+		"packages/vue": {
+			"ignoreDependencies": ["@fontsource-variable/inter"],
+		},
 	},
-	// This is `lint:dependencies`: check dependency manifests and import
-	// resolution only. Exported symbols/types/alias pairs are the SDK's public
-	// surface (consumers import them) and unused-file detection needs a
-	// dedicated pass — both are out of scope here.
 	"rules": {
 		"exports": "off",
 		"types": "off",
@@ -25,7 +37,5 @@
 		"nsTypes": "off",
 		"duplicates": "off",
 		"files": "off",
-		// Catalog entries exist for the ignored docs workspace.
-		"catalog": "off",
 	},
 }

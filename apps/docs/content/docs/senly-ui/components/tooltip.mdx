@@ -1,0 +1,111 @@
+---
+title: "Tooltip"
+description: "Short text label shown on hover or keyboard focus for icon buttons and truncated controls."
+---
+
+Tooltip displays a short label when the user hovers over or focuses a trigger. Wrap your application or section in `TooltipProvider` to share the hover delay across tooltips.
+
+<ComponentPreview name="tooltip" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/replay-tooltip.tsx"
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@senlys/ui/react/tooltip";
+
+export function ReplayTooltip() {
+	return (
+		<TooltipProvider>
+			<Tooltip>
+				<TooltipTrigger>Replay</TooltipTrigger>
+				<TooltipContent>Resend this webhook delivery</TooltipContent>
+			</Tooltip>
+		</TooltipProvider>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/ReplayTooltip.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@senlys/ui/vue/tooltip";
+</script>
+
+<template>
+	<TooltipProvider>
+		<Tooltip>
+			<TooltipTrigger as-child>
+				<Button variant="outline" size="sm">Replay</Button>
+			</TooltipTrigger>
+			<TooltipContent>Resend this webhook delivery</TooltipContent>
+		</Tooltip>
+	</TooltipProvider>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/ReplayTooltip.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		Tooltip,
+		TooltipContent,
+		TooltipProvider,
+		TooltipTrigger,
+	} from "@senlys/ui/svelte/tooltip";
+</script>
+
+<TooltipProvider>
+	<Tooltip>
+		<TooltipTrigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="outline" size="sm">Replay</Button>
+			{/snippet}
+		</TooltipTrigger>
+		<TooltipContent>Resend this webhook delivery</TooltipContent>
+	</Tooltip>
+</TooltipProvider>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="tooltip-positions"
+	title="Placements"
+	description="Top, right, bottom, and left tooltip positions."
+/>
+
+## Props
+
+| Prop    | Component         | Type     | Default | Description                           |
+| ------- | ----------------- | -------- | ------- | ------------------------------------- |
+| `delay` | `TooltipProvider` | `number` | `400`   | Milliseconds before opening on hover. |
+
+## Exports
+
+- `TooltipProvider`, `Tooltip`, `TooltipTrigger`, `TooltipContent`.

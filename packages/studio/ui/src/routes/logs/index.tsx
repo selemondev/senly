@@ -1,25 +1,33 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import { Button } from "@senly/ui/react/button";
+import { Input } from "@senly/ui/react/input";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { getRouteApi } from "@tanstack/react-router";
 import { ArrowDown, RotateCw } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { LogStreamQueryInput } from "../../../../src/lanes/system/contract";
+import { responseCodeTone } from "../../components/delivery-columns";
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, orDash } from "../../lib/domain-format";
+import { HttpRoute, StatusBadge } from "../../components/status-badge";
+import {
+	formatDuration,
+	formatStreamTime,
+	orDash,
+} from "../../lib/domain-format";
 import { LOG_ROWS_MAX, useLogStream } from "../../lib/queries";
-import type { StreamState } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
+import type { SearchBox } from "../../lib/search-term";
 
 import "../domain.css";
+import { LiveControl } from "../live-control";
+
 import "./logs.css";
 import {
 	activeFilters,
@@ -32,78 +40,47 @@ import type { LogRow, LogsSearch } from "./view";
 
 const route = getRouteApi("/logs");
 
-/** The level filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
-/** What the level trigger shows for each value; the raw value is not a label. */
 const LEVEL_ITEMS = {
 	[ALL]: "All levels",
 	...Object.fromEntries(LOG_LEVELS.map((level) => [level, level])),
 } satisfies Record<string, string>;
 
-/** The debounce a filter box waits out before it re-cuts the stream. */
-const FILTER_DEBOUNCE_MS = 250;
-
-/** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
 
-/** The state's word beside the live dot for each connection state. */
-const STATE_LABEL: Record<StreamState, string> = {
-	connecting: "Connecting",
-	open: "Live",
-	reconnecting: "Reconnecting",
-};
-
-/** The action and its outcome as one cell, or `null` when the record has neither. */
 const actionText = (row: LogRow): string | null =>
 	[row.action, row.outcome]
 		.filter((part): part is string => part !== null)
 		.join(" · ") || null;
 
-/**
- * A filter box whose keystrokes stay local and responsive while the URL write
- * — and with it the stream's re-cut — waits out a pause in the typing. The box
- * re-seeds from the URL when the value changes underneath it (a cleared link,
- * the back button) so it never disagrees with the rows on screen.
- */
+const requestText = (row: LogRow): string | null =>
+	row.route === null
+		? actionText(row)
+		: [row.method, row.route]
+				.filter((part): part is string => part !== null)
+				.join(" ");
+
 const FilterInput = ({
 	label,
-	value,
-	onCommit,
+	box,
 }: {
 	label: string;
-	value: string;
-	onCommit: (next: string | undefined) => void;
-}): ReactElement => {
-	const [text, setText] = useState(value);
-
-	useEffect(() => {
-		setText(value);
-	}, [value]);
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			const trimmed = text.trim();
-			if (trimmed === value) return;
-			onCommit(trimmed === "" ? undefined : trimmed);
-		}, FILTER_DEBOUNCE_MS);
-		return () => {
-			window.clearTimeout(timer);
-		};
-	}, [text, value, onCommit]);
-
-	return (
-		<Input
-			className="log-filter"
-			value={text}
-			placeholder={label}
-			aria-label={label}
-			spellCheck={false}
-			autoComplete="off"
-			onChange={(event) => setText(event.target.value)}
-		/>
-	);
-};
+	box: SearchBox;
+}): ReactElement => (
+	<Input
+		className="log-filter"
+		value={box.term}
+		placeholder={label}
+		aria-label={label}
+		spellCheck={false}
+		autoComplete="off"
+		onChange={(event) => box.change(event.target.value)}
+		onKeyDown={(event) => {
+			if (event.key === "Enter") box.submit();
+		}}
+	/>
+);
 
 export const LogsPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -113,8 +90,13 @@ export const LogsPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Only the three server-side facets cut the stream: a changed facet is a
-	// new tail, while `live` switches this one off and on without re-cutting it.
+	const domainBox = useSearchTerm(search.domain ?? "", (term) =>
+		setSearch({ domain: term.trim() === "" ? undefined : term.trim() }),
+	);
+	const outcomeBox = useSearchTerm(search.outcome ?? "", (term) =>
+		setSearch({ outcome: term.trim() === "" ? undefined : term.trim() }),
+	);
+
 	const query: LogStreamQueryInput = {
 		level: search.level,
 		domain: search.domain,
@@ -124,9 +106,6 @@ export const LogsPage = (): ReactElement => {
 	const { state, rows, retry } = useLogStream(query, search.live);
 	const view = useMemo(() => rows.map(logRowFrom), [rows]);
 
-	// `pinned` is the follow state, measured on scroll and read before an
-	// append: while the reader sits at the bottom new rows keep it there; the
-	// moment they scroll up the tail stops chasing and offers a way back.
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [pinned, setPinned] = useState(true);
 
@@ -149,29 +128,35 @@ export const LogsPage = (): ReactElement => {
 		setPinned(true);
 	};
 
-	const stateLabel = search.live ? STATE_LABEL[state] : "Paused";
 	const filters = activeFilters(search);
 	const clearFilters = (): void => {
-		setSearch({ level: undefined, domain: undefined, outcome: undefined });
+		domainBox.clear();
+		outcomeBox.clear();
+		setSearch({ level: undefined });
 	};
 
 	return (
 		<div className="domain-list log">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Logs</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Logs</h1>
+				</div>
 
-				<div className="log__status">
-					<span
-						className="domain-live log__state"
-						data-state={search.live ? state : undefined}
-						role="status"
-					>
-						<span className="domain-live__dot" aria-hidden="true" />
-						{stateLabel}
-					</span>
+				<div className="domain-list__tools">
+					<LiveControl
+						variant="default"
+						live={search.live}
+						state={state}
+						subject="logs"
+						onToggle={() => setSearch({ live: !search.live })}
+					/>
 					{search.live && state === "reconnecting" ? (
-						<Button variant="outline" size="sm" onClick={() => retry()}>
-							<RotateCw size={13} aria-hidden="true" />
+						<Button
+							data-action-tone="info"
+							variant="outline"
+							onClick={() => retry()}
+						>
+							<RotateCw aria-hidden="true" data-icon="inline-start" />
 							Reconnect
 						</Button>
 					) : null}
@@ -182,13 +167,13 @@ export const LogsPage = (): ReactElement => {
 				<Select
 					items={LEVEL_ITEMS}
 					value={search.level ?? ALL}
-					onValueChange={(next: unknown) => {
-						const value = String(next);
+					onValueChange={(next: string | null) => {
+						if (next === null) return;
 						setSearch({
 							level:
-								value === ALL
+								next === ALL
 									? undefined
-									: logsSearchSchema.shape.level.parse(value),
+									: logsSearchSchema.shape.level.parse(next),
 						});
 					}}
 				>
@@ -208,30 +193,8 @@ export const LogsPage = (): ReactElement => {
 					</SelectContent>
 				</Select>
 
-				<FilterInput
-					label="Domain"
-					value={search.domain ?? ""}
-					onCommit={(next) => setSearch({ domain: next })}
-				/>
-				<FilterInput
-					label="Outcome"
-					value={search.outcome ?? ""}
-					onCommit={(next) => setSearch({ outcome: next })}
-				/>
-
-				<Button
-					variant={search.live ? "default" : "outline"}
-					className="log__live"
-					aria-pressed={search.live}
-					onClick={() => setSearch({ live: !search.live })}
-				>
-					<span
-						className="log__live-dot"
-						data-live={search.live && state === "open"}
-						aria-hidden="true"
-					/>
-					Live
-				</Button>
+				<FilterInput label="Filter by domain" box={domainBox} />
+				<FilterInput label="Filter by outcome" box={outcomeBox} />
 			</div>
 
 			<div className="log__tail">
@@ -246,8 +209,8 @@ export const LogsPage = (): ReactElement => {
 							<p className="domain-empty__body">
 								{filters === null
 									? search.live
-										? "Lines appear here as your app logs them."
-										: "The tail is paused. Turn Live on to stream lines."
+										? "Lines appear here as the app logs them."
+										: "The tail is paused. Watch live logs to stream lines."
 									: search.live
 										? `Filtered to ${filters}.`
 										: `Filtered to ${filters}. The tail is paused.`}
@@ -259,54 +222,85 @@ export const LogsPage = (): ReactElement => {
 							)}
 						</div>
 					) : (
-						view.map((row, index) => (
-							<details
-								// A tail row has no id of its own; its place in the
-								// capped buffer is its identity.
-								// biome-ignore lint/suspicious/noArrayIndexKey: positional rows
-								key={index}
-								className="log-row"
-							>
-								<summary className="log-row__summary">
-									<time className="log-row__time" title={row.time ?? undefined}>
-										{formatDateTime(row.time)}
-									</time>
-									<Badge
-										variant="secondary"
-										className="log-level-badge"
-										data-tone={levelTone(row.level)}
-									>
-										{row.level}
-									</Badge>
-									<span className="log-row__facets">
+						<>
+							<div className="log-row__summary log-head" aria-hidden="true">
+								<span>Time</span>
+								<span>Level</span>
+								<span>Source</span>
+								<span>Request</span>
+								<span className="log-row__number">Status</span>
+								<span className="log-row__number">Duration</span>
+								<span>Message</span>
+								<span>Request ID</span>
+							</div>
+							{view.map((row, index) => (
+								<details key={index} className="log-row">
+									<summary className="log-row__summary">
+										<time
+											className="log-row__time"
+											title={row.time ?? undefined}
+										>
+											{formatStreamTime(row.time)}
+										</time>
+										<StatusBadge
+											className="log-level-badge"
+											tone={levelTone(row.level)}
+										>
+											{row.level}
+										</StatusBadge>
 										<span
-											className="log-row__domain"
+											className="log-row__source"
 											title={row.domain ?? undefined}
 											translate="no"
 										>
-											{orDash(row.domain)}
+											{orDash(row.source)}
 										</span>
 										<span
-											className="log-row__action"
-											title={actionText(row) ?? undefined}
+											className="log-row__request"
+											title={requestText(row) ?? undefined}
 											translate="no"
 										>
-											{orDash(actionText(row))}
+											{row.route !== null && row.method !== null ? (
+												<HttpRoute method={row.method} url={row.route} />
+											) : (
+												orDash(requestText(row))
+											)}
 										</span>
-									</span>
-									<span
-										className="log-row__message"
-										title={row.message ?? undefined}
-									>
-										{orDash(row.message)}
-									</span>
-								</summary>
-								<JsonCode
-									className="log-row__json"
-									value={JSON.stringify(row.rest, null, 2)}
-								/>
-							</details>
-						))
+										<span className="log-row__number log-row__status">
+											{row.statusCode === null ? (
+												"—"
+											) : (
+												<StatusBadge tone={responseCodeTone(row.statusCode)}>
+													{String(row.statusCode)}
+												</StatusBadge>
+											)}
+										</span>
+										<span className="log-row__number log-row__duration">
+											{row.durationMs === null
+												? "—"
+												: formatDuration(row.durationMs)}
+										</span>
+										<span
+											className="log-row__message"
+											title={row.message ?? undefined}
+										>
+											{orDash(row.message)}
+										</span>
+										<span
+											className="log-row__request-id"
+											title={row.requestId ?? undefined}
+											translate="no"
+										>
+											{orDash(row.requestId)}
+										</span>
+									</summary>
+									<JsonCode
+										className="log-row__json"
+										value={JSON.stringify(row.rest, null, 2)}
+									/>
+								</details>
+							))}
+						</>
 					)}
 				</div>
 
@@ -317,7 +311,7 @@ export const LogsPage = (): ReactElement => {
 						className="log__jump"
 						onClick={jumpToLatest}
 					>
-						<ArrowDown size={13} aria-hidden="true" />
+						<ArrowDown aria-hidden="true" data-icon="inline-start" />
 						Jump to latest
 					</Button>
 				)}

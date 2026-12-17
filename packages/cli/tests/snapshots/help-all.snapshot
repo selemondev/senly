@@ -1,0 +1,4398 @@
+{
+  "globalOptions": [
+    {
+      "name": "color",
+      "short": null,
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": true,
+      "required": false,
+      "summary": "Turn color off"
+    },
+    {
+      "name": "config",
+      "short": null,
+      "type": "string",
+      "hint": "<FILE>",
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Billing file"
+    },
+    {
+      "name": "cwd",
+      "short": null,
+      "type": "string",
+      "hint": "<DIR>",
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Working folder"
+    },
+    {
+      "name": "debug",
+      "short": "d",
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Print diagnostics on stderr, secrets removed"
+    },
+    {
+      "name": "help",
+      "short": "h",
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Show help; do no work"
+    },
+    {
+      "name": "json",
+      "short": null,
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Print one JSON document on stdout"
+    },
+    {
+      "name": "non-interactive",
+      "short": null,
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Never ask; fail and name the missing input"
+    },
+    {
+      "name": "version",
+      "short": "v",
+      "type": "boolean",
+      "hint": null,
+      "default": null,
+      "negatable": false,
+      "negated": false,
+      "required": false,
+      "summary": "Print the version"
+    }
+  ],
+  "commands": [
+    {
+      "path": [
+        "init"
+      ],
+      "summary": "Set up Senly in an app",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "init [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "agent",
+          "short": null,
+          "type": "string",
+          "hint": "<AGENT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the coding agents to teach Senly, comma-separated"
+        },
+        {
+          "name": "dialect",
+          "short": null,
+          "type": "string",
+          "hint": "<DIALECT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the dialect of the database the billing file connects to"
+        },
+        {
+          "name": "dry-run",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Show the planned file changes without writing them"
+        },
+        {
+          "name": "framework",
+          "short": null,
+          "type": "string",
+          "hint": "<FRAMEWORK>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the framework"
+        },
+        {
+          "name": "install",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": true,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Install the Senly packages"
+        },
+        {
+          "name": "migrate",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": true,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Create the billing tables when DATABASE_URL is set"
+        },
+        {
+          "name": "name",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Name the new app's folder and package (default my-app)"
+        },
+        {
+          "name": "package-manager",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the package manager to install with"
+        },
+        {
+          "name": "redis",
+          "short": null,
+          "type": "string",
+          "hint": "<REDIS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the Redis client the billing file uses"
+        },
+        {
+          "name": "tunnel",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Add the dev tunnel for payment callbacks"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Confirm writing files without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli init",
+        "npx @senly/cli init --framework next --yes",
+        "npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
+        "npx @senly/cli init --agent claude --dry-run"
+      ],
+      "notes": [
+        "Frameworks: next, nuxt, sveltekit, astro, react-router, remix, solid-start, tanstack-start, waku, express, hono, elysia, nitro, node, bun.",
+        "Databases: postgres, mysql. Redis clients: ioredis, upstash.",
+        "Package managers: npm, pnpm, yarn, bun. Coding agents: claude, codex, cursor, gemini, copilot, windsurf.",
+        "A folder without package.json gets a new app first; --framework picks which."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "framework": {
+            "type": "string",
+            "description": "Framework the billing route is mounted in"
+          },
+          "database": {
+            "type": "string",
+            "description": "Database dialect the billing file uses"
+          },
+          "redis": {
+            "type": "string",
+            "description": "Redis client the billing file uses"
+          },
+          "billing": {
+            "type": "string",
+            "description": "Billing file path, relative to the app"
+          },
+          "scaffolded": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "framework": {
+                    "type": "string",
+                    "description": "Framework the new app uses"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Folder and package name"
+                  },
+                  "dir": {
+                    "type": "string",
+                    "description": "Absolute path of the new app"
+                  }
+                },
+                "required": [
+                  "framework",
+                  "name",
+                  "dir"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files created or updated"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "File path, relative to the app"
+                },
+                "status": {
+                  "enum": [
+                    "create",
+                    "update",
+                    "unchanged",
+                    "manual"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every file init plans, with its status"
+          },
+          "manual": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files that need a hand edit"
+          },
+          "env": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Keys added to the env file"
+              },
+              "empty": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Keys that still need a value"
+              }
+            },
+            "required": [
+              "added",
+              "empty"
+            ],
+            "additionalProperties": false
+          },
+          "install": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "description": "Install command"
+                  },
+                  "ran": {
+                    "type": "boolean",
+                    "description": "Whether the install ran"
+                  }
+                },
+                "required": [
+                  "command",
+                  "ran"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Coding agent files written"
+          },
+          "migration": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ran": {
+                    "type": "boolean",
+                    "description": "Whether changes were applied"
+                  },
+                  "statements": {
+                    "type": "integer",
+                    "description": "Changes applied"
+                  },
+                  "upToDate": {
+                    "type": "boolean",
+                    "description": "Whether the database already matched"
+                  }
+                },
+                "required": [
+                  "ran",
+                  "statements",
+                  "upToDate"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "unchanged",
+              "planned"
+            ]
+          }
+        },
+        "required": [
+          "framework",
+          "database",
+          "redis",
+          "billing",
+          "scaffolded",
+          "files",
+          "changes",
+          "manual",
+          "env",
+          "install",
+          "agents",
+          "migration",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "doctor"
+      ],
+      "summary": "Check the Senly setup",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "doctor [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli doctor",
+        "npx @senly/cli doctor --json"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "object",
+            "properties": {
+              "envFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Env files the CLI read"
+              },
+              "decryption": {
+                "enum": [
+                  "none",
+                  "process environment",
+                  "dotenvx (project)"
+                ]
+              }
+            },
+            "required": [
+              "envFiles",
+              "decryption"
+            ],
+            "additionalProperties": false
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "enum": [
+                    "runtime",
+                    "envFiles",
+                    "config",
+                    "secret",
+                    "walletConnect",
+                    "packages",
+                    "database",
+                    "decimals",
+                    "redis",
+                    "schema",
+                    "migration",
+                    "endpointSecrets",
+                    "instanceMode",
+                    "providerReport",
+                    "paybillUrls",
+                    "localChains",
+                    "x402",
+                    "receipts",
+                    "goLive",
+                    "vatBasis",
+                    "tunnel",
+                    "route"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "pass",
+                    "warn",
+                    "fail",
+                    "skip"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "Stable finding code"
+                      },
+                      "status": {
+                        "enum": [
+                          "fail",
+                          "warn"
+                        ]
+                      },
+                      "file": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "variables": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Variable names, never values"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "next": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "command": {
+                              "type": "string",
+                              "description": "Command as one line"
+                            },
+                            "argv": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Command as an argument list"
+                            }
+                          },
+                          "required": [
+                            "command",
+                            "argv"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "docs": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "userActionRequired": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "status",
+                      "file",
+                      "line",
+                      "variables",
+                      "message",
+                      "next",
+                      "docs",
+                      "userActionRequired"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "string",
+                  "description": "Command or step that fixes the check"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "message",
+                "findings"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "warnings",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "context",
+          "checks",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "upgrade"
+      ],
+      "summary": "Rewrite app code for the changes between two Senly versions",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "upgrade [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "dry-run",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Show the rewrites without making them"
+        },
+        {
+          "name": "from",
+          "short": null,
+          "type": "string",
+          "hint": "<VERSION>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the version the app code is written for"
+        },
+        {
+          "name": "to",
+          "short": null,
+          "type": "string",
+          "hint": "<VERSION>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the version to upgrade to (default 0.0.0)"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Rewrite the files without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli upgrade",
+        "npx @senly/cli upgrade --dry-run",
+        "npx @senly/cli upgrade --from 1.2.0 --yes"
+      ],
+      "notes": [
+        "Run it before installing the new version: it reads the installed @senly/core as the version the code is written for, and the CLI's own version as the version to reach.",
+        "Each breaking change has a migration guide. The codemods rewrite only the changes a program can make safely; the guide lists the rest.",
+        "Rewriting files asks first on a terminal; any other mode needs --yes."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "upgrade": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "Version the code is written for"
+              },
+              "to": {
+                "type": "string",
+                "description": "Version upgraded to"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "releases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "description": "Release with breaking changes"
+                    },
+                    "guide": {
+                      "type": "string",
+                      "description": "Migration guide URL"
+                    },
+                    "codemods": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Codemod ID"
+                      },
+                      "description": "Codemods in the release"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "guide",
+                    "codemods"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Releases between the two versions"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "File path"
+                    },
+                    "codemods": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Codemod ID"
+                      },
+                      "description": "Codemods that changed it"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "codemods"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Files rewritten or to rewrite"
+              },
+              "notices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "codemod": {
+                      "type": "string",
+                      "description": "Codemod ID"
+                    },
+                    "level": {
+                      "enum": [
+                        "info",
+                        "warn"
+                      ]
+                    },
+                    "file": {
+                      "type": "string",
+                      "description": "File path"
+                    },
+                    "line": {
+                      "type": "number",
+                      "description": "1-based line number"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Follow-up instruction or warning"
+                    }
+                  },
+                  "required": [
+                    "codemod",
+                    "level",
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Follow-up instructions and warnings reported by codemods"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "dryRun",
+              "releases",
+              "files",
+              "notices"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "upgraded",
+              "unchanged",
+              "planned"
+            ]
+          }
+        },
+        "required": [
+          "upgrade",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "studio"
+      ],
+      "summary": "Open Studio on the billing file",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "studio [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "open",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": true,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Open the browser"
+        },
+        {
+          "name": "port",
+          "short": null,
+          "type": "string",
+          "hint": "<NUMBER>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Start Studio on this port"
+        },
+        {
+          "name": "read-only",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Refuse every write in Studio"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli studio",
+        "npx @senly/cli studio --read-only",
+        "npx @senly/cli studio --port 4985 --no-open",
+        "npx @senly/cli studio --config src/billing.ts"
+      ],
+      "notes": [
+        "Studio runs only when NODE_ENV is development or dev. Any other value, or none, stops it at start.",
+        "Studio runs until it is stopped with Ctrl-C. Its output goes to stderr."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "studio": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Billing file Studio opened"
+              },
+              "exitCode": {
+                "type": "integer",
+                "description": "Exit code of Studio"
+              }
+            },
+            "required": [
+              "path",
+              "exitCode"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "stopped",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "studio",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "migrate"
+      ],
+      "summary": "Apply billing file changes to the database",
+      "group": "Database",
+      "aliases": [],
+      "usage": "migrate [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "database",
+          "short": null,
+          "type": "string",
+          "hint": "<DATABASE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Confirm changes that drop or rewrite data by naming the database"
+        },
+        {
+          "name": "dry-run",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Show the changes without making them"
+        },
+        {
+          "name": "effects-digest",
+          "short": null,
+          "type": "string",
+          "hint": "<DIGEST>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Fail if the changes differ from the ones that were shown"
+        },
+        {
+          "name": "rename",
+          "short": null,
+          "type": "string",
+          "hint": "<VALUE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Rename tables instead of refusing, written old=new,old2=new2"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "verbose",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Print every SQL statement instead of one line per table"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Confirm changes that drop or rewrite data, with --database"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli migrate",
+        "npx @senly/cli migrate --dry-run",
+        "npx @senly/cli migrate --dry-run --verbose",
+        "npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b"
+      ],
+      "notes": [
+        "Changes that only add tables, columns or indexes run without a question.",
+        "Changes that drop or rewrite data list each table and column with its row count. A terminal asks for the database name; any other mode needs --database <name> --yes and fails with exit 2 until both are given."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "migration": {
+            "type": "object",
+            "properties": {
+              "upToDate": {
+                "type": "boolean"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "applied": {
+                "type": "integer",
+                "description": "Changes applied"
+              },
+              "statements": {
+                "type": "array",
+                "items": {},
+                "description": "Planned SQL statements"
+              },
+              "damage": {
+                "type": "array",
+                "items": {},
+                "description": "Changes that drop or rewrite data"
+              },
+              "effectsDigest": {
+                "type": "string",
+                "description": "Digest of the planned statements"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the migration steps run, or pending on a dry run"
+              }
+            },
+            "required": [
+              "upToDate",
+              "dryRun",
+              "applied",
+              "statements",
+              "damage",
+              "effectsDigest",
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "applied",
+              "unchanged",
+              "planned"
+            ]
+          }
+        },
+        "required": [
+          "migration",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "generate"
+      ],
+      "summary": "Write billing file changes to a migration file",
+      "group": "Database",
+      "aliases": [],
+      "usage": "generate [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "name",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the file name, such as add_invoices"
+        },
+        {
+          "name": "output",
+          "short": "o",
+          "type": "string",
+          "hint": "<PATH>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the migration folder or .sql file (default senly/migrations)"
+        },
+        {
+          "name": "rename",
+          "short": null,
+          "type": "string",
+          "hint": "<VALUE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Rename tables instead of refusing, written old=new,old2=new2"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Replace an existing migration file without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli generate",
+        "npx @senly/cli generate --name add_invoices --yes",
+        "npx @senly/cli generate --output senly/migrations/init.sql --yes"
+      ],
+      "notes": [
+        "Prints the migration file path on stdout. Replacing an existing file asks first; any other mode needs --yes.",
+        "Changes that drop or rewrite data are written to the file with a warning that lists each table and column."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "migration": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Migration file path"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "statements": {
+                "type": "array",
+                "items": {},
+                "description": "Planned SQL statements"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the migration steps left out of the file; migrate runs them"
+              }
+            },
+            "required": [
+              "path",
+              "statements",
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "unchanged",
+              "pending"
+            ]
+          }
+        },
+        "required": [
+          "migration",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "rehash"
+      ],
+      "summary": "Recompute payer hashes after the instance secret changes",
+      "group": "Database",
+      "aliases": [],
+      "usage": "rehash [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli rehash"
+      ],
+      "notes": [
+        "Payment methods store a hash of the payer keyed by SENLY_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
+        "It reads the payment methods 1,000 at a time and rewrites only the hashes that differ, so running it again after a stop continues where it left off."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "rehash": {
+            "type": "object",
+            "properties": {
+              "rehashed": {
+                "type": "integer",
+                "description": "Payment methods whose payer hash was rewritten"
+              }
+            },
+            "required": [
+              "rehashed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "rehash"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "listen"
+      ],
+      "summary": "Forward webhook events to the app",
+      "group": "Test payments",
+      "aliases": [],
+      "usage": "listen [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "forward-to",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Send each new event to this URL, signed like a delivery"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "secret",
+          "short": null,
+          "type": "string",
+          "hint": "<VALUE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Sign forwarded events with this whsec_ secret instead of the CLI signing secret"
+        },
+        {
+          "name": "timeout",
+          "short": null,
+          "type": "string",
+          "hint": "<DURATION>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Stop listening after this long, such as 30s or 2m"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this app URL instead of baseURL from the billing file"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli listen",
+        "npx @senly/cli listen --forward-to http://localhost:3000/webhooks",
+        "npx @senly/cli listen --json --url http://localhost:3000"
+      ],
+      "notes": [
+        "Prints one line per event on stderr; with --json, one JSON object per line on stdout.",
+        "Without --secret, --forward-to signs with a whsec_ secret derived from SENLY_SECRET, printed when forwarding starts; the receiver verifies with it.",
+        "Runs until Ctrl+C, then exits 130, or until --timeout, then exits 0. In CI, --timeout is required.",
+        "Reconnects with a wait that doubles up to 30 seconds, warns once per outage that events can be missed, and fails after 5 minutes without a connection."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Event type, listening, forwarded or forward_failed"
+          },
+          "id": {
+            "type": "string",
+            "description": "Event id"
+          },
+          "at": {
+            "type": "string",
+            "description": "Event time"
+          },
+          "type": {
+            "type": "string",
+            "description": "Forwarded event type"
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP status of the forward target"
+          },
+          "latencyMs": {
+            "type": "number",
+            "description": "Time the target took"
+          },
+          "error": {
+            "description": "Failure of the forward or of the payment"
+          },
+          "callbackUrl": {
+            "type": "string",
+            "description": "Public callback URL"
+          },
+          "forwardTo": {
+            "type": "string",
+            "description": "Forward target URL"
+          },
+          "secret": {
+            "type": "string",
+            "description": "whsec_ secret that signs forwarded events, without --secret"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "trigger"
+      ],
+      "summary": "Send a test event through the running app",
+      "group": "Test payments",
+      "aliases": [],
+      "usage": "trigger <event> [options]",
+      "arguments": [
+        {
+          "name": "event",
+          "summary": "Event to send, such as payment.succeeded",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "allow-remote",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Write test records to an app on another host"
+        },
+        {
+          "name": "currency",
+          "short": null,
+          "type": "string",
+          "hint": "<CURRENCY>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this 3-letter ISO currency code"
+        },
+        {
+          "name": "network",
+          "short": null,
+          "type": "string",
+          "hint": "<NETWORK>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this payment network instead of the first active or simulated option"
+        },
+        {
+          "name": "phone",
+          "short": null,
+          "type": "string",
+          "hint": "<PHONE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Send the payment prompt to this phone"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this app URL instead of baseURL from the billing file"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678",
+        "npx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia",
+        "npx @senly/cli trigger customer.created --json"
+      ],
+      "notes": [
+        "Events: customer.created, customer.updated, customer.deleted, product.created, price.created, payment_method.created, payment_intent.created, payment_intent.canceled, payment_intent.succeeded, payment_intent.failed, subscription.created, subscription.updated, subscription.canceled, invoice.created, invoice.finalized, invoice.paid, invoice.payment_failed, refund.created, refund.succeeded, payment.succeeded, payment.failed, payment.cancelled.",
+        "When --network is omitted, trigger uses the first active or simulated option for --currency.",
+        "Push-prompt payment.succeeded and payment.failed events need --phone.",
+        "Prints the event id, or the payment id for payment events."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Event type"
+              },
+              "id": {
+                "type": "string",
+                "description": "Event id"
+              },
+              "objectType": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Type of the event's object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "objectId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Id of the event's object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "testClockId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Test clock the fixtures ran on"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "paymentIntentId": {
+                "type": "string",
+                "description": "Test payment id"
+              },
+              "customerId": {
+                "type": "string",
+                "description": "Test customer id"
+              },
+              "amount": {
+                "type": "integer",
+                "description": "Payment amount in minor units"
+              },
+              "currency": {
+                "type": "string",
+                "description": "Payment currency"
+              },
+              "network": {
+                "type": "string",
+                "description": "Payment network"
+              },
+              "status": {
+                "type": "string",
+                "description": "Payment status"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "accepted"
+            ],
+            "description": "What the app did with the request"
+          }
+        },
+        "required": [
+          "event",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks"
+      ],
+      "summary": "Move test clock time forward and simulate payment outcomes",
+      "group": "Test payments",
+      "aliases": [
+        "clock"
+      ],
+      "usage": "clocks <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "create",
+          "summary": "Create a test clock",
+          "aliases": []
+        },
+        {
+          "name": "list",
+          "summary": "List test clocks",
+          "aliases": [
+            "ls"
+          ]
+        },
+        {
+          "name": "inspect",
+          "summary": "Show a test clock",
+          "aliases": []
+        },
+        {
+          "name": "advance",
+          "summary": "Advance a test clock",
+          "aliases": []
+        },
+        {
+          "name": "outcomes",
+          "summary": "Queue payment, refund and payout outcomes",
+          "aliases": []
+        },
+        {
+          "name": "pay",
+          "summary": "Simulate an inbound payment transfer on a test clock",
+          "aliases": []
+        },
+        {
+          "name": "delete",
+          "summary": "Delete a test clock and its customers",
+          "aliases": [
+            "rm"
+          ]
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "clocks",
+        "create"
+      ],
+      "summary": "Create a test clock",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks create [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "name",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": "Test clock",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the label of the test clock"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "time",
+          "short": null,
+          "type": "string",
+          "hint": "<TIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the starting time as an ISO date; defaults to now"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks create",
+        "npx @senly/cli clocks create --name Renewals --time 2030-01-31"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clock": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Test clock ID"
+              },
+              "object": {
+                "enum": [
+                  "test_clock"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Label"
+              },
+              "frozen_time": {
+                "type": "integer",
+                "description": "Current time of the clock, in Unix seconds"
+              },
+              "status": {
+                "enum": [
+                  "READY",
+                  "ADVANCING",
+                  "FAILED"
+                ]
+              },
+              "advance_target": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "description": "Time the clock is advancing to"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failure": {
+                "anyOf": [
+                  {
+                    "description": "Why the last advance stopped"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome_queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "payment",
+                        "refund",
+                        "payout"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Queued payment outcomes, in order"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "object",
+              "name",
+              "frozen_time",
+              "status",
+              "advance_target",
+              "failure",
+              "outcome_queue",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "created"
+            ]
+          }
+        },
+        "required": [
+          "clock",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "list"
+      ],
+      "summary": "List test clocks",
+      "group": null,
+      "aliases": [
+        "ls"
+      ],
+      "usage": "clocks list [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "limit",
+          "short": "n",
+          "type": "string",
+          "hint": "<NUMBER>",
+          "default": "20",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set how many test clocks to show, 1 to 100"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks list",
+        "npx @senly/cli clocks list -n 5 --json"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Test clock ID"
+                },
+                "object": {
+                  "enum": [
+                    "test_clock"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Label"
+                },
+                "frozen_time": {
+                  "type": "integer",
+                  "description": "Current time of the clock, in Unix seconds"
+                },
+                "status": {
+                  "enum": [
+                    "READY",
+                    "ADVANCING",
+                    "FAILED"
+                  ]
+                },
+                "advance_target": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "Time the clock is advancing to"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure": {
+                  "anyOf": [
+                    {
+                      "description": "Why the last advance stopped"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "outcome_queue": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "payment",
+                          "refund",
+                          "payout"
+                        ]
+                      },
+                      "outcome": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "outcome"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Queued payment outcomes, in order"
+                },
+                "created_at": {
+                  "type": "integer"
+                },
+                "updated_at": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "object",
+                "name",
+                "frozen_time",
+                "status",
+                "advance_target",
+                "failure",
+                "outcome_queue",
+                "created_at",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "clocks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "inspect"
+      ],
+      "summary": "Show a test clock",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks inspect <clock> [options]",
+      "arguments": [
+        {
+          "name": "clock",
+          "summary": "Test clock ID (clock_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "timeout",
+          "short": null,
+          "type": "string",
+          "hint": "<DURATION>",
+          "default": "2m",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set how long --wait waits before giving up, such as 30s or 2m"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        },
+        {
+          "name": "wait",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": false,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Wait until the test clock is ready or failed"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks inspect clock_1",
+        "npx @senly/cli clocks inspect clock_1 --wait --timeout 2m"
+      ],
+      "notes": [
+        "Without --wait the command prints the state it reads and exits 0, even while the test clock advances."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clock": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Test clock ID"
+              },
+              "object": {
+                "enum": [
+                  "test_clock"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Label"
+              },
+              "frozen_time": {
+                "type": "integer",
+                "description": "Current time of the clock, in Unix seconds"
+              },
+              "status": {
+                "enum": [
+                  "READY",
+                  "ADVANCING",
+                  "FAILED"
+                ]
+              },
+              "advance_target": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "description": "Time the clock is advancing to"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failure": {
+                "anyOf": [
+                  {
+                    "description": "Why the last advance stopped"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome_queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "payment",
+                        "refund",
+                        "payout"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Queued payment outcomes, in order"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "object",
+              "name",
+              "frozen_time",
+              "status",
+              "advance_target",
+              "failure",
+              "outcome_queue",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "clock"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "advance"
+      ],
+      "summary": "Advance a test clock",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks advance <clock> [options]",
+      "arguments": [
+        {
+          "name": "clock",
+          "summary": "Test clock ID (clock_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "next-event",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": false,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Advance to the next renewal, trial end or dunning retry, run it and stop"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "timeout",
+          "short": null,
+          "type": "string",
+          "hint": "<DURATION>",
+          "default": "2m",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set how long --wait waits before giving up, such as 30s or 2m"
+        },
+        {
+          "name": "to",
+          "short": null,
+          "type": "string",
+          "hint": "<TIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the target time: an ISO date, or 12h, 30d, 2w, 1m from the clock"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        },
+        {
+          "name": "wait",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": false,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Wait until the test clock is ready or failed"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks advance clock_1 --to 30d",
+        "npx @senly/cli clocks advance clock_1 --to 2030-02-15 --wait --timeout 1m"
+      ],
+      "notes": [
+        "Without --wait the advance is reported as accepted and the command exits 0.",
+        "--to 1m keeps the day of the month on the billing time zone's calendar."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clock": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Test clock ID"
+              },
+              "object": {
+                "enum": [
+                  "test_clock"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Label"
+              },
+              "frozen_time": {
+                "type": "integer",
+                "description": "Current time of the clock, in Unix seconds"
+              },
+              "status": {
+                "enum": [
+                  "READY",
+                  "ADVANCING",
+                  "FAILED"
+                ]
+              },
+              "advance_target": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "description": "Time the clock is advancing to"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failure": {
+                "anyOf": [
+                  {
+                    "description": "Why the last advance stopped"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome_queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "payment",
+                        "refund",
+                        "payout"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Queued payment outcomes, in order"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "object",
+              "name",
+              "frozen_time",
+              "status",
+              "advance_target",
+              "failure",
+              "outcome_queue",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "advanced"
+            ]
+          }
+        },
+        "required": [
+          "clock",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "outcomes"
+      ],
+      "summary": "Queue payment, refund and payout outcomes",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks outcomes <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "add",
+          "summary": "Queue outcomes for the next payments, refunds or payouts",
+          "aliases": []
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "clocks",
+        "outcomes",
+        "add"
+      ],
+      "summary": "Queue outcomes for the next payments, refunds or payouts",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks outcomes add <clock> <outcomes> [options]",
+      "arguments": [
+        {
+          "name": "clock",
+          "summary": "Test clock ID (clock_...)",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "outcomes",
+          "summary": "Comma-separated outcomes: success, insufficient_funds, no_response, cancelled, wrong_pin",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "kind",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": "payment",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set what the outcomes apply to: payment, refund or payout"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success",
+        "npx @senly/cli clocks outcomes add clock_1 success --kind refund",
+        "npx @senly/cli clocks outcomes add clock_1 insufficient_funds --kind payout"
+      ],
+      "notes": [
+        "The next simulated payments, refunds or payouts on the test clock take these outcomes in order."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clock": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Test clock ID"
+              },
+              "object": {
+                "enum": [
+                  "test_clock"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Label"
+              },
+              "frozen_time": {
+                "type": "integer",
+                "description": "Current time of the clock, in Unix seconds"
+              },
+              "status": {
+                "enum": [
+                  "READY",
+                  "ADVANCING",
+                  "FAILED"
+                ]
+              },
+              "advance_target": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "description": "Time the clock is advancing to"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failure": {
+                "anyOf": [
+                  {
+                    "description": "Why the last advance stopped"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome_queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "payment",
+                        "refund",
+                        "payout"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Queued payment outcomes, in order"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "object",
+              "name",
+              "frozen_time",
+              "status",
+              "advance_target",
+              "failure",
+              "outcome_queue",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "queued"
+            ]
+          }
+        },
+        "required": [
+          "clock",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "pay"
+      ],
+      "summary": "Simulate an inbound payment transfer on a test clock",
+      "group": null,
+      "aliases": [],
+      "usage": "clocks pay <clock> [options]",
+      "arguments": [
+        {
+          "name": "clock",
+          "summary": "Test clock ID (clock_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "amount",
+          "short": null,
+          "type": "string",
+          "hint": "<AMOUNT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the amount, in the currency's minor unit"
+        },
+        {
+          "name": "asset",
+          "short": null,
+          "type": "string",
+          "hint": "<ASSET>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the asset symbol or ID when the network supports more than one"
+        },
+        {
+          "name": "attempt",
+          "short": null,
+          "type": "string",
+          "hint": "<ATTEMPT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Attach this simulated transfer to a payment attempt ID"
+        },
+        {
+          "name": "network",
+          "short": null,
+          "type": "string",
+          "hint": "<NETWORK>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the payment network, such as mpesa or base-sepolia"
+        },
+        {
+          "name": "payer",
+          "short": null,
+          "type": "string",
+          "hint": "<PAYER>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the payer identifier, such as a phone number or wallet address"
+        },
+        {
+          "name": "reference",
+          "short": null,
+          "type": "string",
+          "hint": "<VALUE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the payment reference or account number, usually an invoice number"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks pay clock_1 --network mpesa --reference INV-0001 --amount 2500 --payer +254708000001",
+        "npx @senly/cli clocks pay clock_1 --network base-sepolia --asset USDC --reference INV-0001 --amount 1500 --payer 0x1111111111111111111111111111111111111111"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "payment": {
+            "type": "object",
+            "properties": {
+              "network": {
+                "type": "string",
+                "description": "Payment network"
+              },
+              "trans_id": {
+                "type": "string",
+                "description": "Simulated transaction ID"
+              },
+              "accepted": {
+                "type": "boolean",
+                "description": "Whether validation accepted the transfer"
+              },
+              "provider_code": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "boolean",
+                "description": "Whether an invoice matched the reference"
+              },
+              "invoice_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "network",
+              "trans_id",
+              "accepted",
+              "provider_code",
+              "matched",
+              "invoice_id"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ]
+          }
+        },
+        "required": [
+          "payment",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "clocks",
+        "delete"
+      ],
+      "summary": "Delete a test clock and its customers",
+      "group": null,
+      "aliases": [
+        "rm"
+      ],
+      "usage": "clocks delete <clock> [options]",
+      "arguments": [
+        {
+          "name": "clock",
+          "summary": "Test clock ID (clock_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the URL of the running app"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Delete without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli clocks delete clock_1",
+        "npx @senly/cli clocks delete clock_1 --yes"
+      ],
+      "notes": [
+        "A terminal shows the test clock and its customer count, then asks. Any other mode needs --yes."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "clock": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Test clock ID"
+              },
+              "object": {
+                "enum": [
+                  "test_clock"
+                ]
+              },
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "object",
+              "deleted"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "deleted"
+            ]
+          }
+        },
+        "required": [
+          "clock",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev"
+      ],
+      "summary": "Run local EVM and Solana chains and pay local attempts",
+      "group": "Test payments",
+      "aliases": [],
+      "usage": "dev [command] [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "host",
+          "short": null,
+          "type": "string",
+          "hint": "<HOST>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Host interface for both chains (default 127.0.0.1)"
+        },
+        {
+          "name": "only",
+          "short": null,
+          "type": "string",
+          "hint": "<CHAIN>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Start only one chain: evm or solana"
+        },
+        {
+          "name": "port",
+          "short": null,
+          "type": "string",
+          "hint": "<PORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Port for anvil (default 8545)"
+        },
+        {
+          "name": "reset",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Wipe saved .senly/dev chain state before starting"
+        },
+        {
+          "name": "solana-port",
+          "short": null,
+          "type": "string",
+          "hint": "<PORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "RPC port for solana-test-validator (default 8899)"
+        }
+      ],
+      "commands": [
+        {
+          "name": "fund",
+          "summary": "Mint local test USDC to an EVM or Solana address",
+          "aliases": []
+        },
+        {
+          "name": "pay",
+          "summary": "Send a local test USDC transfer for a payment attempt",
+          "aliases": []
+        }
+      ],
+      "examples": [
+        "npx @senly/cli dev",
+        "npx @senly/cli dev --only solana",
+        "npx @senly/cli dev --reset",
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "npx @senly/cli dev fund 6gb8RfLNmBn3dqKPJYS1mAFhgzVmsJLkTXXgGKH4n5aD",
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001"
+      ],
+      "notes": [
+        "Runs anvil and solana-test-validator from PATH in the foreground; never downloads binaries, uses Docker, or writes .env.",
+        "A missing binary skips its chain with its install page; the other chain still starts.",
+        "State persists in .senly/dev; pass --reset to start from clean chains."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "evm": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rpcUrl": {
+                    "type": "string",
+                    "description": "Local EVM RPC URL"
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "description": "EVM chain ID"
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Network ID"
+                  },
+                  "tokenAddress": {
+                    "type": "string",
+                    "description": "Test USDC contract address"
+                  },
+                  "merchantAddress": {
+                    "type": "string",
+                    "description": "Default merchant receiving address"
+                  },
+                  "buyerAccounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Deterministic funded buyer accounts"
+                  },
+                  "stateDir": {
+                    "type": "string",
+                    "description": "Directory storing local chain state"
+                  },
+                  "reset": {
+                    "type": "boolean",
+                    "description": "Whether .senly/dev state was wiped before start"
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether test USDC was freshly installed"
+                  }
+                },
+                "required": [
+                  "rpcUrl",
+                  "chainId",
+                  "network",
+                  "tokenAddress",
+                  "merchantAddress",
+                  "buyerAccounts",
+                  "stateDir",
+                  "reset",
+                  "installed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solana": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rpcUrl": {
+                    "type": "string",
+                    "description": "Local Solana RPC URL"
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Network ID"
+                  },
+                  "mint": {
+                    "type": "string",
+                    "description": "Test USDC mint address"
+                  },
+                  "merchantAddress": {
+                    "type": "string",
+                    "description": "Default merchant receiving address"
+                  },
+                  "buyerAccounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Deterministic funded buyer accounts"
+                  },
+                  "ledgerDir": {
+                    "type": "string",
+                    "description": "Directory storing the validator ledger"
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether buyers were freshly funded"
+                  }
+                },
+                "required": [
+                  "rpcUrl",
+                  "network",
+                  "mint",
+                  "merchantAddress",
+                  "buyerAccounts",
+                  "ledgerDir",
+                  "installed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evm",
+          "solana"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev",
+        "fund"
+      ],
+      "summary": "Mint local test USDC to an EVM or Solana address",
+      "group": null,
+      "aliases": [],
+      "usage": "dev fund <address> [options]",
+      "arguments": [
+        {
+          "name": "address",
+          "summary": "Recipient EVM address (0x...) or Solana address",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "amount",
+          "short": null,
+          "type": "string",
+          "hint": "<USDC>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "USDC amount to mint (default 1000)"
+        },
+        {
+          "name": "amount-base-units",
+          "short": null,
+          "type": "string",
+          "hint": "<UNITS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Exact base-unit integer to mint (overrides --amount)"
+        },
+        {
+          "name": "rpc-url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Local RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545; for a Solana address SENLY_SOLANA_LOCAL_RPC_URLS or http://127.0.0.1:8899)"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250",
+        "npx @senly/cli dev fund 6gb8RfLNmBn3dqKPJYS1mAFhgzVmsJLkTXXgGKH4n5aD --amount 250"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Funded EVM or Solana address"
+          },
+          "token": {
+            "type": "string",
+            "description": "Local test USDC contract or mint address"
+          },
+          "amountBaseUnits": {
+            "type": "string",
+            "description": "Minted amount in base units"
+          },
+          "amountFormatted": {
+            "type": "string",
+            "description": "Minted amount in USDC"
+          },
+          "balanceBaseUnits": {
+            "type": "string",
+            "description": "New balance in base units"
+          },
+          "balanceFormatted": {
+            "type": "string",
+            "description": "New balance in USDC"
+          },
+          "txHash": {
+            "type": "string",
+            "description": "Transaction hash or signature"
+          },
+          "rpcUrl": {
+            "type": "string",
+            "description": "Local RPC URL"
+          }
+        },
+        "required": [
+          "address",
+          "token",
+          "amountBaseUnits",
+          "amountFormatted",
+          "balanceBaseUnits",
+          "balanceFormatted",
+          "txHash",
+          "rpcUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev",
+        "pay"
+      ],
+      "summary": "Send a local test USDC transfer for a payment attempt",
+      "group": null,
+      "aliases": [],
+      "usage": "dev pay <attempt> [options]",
+      "arguments": [
+        {
+          "name": "attempt",
+          "summary": "Payment attempt ID (pat_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "amount-base-units",
+          "short": null,
+          "type": "string",
+          "hint": "<UNITS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Send this exact base-unit amount instead of the attempt's reserved amount"
+        },
+        {
+          "name": "from",
+          "short": null,
+          "type": "string",
+          "hint": "<ADDRESS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Funded buyer address on anvil or the local Solana validator"
+        },
+        {
+          "name": "rpc-url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Local RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545; on Local Solana SENLY_SOLANA_LOCAL_RPC_URLS or http://127.0.0.1:8899)"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this local app URL instead of baseURL from the billing file"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001",
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001 --amount-base-units 5000000"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "description": "Payment attempt ID"
+          },
+          "network": {
+            "type": "string",
+            "description": "Network ID"
+          },
+          "token": {
+            "type": "string",
+            "description": "Test USDC contract or mint address"
+          },
+          "from": {
+            "type": "string",
+            "description": "Sender buyer address"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "Merchant receiving address"
+          },
+          "amountBaseUnits": {
+            "type": "string",
+            "description": "Transferred amount in base units"
+          },
+          "amountFormatted": {
+            "type": "string",
+            "description": "Transferred amount in USDC"
+          },
+          "txHash": {
+            "type": "string",
+            "description": "Transaction hash or signature"
+          },
+          "blockNumber": {
+            "type": "string",
+            "description": "Block number or slot of the transfer"
+          },
+          "rpcUrl": {
+            "type": "string",
+            "description": "Local RPC URL"
+          }
+        },
+        "required": [
+          "attemptId",
+          "network",
+          "token",
+          "from",
+          "recipient",
+          "amountBaseUnits",
+          "amountFormatted",
+          "txHash",
+          "blockNumber",
+          "rpcUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "agents"
+      ],
+      "summary": "Teach coding agents to use Senly and hand them billing tasks",
+      "group": "Coding agents",
+      "aliases": [],
+      "usage": "agents <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "add",
+          "summary": "Add the Senly rules and skill to coding agent files",
+          "aliases": []
+        },
+        {
+          "name": "list",
+          "summary": "List coding agents and whether the project has Senly rules for them",
+          "aliases": [
+            "ls"
+          ]
+        },
+        {
+          "name": "remove",
+          "summary": "Remove the Senly rules and skill from coding agent files",
+          "aliases": [
+            "rm"
+          ]
+        },
+        {
+          "name": "run",
+          "summary": "Hand a billing task to a coding agent",
+          "aliases": []
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "agents",
+        "add"
+      ],
+      "summary": "Add the Senly rules and skill to coding agent files",
+      "group": null,
+      "aliases": [],
+      "usage": "agents add [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "agent",
+          "short": null,
+          "type": "string",
+          "hint": "<AGENT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set up these agents, comma-separated (claude, codex, cursor, gemini, copilot, windsurf)"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Write the files without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli agents add",
+        "npx @senly/cli agents add --agent claude,codex --yes"
+      ],
+      "notes": [
+        "Without --agent, the agents saved in senly.json or found in the project are used.",
+        "Existing text outside the Senly markers is kept."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "claude",
+                "codex",
+                "cursor",
+                "gemini",
+                "copilot",
+                "windsurf"
+              ]
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Paths written, relative to the project"
+            }
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "updated",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "agents",
+          "files",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "agents",
+        "list"
+      ],
+      "summary": "List coding agents and whether the project has Senly rules for them",
+      "group": null,
+      "aliases": [
+        "ls"
+      ],
+      "usage": "agents list [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli agents list",
+        "npx @senly/cli agents list --json"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "cursor",
+                    "gemini",
+                    "copilot",
+                    "windsurf"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Agent name"
+                },
+                "installed": {
+                  "type": "boolean",
+                  "description": "Whether the project has Senly rules for the agent"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Path relative to the project"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "installed",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "agents"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "agents",
+        "remove"
+      ],
+      "summary": "Remove the Senly rules and skill from coding agent files",
+      "group": null,
+      "aliases": [
+        "rm"
+      ],
+      "usage": "agents remove [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "agent",
+          "short": null,
+          "type": "string",
+          "hint": "<AGENT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Remove these agents, comma-separated (claude, codex, cursor, gemini, copilot, windsurf); defaults to every agent with Senly rules"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Change the files without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli agents remove",
+        "npx @senly/cli agents remove --agent codex --yes"
+      ],
+      "notes": [
+        "Only the text between the Senly markers is removed. A file left empty is deleted."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "claude",
+                "codex",
+                "cursor",
+                "gemini",
+                "copilot",
+                "windsurf"
+              ]
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Paths changed, relative to the project"
+            }
+          },
+          "outcome": {
+            "enum": [
+              "removed",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "agents",
+          "files",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "agents",
+        "run"
+      ],
+      "summary": "Hand a billing task to a coding agent",
+      "group": null,
+      "aliases": [],
+      "usage": "agents run <task> [options]",
+      "arguments": [
+        {
+          "name": "task",
+          "summary": "What the agent should do, in plain words",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "agent",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run this agent (claude, codex, cursor, gemini, copilot); defaults to the one in senly.json"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli agents run \"add a Pro plan at $20 a month\"",
+        "npx @senly/cli agents run \"add a yearly plan\" --agent claude"
+      ],
+      "notes": [
+        "The agent receives the task, the billing file summary, the Senly rules and the Senly skill.",
+        "The agent's output goes to stderr. Doctor and type checks run after it finishes."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object",
+            "properties": {
+              "agent": {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "cursor",
+                  "gemini",
+                  "copilot"
+                ]
+              },
+              "exitCode": {
+                "type": "integer",
+                "description": "Exit code of the agent"
+              },
+              "changes": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "git diff --stat, null outside a git repository"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pass",
+                        "warn",
+                        "fail"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "typeCheck": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                    "description": "Whether the type check passed"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "output": {
+                "type": "string",
+                "description": "Text the agent printed on stdout"
+              }
+            },
+            "required": [
+              "agent",
+              "exitCode",
+              "changes",
+              "checks",
+              "typeCheck",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "completed"
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "paybill"
+      ],
+      "summary": "Set up paybill payments",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "paybill <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "register-urls",
+          "summary": "Register the paybill validation and confirmation URLs with M-PESA",
+          "aliases": []
+        }
+      ],
+      "examples": [
+        "npx @senly/cli paybill register-urls"
+      ],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "paybill",
+        "register-urls"
+      ],
+      "summary": "Register the paybill validation and confirmation URLs with M-PESA",
+      "group": null,
+      "aliases": [],
+      "usage": "paybill register-urls [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "response-type",
+          "short": null,
+          "type": "string",
+          "hint": "<completed|cancelled>",
+          "default": "completed",
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "What M-PESA does when the validation URL does not answer"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli paybill register-urls",
+        "npx @senly/cli paybill register-urls --response-type cancelled"
+      ],
+      "notes": [
+        "The URLs come from baseURL and basePath in the billing file, or SENLY_URL; M-PESA accepts only public https addresses.",
+        "The response type is what M-PESA does when the validation URL does not answer.",
+        "M-PESA keeps one registration per short code; a second run reports that the URLs are already registered.",
+        "Each run that M-PESA answers is saved in audit_logs, and doctor warns when the app's address changes after it."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "registration": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "registered",
+                  "already_registered"
+                ]
+              },
+              "short_code": {
+                "type": "string",
+                "description": "The business short code"
+              },
+              "response_type": {
+                "enum": [
+                  "Completed",
+                  "Cancelled"
+                ]
+              },
+              "base_url": {
+                "type": "string",
+                "description": "App address the URLs were built from"
+              },
+              "confirmation_url": {
+                "type": "string",
+                "description": "Registered confirmation URL"
+              },
+              "validation_url": {
+                "type": "string",
+                "description": "Registered validation URL"
+              },
+              "response_code": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "M-PESA response code"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "response_description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "M-PESA response text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "short_code",
+              "response_type",
+              "base_url",
+              "confirmation_url",
+              "validation_url",
+              "response_code",
+              "response_description"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "registration"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "providers"
+      ],
+      "summary": "Manage provider receiving account pins",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "providers <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "accept-account",
+          "summary": "Accept a changed receiving account for a provider network",
+          "aliases": []
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "providers",
+        "accept-account"
+      ],
+      "summary": "Accept a changed receiving account for a provider network",
+      "group": null,
+      "aliases": [],
+      "usage": "providers accept-account <slug> [options]",
+      "arguments": [
+        {
+          "name": "slug",
+          "summary": "Network slug whose receiving account changed, such as base",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "account",
+          "short": null,
+          "type": "string",
+          "hint": "<ADDRESS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "New receiving account address (required with --yes for non-interactive use)"
+        },
+        {
+          "name": "actor",
+          "short": null,
+          "type": "string",
+          "hint": "<ID>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Operator identifier recording the change (3-64 characters, not starting with studio:)"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Accept without prompting (requires --account <ADDRESS>)"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli providers accept-account base --actor alice",
+        "npx @senly/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+      ],
+      "notes": [
+        "Prints the current pinned account and the new environment account before updating provider_network_accounts.",
+        "Interactive runs require typing the last 6 characters of the new address. Non-interactive runs require both --yes and --account.",
+        "Emits a provider.account_changed event, writes an audit log entry, and logs an error-level record. Restart the server afterward."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Provider adapter ID"
+          },
+          "network": {
+            "type": "string",
+            "description": "Network ID"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Network slug"
+          },
+          "previousAccount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Previously pinned receiving account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newAccount": {
+            "type": "string",
+            "description": "Newly accepted receiving account"
+          },
+          "actor": {
+            "type": "string",
+            "description": "Operator actor who accepted the account"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "description": "ISO timestamp when the account was accepted"
+          },
+          "eventId": {
+            "type": "string",
+            "description": "ID of the emitted provider.account_changed event"
+          },
+          "auditLogId": {
+            "type": "string",
+            "description": "ID of the written audit log entry"
+          }
+        },
+        "required": [
+          "provider",
+          "network",
+          "slug",
+          "previousAccount",
+          "newAccount",
+          "actor",
+          "acceptedAt",
+          "eventId",
+          "auditLogId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "telemetry"
+      ],
+      "summary": "Show, turn on or turn off usage telemetry",
+      "group": "Settings",
+      "aliases": [],
+      "usage": "telemetry <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "status",
+          "summary": "Show whether telemetry is on, and why",
+          "aliases": []
+        },
+        {
+          "name": "enable",
+          "summary": "Turn anonymous telemetry on for this machine",
+          "aliases": []
+        },
+        {
+          "name": "disable",
+          "summary": "Turn anonymous telemetry off for this machine",
+          "aliases": []
+        }
+      ],
+      "examples": [
+        "npx @senly/cli telemetry status",
+        "npx @senly/cli telemetry disable"
+      ],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "telemetry",
+        "status"
+      ],
+      "summary": "Show whether telemetry is on, and why",
+      "group": null,
+      "aliases": [],
+      "usage": "telemetry status [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli telemetry status"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "telemetry": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether telemetry is sent"
+              },
+              "reason": {
+                "enum": [
+                  "do-not-track",
+                  "env-disabled",
+                  "option-disabled",
+                  "user-disabled",
+                  "env-enabled",
+                  "test-environment",
+                  "default"
+                ],
+                "description": "What decided it"
+              },
+              "anonymousId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Stored anonymous id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "endpoint": {
+                "type": "string",
+                "description": "Where events are sent"
+              }
+            },
+            "required": [
+              "enabled",
+              "reason",
+              "anonymousId",
+              "endpoint"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "telemetry"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "telemetry",
+        "enable"
+      ],
+      "summary": "Turn anonymous telemetry on for this machine",
+      "group": null,
+      "aliases": [],
+      "usage": "telemetry enable [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli telemetry enable"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "telemetry": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether telemetry is sent"
+              },
+              "reason": {
+                "enum": [
+                  "do-not-track",
+                  "env-disabled",
+                  "option-disabled",
+                  "user-disabled",
+                  "env-enabled",
+                  "test-environment",
+                  "default"
+                ],
+                "description": "What decided it"
+              }
+            },
+            "required": [
+              "enabled",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "updated",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "telemetry",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "telemetry",
+        "disable"
+      ],
+      "summary": "Turn anonymous telemetry off for this machine",
+      "group": null,
+      "aliases": [],
+      "usage": "telemetry disable [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli telemetry disable"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "telemetry": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether telemetry is sent"
+              },
+              "reason": {
+                "enum": [
+                  "do-not-track",
+                  "env-disabled",
+                  "option-disabled",
+                  "user-disabled",
+                  "env-enabled",
+                  "test-environment",
+                  "default"
+                ],
+                "description": "What decided it"
+              }
+            },
+            "required": [
+              "enabled",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "updated",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "telemetry",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "help"
+      ],
+      "summary": "Show help for a command, list every command or search them",
+      "group": "Settings",
+      "aliases": [],
+      "usage": "help [command...] [options]",
+      "arguments": [
+        {
+          "name": "command",
+          "summary": "Command to describe, or search followed by words to look for",
+          "required": false,
+          "variadic": true
+        }
+      ],
+      "options": [
+        {
+          "name": "all",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "List every command with its arguments, options and result"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli help migrate",
+        "npx @senly/cli help clocks create",
+        "npx @senly/cli help --all --json",
+        "npx @senly/cli help search test clock"
+      ],
+      "notes": [
+        "help search prints up to 10 commands that match the words, ranked by where the words appear. It reads no network.",
+        "With --json, help <command> prints the same document as <command> --help --json."
+      ],
+      "result": {
+        "description": "Command document, command list or search results"
+      }
+    },
+    {
+      "path": [
+        "completion"
+      ],
+      "summary": "Print shell completion for bash, zsh or fish",
+      "group": "Settings",
+      "aliases": [],
+      "usage": "completion <shell> [options]",
+      "arguments": [
+        {
+          "name": "shell",
+          "summary": "Shell to complete: bash, zsh, fish",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli completion bash",
+        "npx @senly/cli completion zsh",
+        "npx @senly/cli completion fish"
+      ],
+      "notes": [
+        "Prints the script on stdout. The completion applies to the senly command, which a project installs with @senly/cli."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "shell": {
+            "enum": [
+              "bash",
+              "zsh",
+              "fish"
+            ]
+          },
+          "script": {
+            "type": "string",
+            "description": "Completion script"
+          }
+        },
+        "required": [
+          "shell",
+          "script"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

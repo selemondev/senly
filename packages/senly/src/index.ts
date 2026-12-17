@@ -8,9 +8,108 @@ export const schema = schemaModule;
 export const shared = sharedModule;
 export const webhooks = webhooksModule;
 
-// SDK entry point and plugin-authoring toolkit. The built-in plugin
-// factories live at the `@senly/core/plugins` subpath.
+export { SENLY_SCHEMA_VERSION } from "./db/schema";
+export {
+	type InflowQueryFn,
+	type InflowQueryResult,
+	type InflowReconciliationRange,
+	type InflowReconciliationRow,
+	reconcileInflows,
+	reconcileInflowsWithQuery,
+} from "./ledger/ledger-reconciliation";
+export {
+	LEGACY_CONVERSION_MARKER_KEY,
+	LEGACY_PAYMENT_JOB_TYPES,
+	type LegacyQueueJobSummary,
+	findLegacyQueueJobs,
+	parseLegacyJobType,
+} from "./queue/convert-legacy-jobs";
+export { isValidOperatorActor } from "./payments/operator-actor";
+export {
+	redactMaskedPayerPhone,
+	tryNormalizePhoneNumber,
+} from "./payments/receipt-payer-phone";
+export {
+	asReceiptReviewSource,
+	canReassignReceiptCredit,
+	extractReceiptResolution,
+	extractReceiptScreening,
+	findHintingAttempts,
+	findSuggestedMatches,
+	formatAssetUnits,
+	isReceiptReviewableStatus,
+	isReceiptScreeningBlocked,
+	isReceiptUnresolvedOver7Days,
+	type PaymentReceiptReviewContext,
+	type PayerCanonicalizer,
+	readPaymentReceiptReviewContext,
+	receiptHintReferences,
+	registryPayerCanonicalizer,
+} from "./payments/receipt-review";
+export { receiptHintKey } from "./payments/receipt-hint-key";
+export { accountsMatch } from "./providers/account-match";
+export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";
+export {
+	foldNetworkChecks,
+	type NetworkCheckFold,
+	type NetworkCheckRow,
+} from "./providers/check";
+export { inspectProviders } from "./providers/load";
+export { BUILT_IN_ASSETS } from "./providers/stablecoins/registry";
+export type { InstanceMode, ProvidersReport } from "./providers/types";
+export { checkProviderNetworks } from "./context/init";
+export {
+	supportsExactV2,
+	x402SupportedSchema,
+} from "./payments/x402/facilitator";
+export {
+	readX402FacilitatorSettings,
+	X402_FACILITATOR_URL_VARIABLE,
+} from "./payments/x402/facilitator-settings";
+export { LossyDecimalError, refuseLossyDecimals } from "./context/schema-guard";
+export { openPoolReader } from "./db/adapters/get-adapter";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
-export type { SenlyOptions } from "./types/init";
+export type { EmailContent } from "./emails/brand";
+export type {
+	EmailData,
+	EmailType,
+	EmailWriter,
+	EmailWriterContext,
+	EmailWriters,
+} from "./emails/writers";
+export type {
+	X402PaidRequest,
+	X402ProtectIdentity,
+	X402ProtectOptions,
+} from "./payments/x402/protect";
+export type {
+	ScreenTransferInput,
+	ScreenTransferVerdict,
+	SenlyOptions,
+} from "./types/init";
+export {
+	DEFAULT_DUNNING_CONFIG,
+	dunningEpisodeEnd,
+	maxDunningAttempts,
+	plannedDunningRetries,
+	type ResolvedDunningConfig,
+} from "./subscriptions/retry-policy";
+export {
+	addZonedMonths,
+	resolveBillingTimeZone,
+} from "./subscriptions/zoned-time";
 export * from "./plugins";
+export {
+	type BrowserCustomerState,
+	type CustomerState,
+	type CustomerStateBenefit,
+	type CustomerStateGrant,
+	type CustomerStateLimit,
+	type CustomerStateUsageLimit,
+	check,
+	checkFlag,
+	checkUsage,
+	limit,
+	toBrowserState,
+} from "@senly/shared";

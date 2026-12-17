@@ -1,102 +1,201 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Input } from "@senly/ui/input";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/react/input-group";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import { RefreshCw, Search, X, Zap } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactElement } from "react";
 
-import { formatDate, shortId } from "../../lib/domain-format";
-import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
+import type { EventListRow } from "../../../../src/lanes/domain/contract";
+import { EmptyCell, LinkedRecordCell } from "../../components/cells";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
+import { ViewMenu } from "../../components/data-table/view-menu";
+import { idColumn } from "../../components/domain-columns";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
+import { StreamTimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { shortId } from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
+import {
+	studioQueryKeys,
+	useEventList,
+	useEventTail,
+	useListTotal,
+} from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { LIVE_STATE_LABEL } from "./live-state";
-import {
-	eventQueryFromSearch,
-	PAGE_SIZES,
-	paymentIntentIdOfObjectRef,
-} from "./search";
+import { LiveControl } from "../live-control";
+import { useListHotkeys } from "../use-list-hotkeys";
+import { EventPayload } from "./expanded";
+import { eventQueryFromSearch, objectRoute } from "./search";
 import type { EventsSearch } from "./search";
 
 const route = getRouteApi("/events/");
 
-const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The columns are the event's own fields in the order a reader scans them:
- * which event, what kind, what it happened to, how its webhooks landed, and
- * when.
- */
-const HEADERS = ["Event", "Type", "Object", "Deliveries", "Created"];
-
-/** The object ref a runtime frame carries, read defensively from its payload. */
-const objectRefOf = (
-	data: unknown,
-): { objectType: string | null; objectId: string | null } => {
-	const api = (
-		data as { apiEvent?: { objectType?: unknown; objectId?: unknown } } | null
-	)?.apiEvent;
-	return {
-		objectType: typeof api?.objectType === "string" ? api.objectType : null,
-		objectId: typeof api?.objectId === "string" ? api.objectId : null,
-	};
-};
-
-/** A runtime frame's epoch-ms stamp as a wall-clock time. */
-const frameTime = (timestamp: number): string =>
-	new Date(timestamp).toLocaleTimeString();
-
-/** The object cell's body: the id linked where it has a page, plain when not. */
-const ObjectRef = ({
-	objectType,
-	objectId,
-}: {
-	objectType: string | null;
-	objectId: string | null;
-}): ReactElement => {
-	if (objectType === null || objectId === null) return <>—</>;
-	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
-	if (intentId === null) {
+const EventObjectCell = ({ event }: { event: EventListRow }): ReactElement => {
+	if (event.objectId === null) return <EmptyCell />;
+	const ref = objectRoute(event.objectType, event.objectId);
+	const text = `${event.objectType ?? "object"} ${event.objectLabel ?? shortId(event.objectId)}`;
+	if (ref === null) {
 		return (
-			<>
-				{objectType} {objectId}
-			</>
+			<span className="domain-cell__clip" title={event.objectId} translate="no">
+				{text}
+			</span>
 		);
 	}
 	return (
 		<Link
-			to="/payment-intents/$id"
-			params={{ id: intentId }}
+			to={ref.to}
+			params={{ id: ref.id }}
 			className="domain-row-link"
-			title={objectId}
-			onClick={(event) => event.stopPropagation()}
+			title={ref.id}
+			translate="no"
 		>
-			<span className="domain-row-link__id">{objectId}</span>
+			<span className="domain-cell__clip">{text}</span>
 		</Link>
 	);
 };
+
+const DeliveriesCell = ({ event }: { event: EventListRow }): ReactElement => {
+	if (event.deliveryCount === 0) {
+		return <span className="domain-cell--muted">No endpoints</span>;
+	}
+	const tone: StatusTone =
+		event.failedDeliveries > 0
+			? "negative"
+			: event.successfulDeliveries === event.deliveryCount
+				? "positive"
+				: "info";
+	return (
+		<StatusBadge
+			tone={tone}
+			title={
+				event.failedDeliveries > 0
+					? `${event.failedDeliveries} failed`
+					: undefined
+			}
+		>
+			{`${event.successfulDeliveries}/${event.deliveryCount} delivered`}
+		</StatusBadge>
+	);
+};
+
+const CausedByCell = ({ event }: { event: EventListRow }): ReactElement => {
+	const { causedBy } = event;
+	if (causedBy.kind === "api") {
+		const text = [causedBy.method, causedBy.route]
+			.filter((part) => part !== null)
+			.join(" ");
+		return text === "" ? (
+			<span>API request</span>
+		) : (
+			<span
+				className="domain-cell__clip"
+				title={causedBy.requestId ?? text}
+				translate="no"
+			>
+				{text}
+			</span>
+		);
+	}
+	return (
+		<span className="domain-cell--muted">
+			{causedBy.kind === "test_clock" ? "Test clock advance" : "System"}
+		</span>
+	);
+};
+
+const EVENT_COLUMNS: ReadonlyArray<DomainColumn<EventListRow>> = [
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 1,
+		sortable: true,
+		cell: (event) => <StreamTimeCell iso={event.createdAt} />,
+	},
+	{
+		id: "type",
+		header: "Event type",
+		kind: "id",
+		priority: 1,
+		required: true,
+		title: (event) => event.type,
+		cell: (event) => (
+			<Link
+				to="/events/$id"
+				params={{ id: event.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link domain-cell__lead domain-cell__clip"
+				translate="no"
+			>
+				{event.type}
+			</Link>
+		),
+	},
+	{
+		id: "object",
+		header: "Object",
+		kind: "text",
+		priority: 2,
+		cell: (event) => <EventObjectCell event={event} />,
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (event) => (
+			<LinkedRecordCell
+				link={{ to: "/customers/$id", params: { id: event.customerId ?? "" } }}
+				id={event.customerId}
+				label={event.customerName}
+			/>
+		),
+	},
+	{
+		id: "deliveries",
+		header: "Deliveries",
+		kind: "status",
+		priority: 1,
+		cell: (event) => <DeliveriesCell event={event} />,
+	},
+	{
+		id: "causedBy",
+		header: "Caused by",
+		kind: "text",
+		priority: 3,
+		cell: (event) => <CausedByCell event={event} />,
+	},
+	idColumn((event) => event.id),
+];
 
 export const EventsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -107,11 +206,8 @@ export const EventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => eventQueryFromSearch(search), [search]);
 	const list = useEventList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
-	// Only the type filter crosses to the stream: the runtime bus approximates
-	// the object ref from the frame's payload rather than the durable id shapes
-	// the list filters by, so an object filter would drop live rows the list
-	// would keep. An empty box is no filter, not an empty-string one.
 	const streamType = (search.type ?? "").trim();
 	const streamQuery = useMemo(
 		() => ({ type: streamType === "" ? undefined : streamType }),
@@ -119,194 +215,171 @@ export const EventsListPage = (): ReactElement => {
 	);
 	const tail = useEventTail(streamQuery, live);
 
-	// nuqs owns the type box: the state updates on every keystroke while the
-	// URL write — and the request behind it — waits for a pause. Clearing is a
-	// decision, not typing, so it skips the debounce. See `customers/list.tsx`
-	// for the full rationale.
-	const [term, setTerm] = useQueryState(
-		"type",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
+	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+	const toggleExpanded = (row: EventListRow): void => {
+		setExpanded((current) => {
+			const next = new Set(current);
+			if (!next.delete(row.id)) next.add(row.id);
+			return next;
+		});
+	};
+	const setSearch = (patch: Partial<EventsSearch>): void => {
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	};
+	const shownColumns = useListColumns("events", search.columns, (columns) =>
+		setSearch({ columns }),
 	);
 
-	const committed = (search.type ?? "").trim();
-	const hasObjectFilter =
-		search.objectType !== undefined || search.objectId !== undefined;
-	const hasFilters = committed !== "" || hasObjectFilter;
+	const box = useSearchTerm(search.type ?? "", (term) =>
+		setSearch({ type: term === "" ? undefined : term, ...firstPage }),
+	);
+	const typeInput = useRef<HTMLInputElement>(null);
 
-	// The filter chip and the empty state both name what is being filtered;
-	// each empty title is its own full sentence rather than stitched fragments.
-	const objectFilterChip = [
-		search.objectType === undefined ? null : `object type ${search.objectType}`,
-		search.objectId === undefined ? null : `object id ${search.objectId}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const committed = (search.type ?? "").trim();
+
 	const objectFilterLabel =
 		search.objectType !== undefined && search.objectId !== undefined
 			? `${search.objectType} ${search.objectId}`
 			: search.objectType !== undefined
 				? `any ${search.objectType}`
-				: search.objectId !== undefined
-					? `object ${search.objectId}`
-					: null;
-	const emptyTitle =
-		committed !== "" && objectFilterLabel !== null
-			? `No ${committed} events for ${objectFilterLabel}`
-			: committed !== ""
-				? `No ${committed} events`
-				: objectFilterLabel !== null
-					? `No events for ${objectFilterLabel}`
-					: "No events yet";
-
-	const setSearch = (patch: Partial<EventsSearch>): void => {
-		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+				: (search.objectId ?? null);
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
 	};
 
-	// A new filter re-cuts the pages, so the cursor and its trail no longer
-	// describe anything — reset the pager alongside the term.
-	const resetPager = (): void => {
-		if (
-			search.starting_after === undefined &&
-			search.ending_before === undefined &&
-			search.trail.length === 0
-		) {
-			return;
-		}
-		setSearch({
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
-		});
-	};
-
-	const changeType = (value: string): void => {
-		resetPager();
-		void setTerm(value);
-	};
-
-	const clearType = (): void => {
-		resetPager();
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
+	const filters: ListFilter[] = [];
+	if (committed !== "")
+		filters.push({ kind: "term", label: "type", value: committed });
+	if (objectFilterLabel !== null)
+		filters.push({ kind: "value", label: "object", value: objectFilterLabel });
+	const filtered = emptyFilterCopy("events", filters);
+	const total = useListTotal(client, "events", filtered === null);
 
 	const clearObjectFilter = (): void => {
 		setSearch({
 			objectType: undefined,
 			objectId: undefined,
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
+			...firstPage,
 		});
 	};
 
 	const clearFilters = (): void => {
+		box.clear();
 		clearObjectFilter();
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
 	};
 
-	// The live strip is a nudge that the list is stale, not a feed to read
-	// into it: refreshing drops the cached pages so the next read carries the
-	// new rows, and consumes the nudge that prompted it.
+	const closeNewEvents = (): void => {
+		tail.clear();
+		typeInput.current?.focus();
+	};
+
 	const refreshList = (): void => {
 		void queryClient.invalidateQueries({
 			queryKey: studioQueryKeys.domain.events(client.id, query),
 		});
-		tail.clear();
+		closeNewEvents();
 	};
 
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
-
-	const openEvent = (id: string): void => {
-		// `state.from` marks this as a list view's navigation, so the detail's
-		// back control can return through history — restoring the exact
-		// filters and page the reader left — instead of the newest default
-		// page a fresh link produces.
-		void navigate({
-			to: "/events/$id",
-			params: { id },
-			state: { from: "list" },
-		});
-	};
-
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		// The ObjectRef link inside a row is its own destination: Enter fired
-		// on the link must reach the link, not the row's handler. Only the
-		// row's own keydown — Enter with the row focused — opens the event.
-		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
-		event.preventDefault();
-		openEvent(id);
-	};
+	const pager = cursorPager(search, search.limit, list.data);
+	const newEventsText =
+		tail.events.length === 0
+			? null
+			: tail.events.length === 1
+				? "1 new event"
+				: `${COUNT.format(tail.events.length)} new events`;
+	const rowsRef = useListHotkeys({
+		resource: "events",
+		search: { ref: typeInput, label: "Filter events by type" },
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Events</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Events</h1>
+				</div>
+				<div className="domain-list__primary">
+					<LiveControl
+						variant="default"
+						live={live}
+						state={tail.state}
+						subject="events"
+						onToggle={() => setLive((on) => !on)}
+					/>
+				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-search">
-						<Search
-							size={14}
-							className="domain-search__icon"
-							aria-hidden="true"
-						/>
-						<Input
-							className="domain-search__input"
-							value={term}
+			<DataTableToolbar
+				search={
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={typeInput}
+							value={box.term}
 							placeholder="Filter by event type"
 							aria-label="Filter events by type"
 							autoComplete="off"
 							spellCheck={false}
-							onChange={(event) => changeType(event.target.value)}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
-						{term === "" ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								className="domain-search__clear"
-								aria-label="Clear type filter"
-								onClick={clearType}
-							>
-								<X size={13} aria-hidden="true" />
-							</Button>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear type filter"
+									onClick={() => {
+										box.clear();
+										typeInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
 						)}
-					</div>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
-				</div>
-			</div>
+					</InputGroup>
+				}
+				filters={null}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh events"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={EVENT_COLUMNS}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
+						/>
+					</>
+				}
+			/>
 
-			{hasObjectFilter ? (
+			{objectFilterLabel === null ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
 					<Badge
 						variant="outline"
 						className="domain-chip"
-						title={objectFilterChip}
+						title={`Filtered to ${objectFilterLabel}`}
 					>
-						<span className="domain-chip__value">{objectFilterChip}</span>
+						<span className="domain-chip__value" translate="no">
+							{objectFilterLabel}
+						</span>
 					</Badge>
 					<Button
 						variant="ghost"
@@ -314,69 +387,25 @@ export const EventsListPage = (): ReactElement => {
 						aria-label="Clear object filter"
 						onClick={clearObjectFilter}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
-			) : null}
+			)}
 
-			<Card className="domain-card">
-				<div className="events-live__bar">
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-pressed={live}
-						aria-label="Live events"
-						onClick={() => setLive((on) => !on)}
-					>
-						<span
-							className="domain-live"
-							data-state={live ? tail.state : undefined}
-						>
-							<span className="domain-live__dot" aria-hidden="true" />
-							Live
-						</span>
+			<p className="studio-visually-hidden" role="status">
+				{newEventsText}
+			</p>
+			{newEventsText === null ? null : (
+				<div className="domain-live-banner">
+					<span>{newEventsText}</span>
+					<Button variant="outline" size="sm" onClick={refreshList}>
+						Show new events
 					</Button>
-					<span className="domain-detail__stamp" role="status">
-						{live ? LIVE_STATE_LABEL[tail.state] : "Paused"}
-					</span>
-					{tail.events.length === 0 ? null : (
-						<div className="events-live__actions">
-							<Button variant="outline" size="sm" onClick={refreshList}>
-								Show new events
-							</Button>
-							<Button variant="ghost" size="sm" onClick={tail.clear}>
-								Clear
-							</Button>
-						</div>
-					)}
+					<Button variant="ghost" size="sm" onClick={closeNewEvents}>
+						Dismiss new events
+					</Button>
 				</div>
-				{tail.events.length === 0 ? (
-					<p className="domain-panel__empty">
-						{live
-							? "Watching for new events as they happen."
-							: "Turn on Live to watch events arrive."}
-					</p>
-				) : (
-					<ul className="events-live__feed">
-						{[...tail.events].reverse().map((frame) => {
-							const { objectType, objectId } = objectRefOf(frame.data);
-							return (
-								<li key={frame.id} className="events-live__frame">
-									<span>{frame.type}</span>
-									<span aria-hidden="true">·</span>
-									<span className="domain-cell--muted">
-										<ObjectRef objectType={objectType} objectId={objectId} />
-									</span>
-									<span aria-hidden="true">·</span>
-									<span className="domain-detail__stamp">
-										{frameTime(frame.timestamp)}
-									</span>
-								</li>
-							);
-						})}
-					</ul>
-				)}
-			</Card>
+			)}
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -385,7 +414,7 @@ export const EventsListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{!hasFilters ? null : (
+					{filtered === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
@@ -393,172 +422,62 @@ export const EventsListPage = (): ReactElement => {
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">
-													{hasFilters
-														? "Matching events appear here as your app emits them."
-														: "Events appear here as your app emits them."}
-												</p>
-												{!hasFilters ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((event) => (
-										<TableRow
-											key={event.id}
-											className="domain-rows__row domain-rows__row--link"
-											role="link"
-											tabIndex={0}
-											aria-label={`Open event ${event.id}`}
-											onClick={() => openEvent(event.id)}
-											onKeyDown={(keyEvent) => onRowKeyDown(keyEvent, event.id)}
-										>
-											<TableCell className="domain-rows__id" title={event.id}>
-												{shortId(event.id)}
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{event.type}
-											</TableCell>
-											<TableCell
-												className="domain-cell--muted"
-												title={event.objectId ?? undefined}
-											>
-												<ObjectRef
-													objectType={event.objectType}
-													objectId={event.objectId}
-												/>
-											</TableCell>
-											<TableCell>
-												<span>{event.successfulDeliveries}</span>
-												{" / "}
-												{event.failedDeliveries > 0 ? (
-													<Badge
-														variant="secondary"
-														className="domain-status"
-														data-tone="negative"
-													>
-														{event.failedDeliveries}
-													</Badge>
-												) : (
-													<span>{event.failedDeliveries}</span>
-												)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={event.createdAt}
-											>
-												{formatDate(event.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
-						</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										starting_after: undefined,
-										ending_before: undefined,
-										trail: [],
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Events per page"
-								>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon-sm"
-								aria-label="Previous page"
-								disabled={!canNewer}
-								onClick={() =>
-									setSearch({
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon-sm"
-								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Events"
+						columns={EVENT_COLUMNS}
+						visibleColumns={shownColumns.value}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={shownColumns.onChange}
+						rowActions={(event) => ({
+							open: (
+								<Link
+									to="/events/$id"
+									params={{ id: event.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "events",
+						})}
+						expandedRow={{
+							isExpanded: (row) => expanded.has(row.id),
+							onToggle: toggleExpanded,
+							toggleLabel: (row) =>
+								`${expanded.has(row.id) ? "Hide" : "Show"} payload of ${row.type}`,
+							render: (row) => <EventPayload id={row.id} />,
+						}}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									icon={<Zap />}
+									title="No events yet"
+									body="Events appear here as the app emits them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						total={filtered === null ? total : undefined}
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 		</div>

@@ -1,0 +1,76 @@
+---
+title: Billing & operational tools
+description: Correlated entity diagnostics, double-entry ledger auditing, test clocks, webhooks, test events, schema previews, and read-only redacted SQL.
+---
+
+Beyond dynamic OpenAPI discovery, `@senlys/mcp` provides purpose-built tools for billing investigation and safe operational recovery. Four tools call the Senly HTTP API: `senly_diagnose`, `senly_test_clock`, `senly_webhooks`, and live `senly_ledger_audit`. Four tools operate locally or directly: `senly_query_sql` queries PostgreSQL directly, and `senly_audit_log` reads the in-memory and local JSONL audit chain. `senly_trigger_event` and `senly_schema_diff` invoke `@senlys/cli` unless a host passes a custom `schemaDiffProvider`. Every mutating action lands in the hash-chained audit log, along with blocked and failed attempts.
+
+## `senly_diagnose`
+
+Accepts `customerId`, `subscriptionId`, or `invoiceId`. For a customer, it reads the customer record and lists that customer's subscriptions, invoices, and payment intents with `customer_id` filters. It returns one unified, redacted snapshot with detected anomalies. Anomalies include `PAST_DUE`, `UNPAID`, or `INCOMPLETE_EXPIRED` subscriptions, `OPEN` or `UNCOLLECTIBLE` invoices, `FAILED` payment intents, and any non-`2xx` response.
+
+## `senly_ledger_audit`
+
+Audits every ledger entry group so debits balance credits per ISO-4217 currency in integer minor units without currency conversion.
+
+- Audits either inline `entries` or live entries from `GET /ledger/entries`. Live audits page through the API 100 entries at a time with `starting_after`, up to `maxEntries` (default `500`, max `1000`).
+- Groups entries by `entry_group_id`. When more entries remain after the last page, the oldest group read can have legs on the next page. The tool omits that group and names it in `excludedPossiblyCutGroup`.
+- `currency` audits only entries in that currency. `account` filters by one of Senly's 12 ledger accounts (`PROVIDER_CLEARING`, `CUSTOMER_RECEIVABLE`, `REVENUE`, `DEFERRED_REVENUE`, `REFUNDS_PAYABLE`, `CREDITS_LIABILITY`, `VAT_PAYABLE`, `CUSTOMER_BALANCE`, `PROVIDER_PAYOUT_FLOAT`, `PAYOUTS_PAYABLE`, `PROVIDER_FEES`, `ROUNDING_DIFFERENCES`). Filtered groups are incomplete by design, so the tool evaluates individual entries only.
+- A failed request, or an audit with no valid entries, never reports as balanced.
+- Reports per-currency totals (`totalDebitsMinorUnits`, `totalCreditsMinorUnits`, `netImbalanceMinorUnits`, `isBalanced`), lists every unbalanced entry group, and flags invalid currency codes, directions, or non-integer amounts.
+
+## `senly_test_clock`
+
+Lists, inspects, creates, or advances Senly [test clocks](/docs/test-clocks) through `/test_clocks`.
+
+- `list` and `get` work in `read-only` mode.
+- `create` needs `name` and `frozenTime`. `advance` needs `clockId` and exactly one of `advanceTo` or `nextEvent: true`. Times are ISO-8601 or unix seconds.
+- `PolicyGate` gates `create` and `advance`. Both actions support `dryRun: true` and write to the audit log.
+
+## `senly_webhooks`
+
+- `list_endpoints`: Lists webhook endpoints with all signing secrets scrubbed to `[REDACTED]`.
+- `list_deliveries`: Inspects delivery attempts filtered by `endpointId`, `eventId`, or `status` (`PENDING`, `PROCESSING`, `SUCCEEDED`, `FAILED`, `RETRYING`).
+- `replay_delivery`: Replays a delivery by `deliveryId`. `PolicyGate` gates this action, which supports `dryRun: true` and writes to the audit log.
+
+## `senly_query_sql`
+
+This optional tool returns daily counts from two PostgreSQL views. Each row includes the UTC creation `day`, `currency`, current `status`, and count of `records`. The payment view counts all payment intents, along with unsuccessful attempts. Neither view contains amounts, individual IDs, customer details, credentials, or metadata.
+
+```sql title="Query daily payment counts"
+SELECT day, status, records
+FROM senly_mcp.payment_counts
+WHERE currency = 'KES' AND day >= '2026-01-01'
+ORDER BY day DESC
+LIMIT 30
+```
+
+Query `senly_mcp.invoice_counts` for invoice data. The tool accepts named columns or `*`, up to four filters joined by `AND`, one sort column, and a limit. Filters support equality on `currency`, `status`, and `day`, plus `>=` and `<=` on `day`. The tool disables arbitrary SQL, aliases, functions, joins, CTEs, `SHOW`, and `EXPLAIN`. Use a separately authorized administrative connection for record-level investigations.
+
+### Set up the reader
+
+1. Use a database dedicated to one merchant. Review and run [reporting.sql](https://github.com/selemondev/senly/blob/dev/packages/mcp/src/security/reporting.sql) as a trusted administrator from `node_modules/@senlys/mcp/src/security/reporting.sql`. The script expects Senly tables in `public`, creates both views, and creates a `senly_mcp_reader` login. Keep view ownership with the trusted administrator. See [PostgreSQL view permissions](https://www.postgresql.org/docs/16/sql-createview.html).
+2. Set the reader password through a secret manager or `psql` with `\password senly_mcp_reader`. Install `pg` alongside the MCP server and set `SENLY_MCP_DATABASE_URL` over a trusted TLS connection. Leave the variable unset to disable reports. Embedded servers can pass `createPostgresReadOnlyExecutor(pool)` as `sqlExecutor`.
+3. Run the example query. The PostgreSQL executor inspects privileges on every transaction. It refuses execution if it finds elevated role attributes, memberships, schema creation rights, or unexpected grants on application tables. If execution fails, inspect inherited `PUBLIC` privileges and default grants. Review function execution rights, extensions, and view definitions separately. Any custom executor must enforce equivalent isolation, timeouts, and row limits.
+
+Each server shares one database identity across all MCP callers, along with read-only sessions. Counts can reveal activity in small groups. Keep SQL disabled on shared tenant databases and for callers who must not see merchant-wide totals. The tool cannot infer a tenant from a prompt or filter.
+
+Reports execute in read-only transactions with a 5-second statement timeout and always roll back. `maxRows` defaults to 100 and caps at 500. The executor fetches one extra row beyond the limit to detect truncation.
+
+The audit chain records blocked, failed, and successful tool executions. For successful executions, it records the report name and returned row count. Audit entries omit SQL text and row contents. Protect database logs separately, and pass `--audit-log` to keep persistent MCP audit records.
+
+## `senly_audit_log`
+
+Returns recent hash-chained MCP tool invocations filtered by `toolName`, `policyStatus`, and `limit`. `integrity` inspects the entries held in memory. When `--audit-log` is set, `fileIntegrity` inspects the entire audit log file from its first entry. A restart continues the stored chain instead of starting a new one. A stateless HTTP server shares one chain across all requests.
+
+## `senly_trigger_event`
+
+When a server has a daily budget configured, it permits only a dry run of this tool because its monetary impact is unknown.
+
+This tool emits a real Senly event against your local development application by running `senly trigger <event> --json`, which creates the backing records. Optional `currency` (3-letter ISO-4217 code), `network` (stablecoin network), and `phone` (M-Pesa phone number) parameters customize payment events. It requires `@senlys/cli` installed in the workspace and human approval in `dev` or `operate` mode. It supports `dryRun: true` and writes an entry to the audit log.
+
+Supported events: `customer.created`, `customer.updated`, `customer.deleted`, `product.created`, `price.created`, `payment_method.created`, `payment_intent.created`, `payment_intent.canceled`, `payment_intent.succeeded`, `payment_intent.failed`, `subscription.created`, `subscription.updated`, `subscription.canceled`, `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`, `refund.created`, and `refund.succeeded`.
+
+## `senly_schema_diff`
+
+Previews pending database schema changes without applying them. By default, it invokes `senly migrate --dry-run --json` and requires `@senlys/cli` installed in the workspace unless you pass a custom `schemaDiffProvider` to `createSenlyMcpServer()`. Operations that drop or rewrite data return `refusedDestructive: true`.

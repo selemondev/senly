@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_authorization_policies
- *
- * Source of truth for `agentAuthorizationPolicySchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -11,8 +5,6 @@ import {
 	index,
 	positive,
 } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
-
 export const agentAuthorizationPolicySchema = defineTable(
 	"agent_authorization_policies",
 	{
@@ -20,11 +12,7 @@ export const agentAuthorizationPolicySchema = defineTable(
 		agentIdentityId: column.uuid("agent_identity_id").notNull(),
 		name: column.string("name", { length: 255 }).notNull(),
 		active: column.boolean("active").default(true).notNull(),
-		maxAmount: column.integer("max_amount").notNull(),
-		allowedProviders: column
-			.json("allowed_providers")
-			.default([PaymentProviders.DARAJA])
-			.notNull(),
+		allowedProviders: column.json("allowed_providers").notNull(),
 		requiredApprovals: column
 			.integer("required_approvals")
 			.default(1)
@@ -35,7 +23,11 @@ export const agentAuthorizationPolicySchema = defineTable(
 			.notNull(),
 		metadata: column.json("metadata").default({}).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		agentAuthorizationPoliciesIdentityIdxIndex: index(
@@ -44,10 +36,6 @@ export const agentAuthorizationPolicySchema = defineTable(
 		agentAuthorizationPoliciesActiveIdxIndex: index(
 			"agent_authorization_policies_active_idx",
 		).on(table.active),
-		agentAuthorizationPoliciesMaxAmountCheck: positive(
-			"agent_authorization_policies_max_amount_check",
-			table.maxAmount,
-		),
 		agentAuthorizationPoliciesRequiredApprovalsCheck: positive(
 			"agent_auth_policies_required_approvals_check",
 			table.requiredApprovals,

@@ -1,13 +1,5 @@
-/**
- * Row reads: the paged `select` and the exact `count` behind the explorer's
- * grid.
- *
- * Two rules hold the whole file up. Identifiers are validated against the
- * captured snapshot before they are quoted into the statement, so a table or
- * column the database does not have can never reach postgres. Values are never
- * interpolated — every filter value, the limit and the offset ride as bind
- * parameters, which is what makes a shareable filter URL safe.
- */
+import { tryNormalizePhoneNumber } from "@senly/core";
+
 import { elapsedSince, encodeCell } from "./cells";
 import { ROWS_LIMIT_MAX, UNARY_OPERATORS } from "./contract";
 import type {
@@ -23,10 +15,8 @@ import type {
 import { StudioDatabaseError } from "./errors";
 import type { SqlExecutor } from "./executor";
 
-/** What `count` needs from a rows query: no paging, no sort. */
 export type CountQuery = Pick<RowsQuery, "table" | "schema" | "filters">;
 
-/** The operators that compare; `contains`/`starts_with`/unary live apart. */
 const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	eq: "=",
 	ne: "<>",
@@ -36,23 +26,78 @@ const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	lte: "<=",
 };
 
-/**
- * Types where the wire's string value *is* the value, so both sides are
- * compared as text. Everything else binds the parameter untyped and lets
- * postgres coerce it to the column's type (uuid, timestamptz, enums, numbers
- * all parse the same literal the UI shows).
- */
-const TEXTUAL_TYPES: Record<string, true> = {
-	text: true,
-	"character varying": true,
-	character: true,
-	citext: true,
-	name: true,
+const TEXTUAL_TYPES = new Set([
+	"text",
+	"character varying",
+	"character",
+	"citext",
+	"name",
+]);
+
+type SqlCellValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| Date
+	| Uint8Array
+	| null
+	| undefined
+	| SqlCellValue[]
+	| { [key: string]: SqlCellValue };
+
+type SqlRow = Record<string, SqlCellValue>;
+
+type Flavor = {
+	quote(identifier: string): string;
+	placeholder(position: number): string;
+	likeEscape: string;
+	contains(target: string, placeholder: string): string;
+	equals(
+		target: string,
+		comparison: string,
+		placeholder: string,
+		column: ColumnMeta,
+	): string;
+	page(limit: number, offset: number, params: unknown[]): string;
 };
 
-/** Postgres identifier quoting: double any embedded double quote. */
-const quote = (identifier: string): string =>
-	`"${identifier.replaceAll('"', '""')}"`;
+const POSTGRES: Flavor = {
+	quote: (identifier) => `"${identifier.replaceAll('"', '""')}"`,
+	placeholder: (position) => `$${position}`,
+	likeEscape: "\\",
+	contains: (target, placeholder) => `${target}::text ilike ${placeholder}`,
+	equals: (target, comparison, placeholder, column) =>
+		TEXTUAL_TYPES.has(column.dataType)
+			? `${target}::text ${comparison} ${placeholder}::text`
+			: `${target} ${comparison} ${placeholder}`,
+	page: (limit, offset, params) => {
+		params.push(limit, offset);
+		return ` limit $${params.length - 1} offset $${params.length}`;
+	},
+};
+
+const MYSQL: Flavor = {
+	quote: (identifier) => `\`${identifier.replaceAll("`", "``")}\``,
+	placeholder: () => "?",
+	likeEscape: "!",
+	contains: (target, placeholder) =>
+		`cast(${target} as char) like ${placeholder} escape '!'`,
+	equals: (target, comparison, placeholder) =>
+		`${target} ${comparison} ${placeholder}`,
+	page: (limit, offset) => {
+		if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(offset)) {
+			throw new StudioDatabaseError(
+				"invalid_query",
+				"the page limit and offset must be whole numbers.",
+			);
+		}
+		return ` limit ${limit} offset ${offset}`;
+	},
+};
+
+const flavorOf = (executor: SqlExecutor): Flavor =>
+	executor.dialect === "mysql" ? MYSQL : POSTGRES;
 
 const findTable = (
 	snapshot: SchemaSnapshot,
@@ -82,20 +127,14 @@ const findColumn = (table: TableMeta, column: string): ColumnMeta => {
 	return found;
 };
 
-/**
- * `ilike` treats `%` and `_` as wildcards and `\` as its escape character, so
- * a user searching for a literal `50%` gets them escaped rather than matching
- * every row.
- */
-const escapeLike = (value: string): string =>
-	value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+const escapeLike = (value: string, escape: string): string =>
+	value
+		.replaceAll(escape, escape + escape)
+		.replaceAll("%", `${escape}%`)
+		.replaceAll("_", `${escape}_`);
 
-/**
- * Compile filters to a `where` fragment, appending each bound value to
- * `params`. Placeholders are numbered from the array's running length, so the
- * caller can keep pushing (limit, offset) afterwards.
- */
 const buildWhere = (
+	flavor: Flavor,
 	table: TableMeta,
 	filters: readonly RowFilter[],
 	params: unknown[],
@@ -103,7 +142,7 @@ const buildWhere = (
 	const clauses: string[] = [];
 	for (const filter of filters) {
 		const column = findColumn(table, filter.column);
-		const target = quote(column.name);
+		const target = flavor.quote(column.name);
 
 		if (UNARY_OPERATORS.includes(filter.operator)) {
 			clauses.push(
@@ -119,13 +158,19 @@ const buildWhere = (
 			);
 		}
 
+		const value =
+			table.senlyOwned &&
+			table.name.endsWith("payment_attempts") &&
+			column.name === "payer_identifier"
+				? (tryNormalizePhoneNumber(filter.value) ?? filter.value)
+				: filter.value;
+
 		if (filter.operator === "contains" || filter.operator === "starts_with") {
-			const pattern = escapeLike(filter.value);
+			const pattern = escapeLike(value, flavor.likeEscape);
 			params.push(
 				filter.operator === "contains" ? `%${pattern}%` : `${pattern}%`,
 			);
-			// Cast to text so the pattern match works on any column type.
-			clauses.push(`${target}::text ilike $${params.length}`);
+			clauses.push(flavor.contains(target, flavor.placeholder(params.length)));
 			continue;
 		}
 
@@ -136,31 +181,33 @@ const buildWhere = (
 				`unsupported filter operator "${filter.operator}".`,
 			);
 		}
-		params.push(filter.value);
+		params.push(value);
 		clauses.push(
-			TEXTUAL_TYPES[column.dataType] === true
-				? `${target}::text ${comparison} $${params.length}::text`
-				: `${target} ${comparison} $${params.length}`,
+			flavor.equals(
+				target,
+				comparison,
+				flavor.placeholder(params.length),
+				column,
+			),
 		);
 	}
 	return clauses.length === 0 ? "" : ` where ${clauses.join(" and ")}`;
 };
 
-/**
- * Paging over an unordered relation is meaningless — postgres may return the
- * same rows in a different order per page — so the primary key always breaks
- * ties, and carries the ordering on its own when the client sorts by nothing.
- */
-const buildOrderBy = (table: TableMeta, sort: RowsQuery["sort"]): string => {
+const buildOrderBy = (
+	flavor: Flavor,
+	table: TableMeta,
+	sort: RowsQuery["sort"],
+): string => {
 	const keys: string[] = [];
 	if (sort !== undefined) {
 		const column = findColumn(table, sort.column);
 		keys.push(
-			`${quote(column.name)} ${sort.direction === "desc" ? "desc" : "asc"}`,
+			`${flavor.quote(column.name)} ${sort.direction === "desc" ? "desc" : "asc"}`,
 		);
 	}
 	for (const key of table.primaryKey) {
-		if (key !== sort?.column) keys.push(`${quote(key)} asc`);
+		if (key !== sort?.column) keys.push(`${flavor.quote(key)} asc`);
 	}
 	return keys.length === 0 ? "" : ` order by ${keys.join(", ")}`;
 };
@@ -170,25 +217,23 @@ export const readRows = async (
 	snapshot: SchemaSnapshot,
 	query: RowsQuery,
 ): Promise<RowsPage> => {
+	const flavor = flavorOf(executor);
 	const table = findTable(snapshot, query.schema, query.table);
-	// The wire schema rejects an over-max limit outright; this clamp is the
-	// lane's own bound, so an in-process caller cannot widen the read.
 	const limit = Math.min(Math.max(Math.floor(query.limit), 1), ROWS_LIMIT_MAX);
 	const offset = Math.max(Math.floor(query.offset), 0);
 
 	const columns = [...table.columns].sort((a, b) => a.ordinal - b.ordinal);
 	const params: unknown[] = [];
-	const where = buildWhere(table, query.filters, params);
-	const orderBy = buildOrderBy(table, query.sort);
-	params.push(limit, offset);
+	const where = buildWhere(flavor, table, query.filters, params);
+	const orderBy = buildOrderBy(flavor, table, query.sort);
 
 	const text =
-		`select ${columns.map((column) => quote(column.name)).join(", ")}` +
-		` from ${quote(table.schema)}.${quote(table.name)}${where}${orderBy}` +
-		` limit $${params.length - 1} offset $${params.length}`;
+		`select ${columns.map((column) => flavor.quote(column.name)).join(", ")}` +
+		` from ${flavor.quote(table.schema)}.${flavor.quote(table.name)}${where}${orderBy}` +
+		flavor.page(limit, offset, params);
 
 	const started = performance.now();
-	const result = await executor.query<Record<string, unknown>>(text, params);
+	const result = await executor.query<SqlRow>(text, params);
 
 	return {
 		table: table.name,
@@ -208,10 +253,11 @@ export const countRows = async (
 	snapshot: SchemaSnapshot,
 	query: CountQuery,
 ): Promise<RowCount> => {
+	const flavor = flavorOf(executor);
 	const table = findTable(snapshot, query.schema, query.table);
 	const params: unknown[] = [];
-	const where = buildWhere(table, query.filters, params);
-	const text = `select count(*) as total from ${quote(table.schema)}.${quote(table.name)}${where}`;
+	const where = buildWhere(flavor, table, query.filters, params);
+	const text = `select count(*) as total from ${flavor.quote(table.schema)}.${flavor.quote(table.name)}${where}`;
 
 	const started = performance.now();
 	const result = await executor.query<{ total: unknown }>(text, params);
@@ -219,7 +265,6 @@ export const countRows = async (
 	return {
 		table: table.name,
 		schema: table.schema,
-		// `count(*)` is bigint: a string on `pg`, a BigInt on some drivers.
 		count: Number(result.rows[0]?.total ?? 0),
 		tookMs: elapsedSince(started),
 	};

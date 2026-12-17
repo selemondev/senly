@@ -1,0 +1,168 @@
+---
+title: "Elysia"
+description: "Mount Senly in an Elysia server, configure environment variables, and create checkout sessions with request schemas."
+---
+
+Senly mounts in an Elysia application as a single wildcard route. Other route handlers import and call the same `billing` instance directly.
+
+## Install the packages
+
+Run the CLI to install dependencies, generate the billing configuration and route entry, and populate `.env`. To skip framework detection, pass `--framework elysia`.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init --framework elysia
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next init --framework elysia
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next init --framework elysia
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next init --framework elysia
+```
+
+To install manually instead, add the packages that the billing configuration imports:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+npm install -D @types/pg
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+pnpm add -D @types/pg
+```
+
+```bash tab="yarn"
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+yarn add -D @types/pg
+```
+
+```bash tab="bun"
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+bun add -d @types/pg
+```
+
+By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
+
+## Create the billing instance
+
+Create `src/billing.ts` to export the shared Senly instance for your Elysia routes.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	basePath: "/api/billing",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustSocketAddress: true,
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+	testClocks: process.env.NODE_ENV === "development",
+});
+```
+
+The CLI sets `appName` from the `name` field in `package.json` and places files in `src/` when that folder exists. `trustSocketAddress: true` loads the client IP from the Bun `server` argument that the route below passes to `billing.handler`. If you deploy behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders`, such as `["x-real-ip"]`.
+
+## Mount the handler
+
+Update `src/index.ts` to forward every request under `/api/billing` to `billing.handler`.
+
+```ts title="src/index.ts"
+import { Elysia } from "elysia";
+import { billing } from "./billing";
+
+new Elysia()
+	.all("/api/billing/*", ({ request, server }) =>
+		billing.handler(request, server),
+	)
+	.listen(3000);
+```
+
+If `src/index.ts` already defines an `Elysia` instance, `init` adds the import and `.all(...)` handler to it automatically.
+
+`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
+
+The CLI does not generate a checkout page for Elysia. Serve `/checkout/<token>` in your frontend application with the `Checkout` component from [Senly UI](/docs/ui#checkout). Set `checkout.base_url` so `session.url` points to that origin.
+
+## Set the environment
+
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`.
+
+```bash title=".env"
+DATABASE_URL=postgres://localhost:5432/app
+REDIS_URL=redis://localhost:6379
+SENLY_SECRET=
+SENLY_URL=http://localhost:3000
+```
+
+With `--redis upstash`, `.env` also includes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. See [Redis](/docs/redis) for details.
+
+Unlike full-stack frameworks, Elysia does not set `NODE_ENV` automatically. Pass `NODE_ENV=development` in your dev script. Startup behavior depends on `NODE_ENV`:
+
+| `NODE_ENV`                | Behavior                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
+
+After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
+
+## Call Senly from server code
+
+Add a `POST /checkout` route with a `t.Object` body schema to create a checkout session and return its URL.
+
+```ts title="src/index.ts"
+import { Elysia, t } from "elysia";
+import { billing } from "./billing";
+
+new Elysia()
+	.all("/api/billing/*", ({ request, server }) =>
+		billing.handler(request, server),
+	)
+	.post(
+		"/checkout",
+		async ({ body }) => {
+			const session = await billing.checkout.sessions.create(
+				{
+					mode: "SUBSCRIPTION",
+					customer_id: body.customerId,
+					line_items: [{ price_id: body.priceId, quantity: 1 }],
+					success_url: "/welcome",
+					cancel_url: "/pricing",
+				},
+				{
+					idempotencyKey: `checkout-${body.customerId}-${body.priceId}-${body.attemptId}`,
+				},
+			);
+			return { url: session.url };
+		},
+		{
+			body: t.Object({
+				customerId: t.String(),
+				priceId: t.String(),
+				attemptId: t.String(),
+			}),
+		},
+	)
+	.listen(3000);
+```
+
+In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
+
+## Next steps
+
+- [Checkout sessions](/docs/checkout): checkout modes, guest buyers, and promotion codes
+- [UI](/docs/ui): checkout and customer portal components
+- [Webhooks](/docs/webhooks): fulfill orders when a payment succeeds
+- [Go live](/docs/go-live): production readiness checklist

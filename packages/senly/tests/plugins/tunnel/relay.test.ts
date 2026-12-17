@@ -1,0 +1,1112 @@
+import type { IncomingHttpHeaders } from "node:http";
+import { get as httpGet } from "node:http";
+import { gzipSync } from "node:zlib";
+
+import { afterEach, describe, expect, it } from "vitest";
+import { WebSocket as WsClient } from "ws";
+import * as z from "zod";
+
+import { realClock } from "@/core/context/clock";
+import { splits } from "@/core/plugins/builtin";
+import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
+import { startRelay } from "@/core/plugins/tunnel/client";
+import { relayCallbackPaths } from "@/core/plugins/tunnel/reconcile";
+import {
+	callbackKind,
+	type RelayToApp,
+	signFrame,
+} from "@/core/plugins/tunnel/worker/protocol";
+
+import type { ConnectedRelay, Origin, RelayWorker } from "./relay-harness";
+import {
+	bodies,
+	CALLBACK_PATHS,
+	callback,
+	connectHeaders,
+	CONFIRMATION_PATH,
+	connectRelay,
+	KEY,
+	respond,
+	SAFARICOM_IP,
+	startFakeRelay,
+	startOrigin,
+	startWorker,
+	STK_PATH,
+	until,
+	VALIDATION_PATH,
+} from "./relay-harness";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+const ackFrameSchema = z.object({ t: z.literal("ack") });
+const idFrameSchema = z.object({ id: z.string() });
+
+afterEach(async () => {
+	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const worker = async (options?: {
+	retentionMs?: number;
+	maxQueued?: number;
+	callbackPaths?: readonly string[];
+}) => {
+	const started = await startWorker(options);
+	cleanups.push(() => started.dispose());
+	return started;
+};
+
+const origin = async (...args: Parameters<typeof startOrigin>) => {
+	const started = await startOrigin(...args);
+	cleanups.push(() => started.close());
+	return started;
+};
+
+const connect = async (
+	relayWorker: RelayWorker,
+	app: Origin,
+	options?: { key?: string },
+): Promise<ConnectedRelay> => {
+	const connected = await connectRelay(relayWorker, app.url, options);
+	cleanups.push(() => connected.relay.stop());
+	return connected;
+};
+
+const appSocket = (
+	relayWorker: RelayWorker,
+	headers: Record<string, string> = connectHeaders(),
+) => new WsClient(`ws://${relayWorker.url.host}/__senly/relay`, { headers });
+
+const rejectedStatus = (socket: WsClient) =>
+	new Promise<number>((done) =>
+		socket.on("unexpected-response", (_request, response) =>
+			done(response.statusCode ?? 0),
+		),
+	);
+
+describe("pass-through while the app runs", () => {
+	it("returns the page with the same status, headers and body, and sends the request unchanged", async () => {
+		const relayWorker = await worker();
+		const app = await origin((_request, response) => {
+			response.writeHead(200, [
+				["content-type", "text/html"],
+				["x-app", "senly"],
+				["set-cookie", "a=1; Path=/"],
+				["set-cookie", "b=2; Path=/"],
+			]);
+			response.end("<h1>Checkout</h1>");
+		});
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request("/checkout/abc?lang=sw", {
+			headers: { "x-custom": "yes", accept: "text/html" },
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("<h1>Checkout</h1>");
+		expect(response.headers.get("x-app")).toBe("senly");
+		expect(response.headers.getSetCookie()).toEqual([
+			"a=1; Path=/",
+			"b=2; Path=/",
+		]);
+		const [seen] = app.requests;
+		expect(seen?.method).toBe("GET");
+		expect(seen?.url).toBe("/checkout/abc?lang=sw");
+		expect(seen?.headers["x-custom"]).toBe("yes");
+		expect(seen?.headers.accept).toBe("text/html");
+		expect(seen?.headers["cf-connecting-ip"]).toBe("203.0.113.9");
+		expect(seen?.headers.host).toBe(relayWorker.url.host);
+	});
+
+	it("keeps the method, request body and non-200 statuses", async () => {
+		const relayWorker = await worker();
+		const app = await origin((request, response) => {
+			if (request.url === "/missing")
+				return respond(404, "nope")(request, response);
+			if (request.url === "/moved") {
+				return respond(302, "", { location: "/elsewhere" })(request, response);
+			}
+			response.writeHead(201, { "content-type": "application/json" });
+			response.end(request.body);
+		});
+		await connect(relayWorker, app);
+
+		const created = await relayWorker.request("/api/items", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: '{"name":"plan"}',
+		});
+		expect(created.status).toBe(201);
+		expect(await created.text()).toBe('{"name":"plan"}');
+		expect(app.requests[0]?.method).toBe("POST");
+		expect(app.requests[0]?.headers["content-type"]).toBe("application/json");
+
+		const missing = await relayWorker.request("/missing");
+		expect(missing.status).toBe(404);
+		expect(await missing.text()).toBe("nope");
+
+		const moved = await relayWorker.request("/moved", { redirect: "manual" });
+		expect(moved.status).toBe(302);
+		expect(moved.headers.get("location")).toBe("/elsewhere");
+	});
+
+	it("carries a 300 KB request body and response body intact", async () => {
+		const relayWorker = await worker();
+		const app = await origin((request, response) => {
+			response.writeHead(200, {
+				"content-length": String(request.body.length),
+			});
+			response.end(request.body);
+		});
+		await connect(relayWorker, app);
+		const payload = Buffer.alloc(300_000, "senly-");
+
+		const response = await relayWorker.request("/upload", {
+			method: "POST",
+			body: payload,
+		});
+
+		expect(Buffer.from(await response.arrayBuffer()).equals(payload)).toBe(
+			true,
+		);
+	});
+
+	it("streams a response chunk by chunk before the app finishes it", async () => {
+		const relayWorker = await worker();
+		const gate = Promise.withResolvers<void>();
+		const app = await origin(async (_request, response) => {
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.write("data: one\n\n");
+			await gate.promise;
+			response.end("data: two\n\n");
+		});
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request("/events");
+		const reader = response.body?.getReader();
+		const first = await reader?.read();
+		expect(new TextDecoder().decode(first?.value)).toBe("data: one\n\n");
+		gate.resolve();
+		const second = await reader?.read();
+		expect(new TextDecoder().decode(second?.value)).toBe("data: two\n\n");
+	});
+
+	it("passes a gzip response through with its content-encoding header", async () => {
+		const relayWorker = await worker();
+		const gzipped = gzipSync("compressed page");
+		const app = await origin((_request, response) => {
+			response.writeHead(200, {
+				"content-encoding": "gzip",
+				"content-length": String(gzipped.length),
+			});
+			response.end(gzipped);
+		});
+		await connect(relayWorker, app);
+
+		const raw = await new Promise<{
+			headers: IncomingHttpHeaders;
+			body: Buffer;
+		}>((done, fail) => {
+			httpGet(
+				new URL("/page", relayWorker.url),
+				{
+					headers: {
+						"accept-encoding": "gzip",
+						"cf-connecting-ip": "203.0.113.9",
+					},
+				},
+				async (response) => {
+					const chunks: Buffer[] = [];
+					for await (const chunk of response) {
+						chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+					}
+					done({ headers: response.headers, body: Buffer.concat(chunks) });
+				},
+			).on("error", fail);
+		});
+
+		expect(raw.headers["content-encoding"]).toBe("gzip");
+		expect(raw.body.toString("hex")).toBe(gzipped.toString("hex"));
+		expect(app.requests[0]?.headers["accept-encoding"]).toContain("gzip");
+	});
+
+	it("answers HEAD with the app's content-length and no body", async () => {
+		const relayWorker = await worker();
+		const app = await origin((_request, response) => {
+			response.writeHead(200, { "content-length": "42" });
+			response.end();
+		});
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request("/page", { method: "HEAD" });
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-length")).toBe("42");
+		expect(await response.text()).toBe("");
+	});
+
+	it("upgrades a WebSocket and relays text, binary and the chosen sub-protocol", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200));
+		await connect(relayWorker, app);
+
+		const socket = new WebSocket(
+			`ws://${relayWorker.url.host}/ws/echo?room=1`,
+			["chat"],
+		);
+		socket.binaryType = "arraybuffer";
+		const messages: unknown[] = [];
+		socket.addEventListener("message", (event) => messages.push(event.data));
+		await new Promise<void>((done, fail) => {
+			socket.addEventListener("open", () => done());
+			socket.addEventListener("error", () => fail(new Error("upgrade failed")));
+		});
+		expect(socket.protocol).toBe("chat");
+
+		socket.send("hello");
+		socket.send(new Uint8Array([1, 2, 3]));
+		await until(() => messages.length === 2);
+
+		expect(messages[0]).toBe("hello");
+		expect(messages[1]).toBeInstanceOf(ArrayBuffer);
+		if (!(messages[1] instanceof ArrayBuffer)) {
+			throw new Error("expected binary ArrayBuffer message");
+		}
+		expect([...new Uint8Array(messages[1])]).toEqual([1, 2, 3]);
+		expect(app.sockets[0]?.url).toBe("/ws/echo?room=1");
+		const closed = new Promise<void>((done) =>
+			socket.addEventListener("close", () => done()),
+		);
+		socket.close(1000, "bye");
+		await closed;
+	});
+});
+
+describe("the app is not running", () => {
+	it("answers a page request with a page saying the app is not running", async () => {
+		const relayWorker = await worker();
+
+		const response = await relayWorker.request("/pay/abc");
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("content-type")).toContain("text/html");
+		expect(await response.text()).toContain("The app is not running");
+	});
+
+	it("refuses a WebSocket upgrade with the same 503", async () => {
+		const relayWorker = await worker();
+		const socket = new WsClient(`ws://${relayWorker.url.host}/ws`);
+
+		const status = await new Promise<number>((done) => {
+			socket.on("unexpected-response", (_request, response) =>
+				done(response.statusCode ?? 0),
+			);
+		});
+
+		expect(status).toBe(503);
+	});
+
+	it("reports the page requests that arrived while it was down once the app connects", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200));
+		const before = Date.now();
+		await relayWorker.request("/pay/abc?x=1");
+		const after = Date.now();
+
+		const { notices } = await connect(relayWorker, app);
+		await until(() => notices.length === 1);
+
+		expect(notices[0]).toMatchObject({
+			event: "page.while_down",
+			method: "GET",
+			path: "/pay/abc",
+			ip: "203.0.113.9",
+		});
+		expect(notices[0]?.arrivedAt).toBeGreaterThanOrEqual(before);
+		expect(notices[0]?.arrivedAt).toBeLessThanOrEqual(after);
+	});
+});
+
+describe("callbacks while the app is down", () => {
+	it("answers Safaricom at once and replays the callback after the app starts with its first arrival time", async () => {
+		const relayWorker = await worker();
+		const before = Date.now();
+
+		const accepted = await callback(relayWorker, STK_PATH, { Body: { id: 1 } });
+		const arrived = Date.now();
+		expect(accepted.status).toBe(200);
+		expect(await accepted.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+
+		await new Promise((done) => setTimeout(done, 150));
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+		await until(() =>
+			notices.some((notice) => notice.event === "callback.replayed"),
+		);
+
+		expect(app.requests[0]?.method).toBe("POST");
+		expect(app.requests[0]?.url).toBe(STK_PATH);
+		expect(app.requests[0]?.headers["cf-connecting-ip"]).toBe(SAFARICOM_IP);
+		expect(bodies(app)).toEqual([{ Body: { id: 1 } }]);
+		const queued = notices.find((notice) => notice.event === "callback.queued");
+		const replayed = notices.find(
+			(notice) => notice.event === "callback.replayed",
+		);
+		expect(queued?.path).toBe(STK_PATH);
+		expect(replayed).toMatchObject({ path: STK_PATH, kind: "stk" });
+		expect(replayed?.arrivedAt).toBeGreaterThanOrEqual(before);
+		expect(replayed?.arrivedAt).toBeLessThanOrEqual(arrived);
+		expect(
+			Date.now() - (replayed?.arrivedAt ?? Date.now()),
+		).toBeGreaterThanOrEqual(150);
+	});
+
+	it("replays callbacks in arrival order, one at a time", async () => {
+		const relayWorker = await worker();
+		for (const id of [1, 2, 3]) {
+			await callback(relayWorker, id === 2 ? CONFIRMATION_PATH : STK_PATH, {
+				id,
+			});
+		}
+		let running = 0;
+		let overlapped = false;
+		const app = await origin(async (_request, response) => {
+			running += 1;
+			if (running > 1) overlapped = true;
+			await new Promise((done) => setTimeout(done, 80));
+			running -= 1;
+			response.writeHead(200);
+			response.end("{}");
+		});
+
+		await connect(relayWorker, app);
+		await until(() => app.requests.length === 3);
+
+		expect(bodies(app)).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+		expect(app.requests[1]?.url).toBe(CONFIRMATION_PATH);
+		expect(overlapped).toBe(false);
+	});
+
+	it("does not replay a callback again after the app acknowledged it", async () => {
+		const relayWorker = await worker();
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		const app = await origin(respond(200, "{}"));
+		const first = await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+		await until(() =>
+			first.notices.some((notice) => notice.event === "callback.replayed"),
+		);
+		await new Promise((done) => setTimeout(done, 200));
+		await first.relay.stop();
+
+		const second = await connect(relayWorker, app);
+		await new Promise((done) => setTimeout(done, 500));
+
+		expect(app.requests).toHaveLength(1);
+		expect(second.notices).toEqual([]);
+	});
+
+	it("delivers a callback live, without a replay notice, while the app runs", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+
+		const response = await callback(relayWorker, STK_PATH, { id: 7 });
+		await until(() => app.requests.length === 1);
+
+		expect(response.status).toBe(200);
+		expect(bodies(app)).toEqual([{ id: 7 }]);
+		expect(notices).toEqual([]);
+	});
+
+	it("waits for the local server to start before it forwards a replayed callback", async () => {
+		const relayWorker = await worker();
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		const probe = await startOrigin(respond(200));
+		const { port } = probe;
+		await probe.close();
+		const connected = startRelay({
+			url: relayWorker.url.href,
+			key: KEY,
+			origin: `http://127.0.0.1:${port}`,
+			onNotice: () => {},
+		});
+		cleanups.push(() => connected.stop());
+		await connected.ready;
+		await new Promise((done) => setTimeout(done, 600));
+
+		const app = await origin(respond(200, "{}"), port);
+		await until(() => app.requests.length === 1);
+
+		expect(bodies(app)).toEqual([{ id: 1 }]);
+	});
+
+	it("keeps a callback the app answered with a 500 and delivers it again on the next connection", async () => {
+		const relayWorker = await worker();
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		const failing = await origin(respond(500));
+		const first = await connect(relayWorker, failing);
+		await until(() => failing.requests.length === 1);
+		await new Promise((done) => setTimeout(done, 200));
+		await first.relay.stop();
+
+		const healthy = await origin(respond(200, "{}"));
+		await connect(relayWorker, healthy);
+		await until(() => healthy.requests.length === 1);
+
+		expect(bodies(healthy)).toEqual([{ id: 1 }]);
+	});
+
+	it("drops a queued callback older than the retention period and reports it", async () => {
+		const relayWorker = await worker({ retentionMs: 100 });
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		await new Promise((done) => setTimeout(done, 300));
+		const app = await origin(respond(200, "{}"));
+
+		const { notices } = await connect(relayWorker, app);
+		await until(() =>
+			notices.some((notice) => notice.event === "callback.expired"),
+		);
+		await new Promise((done) => setTimeout(done, 300));
+
+		expect(app.requests).toHaveLength(0);
+		expect(
+			notices.find((notice) => notice.event === "callback.expired"),
+		).toMatchObject({
+			path: STK_PATH,
+			kind: "stk",
+		});
+	});
+});
+
+describe("duplicate replay", () => {
+	it("redelivers a callback the app never acknowledged with the same id", async () => {
+		const relayWorker = await worker();
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		const ids: string[] = [];
+		for (const _attempt of [1, 2]) {
+			const socket = appSocket(relayWorker);
+			await new Promise<void>((done) => socket.on("open", () => done()));
+			socket.send(JSON.stringify({ t: "ready" }));
+			const frame = await new Promise<string>((done) =>
+				socket.on("message", (data) => {
+					const text = String(data);
+					if (text.includes('"t":"cb"')) done(text);
+				}),
+			);
+			ids.push(JSON.parse(frame.slice(frame.indexOf(".") + 1)).id);
+			expect(frame).toContain('"replay":true');
+			socket.close();
+			await new Promise((done) => setTimeout(done, 100));
+		}
+
+		expect(ids[0]).toBe(ids[1]);
+	});
+
+	it("forwards a callback id once when the relay sends it twice and acknowledges both", async () => {
+		const fake = await startFakeRelay();
+		cleanups.push(() => fake.close());
+		const app = await origin(respond(200, "{}"));
+		const relay = startRelay({
+			url: fake.url,
+			key: KEY,
+			origin: app.url,
+		});
+		cleanups.push(() => relay.stop());
+		await fake.connected;
+		const frame: RelayToApp = {
+			t: "cb",
+			id: "cb-1",
+			at: Date.now() - 1000,
+			replay: true,
+			kind: "stk",
+			m: "POST",
+			u: STK_PATH,
+			h: [
+				["host", "localhost"],
+				["content-type", "application/json"],
+			],
+			d: Buffer.from('{"id":1}').toString("base64"),
+			ip: SAFARICOM_IP,
+		};
+
+		fake.send(frame);
+		fake.send(frame);
+		await until(
+			() =>
+				fake.received.filter((m) => ackFrameSchema.safeParse(m).success)
+					.length === 2,
+		);
+
+		expect(app.requests).toHaveLength(1);
+	});
+});
+
+describe("source IP check", () => {
+	it("refuses a callback from an address Safaricom does not publish and reports its IP and path", async () => {
+		const relayWorker = await worker();
+
+		const refused = await callback(
+			relayWorker,
+			STK_PATH,
+			{ id: 1 },
+			"203.0.113.50",
+		);
+		expect(refused.status).toBe(403);
+
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+		await until(() => notices.length === 1);
+		expect(notices[0]).toMatchObject({
+			event: "callback.refused",
+			ip: "203.0.113.50",
+			path: STK_PATH,
+			method: "POST",
+		});
+		await new Promise((done) => setTimeout(done, 300));
+		expect(app.requests).toHaveLength(0);
+	});
+
+	it("reports a refused callback at once while the app is connected", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+
+		await callback(relayWorker, CONFIRMATION_PATH, { id: 1 }, "198.51.100.4");
+		await until(() => notices.length === 1);
+
+		expect(notices[0]).toMatchObject({
+			event: "callback.refused",
+			ip: "198.51.100.4",
+			path: CONFIRMATION_PATH,
+		});
+		expect(app.requests).toHaveLength(0);
+	});
+
+	it("accepts a Safaricom address written as an IPv4-mapped IPv6 address", async () => {
+		const relayWorker = await worker();
+
+		const response = await callback(
+			relayWorker,
+			STK_PATH,
+			{ id: 1 },
+			`::ffff:${SAFARICOM_IP}`,
+		);
+
+		expect(response.status).toBe(200);
+	});
+
+	it("does not apply the check to a page request on a callback path", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request(STK_PATH, {
+			ip: "203.0.113.50",
+		});
+
+		expect(await response.text()).toBe("page");
+	});
+});
+
+describe("test-clock paths", () => {
+	it("forwards an allowed checkout path and refuses every test-clock path with a 404", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const allowed = await relayWorker.request("/checkout/abc");
+		expect(allowed.status).toBe(200);
+		expect(app.requests).toHaveLength(1);
+
+		const refused = [
+			["/test_clocks", "POST"],
+			["/test_clocks", "GET"],
+			["/test_clocks/", "GET"],
+			["/test_clocks/clk_1", "DELETE"],
+			["/test_clocks/clk_1/advance", "POST"],
+			["/test_clocks/clk_1/transfers", "POST"],
+			["/api/v1/test_clocks", "POST"],
+			["/api/v1/test_clocks/clk_1/outcomes", "GET"],
+			["/api//test_clocks", "GET"],
+			["/api/Test_Clocks", "GET"],
+			["/api/test%5Fclocks", "GET"],
+		] as const;
+		for (const [path, method] of refused) {
+			const response = await relayWorker.request(path, { method });
+			expect(response.status, `${method} ${path}`).toBe(404);
+		}
+		expect(app.requests).toHaveLength(1);
+	});
+
+	it("still forwards a path that only contains the text test_clocks inside a longer segment", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request("/my_test_clocks_page");
+
+		expect(response.status).toBe(200);
+		expect(app.requests).toHaveLength(1);
+	});
+});
+
+describe("signature check", () => {
+	it("refuses a relay connection signed with another key", async () => {
+		const relayWorker = await worker();
+		const socket = appSocket(relayWorker, connectHeaders("AAAA"));
+
+		expect(await rejectedStatus(socket)).toBe(401);
+	});
+
+	it("refuses a relay connection whose timestamp is older than 30 seconds", async () => {
+		const relayWorker = await worker();
+		const socket = appSocket(
+			relayWorker,
+			connectHeaders(KEY, realClock.now().getTime() - 40_000),
+		);
+
+		expect(await rejectedStatus(socket)).toBe(401);
+	});
+
+	it("refuses a connection that repeats a signature the relay already accepted", async () => {
+		const relayWorker = await worker();
+		const headers = connectHeaders();
+		const first = appSocket(relayWorker, headers);
+		await new Promise<void>((done) => first.on("open", () => done()));
+
+		expect(await rejectedStatus(appSocket(relayWorker, headers))).toBe(401);
+		first.close();
+	});
+
+	it("refuses a connection that is older than the last accepted one", async () => {
+		const relayWorker = await worker();
+		const now = realClock.now().getTime();
+		const first = appSocket(relayWorker, connectHeaders(KEY, now));
+		await new Promise<void>((done) => first.on("open", () => done()));
+
+		expect(
+			await rejectedStatus(
+				appSocket(relayWorker, connectHeaders(KEY, now - 1000)),
+			),
+		).toBe(401);
+		first.close();
+	});
+
+	it("ignores a signature that arrives in the URL instead of the header", async () => {
+		const relayWorker = await worker();
+		const [name, value] = Object.entries(connectHeaders())[0] ?? [];
+		const socket = new WsClient(
+			`ws://${relayWorker.url.host}/__senly/relay?${name}=${value}`,
+		);
+
+		expect(await rejectedStatus(socket)).toBe(401);
+	});
+
+	it("drops a relayed message with a wrong or altered signature and processes a valid one", async () => {
+		const fake = await startFakeRelay();
+		cleanups.push(() => fake.close());
+		const app = await origin(respond(200, "{}"));
+		const warnings: string[] = [];
+		const relay = startRelay({
+			url: fake.url,
+			key: KEY,
+			origin: app.url,
+			logger: {
+				info: () => {},
+				warn: (m) => warnings.push(m),
+				error: () => {},
+			},
+		});
+		cleanups.push(() => relay.stop());
+		await fake.connected;
+		const frame = {
+			t: "req",
+			id: "r1",
+			m: "GET",
+			u: "/health",
+			h: [["host", "localhost"]],
+			ip: null,
+			end: true,
+		} satisfies RelayToApp;
+
+		fake.send(frame, "AAAA");
+		const signed = signFrame(KEY, frame);
+		fake.sendRaw(signed.replace('"u":"/health"', '"u":"/admin"'));
+		fake.sendRaw(`${frame.id}`);
+		await until(() => warnings.length === 3);
+		expect(app.requests).toHaveLength(0);
+
+		fake.send(frame);
+		await until(() => app.requests.length === 1);
+
+		expect(app.requests[0]?.url).toBe("/health");
+	});
+});
+
+describe("C2B validation", () => {
+	it("returns the app's reject while the app is connected", async () => {
+		const relayWorker = await worker();
+		const app = await origin((_request, response) => {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end('{"ResultCode":"C2B00011","ResultDesc":"Rejected"}');
+		});
+		await connect(relayWorker, app);
+
+		const response = await callback(relayWorker, VALIDATION_PATH, {
+			TransID: "A1",
+		});
+
+		expect(await response.json()).toEqual({
+			ResultCode: "C2B00011",
+			ResultDesc: "Rejected",
+		});
+		expect(app.requests[0]?.headers["cf-connecting-ip"]).toBe(SAFARICOM_IP);
+		expect(bodies(app)).toEqual([{ TransID: "A1" }]);
+	});
+
+	it("returns the app's accept while the app is connected and does not queue it", async () => {
+		const relayWorker = await worker();
+		const app = await origin((_request, response) => {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end('{"ResultCode":"0","ResultDesc":"Accepted"}');
+		});
+		const first = await connect(relayWorker, app);
+
+		const response = await callback(relayWorker, VALIDATION_PATH, {
+			TransID: "A2",
+		});
+		expect(await response.json()).toEqual({
+			ResultCode: "0",
+			ResultDesc: "Accepted",
+		});
+		await first.relay.stop();
+		await new Promise((done) => setTimeout(done, 200));
+
+		await connect(relayWorker, app);
+		await new Promise((done) => setTimeout(done, 500));
+		expect(app.requests).toHaveLength(1);
+	});
+
+	it("accepts the payment and queues the request while the app is down", async () => {
+		const relayWorker = await worker();
+
+		const response = await callback(relayWorker, VALIDATION_PATH, {
+			TransID: "A3",
+		});
+		expect(await response.json()).toEqual({
+			ResultCode: "0",
+			ResultDesc: "Accepted",
+		});
+
+		const app = await origin(respond(200, "{}"));
+		await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+
+		expect(app.requests[0]?.url).toBe(VALIDATION_PATH);
+		expect(bodies(app)).toEqual([{ TransID: "A3" }]);
+	});
+
+	it("accepts and queues the request when the connected app answers with a 500", async () => {
+		const relayWorker = await worker();
+		const failing = await origin(respond(500));
+		const first = await connect(relayWorker, failing);
+
+		const response = await callback(relayWorker, VALIDATION_PATH, {
+			TransID: "A4",
+		});
+		expect(await response.json()).toEqual({
+			ResultCode: "0",
+			ResultDesc: "Accepted",
+		});
+		await first.relay.stop();
+
+		const healthy = await origin(respond(200, "{}"));
+		await connect(relayWorker, healthy);
+		await until(() => healthy.requests.length === 1);
+
+		expect(bodies(healthy)).toEqual([{ TransID: "A4" }]);
+	});
+});
+
+describe("keep-alive", () => {
+	it("answers a ping on the relay connection with a pong", async () => {
+		const relayWorker = await worker();
+		const socket = appSocket(relayWorker);
+		await new Promise<void>((done) => socket.on("open", () => done()));
+		const reply = new Promise<string>((done) =>
+			socket.on("message", (data) => done(String(data))),
+		);
+
+		socket.send("ping");
+
+		expect(await reply).toBe("pong");
+		socket.close();
+	});
+});
+
+describe("local WebSocket path", () => {
+	it("refuses a browser path that starts with two slashes and never connects to the host in it", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200));
+		const other = await origin(respond(200));
+		await connect(relayWorker, app);
+
+		const socket = new WsClient(
+			`ws://${relayWorker.url.host}//127.0.0.1:${other.port}/`,
+		);
+
+		expect(await rejectedStatus(socket)).toBe(502);
+		expect(other.sockets).toHaveLength(0);
+		expect(app.sockets).toHaveLength(0);
+	});
+
+	it("opens a WebSocket only for a path with exactly one leading slash", async () => {
+		const fake = await startFakeRelay();
+		cleanups.push(() => fake.close());
+		const app = await origin(respond(200));
+		const other = await origin(respond(200));
+		const relay = startRelay({ url: fake.url, key: KEY, origin: app.url });
+		cleanups.push(() => relay.stop());
+		await fake.connected;
+		const open = (id: string, u: string) =>
+			fake.send({
+				t: "wso",
+				id,
+				u,
+				h: [["host", "localhost"]],
+				protocols: [],
+				ip: null,
+			});
+
+		open("a", `//127.0.0.1:${other.port}/`);
+		open("b", `/\\127.0.0.1:${other.port}/`);
+		open("c", `127.0.0.1:${other.port}/`);
+		open("d", "/live?room=1");
+		await until(() => fake.received.length >= 4);
+
+		const byId = Object.fromEntries(
+			fake.received.map((frame) => [idFrameSchema.parse(frame).id, frame]),
+		);
+		expect(byId.a).toMatchObject({ t: "wso-err" });
+		expect(byId.b).toMatchObject({ t: "wso-err" });
+		expect(byId.c).toMatchObject({ t: "wso-err" });
+		expect(byId.d).toMatchObject({ t: "wso-ok" });
+		expect(other.sockets).toHaveLength(0);
+		expect(app.sockets.map((socket) => socket.url)).toEqual(["/live?room=1"]);
+	});
+});
+
+describe("one relay per hostname", () => {
+	it("keeps the connected app of one hostname away from the requests of another", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const same = await relayWorker.request("/page");
+		const other = await relayWorker.requestAs("other.example.test", "/page");
+
+		expect(await same.text()).toBe("page");
+		expect(other.status).toBe(503);
+	});
+});
+
+describe("expiry without a connection", () => {
+	it("removes callbacks and notices older than the retention period although the app never connects", async () => {
+		const relayWorker = await worker({ retentionMs: 100 });
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		await relayWorker.request("/pay/abc");
+		await new Promise((done) => setTimeout(done, 2500));
+
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+		await new Promise((done) => setTimeout(done, 500));
+
+		expect(app.requests).toHaveLength(0);
+		expect(notices).toEqual([]);
+	});
+});
+
+describe("queue limit", () => {
+	it("drops the oldest callbacks when the queue is full and reports each one", async () => {
+		const relayWorker = await worker({ maxQueued: 3 });
+		for (const id of [1, 2, 3, 4, 5]) {
+			await callback(relayWorker, STK_PATH, { id });
+		}
+		const app = await origin(respond(200, "{}"));
+
+		const { notices } = await connect(relayWorker, app);
+		await until(() => app.requests.length === 3);
+
+		expect(bodies(app)).toEqual([{ id: 3 }, { id: 4 }, { id: 5 }]);
+		await until(
+			() =>
+				notices.filter((notice) => notice.event === "callback.dropped")
+					.length === 2,
+		);
+	});
+});
+
+describe("refused connection", () => {
+	it("answers a stale timestamp with a body that names the cause", async () => {
+		const relayWorker = await worker();
+		const now = realClock.now().getTime();
+		const first = appSocket(relayWorker, connectHeaders(KEY, now));
+		await new Promise<void>((done) => first.on("open", () => done()));
+
+		const response = await fetch(new URL("/__senly/relay", relayWorker.url), {
+			headers: connectHeaders(KEY, now - 1000),
+		});
+
+		expect(response.status).toBe(401);
+		expect(await response.text()).toContain(
+			"not newer than the last accepted connection",
+		);
+		first.close();
+	});
+
+	it("answers a wrong signature with a different cause", async () => {
+		const relayWorker = await worker();
+
+		const response = await fetch(new URL("/__senly/relay", relayWorker.url), {
+			headers: connectHeaders("AAAA"),
+		});
+
+		expect(response.status).toBe(401);
+		expect(await response.text()).toContain("the signature is wrong");
+	});
+
+	it("makes the app log the cause, not only that it will reconnect", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200));
+		const ahead = appSocket(
+			relayWorker,
+			connectHeaders(KEY, realClock.now().getTime() + 20_000),
+		);
+		await new Promise<void>((done) => ahead.on("open", () => done()));
+		const warnings: string[] = [];
+		const relay = startRelay({
+			url: relayWorker.url.href,
+			key: KEY,
+			origin: app.url,
+			readyTimeoutMs: 500,
+			logger: {
+				info: () => {},
+				warn: (m) => warnings.push(m),
+				error: () => {},
+			},
+		});
+		cleanups.push(() => relay.stop());
+		relay.ready.catch(() => {});
+
+		await until(() =>
+			warnings.some((message) =>
+				message.includes("not newer than the last accepted connection"),
+			),
+		);
+
+		expect(
+			warnings.some((message) => message.includes("reconnecting in")),
+		).toBe(true);
+		ahead.close();
+	});
+});
+
+describe("plugin callbacks", () => {
+	const SPLIT_RESULT_PATH = "/api/senly/splits/callbacks/mobile-money/result";
+	const SPLIT_TIMEOUT_PATH = "/api/senly/splits/callbacks/mobile-money/timeout";
+
+	it("classifies dynamic plugin callback paths only when declared in callbackPaths", () => {
+		const paths = relayCallbackPaths(
+			"/api/senly",
+			collectPluginCallbackIntakePaths([splits()]),
+		);
+
+		expect(callbackKind(paths, "POST", STK_PATH)).toBe("stk");
+		expect(callbackKind(paths, "POST", CONFIRMATION_PATH)).toBe(
+			"c2b_confirmation",
+		);
+		expect(callbackKind(paths, "POST", VALIDATION_PATH)).toBe("c2b_validation");
+		expect(callbackKind(paths, "POST", SPLIT_RESULT_PATH)).toBe("plugin");
+		expect(callbackKind(paths, "POST", `${SPLIT_TIMEOUT_PATH}/`)).toBe(
+			"plugin",
+		);
+		expect(callbackKind(paths, "GET", SPLIT_RESULT_PATH)).toBeNull();
+		expect(callbackKind(CALLBACK_PATHS, "POST", SPLIT_RESULT_PATH)).toBeNull();
+	});
+
+	it("skips buffering dynamic plugin callback paths when absent from callbackPaths", async () => {
+		const pathsWithoutPlugin = relayCallbackPaths("/api/senly");
+		const workerWithoutPlugin = await worker({
+			callbackPaths: pathsWithoutPlugin,
+		});
+		const offlineWithoutPlugin = await callback(
+			workerWithoutPlugin,
+			`${SPLIT_RESULT_PATH}?t=tok_absent`,
+			{ ok: true },
+		);
+		expect(offlineWithoutPlugin.status).toBe(503);
+		await offlineWithoutPlugin.text();
+	});
+
+	it("buffers authorized plugin callbacks while the app is down and refuses untrusted IPs", async () => {
+		const pathsWithPlugin = relayCallbackPaths(
+			"/api/senly",
+			collectPluginCallbackIntakePaths([splits()]),
+		);
+		const relayWorker = await worker({ callbackPaths: pathsWithPlugin });
+
+		const refused = await callback(
+			relayWorker,
+			`${SPLIT_RESULT_PATH}?t=tok_bad_ip`,
+			{ ok: false },
+			"203.0.113.77",
+		);
+		expect(refused.status).toBe(403);
+		await refused.text();
+
+		const accepted = await callback(
+			relayWorker,
+			`${SPLIT_RESULT_PATH}?t=tok_queued`,
+			{ ok: true, tx: "SPLIT1" },
+		);
+		expect(accepted.status).toBe(200);
+		expect(await accepted.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+		await until(() =>
+			notices.some((notice) => notice.event === "callback.replayed"),
+		);
+
+		expect(app.requests[0]?.method).toBe("POST");
+		expect(app.requests[0]?.url).toBe(`${SPLIT_RESULT_PATH}?t=tok_queued`);
+		expect(app.requests[0]?.headers["cf-connecting-ip"]).toBe(SAFARICOM_IP);
+		expect(bodies(app)).toEqual([{ ok: true, tx: "SPLIT1" }]);
+		expect(notices).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					event: "callback.refused",
+					path: SPLIT_RESULT_PATH,
+					ip: "203.0.113.77",
+				}),
+				expect.objectContaining({
+					event: "callback.queued",
+					path: SPLIT_RESULT_PATH,
+					kind: "plugin",
+				}),
+				expect.objectContaining({
+					event: "callback.replayed",
+					path: SPLIT_RESULT_PATH,
+					kind: "plugin",
+				}),
+			]),
+		);
+	});
+});

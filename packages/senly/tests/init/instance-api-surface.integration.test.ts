@@ -1,25 +1,23 @@
-/**
- * The in-process callable surface Studio's domain lane drives.
- *
- * Two claims, both about `:id` routes:
- *  - `senly.$api` carries the params-aware callables, so `PUT /customers/:id`
- *    is reachable in process and its write lands in Postgres.
- *  - the flattened top-level surface (`senly.customers.*`, built by
- *    `wrapEndpoints`) does not, and cannot be made to — it forwards only
- *    `body`/`query`, which is the whole reason `$api` exists.
- *
- * Real Postgres and real Redis: the point is that the write commits through
- * the same handler the HTTP router serves, and a fake adapter cannot show that.
- */
+import { isApiError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -44,10 +42,15 @@ describeIntegration("instance in-process api surface", () => {
 	let senly: Payment<SenlyOptions>;
 
 	beforeAll(async () => {
-		// The worker/scheduler boot gate and the environment validator both read
-		// process.env live, so the sentinel must be set before createSenly runs.
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
+		vi.stubEnv(
+			"SENLY_SECRET",
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+		);
+		stubDarajaCollectEnv();
+		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 
 		database = await createTestDatabase();
 		redis = await createTestRedis();
@@ -57,40 +60,21 @@ describeIntegration("instance in-process api surface", () => {
 			lazyConnect: true,
 		});
 		await client.connect();
-		// init() installs a module-level Redis singleton; reset it so this suite
-		// owns a clean boot regardless of execution order.
 		resetRedis();
 
 		senly = createSenly<SenlyOptions>({
 			appName: "instance-api-surface-test",
 			baseURL: "http://127.0.0.1:0",
-			secret: "instance-api-surface-secret",
 			version: DEFAULT_VERSION,
-			// `database` accepts a DBAdapterInstance factory
-			// (src/types/db/adapter/index.ts:118); the harness hands back an
-			// adapter already bound to the disposable database.
 			database: () => database.adapter,
-			// SAFETY: bridge ioredis' overloaded method signatures onto the
-			// adapter's structural client surface — init-studio-mode.test.ts and
-			// the rate-limit suite do the same; the client is fully compatible.
-			redis: ioRedisAdapter({ client: client as never }),
+			redis: ioRedisAdapter({ client }),
 		});
 
-		// Fail loudly here if the instance never boots, rather than inside a
-		// route call where the failure reads as a route bug.
 		await senly.$context;
-		// Two throwaway containers plus a full instance boot; vitest's 10s
-		// default hook timeout is not enough (agents/index.test.ts:144 does the
-		// same for its single container).
 	}, 120_000);
 
 	afterAll(async () => {
-		// BullMQ Queue instances hold ioredis connections; close them so the
-		// suite exits cleanly even when an assertion fails.
-		const queues = await senly?.$queues;
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
+		await senly?.close();
 		resetRedis();
 		client?.disconnect();
 		await redis?.teardown();
@@ -106,11 +90,11 @@ describeIntegration("instance in-process api surface", () => {
 		await database.reset();
 	});
 
-	// No `asResponse`: the wrapper forces better-call's own `asResponse` to
-	// false (payment-endpoints.ts:133), so `ctx.json(result, { status: 201 })`
-	// resolves to the bare payload and the 201 is not observable in process.
-	// The payload is the route's validated CustomerResponse.
+	// STRUCTURAL: captures any rejected promise value for error assertions.
+	const captureRejection = (thrown: unknown) => thrown;
+
 	const createThroughApi = async (email: string) => {
+		// SAFETY: customers.create returns the created customer resource with id, first_name and email.
 		const created = (await senly.$api.customers.create({
 			body: { email, first_name: "Ada" },
 		})) as { id: string; first_name: string; email: string };
@@ -122,6 +106,7 @@ describeIntegration("instance in-process api surface", () => {
 	it("drives POST /customers and PUT /customers/:id in process", async () => {
 		const created = await createThroughApi("studio-writes@example.com");
 
+		// SAFETY: customers.update returns the updated customer resource with id and first_name.
 		const updated = (await senly.$api.customers.update({
 			params: { id: created.id },
 			body: { first_name: "Grace" },
@@ -129,8 +114,6 @@ describeIntegration("instance in-process api surface", () => {
 
 		expect(updated).toMatchObject({ id: created.id, first_name: "Grace" });
 
-		// The update committed, not just echoed: read it back through the
-		// harness's own adapter, outside the instance.
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
 		).toMatchObject({ id: created.id, first_name: "Grace" });
@@ -142,24 +125,191 @@ describeIntegration("instance in-process api surface", () => {
 		expect(senly.$api.customers.delete.path).toBe("/customers/:id");
 	});
 
-	it("cannot reach a :id route through the flattened top-level surface", async () => {
+	it("reaches a :id route through the flat surface", async () => {
 		const created = await createThroughApi("flattened@example.com");
+		const other = await createThroughApi("untouched@example.com");
 
-		// `wrapEndpoints` replaces each endpoint with a bare closure that
-		// forwards only `body`/`query` (src/init/base.ts:67-73), so the
-		// top-level callable is a different function that carries no route
-		// identity and can never populate `ctx.params`.
-		expect(Object.hasOwn(senly.$api.customers.update, "path")).toBe(true);
-		expect(Object.hasOwn(senly.customers.update, "path")).toBe(false);
+		const updated = await senly.customers.update({
+			id: created.id,
+			first_name: "Hopper",
+		});
+		expect(updated).toMatchObject({ id: created.id, first_name: "Hopper" });
 
-		await expect(
-			senly.customers.update({ first_name: "Hopper" }),
-		).rejects.toThrow();
-
-		// And nothing was written — the flattened surface is not a slower path
-		// to the same result, it is no path at all.
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
-		).toMatchObject({ id: created.id, first_name: "Ada" });
+		).toMatchObject({ id: created.id, first_name: "Hopper" });
+		expect(
+			await database.internalAdapter.findCustomerById(other.id),
+		).toMatchObject({ id: other.id, first_name: "Ada" });
+
+		expect(await senly.customers.retrieve({ id: created.id })).toMatchObject({
+			id: created.id,
+		});
+	}, 30_000);
+
+	let seq = 0;
+	const seedCheckout = async () => {
+		seq += 1;
+		const customer = await database.internalAdapter.createCustomer({
+			email: `flat-${seq}@example.com`,
+			first_name: "Ada",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+		const product = await senly.products.create({ name: `Course ${seq}` });
+		const price = await senly.prices.create({
+			product_id: product.id,
+			unit_amount: 30_000,
+			currency: "KES",
+		});
+		return {
+			mode: "PAYMENT" as const,
+			customer_id: customer.id,
+			success_url: "/billing/success",
+			cancel_url: "/billing/cancel",
+			line_items: [{ price_id: price.id }],
+		};
+	};
+
+	it("rejects a flat checkout session create without a key", async () => {
+		const body = await seedCheckout();
+
+		const error = await senly.checkout.sessions
+			.create(body)
+			.catch(captureRejection);
+
+		expect(error).toMatchObject({
+			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+			statusCode: 400,
+		});
+	}, 30_000);
+
+	it("replays a flat create when the caller supplies the same key", async () => {
+		const body = await seedCheckout();
+		const options = { idempotencyKey: `order-${seq}` };
+
+		const first = await senly.checkout.sessions.create(body, options);
+		const replay = await senly.checkout.sessions.create(body, options);
+
+		expect(first.id).toMatch(/^cs_/);
+		expect(replay.id).toBe(first.id);
+	}, 30_000);
+
+	it("rejects a flat payment intent create without a key", async () => {
+		const { customer_id } = await seedCheckout();
+
+		const error = await senly.paymentIntents
+			.create({
+				amount: 30_000,
+				currency: "KES",
+				phone_number: "+254700000001",
+				customer_id,
+			})
+			.catch(captureRejection);
+
+		expect(error).toMatchObject({
+			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+			statusCode: 400,
+		});
+	}, 30_000);
+
+	it("creates a payment intent through the flat surface with a key", async () => {
+		const { customer_id } = await seedCheckout();
+
+		const intent = await senly.paymentIntents.create(
+			{
+				amount: 30_000,
+				currency: "KES",
+				phone_number: "+254700000001",
+				customer_id,
+			},
+			{ idempotencyKey: `intent-${seq}` },
+		);
+
+		expect(intent.id).toMatch(/^pi_/);
+		expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+	}, 30_000);
+
+	describe("refunds", () => {
+		const seedSucceededIntent = async () => {
+			const { customer_id } = await seedCheckout();
+			const intent = await database.internalAdapter.createPaymentIntent({
+				amount: 30_000,
+				currency: Currency.KES,
+				phone_number: "+254700000002",
+				customer_id,
+				provider: "DARAJA",
+			});
+			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+			);
+			return intent;
+		};
+
+		it("rejects a flat refund create without a key and creates no refund", async () => {
+			const intent = await seedSucceededIntent();
+			const body = { payment_intent_id: intent.id, amount: 10_000 };
+
+			const first = await senly.refunds.create(body).catch(captureRejection);
+			const second = await senly.refunds.create(body).catch(captureRejection);
+
+			for (const error of [first, second]) {
+				expect(error).toMatchObject({
+					errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+					statusCode: 400,
+				});
+			}
+			// SAFETY: refunds.list returns a list envelope with a data array.
+			const listed = (await senly.refunds.list({
+				payment_intent_id: intent.id,
+			})) as { data: unknown[] };
+			expect(listed.data).toHaveLength(0);
+		}, 30_000);
+
+		it("refunds once when the same key is sent twice", async () => {
+			const intent = await seedSucceededIntent();
+			const body = { payment_intent_id: intent.id, amount: 10_000 };
+			const options = { idempotencyKey: `refund-${seq}` };
+
+			const first = await senly.refunds.create(body, options);
+			const second = await senly.refunds.create(body, options);
+
+			expect(first).toMatchObject({
+				amount: 10_000,
+				payment_intent_id: intent.id,
+			});
+			expect(second.id).toBe(first.id);
+			// SAFETY: refunds.list returns a list envelope with a data array.
+			const listed = (await senly.refunds.list({
+				payment_intent_id: intent.id,
+			})) as { data: unknown[] };
+			expect(listed.data).toHaveLength(1);
+		}, 30_000);
+	});
+
+	it("rejects a missing customer with an ApiError carrying the code and status", async () => {
+		const error = await senly.customers
+			.retrieve({ id: "cus_01923f3a-7c2e-7000-8000-0000000000ff" })
+			.catch(captureRejection);
+
+		expect(isApiError(error)).toBe(true);
+		expect(error).toMatchObject({
+			errorCode: "CUSTOMER_NOT_FOUND",
+			statusCode: 404,
+		});
+	}, 30_000);
+
+	it("rejects invalid input with a VALIDATION_ERROR ApiError naming the field", async () => {
+		const error = await senly.customers
+			.create({ email: "not-an-email", first_name: "Ada" })
+			.catch(captureRejection);
+
+		expect(isApiError(error)).toBe(true);
+		expect(error).toMatchObject({
+			errorCode: "VALIDATION_ERROR",
+			statusCode: 400,
+			context: { param: "email", location: "body" },
+		});
 	}, 30_000);
 });

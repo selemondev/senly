@@ -1,13 +1,3 @@
-/**
- * Deterministic fault injection over compilation.
- *
- * The loop the SQLite guidance describes: fail after N steps, advance N until
- * the operation runs untouched, in single-failure and permanent-failure modes,
- * and then compound — a second fault injected while recovering from the first.
- *
- * After every fault the whole invariant checker is evaluated, and the artifacts
- * are compared byte-for-byte against a run that never faulted.
- */
 import { describe, expect, it } from "vitest";
 
 import { ALL_HAZARDS_CONFIG, generateSpec } from "@/harness/arbitrary";
@@ -35,7 +25,11 @@ const describeFailures = (failures: readonly FaultOutcome[]): string =>
 
 describe("compilation faults", () => {
 	it("the injector fires exactly once in `once` mode and thereafter in `permanent` mode", () => {
-		const spec = generateSpec(seeds(1)[0] as number, ALL_HAZARDS_CONFIG);
+		const [seed] = seeds(1);
+		if (seed === undefined) {
+			throw new Error("expected a generated seed");
+		}
+		const spec = generateSpec(seed, ALL_HAZARDS_CONFIG);
 		let fired = 0;
 		try {
 			materialize(spec, (label) => {
@@ -53,8 +47,7 @@ describe("compilation faults", () => {
 		({ spec }) => {
 			const sweep = sweepCompilationFaults(spec, "once");
 			expect(sweep.totalSteps).toBeGreaterThan(0);
-			// The sweep must actually reach the point where the operation completes
-			// untouched — otherwise it proved nothing about the tail of the run.
+			// The sweep must reach an untouched run, or it proved nothing about the tail.
 			expect(sweep.outcomes.at(-1)?.faulted).toBe(false);
 			expect(
 				describeFailures(sweep.failures),
@@ -89,8 +82,7 @@ describe("compilation faults", () => {
 describe("error-channel fidelity", () => {
 	it("records how failures are delivered", () => {
 		const report = observeErrorChannel(SPECS.map((entry) => entry.spec));
-		// Nothing here should fail at all — these specs compile. The assertion is
-		// that if one DID fail, it did so through SchemaError.
+		// These specs compile; the point is that any failure would come through SchemaError.
 		expect(
 			report.rawThrows
 				.map((entry) => `${entry.stage}: ${entry.message}`)
@@ -99,9 +91,7 @@ describe("error-channel fidelity", () => {
 	});
 
 	it("rejects unsupported arrays through SchemaError before generation", () => {
-		// SQL arrays cannot preserve the same write semantics on PostgreSQL and
-		// MySQL. The compiler owns this diagnostic so generators never receive the
-		// unsupported shape and callers need only one structured error channel.
+		// SQL arrays can't keep the same write semantics on both targets, so the compiler rejects them before generation.
 		const spec = {
 			tables: [
 				{

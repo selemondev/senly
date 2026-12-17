@@ -12,7 +12,7 @@
  * link, because it catches the silent disagreements the other two share — both
  * databases accepting the same wrong thing.
  *
- * Supported constraint subset (the spec's list, unchanged):
+ * Supported constraint subset:
  *   - NOT NULL
  *   - PRIMARY KEY (uniqueness)
  *   - UNIQUE / conditional (partial) unique — the predicate decides whether a
@@ -23,7 +23,7 @@
  *   - single and composite foreign keys (referenced row must exist across the
  *     whole key tuple; NULL on any local column skips the constraint).
  *
- * Out of scope, honestly, and documented in the README: mutation guards
+ * Out of scope, and documented in the README: mutation guards
  * (append-only / freeze, which are TRIGGERS that fire on a DB write, not a
  * declarative constraint the model can evaluate from the IR data alone) and
  * json/jsonb equality (binary vs normalized, target-dependent).
@@ -32,7 +32,12 @@
  * harness (`../write-sequences.ts`) so the same abstract operation that runs
  * here can be rendered for the live servers.
  */
-import type { ColumnIR, ExpressionIR, SchemaIR, TableIR } from "@/engine/ir";
+import type {
+	ExpressionIR,
+	ExpressionValue,
+	SchemaIR,
+	TableIR,
+} from "@/engine/ir";
 import type { SqlValue, Statement } from "@/harness/write-sequences";
 
 export type Verdict = "accept" | "reject";
@@ -46,6 +51,30 @@ export interface OracleDecision {
 /** SQL three-valued truth. */
 export type Tri = true | false | null;
 
+type FlatKeyValue = string | number | boolean | bigint;
+
+const isRawSql = (value: SqlValue): value is { raw: string } =>
+	value !== null && Object.prototype.toString.call(value) === "[object Object]";
+
+const isBigInt = (value: ExpressionValue | FlatKeyValue): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isNumber = (value: FlatKeyValue): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+const isString = (value: FlatKeyValue): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isBoolean = (value: FlatKeyValue): value is boolean =>
+	Object.prototype.toString.call(value) === "[object Boolean]";
+
+const toSqlValue = (value: ExpressionValue): SqlValue => {
+	if (value === null) return null;
+	// SqlValue has no bigint; a bigint literal renders as a raw numeric string.
+	if (isBigInt(value)) return { raw: value.toString() };
+	return value;
+};
+
 /**
  * Equality for uniqueness and FK lookups. NULL is never equal to itself — a key
  * component that is NULL excludes a row from a unique index and skips an FK.
@@ -53,29 +82,26 @@ export type Tri = true | false | null;
  */
 export const keyValueEqual = (a: SqlValue, b: SqlValue): boolean => {
 	if (a === null || b === null) return false;
-	const flatA = typeof a === "object" ? a.raw : a;
-	const flatB = typeof b === "object" ? b.raw : b;
-	if (typeof flatA === "bigint" || typeof flatB === "bigint") {
+	const flatA: FlatKeyValue = isRawSql(a) ? a.raw : a;
+	const flatB: FlatKeyValue = isRawSql(b) ? b.raw : b;
+	if (isBigInt(flatA) || isBigInt(flatB)) {
 		try {
-			return BigInt(flatA as never) === BigInt(flatB as never);
+			return BigInt(flatA) === BigInt(flatB);
 		} catch {
 			return String(flatA) === String(flatB);
 		}
 	}
-	if (typeof flatA === "number" && typeof flatB === "number")
-		return Object.is(flatA, flatB);
-	if (typeof flatA === "string" && typeof flatB === "string")
-		return flatA === flatB;
-	if (typeof flatA === "boolean" && typeof flatB === "boolean")
-		return flatA === flatB;
+	if (isNumber(flatA) && isNumber(flatB)) return Object.is(flatA, flatB);
+	if (isString(flatA) && isString(flatB)) return flatA === flatB;
+	if (isBoolean(flatA) && isBoolean(flatB)) return flatA === flatB;
 	return String(flatA) === String(flatB);
 };
 
 /** Numeric comparison, or `undefined` when either side is not a finite number. */
 const numericDifference = (a: SqlValue, b: SqlValue): number | undefined => {
 	if (a === null || b === null) return undefined;
-	const numA = Number(typeof a === "object" ? a.raw : a);
-	const numB = Number(typeof b === "object" ? b.raw : b);
+	const numA = Number(isRawSql(a) ? a.raw : a);
+	const numB = Number(isRawSql(b) ? b.raw : b);
 	if (Number.isFinite(numA) && Number.isFinite(numB)) return numA - numB;
 	return undefined;
 };
@@ -92,11 +118,7 @@ const expressionValue = (
 ): SqlValue => {
 	if (expression.kind === "column") return row[expression.name] ?? null;
 	if (expression.kind !== "value") return null;
-	if (expression.value === null) return null;
-	// SqlValue has no bigint; a bigint literal renders as a raw numeric string.
-	if (typeof expression.value === "bigint")
-		return { raw: expression.value.toString() };
-	return expression.value;
+	return toSqlValue(expression.value);
 };
 
 /** A `like`/`matches` pattern lifted to an exact-match regex for `like`. */
@@ -176,7 +198,7 @@ export const evaluateExpression = (
 			const value = expressionValue(expression.expression, row);
 			if (value === null) return null;
 			const member = expression.values.some((candidate) =>
-				keyValueEqual(candidate as SqlValue, value),
+				keyValueEqual(toSqlValue(candidate), value),
 			);
 			return expression.kind === "in" ? member : !member;
 		}
@@ -209,7 +231,7 @@ const materializeInsertRow = (
 	values: Record<string, SqlValue>,
 ): Record<string, SqlValue> | undefined => {
 	const row: Record<string, SqlValue> = {};
-	for (const column of Object.values(table.columns) as ColumnIR[]) {
+	for (const column of Object.values(table.columns)) {
 		const supplied = values[column.name];
 		if (supplied !== undefined) {
 			row[column.name] = supplied;
@@ -220,7 +242,7 @@ const materializeInsertRow = (
 			continue;
 		}
 		if (column.default?.kind === "literal") {
-			row[column.name] = column.default.value as SqlValue;
+			row[column.name] = toSqlValue(column.default.value);
 			continue;
 		}
 		if (column.generated || column.autoIncrement) continue; // runtime / identity
@@ -236,7 +258,7 @@ const materializeInsertRow = (
 const collides = (
 	candidate: Record<string, SqlValue>,
 	existing: Record<string, SqlValue>,
-	members: ColumnIR[],
+	members: readonly { readonly name: string }[],
 ): boolean => {
 	for (const member of members) {
 		const a = candidate[member.name] ?? null;
@@ -271,7 +293,7 @@ export class SemanticOracle {
 	): string | undefined {
 		const rows = this.rows.get(table.name) ?? [];
 		for (const unique of table.uniques) {
-			const members = unique.columns as unknown as ColumnIR[];
+			const members = unique.columns;
 			const participates = (row: Record<string, SqlValue>): boolean =>
 				unique.where === undefined
 					? true
@@ -283,7 +305,7 @@ export class SemanticOracle {
 				}
 			}
 		}
-		for (const column of Object.values(table.columns) as ColumnIR[]) {
+		for (const column of Object.values(table.columns)) {
 			if (!column.unique) continue;
 			for (const row of rows) {
 				if (collides(candidate, row, [column])) return `unique ${column.name}`;
@@ -309,7 +331,7 @@ export class SemanticOracle {
 					if (localName === undefined || referenced === undefined) return false;
 					if (
 						!keyValueEqual(
-							candidate[localName] as SqlValue,
+							candidate[localName] ?? null,
 							parentRow[referenced] ?? null,
 						)
 					) {
@@ -329,10 +351,7 @@ export class SemanticOracle {
 		candidate: Record<string, SqlValue>,
 	): string | undefined {
 		for (const check of table.checks) {
-			if (
-				evaluateExpression(check.expression as ExpressionIR, candidate) ===
-				false
-			) {
+			if (evaluateExpression(check.expression, candidate) === false) {
 				return `check "${check.name}"`;
 			}
 		}
@@ -379,7 +398,7 @@ export class SemanticOracle {
 				const rows = this.rows.get(table.name) ?? [];
 				const target = rows.find((row) =>
 					keyValueEqual(
-						row[statement.whereColumn] as SqlValue,
+						row[statement.whereColumn] ?? null,
 						statement.whereValue,
 					),
 				);
@@ -400,7 +419,7 @@ export class SemanticOracle {
 				const rows = this.rows.get(table.name) ?? [];
 				const target = rows.find((row) =>
 					keyValueEqual(
-						row[statement.whereColumn] as SqlValue,
+						row[statement.whereColumn] ?? null,
 						statement.whereValue,
 					),
 				);
@@ -435,7 +454,7 @@ export class SemanticOracle {
 		const isExcluded = (row: Record<string, SqlValue>): boolean =>
 			excluded.includes(row);
 		for (const unique of table.uniques) {
-			const members = unique.columns as unknown as ColumnIR[];
+			const members = unique.columns;
 			const participates = (row: Record<string, SqlValue>): boolean =>
 				unique.where === undefined
 					? true
@@ -449,7 +468,7 @@ export class SemanticOracle {
 				}
 			}
 		}
-		for (const column of Object.values(table.columns) as ColumnIR[]) {
+		for (const column of Object.values(table.columns)) {
 			if (!column.unique) continue;
 			const rows = this.rows.get(table.name) ?? [];
 			for (const row of rows) {
@@ -478,7 +497,7 @@ export class SemanticOracle {
 						return (
 							referenced !== undefined &&
 							keyValueEqual(
-								childRow[name] as SqlValue,
+								childRow[name] ?? null,
 								candidate[referenced] ?? null,
 							)
 						);

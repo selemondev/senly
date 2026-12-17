@@ -1,9 +1,10 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash subscriptions: sha256:3907018c4a7b5345 */
+/* source-hash subscriptions: sha256:b292d929eec5c420 */
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -13,13 +14,19 @@ import {
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { collectionMethodType, subscriptionStatusType } from "../enums";
+import {
+	collectionMethodType,
+	subscriptionStatusType,
+	trialMissingPaymentMethodType,
+} from "../enums";
 import { customerSchema } from "./customers";
 import { discountSchema } from "./discounts";
 import { paymentMethodSchema } from "./payment-methods";
+import { testClockSchema } from "./test-clocks";
 
 export const subscriptionSchema: any = pgTable(
 	"subscriptions",
@@ -31,6 +38,9 @@ export const subscriptionSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		paymentMethodId: uuid("payment_method_id"),
 		discountId: uuid("discount_id"),
+		additionalDiscountIds: jsonb("additional_discount_ids")
+			.notNull()
+			.default([]),
 		status: subscriptionStatusType("status").notNull().default("INCOMPLETE"),
 		currentPeriodStart: timestamp("current_period_start", {
 			precision: 6,
@@ -72,10 +82,17 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
-		pendingProrationAdjustment: integer("pending_proration_adjustment")
+		pendingProrationAdjustment: bigint("pending_proration_adjustment", {
+			mode: "number",
+		})
+			.notNull()
+			.default(0),
+		pendingProrationTax: bigint("pending_proration_tax", { mode: "number" })
 			.notNull()
 			.default(0),
 		metadata: jsonb("metadata"),
+		testClockId: uuid("test_clock_id"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -100,8 +117,64 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		resumeProratedPeriodEnd: timestamp("resume_prorated_period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		billingCycleAnchor: timestamp("billing_cycle_anchor", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		billingTimeZone: varchar("billing_time_zone", { length: 64 })
+			.notNull()
+			.default("UTC"),
+		finalInvoiceDueAt: timestamp("final_invoice_due_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		trialReminderSentFor: timestamp("trial_reminder_sent_for", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		renewalReminderSentFor: timestamp("renewal_reminder_sent_for", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		trialMissingPaymentMethod: trialMissingPaymentMethodType(
+			"trial_missing_payment_method",
+		)
+			.notNull()
+			.default("CREATE_INVOICE"),
+		usageInvoiceDueAt: timestamp("usage_invoice_due_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		usagePeriodStart: timestamp("usage_period_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		usagePeriodEnd: timestamp("usage_period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		billingThresholdAmountGte: bigint("billing_threshold_amount_gte", {
+			mode: "number",
+		}),
+		dunning: jsonb("dunning"),
 	},
 	(table) => [
+		check(
+			"subscriptions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],
@@ -117,12 +190,22 @@ export const subscriptionSchema: any = pgTable(
 			foreignColumns: [discountSchema.id],
 			name: "subscriptions_discount_id_discounts_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "subscriptions_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("subscriptions_customer_status_idx").on(
 			table.customerId,
 			table.status,
 		),
 		index("subscriptions_resumes_at_idx").on(table.resumesAt, table.status),
 		index("subscriptions_status_idx").on(table.status),
+		index("subscriptions_discount_status_idx").on(
+			table.discountId,
+			table.status,
+		),
+		index("subscriptions_payment_method_idx").on(table.paymentMethodId),
 		index("subscriptions_period_end_idx").on(
 			table.currentPeriodEnd,
 			table.status,
@@ -144,5 +227,6 @@ export const subscriptionSchema: any = pgTable(
 				'("trial_start" IS NULL) OR ("trial_end" IS NULL) OR ("trial_start" < "trial_end")',
 			),
 		),
+		index("subscriptions_test_clock_idx").on(table.testClockId),
 	],
 );

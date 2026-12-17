@@ -4,23 +4,20 @@
 
 import { sql } from "drizzle-orm";
 import {
-	boolean,
 	check,
 	foreignKey,
 	index,
 	integer,
 	jsonb,
 	pgTable,
-	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
 import { subscriptionScheduleStatus } from "../enums";
 import { customerSchema } from "./customers";
-import { paymentMethodSchema } from "./payment-methods";
-import { priceSchema } from "./prices__products";
 import { subscriptionSchema } from "./subscriptions";
 
 export const subscriptionScheduleSchema: any = pgTable(
@@ -33,18 +30,19 @@ export const subscriptionScheduleSchema: any = pgTable(
 		subscriptionId: uuid("subscription_id").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		status: subscriptionScheduleStatus("status").notNull().default("PENDING"),
-		scheduledAt: timestamp("scheduled_at", {
+		phases: jsonb("phases").notNull().default([]),
+		appliedPhases: integer("applied_phases").notNull().default(0),
+		nextPhaseAt: timestamp("next_phase_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
-		newPriceId: uuid("new_price_id"),
-		newQuantity: integer("new_quantity"),
-		newPaymentMethodId: uuid("new_payment_method_id"),
-		cancelAtScheduledTime: boolean("cancel_at_scheduled_time")
-			.notNull()
-			.default(false),
-		executedAt: timestamp("executed_at", {
+		}),
+		completedAt: timestamp("completed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		canceledAt: timestamp("canceled_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
@@ -54,7 +52,7 @@ export const subscriptionScheduleSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
-		error: text("error"),
+		lastError: jsonb("last_error"),
 		metadata: jsonb("metadata"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
@@ -67,7 +65,9 @@ export const subscriptionScheduleSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -80,31 +80,18 @@ export const subscriptionScheduleSchema: any = pgTable(
 			foreignColumns: [customerSchema.id],
 			name: "subscription_schedules_customer_id_customers_id_fk_1",
 		}).onDelete("restrict"),
-		foreignKey({
-			columns: [table.newPriceId],
-			foreignColumns: [priceSchema.id],
-			name: "subscription_schedules_new_price_id_prices_id_fk_2",
-		}).onDelete("restrict"),
-		foreignKey({
-			columns: [table.newPaymentMethodId],
-			foreignColumns: [paymentMethodSchema.id],
-			name: "subscription_schedules_new_payment_method_fk",
-		}).onDelete("set null"),
 		index("subscription_schedule_subscription_idx").on(table.subscriptionId),
 		index("subscription_schedule_customer_idx").on(table.customerId),
-		index("subscription_schedule_status_scheduled_idx").on(
+		index("subscription_schedule_status_next_phase_idx").on(
 			table.status,
-			table.scheduledAt,
+			table.nextPhaseAt,
 		),
+		uniqueIndex("subscription_schedule_pending_idx")
+			.on(table.subscriptionId)
+			.where(sql.raw("\"status\" = 'PENDING'")),
 		check(
-			"subscription_schedule_has_change",
-			sql.raw(
-				'("new_price_id" IS NOT NULL) OR ("new_quantity" IS NOT NULL) OR ("new_payment_method_id" IS NOT NULL) OR ("cancel_at_scheduled_time" = true)',
-			),
-		),
-		check(
-			"subscription_schedule_quantity_positive",
-			sql.raw('("new_quantity" IS NULL) OR ("new_quantity" > 0)'),
+			"subscription_schedule_applied_phases_non_negative",
+			sql.raw('"applied_phases" >= 0'),
 		),
 	],
 );

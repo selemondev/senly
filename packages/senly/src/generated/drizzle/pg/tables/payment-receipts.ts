@@ -1,14 +1,14 @@
-/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* Generated from Senly schema version 2026-11-26. DO NOT EDIT. */
 /* eslint-disable */
 /* source-hash payment_receipts: sha256:4a415604c55595fa */
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	timestamp,
@@ -18,7 +18,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, providerType } from "../enums";
+import { pgStringNumeric } from "@/core/db/runtime/decimal";
+
+import { paymentReceiptStatus } from "../enums";
 import {
 	invoiceSchema,
 	paymentIntentSchema,
@@ -32,24 +34,16 @@ export const paymentReceiptSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		paymentProvider: providerType("payment_provider")
-			.notNull()
-			.default("DARAJA"),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		providerTransactionId: varchar("provider_transaction_id", {
 			length: 255,
 		}).notNull(),
 		paymentReference: varchar("payment_reference", { length: 255 }).notNull(),
-		amount: integer("amount").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		providerTransactionTime: varchar("provider_transaction_time", {
 			length: 14,
 		}).notNull(),
-		providerRecordedAt: timestamp("provider_recorded_at", {
-			precision: 6,
-			withTimezone: true,
-			mode: "date",
-		}).notNull(),
-		receiverAccountId: varchar("receiver_account_id", { length: 50 }).notNull(),
 		receiverReference: varchar("receiver_reference", { length: 255 }),
 		accountBalanceSnapshot: varchar("account_balance_snapshot", {
 			length: 255,
@@ -59,16 +53,45 @@ export const paymentReceiptSchema: any = pgTable(
 		normalizedPayerPhoneNumber: varchar("normalized_payer_phone_number", {
 			length: 20,
 		}),
-		payerPhoneNumberIsMasked: boolean("payer_phone_number_is_masked")
-			.notNull()
-			.default(false),
+		payerIsMasked: boolean("payer_is_masked").notNull().default(false),
 		payerFirstName: varchar("payer_first_name", { length: 255 }),
 		payerMiddleName: varchar("payer_middle_name", { length: 255 }),
 		payerLastName: varchar("payer_last_name", { length: 255 }),
 		matchedInvoiceId: uuid("matched_invoice_id"),
 		paymentIntentId: uuid("payment_intent_id"),
 		transactionRecordId: uuid("transaction_record_id"),
-		rawPayload: jsonb("raw_payload").notNull(),
+		simulated: boolean("simulated").notNull().default(false),
+		status: paymentReceiptStatus("status").notNull(),
+		statusChanges: jsonb("status_changes").notNull(),
+		network: varchar("network", { length: 64 }).notNull(),
+		assetId: varchar("asset_id", { length: 128 }).notNull(),
+		assetAmount: pgStringNumeric("payment_receipts", "asset_amount", {
+			precision: 38,
+			scale: 0,
+		}).notNull(),
+		payerType: varchar("payer_type", { length: 32 }),
+		payerIdentifier: varchar("payer_identifier", { length: 255 }),
+		payerHash: varchar("payer_hash", { length: 64 }),
+		payerRemovedAt: timestamp("payer_removed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		account: varchar("account", { length: 128 }).notNull(),
+		occurredAt: timestamp("occurred_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		settledAt: timestamp("settled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		settledAmount: bigint("settled_amount", { mode: "number" }),
+		settledCurrency: varchar("settled_currency", { length: 3 }),
+		reviewReason: varchar("review_reason", { length: 64 }),
+		raw: jsonb("raw").notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -85,6 +108,10 @@ export const paymentReceiptSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"payment_receipts_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.matchedInvoiceId],
 			foreignColumns: [invoiceSchema.id],
@@ -106,10 +133,37 @@ export const paymentReceiptSchema: any = pgTable(
 		index("payment_receipts_transaction_record_idx").on(
 			table.transactionRecordId,
 		),
-		uniqueIndex("payment_receipts_provider_transaction_idx").on(
-			table.paymentProvider,
+		index("payment_receipts_payer_retention_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.settledAt,
+		),
+		index("payment_receipts_payer_retention_updated_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.updatedAt,
+		),
+		uniqueIndex("payment_receipts_provider_network_receipt_idx").on(
+			table.provider,
+			table.network,
 			table.providerTransactionId,
 		),
 		check("payment_receipts_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"payment_receipts_settled_amount_check",
+			sql.raw('("settled_amount" IS NULL) OR ("settled_amount" > 0)'),
+		),
+		check(
+			"payment_receipts_settled_currency_check",
+			sql.raw(
+				'("settled_currency" IS NULL) OR ("settled_currency" ~ \'^[A-Z]{3}$\')',
+			),
+		),
+		check(
+			"payment_receipts_settled_pair_check",
+			sql.raw(
+				'(("settled_amount" IS NULL) AND ("settled_currency" IS NULL)) OR (("settled_amount" IS NOT NULL) AND ("settled_currency" IS NOT NULL))',
+			),
+		),
 	],
 );

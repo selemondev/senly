@@ -1,0 +1,3 @@
+:where(number-flow-react, number-flow-vue, number-flow-svelte) {
+	font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,124 @@
+---
+title: DateRangePicker
+description: Dual-field date range selector with optional quick presets and a calendar popover.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`DateRangePicker` lets users pick a start and end date from a shared calendar popover. Users can also choose preset shortcuts such as the last 7 or 30 days.
+
+<Callout type="info">
+	React projects require `react-day-picker` as a peer dependency.
+</Callout>
+
+<ComponentPreview name="date-range-picker" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { useState } from "react";
+import {
+	DateRangePicker,
+	type DateRange,
+} from "@senlys/ui/react/date-range-picker";
+
+export function BillingPeriodFilter() {
+	const [range, setRange] = useState<DateRange>({
+		from: undefined,
+		to: undefined,
+	});
+
+	return (
+		<DateRangePicker
+			title="Reporting window"
+			startLabel="From"
+			endLabel="To"
+			value={range}
+			onChange={setRange}
+		/>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import {
+	DateRangePicker,
+	type DateRange,
+} from "@senlys/ui/vue/date-range-picker";
+
+const range = ref<DateRange>({ from: undefined, to: undefined });
+</script>
+
+<template>
+	<DateRangePicker
+		title="Reporting window"
+		start-label="From"
+		end-label="To"
+		v-model="range"
+	/>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import {
+	DateRangePicker,
+	type DateRange,
+} from "@senlys/ui/svelte/date-range-picker";
+
+let range = $state<DateRange>({ from: undefined, to: undefined });
+</script>
+
+<DateRangePicker
+	title="Reporting window"
+	startLabel="From"
+	endLabel="To"
+	bind:value={range}
+/>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="date-range-picker-preselected"
+	title="Preselected window"
+	description="Initialized with a 14-day reporting range."
+/>
+
+## Props
+
+| Prop           | Type                         | Default          | Description                                                            |
+| -------------- | ---------------------------- | ---------------- | ---------------------------------------------------------------------- |
+| `value`        | `DateRange`                  | `undefined`      | Controlled `{ from?: Date; to?: Date }` range.                         |
+| `defaultValue` | `DateRange`                  | `undefined`      | Initial range when uncontrolled.                                       |
+| `onChange`     | `(range: DateRange) => void` | `undefined`      | Fires whenever the start or end date updates (React).                  |
+| `title`        | `string`                     | `undefined`      | Optional heading above the range controls.                             |
+| `startLabel`   | `string`                     | `"Start"`        | Label for the start date trigger.                                      |
+| `endLabel`     | `string`                     | `"End"`          | Label for the end date trigger.                                        |
+| `minDate`      | `Date`                       | `undefined`      | Earliest selectable date.                                              |
+| `presets`      | `DateRangePreset[]`          | Built-in presets | Quick-select buttons mapping a label to `(anchor: Date) => DateRange`. |
+| `locale`       | `string`                     | `undefined`      | BCP 47 locale tag that formats the displayed dates.                    |
+
+## Accessibility
+
+- Start and end triggers announce their active date and open the calendar at the matching boundary.
+- Selecting a preset updates both dates and moves focus back to the trigger.

@@ -1,0 +1,52 @@
+---
+title: "OpenAPI document"
+description: "Generate an OpenAPI 3.1 document from your configured Senly instance and inspect supported API versions."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`@senlys/core/openapi` exports `buildOpenApiDocument` and `listApiVersions` to generate an OpenAPI 3.1.0 specification from your configured Senly instance. The output includes every registered plugin route and webhook schema.
+
+## Generate an OpenAPI document
+
+Pass your initialized context (`await billing.$context`) to `buildOpenApiDocument`:
+
+```ts title="scripts/openapi.ts"
+import { buildOpenApiDocument } from "@senlys/core/openapi";
+
+import { billing } from "../src/billing";
+
+export const document = await buildOpenApiDocument({
+	ctx: await billing.$context,
+	serverUrl: "https://app.example.com/api/billing",
+});
+```
+
+### Options
+
+| Option      | Type             | Description                                                                             |
+| ----------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `ctx`       | `PaymentContext` | Required context resolved from `await billing.$context`.                                |
+| `version`   | `string`         | Optional API version pin (defaults to `ctx.options.version` or the latest version).     |
+| `serverUrl` | `string`         | Optional `servers[0].url` override (defaults to `ctx.baseURL` or `baseURL + basePath`). |
+
+The returned `OpenApiDocument` contains `openapi: "3.1.0"`, `info`, `servers`, `tags`, `paths`, `webhooks`, and `components.schemas`.
+
+## List supported API versions
+
+Call `listApiVersions()` to inspect active (non-deprecated) API versions and the current release:
+
+```ts title="scripts/versions.ts"
+import { listApiVersions } from "@senlys/core/openapi";
+
+const { versions, current } = listApiVersions();
+console.log({ versions, current });
+```
+
+## Built-in HTML reference route
+
+<Callout type="info">
+	Outside production, `GET /api/billing/reference` serves the generated OpenAPI
+	document as an interactive HTML API reference page directly from your mounted
+	Senly handler.
+</Callout>

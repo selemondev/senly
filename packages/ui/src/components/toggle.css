@@ -3,7 +3,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.375rem;
+	gap: var(--senly-icon-gap-md, 0.375rem);
 	border: 1px solid transparent;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: transparent;
@@ -20,28 +20,30 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
-:where(.senly-toggle:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-toggle:hover:not(:disabled)) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
-/* Pressed: raised background, weight 500. */
 :where(.senly-toggle[data-pressed]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-toggle--outline) {
 	border-color: var(--senly-color-input, rgb(19 19 22 / 12%));
 	background-color: var(--senly-color-card, #ffffff);
 }
 
-:where(.senly-toggle--outline:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-toggle--outline:hover:not(:disabled)) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
 :where(.senly-toggle--outline[data-pressed]) {
@@ -59,15 +61,14 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-toggle:disabled) {
 	opacity: 0.5;
 	cursor: default;
 }
 
 :where(.senly-toggle svg) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 	flex-shrink: 0;
 	pointer-events: none;
 }
@@ -76,6 +77,12 @@
 	height: 1.75rem;
 	min-width: 1.75rem;
 	padding: 0 0.5rem;
+	gap: var(--senly-icon-gap-sm, 0.375rem);
+}
+
+:where(.senly-toggle--sm svg) {
+	width: var(--senly-icon-size-sm, 0.875rem);
+	height: var(--senly-icon-size-sm, 0.875rem);
 }
 
 :where(.senly-toggle--size-default) {

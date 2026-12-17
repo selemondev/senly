@@ -1,0 +1,156 @@
+---
+title: "Test payments on a phone"
+description: "Send sandbox or live M-PESA push prompts to a test phone through the dev tunnel and stream callbacks in real time."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push prompts on a phone. Watch the prompt, provider callback, and settlement in real time.
+
+## Prerequisites
+
+- The dev server started with `NODE_ENV` set to `development`
+- The dev tunnel plugin set up (`npx @senlys/cli@next init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`
+- Daraja (M-PESA) credentials set in `.env`
+- Matching `SENLY_SECRET` set in `.env`
+
+<Steps>
+<Step>
+
+### Start `listen` in Terminal 1
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next listen
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next listen
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next listen
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next listen
+```
+
+The `listen` command tests the tunnel connection, prints the public callback URL, and streams tunnel and payment lifecycle events:
+
+```txt title="Payment stream output"
+Callback URL: https://dev.acme.com/api/billing/payment_intents/callback
+
+Listening for payments. Press Ctrl+C to stop.
+09:15:01  Attempt started     KES 1.00 to +254712345678 · pi_…4c21
+09:15:02  Prompt accepted     Provider sent the payment prompt · pi_…4c21
+09:15:11  Callback received   9.1s after the prompt · pi_…4c21
+09:15:12  Payment succeeded   KES 1.00 · receipt ABC123 · 10.4s · pi_…4c21
+```
+
+</Step>
+<Step>
+
+### Trigger an M-PESA push prompt in Terminal 2
+
+Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+```
+
+This command creates a `100` minor-unit (`KES 1.00`) test payment for the reusable `senly-cli-trigger` customer. It sends the M-PESA push prompt to the phone. When multiple payment methods or networks are active for `KES`, pass `--network mpesa`.
+
+</Step>
+<Step>
+
+### Test approval, failure, and cancellation
+
+- `payment.succeeded`: Approve the prompt on the phone with the PIN to finish settlement.
+- `payment.failed`: Dismiss or cancel the prompt on the phone to test failure callbacks.
+- `payment.cancelled`: Create and immediately cancel a payment intent without a phone prompt (`--phone` is not required):
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next trigger payment.cancelled
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next trigger payment.cancelled
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next trigger payment.cancelled
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next trigger payment.cancelled
+```
+
+</Step>
+</Steps>
+
+## Flags
+
+| Flag                    | Value   | Description                                                                                             |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (`KES` for M-PESA push prompts).                                             |
+| `--phone <PHONE>`       | phone   | Kenyan M-PESA phone number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) that receives the prompt. |
+| `--network <NETWORK>`   | slug    | Target payment network (`mpesa`) instead of the first active or simulated option.                       |
+| `--url <URL>`           | URL     | Active application URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`.                    |
+| `--allow-remote`        | boolean | Allow sending test payment records to a non-local application host.                                     |
+| `--json`                | boolean | Print the triggered payment intent summary as JSON on stdout.                                           |
+
+Sample `trigger payment.succeeded --json` output:
+
+```json title="JSON output"
+{
+	"event": {
+		"type": "payment.succeeded",
+		"paymentIntentId": "pi_0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21",
+		"customerId": "cus_0192a7c4-0000-7000-8000-000000000001",
+		"amount": 100,
+		"currency": "KES",
+		"network": "mpesa",
+		"status": "requires_action"
+	},
+	"outcome": "accepted"
+}
+```
+
+## Safety guards and error codes
+
+<Callout type="warn">
+	Set `NODE_ENV` to `development`, `dev`, or `test`, or `trigger` exits with
+	`production_app`. Target a local URL or pass `--allow-remote`, or `trigger`
+	exits with `app_not_local`.
+</Callout>
+
+| Code                 | Exit | Cause                                                                                             |
+| -------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| `missing_phone`      | `2`  | You invoked `payment.succeeded` or `payment.failed` on a push-prompt method without `--phone`.    |
+| `invalid_phone`      | `2`  | `--phone` is not a valid Kenyan M-PESA format (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`). |
+| `app_secret_missing` | `2`  | `SENLY_SECRET` is missing from `.env`.                                                            |
+| `production_app`     | `1`  | `NODE_ENV` is unset or not `development`, `dev`, or `test`.                                       |
+| `app_not_local`      | `1`  | Target application URL is not localhost and you omitted `--allow-remote`.                         |
+| `tunnel_disabled`    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                       |
+| `tunnel_connecting`  | `1`  | Tunnel is still connecting. Retry once `listen` shows it connected.                               |
+| `secret_rejected`    | `1`  | `SENLY_SECRET` in `.env` does not match the active application.                                   |
+| `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` required).            |
+
+## Related pages
+
+- [listen](/docs/cli/listen)
+- [trigger](/docs/cli/trigger)
+- [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel)

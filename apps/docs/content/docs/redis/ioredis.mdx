@@ -1,0 +1,72 @@
+---
+title: "ioredis"
+description: "Connect Senly to standalone or Sentinel Redis over TCP using the ioredis adapter."
+---
+
+Use `@senlys/redis/ioredis-adapter` for self-hosted Redis, managed Redis (Render, Railway, Fly, ElastiCache, Redis Cloud), or Redis Sentinel. ioredis communicates over TCP directly, so you do not need a separate `queueConnection` option.
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/redis@next ioredis
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/redis@next ioredis
+```
+
+```bash tab="yarn"
+yarn add @senlys/redis@next ioredis
+```
+
+```bash tab="bun"
+bun add @senlys/redis@next ioredis
+```
+
+## Configure
+
+Set `REDIS_URL` in your environment. For TLS in production, use a `rediss://` URL:
+
+```bash title=".env"
+REDIS_URL=redis://localhost:6379
+```
+
+Pass `ioRedisAdapter({ client })` to `createSenly()`:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+## Options
+
+| Option      | Type     | Default    | Meaning                                            |
+| ----------- | -------- | ---------- | -------------------------------------------------- |
+| `client`    | `Redis`  | Required   | An `ioredis` client instance.                      |
+| `keyPrefix` | `string` | `"senly:"` | Prefix added to every Redis key that Senly writes. |
+
+With `ioredis`, `queueConnection` inherits the client's host, port, credentials, and TLS settings automatically.
+
+## Production requirements
+
+- Set `maxmemory-policy noeviction` so Redis never evicts Senly's queued jobs.
+- Use Standalone or Sentinel mode. Senly does not support Redis Cluster.
+- Turn on persistence (`appendonly yes` or RDB `save` rules), then test it with `npx @senlys/cli@next doctor`.
+
+## Next steps
+
+- [Upstash](/docs/redis/upstash): Configure serverless REST and TCP for Upstash Redis.
+- [Redis overview](/docs/redis): Review production requirements and SQL storage boundaries.
+- [Rate limits](/docs/concepts/rate-limits): Configure distributed request rate limits.

@@ -1,0 +1,63 @@
+---
+title: "string and text"
+description: "Store bounded and unbounded UTF-8 text with deterministic binary collation using column.string() and column.text()."
+---
+
+Senly Schema provides `column.string()` for bounded strings and `column.text()` for unbounded text. Both columns use binary-equivalent collations on PostgreSQL and MySQL so exact equality, uniqueness, and NUL-byte rejection match across databases.
+
+## Signatures
+
+```ts title="Signatures"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function string(
+	name: string,
+	options: { length: number },
+): ColumnBuilder;
+
+declare function text(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+```
+
+| Builder           | PostgreSQL type                           | MySQL type                                                  | Max length                |
+| ----------------- | ----------------------------------------- | ----------------------------------------------------------- | ------------------------- |
+| `column.string()` | `varchar(n) collate pg_catalog.ucs_basic` | `varchar(n) character set utf8mb4 collate utf8mb4_0900_bin` | `1` to `65535` characters |
+| `column.text()`   | `text collate pg_catalog.ucs_basic`       | `text character set utf8mb4 collate utf8mb4_0900_bin`       | Unbounded                 |
+
+MySQL also emits a portable domain `CHECK` constraint (`locate(char(0), col) = 0`) on `string` and `text` columns so both databases reject NUL bytes.
+
+## Usage
+
+Use `column.string()` for identifiers, ISO currency codes, emails, and indexed labels. Use `column.text()` for long descriptions, notes, or payloads that do not need a unique key or inline index.
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senlys/schema";
+
+export const products = defineTable("products", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	code: column.string("code", { length: 64 }).notNull().unique(),
+	currency: column.string("currency", { length: 3 }).notNull(),
+	description: column.text("description"),
+});
+```
+
+## Key length and row budget limits
+
+| Limit                       | Rule                                                                                                                                                                                                                                                                                                                                        | Error code                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Invalid length              | Pass an integer `length` between `1` and `65535` to `column.string()`.                                                                                                                                                                                                                                                                      | `invalid_string_length`                                                                                             |
+| Default limits              | Keep `column.string()` literal defaults within `length` characters. Do not pass `.default()` to `column.text()` because MySQL restricts literal defaults on `TEXT` columns.                                                                                                                                                                 | `invalid_default_value`                                                                                             |
+| Index and primary key width | Keep indexed `string` columns concise, such as `length <= 191` for composite keys. Keep `text` columns out of unique constraints and primary keys. MySQL limits InnoDB index keys to 3072 bytes (`utf8mb4` uses up to 4 bytes per character). Senly Schema enforces a 2600-byte B-tree ceiling and a 3072-byte unique or primary key limit. | `unportable_btree_index_width`, `unportable_inline_unique`, `unportable_unique_key`, `unportable_primary_key_width` |
+| Row budget                  | Move large unindexed strings to `column.text()`. Every `column.string()` column counts toward InnoDB's 65,000-byte row budget.                                                                                                                                                                                                              | `unportable_mysql_table_limit`                                                                                      |
+
+## Character ordering restrictions
+
+Binary collations guarantee identical equality (`eq`, `ne`, `inArray`) on PostgreSQL and MySQL, while Unicode sort order differs between `pg_catalog.ucs_basic` and `utf8mb4_0900_bin`. Using ordering operators (`gt`, `gte`, `lt`, `lte`) on `string` or `text` columns in `CHECK` constraints or predicates fails with `unportable_character_ordering`.
+
+## Next steps
+
+- [Unique and index](/docs/schema/modifiers/unique-index) documents inline and table-level keys.
+- [Patterns](/docs/schema/expressions/patterns) documents `like()` and `matches()` on string columns.
+- [Dialect differences](/docs/schema/guides/dialects) explains collation and key-width rules.

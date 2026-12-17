@@ -1,86 +1,27 @@
-import {
-	PaymentIntentStatus,
-	RefundStatus,
-	TransactionStatus,
-} from "@senly/shared";
+import { RefundStatus, TransactionStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import type {
 	NormalizedTransactionState,
-	PaymentProvider,
-} from "@/core/payments/provider-registry";
-import type {
-	StaleIntentCandidate,
 	StaleRefundCandidate,
 } from "@/core/payments/status-sweeper";
 import {
 	classifyRecovery,
 	reconcileStaleRefund,
-	selectStaleIntents,
 	selectStaleRefunds,
 	sweepIntent,
 } from "@/core/payments/status-sweeper";
 
 const NOW = 1_000_000_000_000;
 
-const candidate = (
-	overrides: Partial<StaleIntentCandidate> = {},
-): StaleIntentCandidate => ({
-	id: "pi_1",
-	status: PaymentIntentStatus.PROCESSING,
-	providerTransactionId: "ws_CO_1",
-	updatedAtMs: NOW - 10 * 60 * 1000,
-	...overrides,
-});
-
-const providerWithStatus = (
-	status: TransactionStatus | null,
-): PaymentProvider => ({
-	id: "DARAJA" as PaymentProvider["id"],
-	capabilities: () => [],
-	supports: () => true,
-	initiate: async () => {},
-	queryStatus: async (): Promise<NormalizedTransactionState> => ({
+const queryWithStatus =
+	(status: TransactionStatus | null) =>
+	async (): Promise<NormalizedTransactionState> => ({
 		status,
 		providerReference: "ws_CO_1",
 		amount: null,
 		raw: {},
-	}),
-});
-
-describe("selectStaleIntents", () => {
-	test("selects non-terminal, referenced intents older than the threshold", () => {
-		const result = selectStaleIntents([candidate()], {
-			now: NOW,
-			thresholdMs: 5 * 60 * 1000,
-		});
-		expect(result).toHaveLength(1);
 	});
-
-	test("excludes intents within the threshold", () => {
-		const result = selectStaleIntents(
-			[candidate({ updatedAtMs: NOW - 1000 })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
-
-	test("excludes terminal intents", () => {
-		const result = selectStaleIntents(
-			[candidate({ status: PaymentIntentStatus.SUCCEEDED })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
-
-	test("excludes intents with no provider reference", () => {
-		const result = selectStaleIntents(
-			[candidate({ providerTransactionId: null })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
-});
 
 describe("selectStaleRefunds", () => {
 	const refund = (
@@ -146,74 +87,53 @@ describe("classifyRecovery", () => {
 
 describe("sweepIntent", () => {
 	const intent = { id: "pi_1", provider_transaction_id: "ws_CO_1" };
-
-	test("delegates a confirmed payment to onConfirmed and does not mutate state", async () => {
-		let confirmed = false;
-		let casCalls = 0;
-		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(TransactionStatus.COMPLETED),
-			internalAdapter: {
-				updatePaymentIntentStatusIfCurrent: async () => {
-					casCalls += 1;
-					return null;
-				},
-			},
+	const track = () => {
+		const calls: string[] = [];
+		return {
+			calls,
 			onConfirmed: async () => {
-				confirmed = true;
+				calls.push("confirmed");
 			},
+			onFailed: async () => {
+				calls.push("failed");
+			},
+		};
+	};
+
+	test("delegates a confirmed payment to onConfirmed", async () => {
+		const { calls, ...hooks } = track();
+		const outcome = await sweepIntent(intent, {
+			queryStatus: queryWithStatus(TransactionStatus.COMPLETED),
+			...hooks,
 		});
 
-		expect(outcome).toEqual({
-			polled: true,
-			action: "recover_success",
-			transitioned: false,
-		});
-		expect(confirmed).toBe(true);
-		// Money state is never written from the sweep directly.
-		expect(casCalls).toBe(0);
+		expect(outcome).toEqual({ polled: true, action: "recover_success" });
+		expect(calls).toEqual(["confirmed"]);
 	});
 
-	test("marks a failed payment via compare-and-set", async () => {
-		let casArgs: unknown;
+	test("delegates a failed payment to onFailed instead of writing state itself", async () => {
+		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(TransactionStatus.FAILED),
-			internalAdapter: {
-				updatePaymentIntentStatusIfCurrent: async (id, statuses, data) => {
-					casArgs = { id, statuses, data };
-					return { id } as never;
-				},
-			},
+			queryStatus: queryWithStatus(TransactionStatus.FAILED),
+			...hooks,
 		});
 
-		expect(outcome).toEqual({
-			polled: true,
-			action: "mark_failed",
-			transitioned: true,
-		});
-		expect((casArgs as { data: { status: string } }).data.status).toBe(
-			PaymentIntentStatus.FAILED,
-		);
+		expect(outcome).toEqual({ polled: true, action: "mark_failed" });
+		expect(calls).toEqual(["failed"]);
 	});
 
 	test("does nothing for an indeterminate state", async () => {
+		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(null),
-			internalAdapter: { updatePaymentIntentStatusIfCurrent: async () => null },
+			queryStatus: queryWithStatus(null),
+			...hooks,
 		});
-		expect(outcome).toEqual({
-			polled: true,
-			action: "none",
-			transitioned: false,
-		});
+		expect(outcome).toEqual({ polled: true, action: "none" });
+		expect(calls).toEqual([]);
 	});
 
 	test("skips when the provider cannot query status", async () => {
-		const provider = providerWithStatus(TransactionStatus.COMPLETED);
-		provider.queryStatus = undefined;
-		const outcome = await sweepIntent(intent, {
-			provider,
-			internalAdapter: { updatePaymentIntentStatusIfCurrent: async () => null },
-		});
+		const outcome = await sweepIntent(intent, { ...track() });
 		expect(outcome).toEqual({ polled: false, reason: "unsupported" });
 	});
 
@@ -221,10 +141,8 @@ describe("sweepIntent", () => {
 		const outcome = await sweepIntent(
 			{ id: "pi_1", provider_transaction_id: null },
 			{
-				provider: providerWithStatus(TransactionStatus.COMPLETED),
-				internalAdapter: {
-					updatePaymentIntentStatusIfCurrent: async () => null,
-				},
+				queryStatus: queryWithStatus(TransactionStatus.COMPLETED),
+				...track(),
 			},
 		);
 		expect(outcome).toEqual({ polled: false, reason: "no_reference" });
@@ -265,7 +183,6 @@ describe("reconcileStaleRefund", () => {
 				logger: { warn: () => {} },
 			},
 		);
-		// The refund is NOT failed by age: it's surfaced for reconciliation.
 		expect(marked).toBe(true);
 		expect(outcome).toEqual({ action: "status_query_failed" });
 	});

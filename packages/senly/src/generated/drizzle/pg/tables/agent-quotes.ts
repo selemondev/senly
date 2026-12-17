@@ -4,24 +4,20 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import {
-	agentQuoteStatus,
-	checkoutSession,
-	currencyType,
-	providerType,
-} from "../enums";
+import { agentQuoteStatus, checkoutSession } from "../enums";
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
 import { customerSchema } from "./customers";
@@ -37,10 +33,10 @@ export const agentQuoteSchema: any = pgTable(
 		authorizationPolicyId: uuid("authorization_policy_id").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		mode: checkoutSession("mode").notNull().default("PAYMENT"),
-		currency: currencyType("currency").notNull().default("KES"),
-		provider: providerType("provider").notNull().default("DARAJA"),
+		currency: varchar("currency", { length: 3 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		status: agentQuoteStatus("status").notNull().default("OPEN"),
-		totalAmount: integer("total_amount").notNull(),
+		totalAmount: bigint("total_amount", { mode: "number" }).notNull(),
 		approvalRequired: boolean("approval_required").notNull().default(true),
 		lineItems: jsonb("line_items").notNull(),
 		expiresAt: timestamp("expires_at", {
@@ -65,9 +61,15 @@ export const agentQuoteSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"agent_quotes_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.agentIdentityId],
 			foreignColumns: [agentIdentitySchema.id],
@@ -89,7 +91,6 @@ export const agentQuoteSchema: any = pgTable(
 		),
 		index("agent_quotes_status_idx").on(table.status, table.expiresAt),
 		index("agent_quotes_customer_idx").on(table.customerId),
-		check("agent_quotes_payment_mode_check", sql.raw("\"mode\" = 'PAYMENT'")),
 		check(
 			"agent_quotes_approval_required_check",
 			sql.raw('"approval_required" = true'),

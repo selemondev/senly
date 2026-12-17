@@ -1,9 +1,3 @@
-/*
- * The results panel. Geometry matches the explorer — 32px rows, 12px/16px
- * type — and every colour reads a `--senly-*` token, so the dark theme is a
- * token swap and nothing here.
- */
-
 .db-console__results {
 	display: flex;
 	flex-direction: column;
@@ -11,17 +5,14 @@
 	min-height: 0;
 }
 
-/* The grid ships as `height: 100%`, which as a flex item would claim the
-   whole column and push the bar and the notice around. */
 .db-console__results > .senly-grid {
 	flex: 1 1 0;
 	min-height: 0;
 	height: auto;
 }
 
-/* The stock segmented tabs, inset like the bar below them; a document with
-   more statements than the pane is wide scrolls the strip, not the page. */
 .db-console__statements {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -36,11 +27,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The explorer toolbar's 48px row and inset, allowed to wrap: a capped,
-   multi-statement result in a narrow pane has more telemetry than one row
-   holds. The spacer fills line one; a wrapped line sits at the trailing
-   edge. Doubled class so it outranks `.db-toolbar`'s fixed height whatever
-   order the two sheets load in. */
 .db-toolbar.db-console__bar {
 	flex-wrap: wrap;
 	justify-content: flex-end;
@@ -56,8 +42,6 @@
 	margin-left: 6px;
 }
 
-/* The cap notice is part of the table's chrome, not a toast: it has to be
-   readable at the same moment as the rows it qualifies. */
 .db-console__truncated {
 	flex: none;
 	margin: 0;
@@ -65,7 +49,6 @@
 	border-bottom: 1px solid var(--senly-color-border);
 	background: var(--senly-color-muted);
 	font-size: var(--senly-text-sm);
-	/* Wraps to three lines in a narrow pane. */
 	line-height: 1.4;
 	text-wrap: pretty;
 	color: var(--senly-color-muted-foreground);

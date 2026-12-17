@@ -1,0 +1,173 @@
+---
+title: With Billing Components
+description: Share one theme and token system between Senly UI primitives and Senly's prebuilt billing components.
+---
+
+Senly builds its prebuilt billing packages (`@senlys/react`, `@senlys/vue`, and `@senlys/svelte`) directly on top of Senly UI. Both layers read the exact same `--senly-*` CSS custom properties from `@senlys/ui/tokens.css`. Customize your tokens once to style both your application chrome and embedded billing widgets together.
+
+## Shared token cascade
+
+Override tokens once in your application stylesheet. Buttons, cards, tables, checkout forms, invoice lists, and customer portals pick up the changes automatically.
+
+```css title="src/app.css"
+/* app.css */
+@import "@senlys/ui/tokens.css";
+
+:root {
+	--senly-primary: #0f766e;
+	--senly-primary-foreground: #ffffff;
+	--senly-radius-md: 0.5rem;
+	--senly-radius-lg: 0.75rem;
+}
+
+[data-theme="dark"] {
+	--senly-primary: #14b8a6;
+	--senly-primary-foreground: #042f2e;
+}
+```
+
+## Composing app UI around billing views
+
+Frame your billing views with `Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, and `Toast` to match typography, borders, and spacing.
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@senlys/ui/react/tabs";
+
+export function BillingSettingsLayout() {
+	return (
+		<Tabs defaultValue="plan">
+			<TabsList>
+				<TabsTrigger value="plan">Plan</TabsTrigger>
+				<TabsTrigger value="invoices">Invoices</TabsTrigger>
+			</TabsList>
+			<TabsContent value="plan">
+				<Card>
+					<CardHeader>
+						<CardTitle>Current subscription</CardTitle>
+					</CardHeader>
+					<CardContent>
+						Mount your Senly pricing table or subscription card here.
+					</CardContent>
+				</Card>
+			</TabsContent>
+			<TabsContent value="invoices">
+				<Card>
+					<CardHeader>
+						<CardTitle>Invoice history</CardTitle>
+					</CardHeader>
+					<CardContent>
+						Mount your Senly invoice list or customer portal here.
+					</CardContent>
+				</Card>
+			</TabsContent>
+		</Tabs>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
+</script>
+
+<template>
+	<Tabs default-value="plan">
+		<TabsList>
+			<TabsTrigger value="plan">Plan</TabsTrigger>
+			<TabsTrigger value="invoices">Invoices</TabsTrigger>
+		</TabsList>
+		<TabsContent value="plan">
+			<Card>
+				<CardHeader>
+					<CardTitle>Current subscription</CardTitle>
+				</CardHeader>
+				<CardContent>
+					Mount your Senly pricing table or subscription card here.
+				</CardContent>
+			</Card>
+		</TabsContent>
+		<TabsContent value="invoices">
+			<Card>
+				<CardHeader>
+					<CardTitle>Invoice history</CardTitle>
+				</CardHeader>
+				<CardContent>
+					Mount your Senly invoice list or customer portal here.
+				</CardContent>
+			</Card>
+		</TabsContent>
+	</Tabs>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs";
+</script>
+
+<Tabs value="plan">
+	<TabsList>
+		<TabsTrigger value="plan">Plan</TabsTrigger>
+		<TabsTrigger value="invoices">Invoices</TabsTrigger>
+	</TabsList>
+	<TabsContent value="plan">
+		<Card>
+			<CardHeader>
+				<CardTitle>Current subscription</CardTitle>
+			</CardHeader>
+			<CardContent>
+				Mount your Senly pricing table or subscription card here.
+			</CardContent>
+		</Card>
+	</TabsContent>
+	<TabsContent value="invoices">
+		<Card>
+			<CardHeader>
+				<CardTitle>Invoice history</CardTitle>
+			</CardHeader>
+			<CardContent>
+				Mount your Senly invoice list or customer portal here.
+			</CardContent>
+		</Card>
+	</TabsContent>
+</Tabs>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Scoping overrides to one section
+
+Every token is a standard CSS custom property. You can override `--senly-primary` or `--senly-surface` on a single wrapper container, such as a branded checkout modal. The rest of your dashboard stays unchanged.
+
+## Next steps
+
+- Review the full token reference in [Tokens](/docs/senly-ui/tokens).
+- Learn how to embed prebuilt checkout and portal views in the [UI Components](/docs/ui) section.

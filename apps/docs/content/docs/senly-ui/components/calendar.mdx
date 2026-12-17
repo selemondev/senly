@@ -1,0 +1,100 @@
+---
+title: Calendar
+description: Inline month grid for selecting a single date, multiple dates, or a date range.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`Calendar` renders an interactive month grid with keyboard navigation, disabled date matchers, and single, multiple, or range selection modes.
+
+<Callout type="info">
+	React projects need `react-day-picker` installed as a peer dependency. Vue and
+	Svelte ship with built-in calendar utilities and do not require
+	`react-day-picker`.
+</Callout>
+
+<ComponentPreview name="calendar" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { useState } from "react";
+import { Calendar } from "@senlys/ui/react/calendar";
+
+export function BillingCycleCalendar() {
+	const [selected, setSelected] = useState<Date | undefined>(new Date());
+
+	return <Calendar mode="single" selected={selected} onSelect={setSelected} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import { Calendar } from "@senlys/ui/vue/calendar";
+
+const selected = ref<Date | undefined>(new Date());
+</script>
+
+<template>
+	<Calendar mode="single" v-model:selected="selected" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Calendar } from "@senlys/ui/svelte/calendar";
+
+let selected = $state<Date | undefined>(new Date());
+</script>
+
+<Calendar mode="single" bind:selected />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="calendar"
+		label="Single date"
+		hint="Pick one billing date"
+	/>
+	<PreviewTile
+		name="calendar-range"
+		label="Date range"
+		hint="Select start and end days"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop             | Type                                       | Default     | Description                                                                                                       |
+| ---------------- | ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `mode`           | `"single" \| "multiple" \| "range"`        | `"single"`  | Controls how many dates users can select at once.                                                                 |
+| `selected`       | `Date \| Date[] \| DateRange \| undefined` | `undefined` | Currently selected date value.                                                                                    |
+| `onSelect`       | `(value) => void`                          | `undefined` | Fires when the user selects or clears a date (React). Use `v-model:selected` in Vue or `bind:selected` in Svelte. |
+| `disabled`       | `Matcher \| Matcher[]`                     | `undefined` | Dates, ranges, or predicate functions that users cannot select.                                                   |
+| `numberOfMonths` | `number`                                   | `1`         | Number of consecutive months displayed side by side.                                                              |
+
+## Accessibility
+
+- Arrow keys move focus day by day across the grid.
+- `PageUp` and `PageDown` step through months. `Shift + PageUp` and `Shift + PageDown` step through years.
+- `Home` and `End` jump to the start and end of the current week.

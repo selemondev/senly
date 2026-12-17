@@ -1,0 +1,85 @@
+---
+title: "Use with MySQL"
+description: "Compile @senlys/schema tables for MySQL 8+, configure required session modes, and apply DDL with mysql2."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Senly Schema targets MySQL 8+ (InnoDB with `row_format=DYNAMIC`, `utf8mb4`, and `utf8mb4_0900_bin` collation). When MySQL lacks a native PostgreSQL feature, the engine emits stored generated columns, `CHECK` constraints, or triggers to enforce identical rules.
+
+## Required session settings
+
+Every MySQL DDL and migration plan starts with strict session settings:
+
+```sql title="session.sql"
+set names utf8mb4 collate utf8mb4_0900_bin;
+set session time_zone = '+00:00';
+set session explicit_defaults_for_timestamp = on;
+set session sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,NO_BACKSLASH_ESCAPES,NO_AUTO_VALUE_ON_ZERO,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
+```
+
+`NO_BACKSLASH_ESCAPES` keeps string escaping identical to PostgreSQL. `time_zone = '+00:00'` makes `datetime(6)` match `timestamp(6) with time zone` in UTC.
+
+## Apply a migration plan with mysql2
+
+When you apply schema changes from Node.js or Bun, use [`diffSchema()`](/docs/schema/engine/diff-schema) instead of raw `generateTriggers()` output. `diffSchema()` emits single driver-executable statements without `delimiter $$` script directives.
+
+```ts title="scripts/apply-mysql.ts"
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
+import { createPool } from "mysql2/promise";
+
+const projects = defineTable("projects", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	name: column.string("name", { length: 160 }).notNull(),
+});
+
+const schema = buildSchema({ tables: { projects } });
+const pool = createPool({ uri: process.env.DATABASE_URL });
+const connection = await pool.getConnection();
+
+try {
+	const query = async (sql: string, params?: unknown[]) => {
+		const [rows] = await connection.query(sql, params);
+		return {
+			rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+		};
+	};
+
+	const live = await introspect({ dialect: "mysql", query });
+	const plan = diffSchema({ dialect: "mysql", schema, live });
+
+	if (plan.refusals.length > 0) {
+		throw new Error(
+			plan.refusals.map((r) => `${r.table}: ${r.reason}`).join("\n"),
+		);
+	}
+
+	for (const setting of plan.session) await connection.query(setting);
+	for (const statement of plan.statements)
+		await connection.query(statement.sql);
+} finally {
+	connection.release();
+}
+```
+
+<Callout type="warn">
+	Leave `decimalNumbers` unset and `resetOnRelease` disabled on `mysql2` pools.
+	`decimalNumbers` converts exact `DECIMAL` strings into lossy JavaScript
+	floats. `resetOnRelease` clears required session variables between queries.
+</Callout>
+
+## MySQL emulation mechanisms
+
+| Feature                              | MySQL emulation                                                                                                                                                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Partial unique indexes               | Emitted as a stored generated `tinyint` column (`senly_<index>`) that returns `1` when the predicate matches and `NULL` otherwise. MySQL includes this column in the unique index key.                   |
+| UUIDs, booleans, and enums           | Enforced with `CHECK` constraints (`senly_domain_*` and `senly_enum_*`). Invalid values fail even if a session changes `sql_mode`.                                                                       |
+| Foreign key `cascade` and `set_null` | Emulated with `BEFORE DELETE` and `BEFORE UPDATE` triggers (`senly_fk_*`) on the parent table. These triggers keep row-level guards active and follow InnoDB generated-column rules.                     |
+| Truncate guards                      | Tables with `undeletable()`, `immutable()`, or `freezeWhen()` get a sentinel child table (`senly_truncate_<hash>`) with a foreign key pointing at the guarded table. That foreign key blocks `TRUNCATE`. |
+
+## Next steps
+
+- [Dialect differences](/docs/schema/guides/dialects) compares PostgreSQL and MySQL DDL in detail.
+- [MySQL database setup](/docs/database/mysql) documents Senly runtime pool requirements.
+- [Migrations guide](/docs/schema/guides/migrations) documents planning and applying migrations.

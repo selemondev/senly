@@ -3,7 +3,7 @@ import type { SchemaIR } from "@senly/schema/engine";
 import { buildSchema, toSchemaIR } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
-import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
+import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
 import type { TableVersionLayer } from "@/core/schema-registry";
 import {
 	compileSchemaAtVersion,
@@ -13,7 +13,18 @@ import {
 	resolveTablesAtVersion,
 } from "@/core/schema-registry";
 
-const canonical = (value: unknown): string => JSON.stringify(value);
+type CanonicalNode =
+	| SchemaIR["tables"][number]
+	| SchemaIR["tables"][number]["checks"][number]
+	| SchemaIR["tables"][number]["mutationGuard"]
+	| undefined;
+
+const canonical = (value: CanonicalNode): string =>
+	JSON.stringify(value, (_, entry) =>
+		Object.prototype.toString.call(entry) === "[object BigInt]"
+			? `${entry}n`
+			: entry,
+	);
 
 const compiledTablesByName = (schema: SchemaIR) =>
 	new Map(schema.tables.map((table) => [table.name, table]));
@@ -26,11 +37,13 @@ const requireTable = (tables: SchemaIR["tables"], name: string) => {
 
 describe("the running pin", () => {
 	it("resolves to the exact table set of the authoritative definition", () => {
-		const resolved = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION);
-		const resolvedSchema = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
+		const resolvedSchema = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);
 		const authoritativeSchema = toSchemaIR(senlySchema);
 
-		expect(Object.keys(resolved.tables).length).toBe(49);
+		expect(Object.keys(resolved.tables).length).toBe(
+			authoritativeSchema.tables.length,
+		);
 		expect(resolvedSchema.tables.length).toBe(
 			authoritativeSchema.tables.length,
 		);
@@ -44,26 +57,43 @@ describe("the running pin", () => {
 	});
 });
 
-describe("the single release", () => {
-	it("records every table as sourced from 2026-08-27", () => {
-		const resolved = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION);
-		for (const sourceVersion of Object.values(
+describe("the 2026-11-26 release layer", () => {
+	it("records audit_logs, benefit_grants, events, operator_approvals, payment_attempts, payment_receipts, provider_network_health, refunds, sequences, subscription_seats, vat_bad_debt_reliefs, and x402_payments from 2026-11-26 and unchanged tables from 2026-08-27", () => {
+		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
+		for (const [tableName, sourceVersion] of Object.entries(
 			resolved.sourceVersionByTableName,
 		)) {
-			expect(sourceVersion).toBe("2026-08-27");
+			if (
+				tableName === "audit_logs" ||
+				tableName === "benefit_grants" ||
+				tableName === "events" ||
+				tableName === "sequences" ||
+				tableName === "operator_approvals" ||
+				tableName === "payment_attempts" ||
+				tableName === "payment_receipts" ||
+				tableName === "provider_network_health" ||
+				tableName === "refunds" ||
+				tableName === "subscription_seats" ||
+				tableName === "vat_bad_debt_reliefs" ||
+				tableName === "x402_payments"
+			) {
+				expect(sourceVersion, tableName).toBe("2026-11-26");
+			} else {
+				expect(sourceVersion, tableName).toBe("2026-08-27");
+			}
 		}
 	});
 
 	it("compiles clean under CURRENT portability rules (no grandfathering)", () => {
 		expect(() =>
 			buildSchema({
-				tables: resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION).tables,
+				tables: resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables,
 			}),
 		).not.toThrow();
 	});
 
 	it("the METERED price branch exists (F-1)", () => {
-		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const compiled = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);
 		const prices = requireTable(compiled.tables, "prices");
 		const recurringCheck = prices.checks.find(
 			(check) => check.name === "price_recurring_fields_check",
@@ -72,7 +102,7 @@ describe("the single release", () => {
 	});
 
 	it("refunds freeze on SUCCEEDED and credits are immutable (F-2)", () => {
-		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const compiled = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);
 		const refunds = requireTable(compiled.tables, "refunds");
 		expect(refunds.mutationGuard).toBeDefined();
 		expect(canonical(refunds.mutationGuard)).toContain("SUCCEEDED");
@@ -82,7 +112,7 @@ describe("the single release", () => {
 	});
 
 	it("updatedAt is runtime-maintained on the four money tables (F-3)", () => {
-		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const compiled = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);
 		for (const tableName of [
 			"payment_intents",
 			"transactions",

@@ -1,40 +1,26 @@
-/**
- * A catalog of deliberately malformed schemas, one per rejection the package
- * can produce.
- *
- * Branch coverage said what the rest of the harness could not: the random
- * generator is tuned to produce schemas that COMPILE, so every rejection branch
- * in `validators/schema.ts` and `compiler.ts` — more than half of each file —
- * was never executed. "Correctness on well-formed input is the easy half" is
- * the first line of the philosophy this harness is built from, and a suite that
- * only generates well-formed input is testing the easy half.
- *
- * Each entry names the issue code it must produce. Asserting the CODE rather
- * than the message is deliberate: the code is the part a caller branches on,
- * and it is the part that must not drift.
- *
- * When builder types prevent an invalid shape, the case hand-builds IR. This
- * verifies that generator entry points also reject unvalidated `SchemaIR`.
- */
+// The random generator only yields compiling schemas, so these cases are what reach the rejection branches.
+// Cases assert the issue code, not the message, because callers branch on the code.
 import { column } from "@/builder/column";
 import { immutable } from "@/builder/constraints";
 import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import type { BuildSchemaInput } from "@/engine/compiler";
 import type {
+	AnyColumnRef,
 	ColumnIR,
-	ColumnRef,
+	DefaultValue,
+	EmptyRecord,
 	ExpressionIR,
 	SchemaIR,
 	SchemaPlugin,
-	TableBuilder,
 	TableIR,
 } from "@/engine/ir";
 
 const id = (): ColumnIR => column.id().$ir();
 
-const ref = (name: string): ColumnRef =>
-	({ kind: "column_ref", name }) as ColumnRef;
+const ref = (name: string): AnyColumnRef =>
+	// SAFETY: hand-built IR cases only pass refs to compiler/validator paths that read `kind` and `name`, never builder methods.
+	({ kind: "column_ref", name }) as AnyColumnRef;
 
 /** A minimal hand-built table, so a single field can be made invalid in place. */
 const table = (name: string, patch: Partial<TableIR> = {}): TableIR => ({
@@ -59,25 +45,66 @@ const col = (patch: Partial<ColumnIR> & { name: string }): ColumnIR => ({
 	...patch,
 });
 
-/** Legacy IR shape retained only to verify the clean raw-SQL refusal. */
-const rawExpression = (sql: string): ExpressionIR => {
-	const legacy = { kind: "raw", sql };
-	return legacy as unknown as ExpressionIR;
+type MalformedExpression =
+	| { kind: "raw"; sql: string }
+	| {
+			kind: "binary";
+			operator: "+";
+			left: ExpressionIR;
+			right: ExpressionIR;
+	  };
+
+const malformedExpression = (
+	expression: ExpressionIR | MalformedExpression,
+): ExpressionIR => {
+	// SAFETY: deliberately constructs an invalid expression node to exercise compiler rejection branches.
+	return expression as ExpressionIR;
 };
 
+type MalformedDefaultValue =
+	| { kind: "sequence" }
+	| { kind: "json"; value: { missing: undefined } };
+
+const malformedDefault = (
+	value: DefaultValue | MalformedDefaultValue,
+): DefaultValue => {
+	// SAFETY: deliberately constructs an invalid default value to exercise compiler rejection branches.
+	return value as DefaultValue;
+};
+
+const malformedInput = (value: BuildSchemaInput | null): BuildSchemaInput => {
+	// SAFETY: deliberately passes null to exercise the `invalid_schema_input` runtime guard.
+	return value as BuildSchemaInput;
+};
+
+const malformedPlugin = (value: SchemaPlugin | null): SchemaPlugin => {
+	// SAFETY: deliberately passes null to exercise the `invalid_plugin_definition` runtime guard.
+	return value as SchemaPlugin;
+};
+
+const malformedTable = (value: TableIR | null): TableIR => {
+	// SAFETY: deliberately passes null to exercise the `invalid_table_input` runtime guard.
+	return value as TableIR;
+};
+
+const malformedTablesCallback = (
+	callback: NonNullable<SchemaPlugin["tables"]> | (() => Promise<EmptyRecord>),
+): NonNullable<SchemaPlugin["tables"]> => {
+	// SAFETY: deliberately returns a Promise from `tables` to exercise the `invalid_callback_result` runtime guard.
+	return callback as NonNullable<SchemaPlugin["tables"]>;
+};
+
+/** Legacy IR shape retained only to verify the clean raw-SQL refusal. */
+const rawExpression = (sql: string): ExpressionIR =>
+	malformedExpression({ kind: "raw", sql });
+
 export interface MalformedCase {
-	/** The `SchemaIssue.code` this input must produce. */
 	code: string;
-	/** What is wrong, in one line. */
 	description: string;
 	input: BuildSchemaInput;
 }
 
-/**
- * Issue codes that cannot be produced through `buildSchema`, with the reason
- * and the coverage route. The completeness test in `malformed.test.ts`
- * exempts exactly this list — adding a code to it requires naming why.
- */
+/** Codes `buildSchema` can't produce; the completeness test exempts exactly these. */
 export const BUILD_SCHEMA_EXEMPT_CODES: readonly {
 	code: string;
 	why: string;
@@ -89,7 +116,7 @@ export const BUILD_SCHEMA_EXEMPT_CODES: readonly {
 ];
 
 const plugin = (definition: Parameters<typeof definePlugin>[0]): SchemaPlugin =>
-	definePlugin(definition) as SchemaPlugin;
+	definePlugin(definition);
 
 export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
@@ -153,10 +180,8 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
 		code: "unsafe_table_property",
 		description: "a table keyed by __proto__",
-		// A COMPUTED key, not a literal one: `{ __proto__: x }` in an object
-		// literal sets the prototype rather than creating an own property, so
-		// `Object.entries` would never see it and the guard would never run.
-		input: { tables: { ["__proto__"]: table("t") } as Record<string, TableIR> },
+		// `Object.fromEntries` defines an own enumerable `__proto__` property instead of mutating the prototype.
+		input: { tables: Object.fromEntries([["__proto__", table("t")]]) },
 	},
 	{
 		code: "unsafe_column_property",
@@ -739,13 +764,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						fk: {
 							kind: "foreign_key" as const,
 							name: "fk",
-							columns: [t.parentId as ColumnRef],
+							columns: [t.parentId],
 							references: { table: "", columns: [] },
-							referenceResolver: (schema: Record<string, unknown>) =>
-								(schema.absent as { id: ColumnRef } | undefined)?.id,
+							referenceResolver: (schema) => schema.absent?.id,
 						},
 					}),
-				) as TableBuilder,
+				),
 			},
 		},
 	},
@@ -936,12 +960,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						{
 							kind: "check",
 							name: "json_math_check",
-							expression: {
+							expression: malformedExpression({
 								kind: "binary",
 								operator: "+",
 								left: { kind: "column", name: "payload" },
 								right: { kind: "value", value: 1 },
-							} as unknown as ExpressionIR,
+							}),
 						},
 					],
 				}),
@@ -962,12 +986,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						{
 							kind: "check",
 							name: "numeric_math_check",
-							expression: {
+							expression: malformedExpression({
 								kind: "binary",
 								operator: "+",
 								left: { kind: "column", name: "amount" },
 								right: { kind: "value", value: 1 },
-							} as unknown as ExpressionIR,
+							}),
 						},
 					],
 				}),
@@ -1153,8 +1177,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 			"two guarded tables whose names agree on their first 51 characters",
 		input: {
 			tables: {
-				// Both are <= 63 and both validate as authored names; only the DERIVED
-				// guard-function name collides, and only after postgres truncates.
+				// Both names are valid; only the derived guard-function names collide, after PostgreSQL truncates.
 				a: table("billing_ledger_entries_for_reconciliation_batch_alp_a", {
 					mutationGuard: {
 						kind: "mutation_guard",
@@ -1208,6 +1231,31 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 							kind: "old_column_in",
 							column: "id",
 							values: [],
+						},
+					},
+				}),
+			},
+		},
+	},
+	{
+		code: "writable_freeze_column",
+		description: "a freezeWhen that lists its own column as writable",
+		input: {
+			tables: {
+				t: table("writable_freeze", {
+					columns: {
+						id: id(),
+						status: col({ name: "status", type: "string", length: 20 }),
+					},
+					mutationGuard: {
+						kind: "mutation_guard",
+						name: "freeze_when",
+						operations: ["update", "delete"],
+						predicate: {
+							kind: "old_column_in",
+							column: "status",
+							values: ["DONE"],
+							writable: ["status"],
 						},
 					},
 				}),
@@ -1400,13 +1448,16 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 					name: "first",
 					extend: (schema) => ({
 						users: schema.extendTable("users", {
-							extras: (t) => [
-								{
-									kind: "index" as const,
-									name: "contested_idx",
-									columns: [t.id as ColumnRef],
-								},
-							],
+							extras: (t) => {
+								if (!t.id) throw new Error("expected users.id column ref");
+								return [
+									{
+										kind: "index" as const,
+										name: "contested_idx",
+										columns: [t.id],
+									},
+								];
+							},
 						}),
 					}),
 				}),
@@ -1414,13 +1465,16 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 					name: "second",
 					extend: (schema) => ({
 						users: schema.extendTable("users", {
-							extras: (t) => [
-								{
-									kind: "index" as const,
-									name: "contested_idx",
-									columns: [t.id as ColumnRef],
-								},
-							],
+							extras: (t) => {
+								if (!t.id) throw new Error("expected users.id column ref");
+								return [
+									{
+										kind: "index" as const,
+										name: "contested_idx",
+										columns: [t.id],
+									},
+								];
+							},
 						}),
 					}),
 				}),
@@ -1428,8 +1482,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 		},
 	},
 	{
-		// App and plugin table records can use the same key. `appendTable` maps both
-		// to one `schemaKey`, so this case exercises the cross-owner collision.
+		// `appendTable` maps app and plugin records with the same key to one `schemaKey`.
 		code: "duplicate_generated_identifier",
 		description: "an app table and a plugin table sharing one record key",
 		input: {
@@ -1545,7 +1598,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						id: id(),
 						n: {
 							...col({ name: "n", type: "integer" }),
-							default: { kind: "sequence" } as never,
+							default: malformedDefault({ kind: "sequence" }),
 						},
 					},
 				}),
@@ -1670,10 +1723,10 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						payload: col({
 							name: "payload",
 							type: "json",
-							default: {
+							default: malformedDefault({
 								kind: "json",
 								value: { missing: undefined },
-							} as never,
+							}),
 						}),
 					},
 				}),
@@ -1897,20 +1950,20 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
 		code: "invalid_schema_input",
 		description: "the structured compiler input is null",
-		input: null as unknown as BuildSchemaInput,
+		input: malformedInput(null),
 	},
 	{
 		code: "invalid_plugin_definition",
 		description: "the plugin array contains a non-object value",
 		input: {
-			plugins: [null as unknown as SchemaPlugin],
+			plugins: [malformedPlugin(null)],
 		},
 	},
 	{
 		code: "invalid_table_input",
 		description: "a table map value is not a table",
 		input: {
-			tables: { invalid: null as unknown as TableIR },
+			tables: { invalid: malformedTable(null) },
 		},
 	},
 	{
@@ -1921,9 +1974,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 			plugins: [
 				plugin({
 					name: "async_tables",
-					tables: (() => Promise.resolve({})) as unknown as NonNullable<
-						SchemaPlugin["tables"]
-					>,
+					tables: malformedTablesCallback(() => Promise.resolve({})),
 				}),
 			],
 		},
@@ -1975,7 +2026,7 @@ export const VALID_PLUGIN_CASES: readonly {
 								{
 									kind: "index" as const,
 									name: "users_tier_idx",
-									columns: [t.tier as ColumnRef],
+									columns: [t.tier],
 								},
 							],
 						}),
@@ -2036,16 +2087,7 @@ export const VALID_PLUGIN_CASES: readonly {
 	},
 ];
 
-/**
- * Validation branches that NO input to `buildSchema` can reach.
- *
- * Found by trying to write a rejection case for each issue code and failing.
- * Both are live code in `validators/schema.ts` / `compiler.ts` that no caller
- * can trigger, because an earlier stage has already made the condition
- * impossible. They are not deleted here — this package is not ours to prune —
- * but they are recorded so that a coverage number is never read as "these lines
- * are tested" when the truth is "these lines are unreachable".
- */
+/** Branches no `buildSchema` input can reach, recorded so coverage isn't misread as tested. */
 export const UNREACHABLE_VALIDATIONS: readonly {
 	code: string;
 	site: string;

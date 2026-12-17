@@ -1,0 +1,9 @@
+{
+  "title": "Webhooks",
+  "pages": [
+    "index",
+    "[Webhook endpoints API](/docs/api/webhook-endpoints)",
+    "[Webhook events catalog](/docs/api/webhook-events)",
+    "[Test webhooks locally](/docs/cli/local-webhooks)"
+  ]
+}

@@ -1,0 +1,173 @@
+---
+title: Introduction
+description: Learn how Senly embeds billing inside your TypeScript application and database without revenue fees or external sync delays.
+---
+
+<DocsHero
+	eyebrow="Start here"
+	headline="Billing infrastructure inside your application and database"
+	summary="Senly gives TypeScript applications products, prices, checkout, subscriptions, usage metering, invoices, entitlements, and a customer portal with zero revenue cut. Turn on only the features and payment providers your product needs."
+	pills={[
+		"PostgreSQL & MySQL",
+		"Drizzle & Kysely",
+		"0% revenue cut",
+		"Opt-in providers",
+	]}
+	ctaHref="/docs"
+	ctaLabel="5-minute quickstart"
+	secondaryHref="/docs/concepts"
+	secondaryLabel="Core concepts"
+/>
+
+## How Senly works
+
+Most billing platforms operate as separate cloud services. Your server calls their API, waits for webhooks, and tries to keep a local billing copy in sync with your users table.
+
+Senly lives inside your own stack instead:
+
+<FeatureGrid>
+	<FeatureTile
+		icon="layers"
+		title="Lives in your application"
+		description="Create one typed billing instance and mount its HTTP handler on Next.js, Hono, Elysia, Nuxt, SvelteKit, Express, or plain Node and Bun."
+	/>
+	<FeatureTile
+		icon="database"
+		title="Uses your database"
+		description="Customers, subscriptions, invoices, and entitlements live in your PostgreSQL or MySQL database beside your application tables."
+	/>
+	<FeatureTile
+		icon="zap"
+		title="Bills on schedule"
+		description="Renews subscriptions, retries failed payments, totals metered usage, and delivers webhooks. Late or duplicate callbacks never corrupt billing state."
+	/>
+	<FeatureTile
+		icon="sliders"
+		title="Turn on only what you need"
+		description="Start with one-time checkout and turn on subscriptions, metering, Studio, plugins, or payment providers when your product requires them."
+	/>
+</FeatureGrid>
+
+## Included modules
+
+<FeatureGrid>
+	<FeatureTile
+		icon="box"
+		title="Catalog & Pricing"
+		description="Products, one-time prices, recurring subscriptions, metered and tiered pricing, trials, and promotion codes."
+		href="/docs/catalog"
+	/>
+	<FeatureTile
+		icon="card"
+		title="Checkout & Customer Portal"
+		description="Hosted checkout sessions, shareable payment links, React/Vue/Svelte UI components, and a self-serve customer portal."
+		href="/docs/checkout"
+	/>
+	<FeatureTile
+		icon="refresh"
+		title="Subscriptions & Invoices"
+		description="Automatic renewals, upgrades and downgrades with proration, scheduled plan changes, sequential invoices, dunning, refunds, and credit notes."
+		href="/docs/subscriptions"
+	/>
+	<FeatureTile
+		icon="gauge"
+		title="Usage & Entitlements"
+		description="Event metering, usage limits, feature flags, and automatic benefit grants that activate when a payment settles."
+		href="/docs/entitlements"
+	/>
+	<FeatureTile
+		icon="shield"
+		title="Idempotency & Safety"
+		description="Idempotent writes, explicit statuses, and per-currency accounting with zero automatic FX conversions."
+		href="/docs/concepts"
+	/>
+	<FeatureTile
+		icon="terminal"
+		title="Local Dev, Test Clocks & Studio"
+		description="Built-in payment simulator with zero external accounts, test clocks to advance months in seconds, Studio dashboard, and CLI diagnostics."
+		href="/docs/studio"
+	/>
+</FeatureGrid>
+
+## Requirements
+
+| Requirement         | Purpose                                    |
+| ------------------- | ------------------------------------------ |
+| Node.js 24+ or Bun  | Runtime for your TypeScript project.       |
+| PostgreSQL or MySQL | Database that stores your billing tables.  |
+| Redis               | Local Docker instance or Upstash endpoint. |
+
+You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator for local checkout, payment settlement, invoicing, and webhooks.
+
+## Senly in code
+
+Create one `billing` instance backed by your database and Redis. Call it directly from your server routes:
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../snippets/billing.ts
+</include>
+
+Start a checkout session in a few lines and redirect the buyer to `url`:
+
+<include meta='twoslash title="src/checkout.ts"'>
+	../../snippets/checkout.ts
+</include>
+
+## Integration overview
+
+Every Senly integration follows five steps:
+
+<StepRail>
+	<StepItem number="01" title="Install & migrate">
+		Run <code>npx @senlys/cli@next init</code> to generate your billing file,
+		mount <code>/api/billing</code>, and create the database tables.
+	</StepItem>
+	<StepItem number="02" title="Define what you sell">
+		Create a <a href="/docs/catalog">Product and Price</a>, such as a monthly
+		Pro Plan or a one-time top-up.
+	</StepItem>
+	<StepItem number="03" title="Send the buyer to Checkout">
+		Call <code>billing.checkout.sessions.create(...)</code> from your server and
+		redirect the buyer to the checkout URL, or embed{" "}
+		<a href="/docs/ui">Senly UI components</a>.
+	</StepItem>
+	<StepItem number="04" title="Grant access automatically">
+
+Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`) in your application. Attach [plugins](/docs/plugins) (Better Auth, GitHub, Discord, Slack) or process [webhooks](/docs/webhooks) when an invoice settles.
+
+    </StepItem>
+    <StepItem number="05" title="Activate a live payment provider">
+    	When local testing works, add your{" "}
+    	<a href="/docs/payments">payment provider</a> credentials to{" "}
+    	<code>.env</code> and run <code>npx @senlys/cli@next doctor</code> before
+    	deploying. You can also use{" "}
+    	<a href="/docs/cli/coding-agents">coding agents</a> to wire up billing
+    	faster.
+    </StepItem>
+
+</StepRail>
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Quickstart"
+		description="Set up Senly, complete your first simulated payment, and inspect your data in Studio."
+		href="/docs"
+	/>
+	<Card
+		title="Core Concepts"
+		description="See how products, prices, currencies, checkout, subscriptions, and webhooks fit together."
+		href="/docs/concepts"
+	/>
+	<Card
+		title="Manual Setup"
+		description="Wire up your database adapter, Redis, and framework routes step by step."
+		href="/docs/manual-setup"
+	/>
+	<Card
+		title="Payment Providers"
+		description="Activate opt-in payment providers when you are ready to accept live payments."
+		href="/docs/payments"
+	/>
+</Cards>

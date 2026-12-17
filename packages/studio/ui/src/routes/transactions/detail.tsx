@@ -1,293 +1,248 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { useRef } from "react";
+import type { ReactElement } from "react";
 
-import { JsonCode } from "../../components/json-code";
+import type { LedgerEntry } from "../../../../src/lanes/domain/contract";
+import { DetailActions } from "../../components/detail-actions";
+import { RawDataCard } from "../../components/detail-layout";
 import {
-	formatDateTime,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { RelatedTable } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
+import {
 	formatMoney,
-	orDash,
-	statusTone,
+	shortId,
+	TRANSACTION_STATUS_TONES,
 } from "../../lib/domain-format";
+import {
+	ledgerAccountLabel,
+	ledgerSourceLabel,
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { useTransaction } from "../../lib/queries";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-
-import "../domain.css";
-import { DomainErrorPanel } from "../customers/errors";
+import { objectRoute } from "../events/search";
+import { refundSourceId } from "./ledger";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
 
-const COPIED_MS = 1600;
+const SECTION = "Transactions";
 
-/**
- * A one-off id copy button; the domain detail's only interactive chrome.
- * Duplicated locally from `customers/detail.tsx` — importing across route
- * dirs would couple this task to Task 13's shared-helper extraction.
- */
-const useCopy = (): {
-	copied: boolean;
-	copy: (value: string) => void;
-} => {
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
-	return { copied, copy };
+const TABLE = "transactions";
+
+const SKELETON: SkeletonLayout = {
+	main: [
+		{ kind: "table", title: "Ledger entries", rows: 2 },
+		{ kind: "json", title: "Raw data" },
+	],
 };
 
-/** Passthrough JSON the provider owns; the detail displays, never interprets. */
-const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
+const LedgerSource = ({ leg }: { leg: LedgerEntry }): ReactElement => {
+	const intent =
+		leg.sourceType === "payment_intent"
+			? objectRoute("payment_intent", leg.sourceId)
+			: null;
+	if (leg.sourceType.toLowerCase() === "refund") {
+		const refund = refundSourceId([leg]);
+		if (refund !== null) {
+			return (
+				<Link
+					className="domain-row-link"
+					to="/refunds/$id"
+					params={{ id: refund }}
+					title={refund}
+				>
+					Refund{" "}
+					<span className="domain-row-link__id" translate="no">
+						{shortId(refund)}
+					</span>
+				</Link>
+			);
+		}
+	}
+	if (intent !== null) {
+		return (
+			<Link
+				className="domain-row-link"
+				to="/payment-intents/$id"
+				params={{ id: intent.id }}
+				title={intent.id}
+			>
+				Payment intent{" "}
+				<span className="domain-row-link__id" translate="no">
+					{shortId(intent.id)}
+				</span>
+			</Link>
+		);
+	}
+	return (
+		<>
+			{ledgerSourceLabel(leg.sourceType)}{" "}
+			<code translate="no" title={leg.sourceId}>
+				{shortId(leg.sourceId)}
+			</code>
+		</>
+	);
+};
 
-/** The last eight characters of a group id: enough to tell groups apart. */
-const shortId = (id: string): string => id.slice(-8);
-
-/**
- * A labelled field in the Details card; `—` when the value is absent. An
- * `id` field is an identifier: mono, one line, cut with an ellipsis and
- * whole in its title.
- */
-const Field = ({
-	label,
-	id,
-	children,
-}: {
-	label: string;
-	id?: string | null;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span
-			className={
-				typeof id === "string" && id !== ""
-					? "domain-field__value domain-field__value--mono domain-field__value--truncate"
-					: "domain-field__value"
-			}
-			title={id ?? undefined}
-		>
-			{children}
-		</span>
-	</div>
-);
+const LEDGER_COLUMNS: ReadonlyArray<DomainColumn<LedgerEntry>> = [
+	{
+		id: "account",
+		header: "Account",
+		kind: "text",
+		priority: 1,
+		title: (leg) => leg.account,
+		cell: (leg) => ledgerAccountLabel(leg.account),
+	},
+	{
+		id: "debit",
+		header: "Debit",
+		kind: "money",
+		priority: 1,
+		cell: (leg) =>
+			leg.direction === "DEBIT" ? formatMoney(leg.amount, leg.currency) : null,
+	},
+	{
+		id: "credit",
+		header: "Credit",
+		kind: "money",
+		priority: 1,
+		cell: (leg) =>
+			leg.direction === "CREDIT" ? formatMoney(leg.amount, leg.currency) : null,
+	},
+	{
+		id: "source",
+		header: "Source",
+		kind: "text",
+		priority: 2,
+		cell: (leg) => <LedgerSource leg={leg} />,
+	},
+];
 
 export const TransactionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = useTransaction(client, id);
-	const { copied, copy } = useCopy();
-	const backToList = useBackToList();
+	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
+	const back = (
+		<DetailBackLink to="/transactions" search={initialTransactionsSearch}>
+			{SECTION}
+		</DetailBackLink>
+	);
+
+	if (detail.error !== null) {
+		return (
+			<DetailError
+				back={back}
+				section={SECTION}
+				notFound="unknown_transaction"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	if (detail.data === undefined) {
+		return <DetailSkeleton back={back} cards={SKELETON} />;
+	}
+
+	const { transaction, ledger } = detail.data;
+	const groups = groupLedgerEntries(ledger);
+
+	const amount = formatMoney(transaction.amount, transaction.currency);
 
 	return (
-		<div className="domain-detail">
-			<div className="domain-detail__head">
-				<Link
-					to="/transactions"
-					search={initialTransactionsSearch}
-					className="domain-detail__back"
-					onClick={backToList}
-				>
-					<ArrowLeft size={14} aria-hidden="true" />
-					Transactions
-				</Link>
-			</div>
-
-			{detail.error !== null ? (
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
+		<DetailPage
+			title={amount}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Transaction"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge tone={TRANSACTION_STATUS_TONES[transaction.status]}>
+							{TRANSACTION_STATUS_LABELS[transaction.status]}
+						</StatusBadge>
+					}
+					meta={[
+						<DetailStamp key="type">
+							{TRANSACTION_TYPE_LABELS[transaction.type]}
+						</DetailStamp>,
+					]}
+					createdAt={transaction.createdAt}
+					updatedAt={transaction.updatedAt}
+					id={transaction.id}
+					idSubject="transaction ID"
+					actions={
+						<DetailActions
+							menuLabel="More transaction actions"
+							menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
+						/>
+					}
 				/>
-			) : detail.isPending ? (
-				<Skeleton className="domain-detail__skeleton" />
-			) : (
-				(() => {
-					const { transaction, ledger } = detail.data;
-					const groups = groupLedgerEntries(ledger);
-					return (
-						<>
-							<div className="domain-detail__title">
-								<h1 className="domain-detail__amount">
-									{formatMoney(transaction.amount, transaction.currency)}
-								</h1>
-								<Badge variant="secondary" className="domain-status">
-									{transaction.type}
-								</Badge>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(transaction.status)}
-								>
-									{transaction.status}
-								</Badge>
-								<Button
-									variant="secondary"
-									size="xs"
-									className="domain-idchip"
-									title={transaction.id}
-									aria-label="Copy transaction id"
-									onClick={() => copy(transaction.id)}
-								>
-									<code className="domain-idchip__value">{transaction.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</Button>
-							</div>
-
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Details</h2>
-								<div className="domain-fields">
-									<Field label="Provider">{transaction.provider}</Field>
-									<Field label="Customer" id={transaction.customerId}>
-										{transaction.customerId === null ? (
-											"—"
-										) : (
-											<Link
-												className="domain-field__link"
-												to="/customers/$id"
-												params={{ id: transaction.customerId }}
-											>
-												{transaction.customerId}
-											</Link>
-										)}
-									</Field>
-									<Field
-										label="Payment intent"
-										id={transaction.paymentIntentId}
-									>
-										<Link
-											className="domain-field__link"
-											to="/payment-intents/$id"
-											params={{ id: transaction.paymentIntentId }}
+			}
+			main={
+				<>
+					<Card className="domain-card">
+						<h2 className="domain-card__title">Ledger entries</h2>
+						{groups.length === 0 ? (
+							<p className="domain-related__empty">No ledger entries.</p>
+						) : (
+							groups.map((group) => (
+								<div key={group.entryGroupId} className="domain-ledger-group">
+									<div className="domain-ledger-group__head">
+										<span
+											className="domain-ledger-group__id"
+											translate="no"
+											title={group.entryGroupId}
 										>
-											{transaction.paymentIntentId}
-										</Link>
-									</Field>
-									<Field
-										label="Provider reference"
-										id={transaction.providerReference}
-									>
-										{orDash(transaction.providerReference)}
-									</Field>
-									<Field label="Description">
-										{orDash(transaction.description)}
-									</Field>
-									<Field label="Created">
-										{formatDateTime(transaction.createdAt)}
-									</Field>
-									<Field label="Updated">
-										{formatDateTime(transaction.updatedAt)}
-									</Field>
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Provider metadata</h3>
-									<JsonCode value={toJson(transaction.providerMetadata)} />
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Metadata</h3>
-									<JsonCode value={toJson(transaction.metadata)} />
-								</div>
-							</Card>
-
-							<Card className="domain-card">
-								<h2 className="domain-card__title">
-									Ledger entries
-									<Badge variant="secondary">{ledger.length}</Badge>
-								</h2>
-								{groups.length === 0 ? (
-									<p className="domain-panel__empty">
-										No ledger entries recorded for this transaction.
-									</p>
-								) : (
-									groups.map((group) => (
-										<div
-											key={group.entryGroupId}
-											className="domain-ledger-group"
+											Entry group …{group.entryGroupId.slice(-8)}
+										</span>
+										<StatusBadge
+											tone={group.balanced ? "positive" : "negative"}
 										>
-											<div className="domain-ledger-group__head">
-												<span
-													className="domain-ledger-group__id"
-													title={group.entryGroupId}
-												>
-													entry group {shortId(group.entryGroupId)}
-												</span>
-												<span className="domain-ledger-group__count">
-													{group.legs.length}{" "}
-													{group.legs.length === 1 ? "entry" : "entries"}
-												</span>
-												<Badge
-													variant="secondary"
-													className="domain-status"
-													data-tone={group.balanced ? "positive" : "negative"}
-												>
-													{group.balanced ? "balanced" : "unbalanced"}
-												</Badge>
-											</div>
-											<Table className="domain-related-table">
-												<TableHeader>
-													<TableRow>
-														<TableHead>Account</TableHead>
-														<TableHead>Direction</TableHead>
-														<TableHead className="domain-cell--amount">
-															Amount
-														</TableHead>
-														<TableHead>Source</TableHead>
-													</TableRow>
-												</TableHeader>
-												<TableBody>
-													{group.legs.map((leg) => (
-														<TableRow key={leg.id}>
-															<TableCell>{leg.account}</TableCell>
-															<TableCell>
-																<Badge variant="secondary">
-																	{leg.direction}
-																</Badge>
-															</TableCell>
-															<TableCell className="domain-cell--amount">
-																{formatMoney(leg.amount, leg.currency)}
-															</TableCell>
-															<TableCell
-																className="domain-cell--muted"
-																title={leg.sourceId}
-															>
-																{leg.sourceType}
-															</TableCell>
-														</TableRow>
-													))}
-												</TableBody>
-											</Table>
-										</div>
-									))
-								)}
-							</Card>
-						</>
-					);
-				})()
-			)}
-		</div>
+											{group.balanced ? "Balanced" : "Unbalanced"}
+										</StatusBadge>
+									</div>
+									<RelatedTable
+										label="Ledger entries"
+										columns={LEDGER_COLUMNS}
+										rows={group.legs}
+									/>
+								</div>
+							))
+						)}
+					</Card>
+
+					<RawDataCard
+						table={TABLE}
+						id={transaction.id}
+						record={{ providerMetadata: transaction.providerMetadata }}
+					/>
+				</>
+			}
+		/>
 	);
 };

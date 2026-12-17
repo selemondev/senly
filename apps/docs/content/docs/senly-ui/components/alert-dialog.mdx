@@ -1,0 +1,158 @@
+---
+title: "Alert Dialog"
+description: "Interruptive confirmation dialog that requires an explicit user choice before closing."
+---
+
+Alert Dialog pauses the workflow for destructive or irreversible actions such as canceling a subscription or revoking a secret. Unlike [Dialog](/docs/senly-ui/components/dialog), clicking the backdrop does not dismiss it.
+
+<ComponentPreview name="alert-dialog" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/cancel-subscription-alert.tsx"
+import {
+	AlertDialog,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@senlys/ui/react/alert-dialog";
+import { Button } from "@senlys/ui/react/button";
+
+export function CancelSubscriptionAlert() {
+	return (
+		<AlertDialog>
+			<AlertDialogTrigger>Cancel subscription</AlertDialogTrigger>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>Cancel subscription?</AlertDialogTitle>
+					<AlertDialogDescription>
+						Access stops at the end of the current billing period.
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogClose>Keep plan</AlertDialogClose>
+					<Button variant="destructive">Cancel plan</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CancelSubscriptionAlert.vue"
+<script setup lang="ts">
+import {
+	AlertDialog,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@senlys/ui/vue/alert-dialog";
+import { Button } from "@senlys/ui/vue/button";
+</script>
+
+<template>
+	<AlertDialog>
+		<AlertDialogTrigger as-child>
+			<Button variant="destructive">Cancel subscription</Button>
+		</AlertDialogTrigger>
+		<AlertDialogContent>
+			<AlertDialogHeader>
+				<AlertDialogTitle>Cancel subscription?</AlertDialogTitle>
+				<AlertDialogDescription>
+					Access stops at the end of the current billing period.
+				</AlertDialogDescription>
+			</AlertDialogHeader>
+			<AlertDialogFooter>
+				<AlertDialogClose as-child>
+					<Button variant="outline">Keep plan</Button>
+				</AlertDialogClose>
+				<Button variant="destructive">Cancel plan</Button>
+			</AlertDialogFooter>
+		</AlertDialogContent>
+	</AlertDialog>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CancelSubscriptionAlert.svelte"
+<script lang="ts">
+	import {
+		AlertDialog,
+		AlertDialogClose,
+		AlertDialogContent,
+		AlertDialogDescription,
+		AlertDialogFooter,
+		AlertDialogHeader,
+		AlertDialogTitle,
+		AlertDialogTrigger,
+	} from "@senlys/ui/svelte/alert-dialog";
+	import { Button } from "@senlys/ui/svelte/button";
+</script>
+
+<AlertDialog>
+	<AlertDialogTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="destructive">Cancel subscription</Button>
+		{/snippet}
+	</AlertDialogTrigger>
+	<AlertDialogContent>
+		<AlertDialogHeader>
+			<AlertDialogTitle>Cancel subscription?</AlertDialogTitle>
+			<AlertDialogDescription>
+				Access stops at the end of the current billing period.
+			</AlertDialogDescription>
+		</AlertDialogHeader>
+		<AlertDialogFooter>
+			<AlertDialogClose>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Keep plan</Button>
+				{/snippet}
+			</AlertDialogClose>
+			<Button variant="destructive">Cancel plan</Button>
+		</AlertDialogFooter>
+	</AlertDialogContent>
+</AlertDialog>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="alert-dialog"
+		label="Destructive action"
+		hint="Void an open invoice"
+	/>
+	<PreviewTile
+		name="alert-dialog-cancel-sub"
+		label="Cancel subscription"
+		hint="End-of-cycle confirmation"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `AlertDialog`, `AlertDialogTrigger`, `AlertDialogContent`, `AlertDialogHeader`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogFooter`, `AlertDialogClose`.

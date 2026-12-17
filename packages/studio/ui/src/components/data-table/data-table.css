@@ -1,0 +1,158 @@
+.data-table-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px 16px;
+	min-width: 0;
+	container: data-table-toolbar / inline-size;
+}
+
+.data-table-toolbar__start,
+.data-table-toolbar__end {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.data-table-toolbar__start {
+	flex: 1 1 18rem;
+}
+
+.data-table-toolbar__end {
+	flex: 0 1 auto;
+	justify-content: flex-end;
+	margin-left: auto;
+}
+
+/* Keep an open filter anchored when its label and the reset action appear. */
+@container data-table-toolbar (width >= 30rem) {
+	.data-table-toolbar__start
+		> :is(.domain-search, .invoice-customer-filter):first-child {
+		flex: 0 1 clamp(9rem, 50cqi - 17rem, 16rem);
+	}
+}
+
+.data-table-toolbar__start > .invoice-customer-filter:not(:first-child) {
+	flex-basis: 9rem;
+}
+
+.data-table__count {
+	font-variant-numeric: tabular-nums;
+}
+
+.facet-filter {
+	width: fit-content;
+	max-width: 100%;
+}
+
+.facet-filter__trigger {
+	min-width: 0;
+	flex-shrink: 1;
+}
+
+.facet-filter__separator {
+	align-self: center;
+	height: 1rem;
+}
+
+.facet-filter__trigger > .facet-filter__label {
+	max-width: 12rem;
+}
+
+@container data-table-toolbar (width < 66rem) {
+	.data-table-toolbar__reset-label {
+		display: none;
+	}
+}
+
+@container data-table-toolbar (width < 30rem) {
+	.data-table-toolbar__start > :is(.domain-search, .invoice-customer-filter) {
+		max-width: none;
+	}
+
+	.data-table-toolbar__start > .domain-search {
+		flex-basis: 100%;
+	}
+}
+
+.facet-filter__menu,
+.view-menu {
+	min-width: 12.5rem;
+	max-height: min(var(--available-height, 22rem), 22rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.facet-filter__icon {
+	display: inline-flex;
+	color: var(--senly-color-muted-foreground);
+}
+
+.facet-filter__label,
+.view-menu__name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.facet-filter__count {
+	margin-left: auto;
+	padding-left: 8px;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+}
+
+.view-menu__heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+}
+
+.column-header {
+	margin-inline-start: -8px;
+}
+
+.column-header[data-align="end"] {
+	margin-inline: 0 -8px;
+}
+
+.row-actions {
+	width: 1%;
+	text-align: end;
+}
+
+.domain-pager .domain-pager__controls {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px 24px;
+}
+
+.domain-pager__size-field,
+.domain-pager__buttons {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.domain-pager__label,
+.domain-pager__page {
+	white-space: nowrap;
+	font-weight: 500;
+}
+
+.domain-pager__page {
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-rows__table[data-fit="4"] [data-priority="4"],
+.domain-rows__table[data-fit="3"] :is([data-priority="3"], [data-priority="4"]),
+.domain-rows__table[data-fit="2"]
+	:is([data-priority="2"], [data-priority="3"], [data-priority="4"]) {
+	display: none;
+}

@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: checkout_sessions
- *
- * Source of truth for `checkoutSessionSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -42,13 +36,36 @@ export const checkoutSessionSchema = defineTable(
 		checkoutUrl: column.string("checkout_url", { length: 2048 }),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		subscriptionId: column.uuid("subscription_id"),
+		paymentLinkId: column.uuid("payment_link_id"),
+		discountId: column.uuid("discount_id"),
+		discountCodeId: column.uuid("discount_code_id"),
+		additionalDiscounts: column
+			.json("additional_discounts")
+			.default([])
+			.notNull(),
+		allowPromotionCodes: column
+			.boolean("allow_promotion_codes")
+			.default(false)
+			.notNull(),
+		trialPeriodDays: column.integer("trial_period_days"),
 		expiresAt: column.timestamptz("expires_at").notNull(),
 		completedAt: column.timestamptz("completed_at"),
 		metadata: column.json("metadata"),
+		internalMetadata: column.json("internal_metadata"),
+		testClockId: column.uuid("test_clock_id"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		checkoutSessionsCurrencyCheck: check(
+			"checkout_sessions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		checkoutSessionCustomerIdxIndex: index("checkout_session_customer_idx").on(
 			table.customerId,
 		),
@@ -58,6 +75,9 @@ export const checkoutSessionSchema = defineTable(
 		checkoutSessionExpiresAtIdxIndex: index(
 			"checkout_session_expires_at_idx",
 		).on(table.expiresAt, table.status),
+		checkoutSessionPaymentLinkIdxIndex: index(
+			"checkout_session_payment_link_idx",
+		).on(table.paymentLinkId, table.status, table.expiresAt),
 		checkoutSessionPublicTokenIdxUnique: unique(
 			"checkout_session_public_token_idx",
 		)
@@ -105,5 +125,32 @@ export const checkoutSessionSchema = defineTable(
 			.columns(table.subscriptionId)
 			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
+		checkoutSessionsPaymentLinkIdPaymentLinksIdFk3ForeignKey: foreignKey(
+			"checkout_sessions_payment_link_id_payment_links_id_fk_3",
+		)
+			.columns(table.paymentLinkId)
+			.references((schema) => schema.paymentLinkSchema!.id!)
+			.onDelete("set_null"),
+		checkoutSessionsDiscountIdDiscountsIdFk4ForeignKey: foreignKey(
+			"checkout_sessions_discount_id_discounts_id_fk_4",
+		)
+			.columns(table.discountId)
+			.references((schema) => schema.discountSchema!.id!)
+			.onDelete("restrict"),
+		checkoutSessionsDiscountCodeFk: foreignKey(
+			"checkout_sessions_discount_code_fk",
+		)
+			.columns(table.discountCodeId)
+			.references((schema) => schema.discountCodeSchema!.id!)
+			.onDelete("set_null"),
+		checkoutSessionsTestClockIdxIndex: index(
+			"checkout_sessions_test_clock_idx",
+		).on(table.testClockId),
+		checkoutSessionsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"checkout_sessions_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

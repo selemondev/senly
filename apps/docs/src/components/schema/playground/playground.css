@@ -1,0 +1,177 @@
+.schema-playground__code pre {
+	margin: 0;
+	padding: 1rem 0;
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.7;
+	tab-size: 4;
+	color: #24292e;
+}
+
+.schema-playground__code code {
+	display: grid;
+	min-width: max-content;
+	counter-reset: line;
+}
+
+.schema-playground__code .line {
+	position: relative;
+	min-height: 1lh;
+	padding-left: 3rem;
+	padding-right: 1.25rem;
+}
+
+.schema-playground__code .line::before {
+	counter-increment: line;
+	content: counter(line);
+	position: absolute;
+	left: 0;
+	width: 3rem;
+	padding-right: 1.25rem;
+	text-align: right;
+	color: var(--color-fd-muted-foreground);
+	user-select: none;
+}
+
+.schema-playground .tok-keyword {
+	color: #d73a49;
+}
+.schema-playground .tok-string {
+	color: #032f62;
+}
+.schema-playground .tok-comment {
+	color: #6a737d;
+}
+.schema-playground .tok-entity {
+	color: #6f42c1;
+}
+.schema-playground .tok-constant {
+	color: #005cc5;
+}
+
+.schema-playground .schema-playground__error-line {
+	background-color: var(--senly-color-destructive-subtle);
+}
+
+.schema-playground__editor .cm-editor {
+	isolation: isolate;
+}
+
+.schema-playground__editor:has(.cm-focused)::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	border: 2px solid var(--color-fd-ring);
+	pointer-events: none;
+}
+
+.schema-playground .cm-scroller {
+	--scrollbar-thumb: color-mix(in oklab, currentColor 28%, transparent);
+	scrollbar-width: thin;
+	scrollbar-color: transparent transparent;
+}
+
+.schema-playground .cm-scroller:is(:hover, :focus-within) {
+	scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+@media (hover: none) {
+	.schema-playground .cm-scroller {
+		scrollbar-color: var(--scrollbar-thumb) transparent;
+	}
+}
+
+.schema-playground .cm-scroller::-webkit-scrollbar {
+	display: block;
+	width: 6px;
+	height: 6px;
+}
+
+.schema-playground .cm-scroller::-webkit-scrollbar-track,
+.schema-playground .cm-scroller::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+.schema-playground .cm-scroller::-webkit-scrollbar-thumb {
+	border-radius: 9999px;
+	background: transparent;
+}
+
+.schema-playground
+	.cm-scroller:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+	background: var(--scrollbar-thumb);
+}
+
+@property --schema-playground-fade-start {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --schema-playground-fade-end {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+.schema-playground__tabs {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		#000 var(--schema-playground-fade-start),
+		#000 calc(100% - var(--schema-playground-fade-end)),
+		transparent
+	);
+}
+
+@supports (animation-timeline: scroll()) {
+	.schema-playground__tabs {
+		animation: schema-playground-tab-fade linear both;
+		animation-timeline: scroll(self inline);
+	}
+}
+
+@keyframes schema-playground-tab-fade {
+	0% {
+		--schema-playground-fade-start: 0px;
+		--schema-playground-fade-end: 1.5rem;
+	}
+	10%,
+	90% {
+		--schema-playground-fade-start: 1.5rem;
+		--schema-playground-fade-end: 1.5rem;
+	}
+	100% {
+		--schema-playground-fade-start: 1.5rem;
+		--schema-playground-fade-end: 0px;
+	}
+}
+
+@property --schema-playground-pane-fade {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+	.schema-playground__panel {
+		mask-image: linear-gradient(
+			to right,
+			#000 calc(100% - var(--schema-playground-pane-fade)),
+			transparent
+		);
+		animation: schema-playground-pane-fade linear both;
+		animation-timeline: scroll(self inline);
+	}
+}
+
+@keyframes schema-playground-pane-fade {
+	0%,
+	95% {
+		--schema-playground-pane-fade: 2rem;
+	}
+	100% {
+		--schema-playground-pane-fade: 0px;
+	}
+}

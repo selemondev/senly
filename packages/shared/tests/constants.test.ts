@@ -3,23 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
 	BenefitFulfillmentStatus,
 	Currency,
-	DEFAULT_PAYMENT_PROVIDER,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Product,
-	Providers,
 	WebHookStatus,
 	WebHookTrigger,
 	WebhookEventShape,
 } from "../src/index.js";
-
-describe("payment provider constants", () => {
-	it("keeps the default provider and compatibility alias aligned", () => {
-		expect(DEFAULT_PAYMENT_PROVIDER).toBe(PaymentProviders.DARAJA);
-		expect(Providers).toBe(PaymentProviders);
-		expect(PaymentProviders).toEqual({ DARAJA: "DARAJA" });
-	});
-});
 
 describe("serialized domain values", () => {
 	it("preserves product and currency wire values", () => {
@@ -56,6 +45,7 @@ describe("serialized domain values", () => {
 			"PENDING",
 			"DELIVERED",
 			"FAILED",
+			"REVOCATION_REQUIRED",
 		]);
 	});
 });

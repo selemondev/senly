@@ -1,0 +1,89 @@
+---
+title: "Number Field"
+description: "Numeric input with increment and decrement stepper buttons, min/max clamping, and keyboard stepping."
+---
+
+Number Field lets users enter or step a number using keyboard arrows or built-in minus and plus buttons.
+
+<ComponentPreview name="number-field" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/seat-count-field.tsx"
+import { NumberField } from "@senlys/ui/react/number-field";
+
+export function SeatCountField() {
+	return <NumberField defaultValue={5} min={1} max={500} step={1} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/SeatCountField.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { NumberField } from "@senlys/ui/vue/number-field";
+
+const seats = ref(5);
+</script>
+
+<template>
+	<NumberField v-model="seats" :min="1" :max="500" :step="1" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/SeatCountField.svelte"
+<script lang="ts">
+	import { NumberField } from "@senlys/ui/svelte/number-field";
+
+	let seats = $state(5);
+</script>
+
+<NumberField bind:value={seats} min={1} max={500} step={1} />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="number-field"
+		label="Step by 1"
+		hint="Seat count from 1 to 50"
+	/>
+	<PreviewTile
+		name="number-field-step"
+		label="Step by 5"
+		hint="Spend cap in increments of 5"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop           | Type      | Default     | Description                              |
+| -------------- | --------- | ----------- | ---------------------------------------- |
+| `value`        | `number`  | `undefined` | Controlled numeric value.                |
+| `defaultValue` | `number`  | `undefined` | Initial numeric value when uncontrolled. |
+| `min`          | `number`  | `undefined` | Lower clamp bound.                       |
+| `max`          | `number`  | `undefined` | Upper clamp bound.                       |
+| `step`         | `number`  | `1`         | Step amount per increment or decrement.  |
+| `placeholder`  | `string`  | `undefined` | Placeholder text when empty.             |
+| `disabled`     | `boolean` | `false`     | Disables typing and stepper buttons.     |
+
+## Exports
+
+- `NumberField`: Input group with decrement button, numeric input, and increment button.

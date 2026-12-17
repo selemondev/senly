@@ -28,6 +28,30 @@ describe("redactStringValue", () => {
 		expect(redacted.match(/\[redacted\]/g)).toHaveLength(2);
 	});
 
+	it("keeps Luhn-valid timestamps inside identifiers unmasked", () => {
+		const ids = [
+			"repeat:payment-status-poll:1761901931002",
+			"job_1761901931002",
+			"evt-1761901931002",
+			"poll1761901931002",
+			"1761901931002:retry",
+			"1761901931002_retry",
+		];
+
+		for (const id of ids) {
+			expect(redactStringValue(id)).toBe(id);
+		}
+	});
+
+	it("masks card numbers in text with or without separators", () => {
+		expect(redactStringValue("card 4242424242424242 declined")).toBe(
+			"card ****4242 declined",
+		);
+		expect(redactStringValue("card 4242-4242-4242-4242")).toBe("card ****4242");
+		expect(redactStringValue("pan=4242 4242 4242 4242.")).toBe("pan=****4242.");
+		expect(redactStringValue("4242424242424242")).toBe("****4242");
+	});
+
 	it("adds the global flag without changing other regular expression flags", () => {
 		const pattern = ensureGlobalRegExp(/secret/i);
 
@@ -73,7 +97,11 @@ describe("redactLogValue", () => {
 	});
 
 	it("marks circular references instead of recursing indefinitely", () => {
-		const input: Record<string, unknown> = { password: "secret" };
+		interface CircularNode {
+			password: string;
+			self?: CircularNode;
+		}
+		const input: CircularNode = { password: "secret" };
 		input.self = input;
 
 		expect(redactLogValue(input)).toEqual({
@@ -124,5 +152,114 @@ describe("redactLogValue", () => {
 				redactValuePatterns: false,
 			}),
 		).toBe("Bearer abcdefghijkl");
+	});
+});
+
+describe("phone masking defaults", () => {
+	it("masks phone numbers in text when no settings are passed", () => {
+		const masked = redactStringValue("call 0712345678");
+
+		expect(masked).toBe("call ****678");
+		expect(redactStringValue("call +254712345678")).not.toContain(
+			"254712345678",
+		);
+	});
+
+	it("masks phone keys in records when no settings are passed", () => {
+		const masked = redactLogValue({
+			phone: "0712345678",
+			msisdn: "254712345678",
+			note: "ring 0712345678",
+			orderId: "ord_1",
+		});
+
+		expect(masked).toEqual({
+			phone: "[redacted]",
+			msisdn: "[redacted]",
+			note: "ring ****678",
+			orderId: "ord_1",
+		});
+	});
+
+	it("masks phone numbers when other settings leave redactPhoneNumbers unset", () => {
+		expect(redactStringValue("call 0712345678", { enabled: true })).toBe(
+			"call ****678",
+		);
+		expect(redactLogValue({ phone: "0712345678" }, { maxDepth: 4 })).toEqual({
+			phone: "[redacted]",
+		});
+	});
+
+	it("keeps phone numbers and phone keys when redactPhoneNumbers is false", () => {
+		const settings = { redactPhoneNumbers: false };
+
+		expect(redactStringValue("call 0712345678", settings)).toBe(
+			"call 0712345678",
+		);
+		expect(
+			redactLogValue(
+				{ phone: "0712345678", note: "ring 0712345678" },
+				settings,
+			),
+		).toEqual({ phone: "0712345678", note: "ring 0712345678" });
+	});
+
+	it("still masks credentials and payer identifiers when phone masking is off", () => {
+		const settings = { redactPhoneNumbers: false };
+		const wallet = "0x52908400098527886E0F7030069857D2E4169EE7";
+
+		expect(redactStringValue("Bearer abcdefghijkl 0712345678", settings)).toBe(
+			"Bearer *** 0712345678",
+		);
+		expect(
+			redactLogValue(
+				{
+					password: "x",
+					phone: "0712345678",
+					payer_identifier: wallet,
+					payerIdentifier: wallet,
+					recipient_identifier: wallet,
+					recipientIdentifier: wallet,
+					payer_address: wallet,
+					payerAddress: wallet,
+				},
+				settings,
+			),
+		).toEqual({
+			password: "[redacted]",
+			phone: "0712345678",
+			payer_identifier: "[redacted]",
+			payerIdentifier: "[redacted]",
+			recipient_identifier: "[redacted]",
+			recipientIdentifier: "[redacted]",
+			payer_address: "[redacted]",
+			payerAddress: "[redacted]",
+		});
+	});
+});
+
+describe("Kenyan mobile numbers inside log strings", () => {
+	const subscribers = [
+		"712345678",
+		"110345678",
+		"115345678",
+		"140345678",
+		"146345678",
+	];
+	const forms = [
+		(subscriber: string) => `0${subscriber}`,
+		(subscriber: string) => `254${subscriber}`,
+		(subscriber: string) => `+254${subscriber}`,
+	];
+
+	it.each(
+		subscribers.flatMap((subscriber) => forms.map((form) => form(subscriber))),
+	)("masks %s so no 9-digit subscriber number survives", (phone) => {
+		const redacted = redactStringValue(`STK push to ${phone} sent`, {
+			redactPhoneNumbers: true,
+		});
+
+		expect(redacted).toBe(`STK push to ****${phone.slice(-3)} sent`);
+		expect(redacted).not.toMatch(/\d{9}/);
 	});
 });

@@ -1,0 +1,111 @@
+---
+title: "Toast"
+description: "Non-blocking notification stack with imperative toast() helpers for success, error, warning, info, and promise states."
+---
+
+Toast displays brief status messages in a stacked viewport. Mount `<Toaster />` once at your application root and call `toast()` from any client component.
+
+<ComponentPreview name="toast" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/toast-example.tsx"
+import { Button } from "@senlys/ui/react/button";
+import { Toaster, toast } from "@senlys/ui/react/toast";
+
+export function RefundToastExample() {
+	return (
+		<Toaster limit={3}>
+			<Button
+				onClick={() =>
+					toast.success("Refund queued", {
+						description: "The customer will receive confirmation shortly.",
+					})
+				}
+			>
+				Issue refund
+			</Button>
+		</Toaster>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/RefundToastExample.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import { Toaster, toast } from "@senlys/ui/vue/toast";
+
+function issueRefund() {
+	toast.success("Refund queued", {
+		description: "The customer will receive confirmation shortly.",
+	});
+}
+</script>
+
+<template>
+	<Toaster :limit="3" />
+	<Button @click="issueRefund">Issue refund</Button>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/RefundToastExample.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import { Toaster, toast } from "@senlys/ui/svelte/toast";
+
+	function issueRefund() {
+		toast.success("Refund queued", {
+			description: "The customer will receive confirmation shortly.",
+		});
+	}
+</script>
+
+<Toaster limit={3} />
+<Button onclick={issueRefund}>Issue refund</Button>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="toast"
+		label="Default, success, error"
+		hint="Primary notification variants"
+	/>
+	<PreviewTile
+		name="toast-info-warning"
+		label="Info and warning"
+		hint="Status and quota alerts"
+	/>
+</PreviewGrid>
+
+## Toast helpers
+
+- `toast(title, options)`: Default notification.
+- `toast.success(title, options)`: Success status.
+- `toast.error(title, options)`: Error status.
+- `toast.warning(title, options)`: Warning status.
+- `toast.info(title, options)`: Informational status.
+
+## Exports
+
+- `Toaster`: Root viewport container (`limit` controls visible stack size).
+- `toast`: Imperative helper function and typed status methods.
+- `TOAST_AVOID_ATTRIBUTE`: Attribute name for elements whose clicks do not dismiss toasts.

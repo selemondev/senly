@@ -1,0 +1,131 @@
+---
+title: "Menubar"
+description: "Horizontal application menu bar with nested menus, groups, and keyboard shortcuts."
+---
+
+Menubar provides a desktop-style horizontal menu bar with multiple dropdown menus and arrow-key navigation between them.
+
+<ComponentPreview name="menubar" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/studio-menubar.tsx"
+import {
+	Menubar,
+	MenubarContent,
+	MenubarItem,
+	MenubarMenu,
+	MenubarSeparator,
+	MenubarShortcut,
+	MenubarTrigger,
+} from "@senlys/ui/react/menubar";
+
+export function StudioMenubar() {
+	return (
+		<Menubar>
+			<MenubarMenu>
+				<MenubarTrigger>File</MenubarTrigger>
+				<MenubarContent>
+					<MenubarItem>
+						New invoice <MenubarShortcut>N</MenubarShortcut>
+					</MenubarItem>
+					<MenubarSeparator />
+					<MenubarItem>Export CSV</MenubarItem>
+				</MenubarContent>
+			</MenubarMenu>
+		</Menubar>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/StudioMenubar.vue"
+<script setup lang="ts">
+import {
+	Menubar,
+	MenubarContent,
+	MenubarItem,
+	MenubarMenu,
+	MenubarSeparator,
+	MenubarShortcut,
+	MenubarTrigger,
+} from "@senlys/ui/vue/menubar";
+</script>
+
+<template>
+	<Menubar>
+		<MenubarMenu>
+			<MenubarTrigger>File</MenubarTrigger>
+			<MenubarContent>
+				<MenubarItem>
+					New invoice <MenubarShortcut>N</MenubarShortcut>
+				</MenubarItem>
+				<MenubarSeparator />
+				<MenubarItem>Export CSV</MenubarItem>
+			</MenubarContent>
+		</MenubarMenu>
+	</Menubar>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/StudioMenubar.svelte"
+<script lang="ts">
+	import {
+		Menubar,
+		MenubarContent,
+		MenubarItem,
+		MenubarMenu,
+		MenubarSeparator,
+		MenubarShortcut,
+		MenubarTrigger,
+	} from "@senlys/ui/svelte/menubar";
+</script>
+
+<Menubar>
+	<MenubarMenu>
+		<MenubarTrigger>File</MenubarTrigger>
+		<MenubarContent>
+			<MenubarItem>
+				New invoice <MenubarShortcut>N</MenubarShortcut>
+			</MenubarItem>
+			<MenubarSeparator />
+			<MenubarItem>Export CSV</MenubarItem>
+		</MenubarContent>
+	</MenubarMenu>
+</Menubar>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="menubar"
+		label="Application menus"
+		hint="Invoices, Customers, View"
+	/>
+	<PreviewTile
+		name="menubar-workspace"
+		label="Filter bar"
+		hint="Currency and status menus"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Menubar`, `MenubarMenu`, `MenubarTrigger`, `MenubarContent`, `MenubarGroup`, `MenubarLabel`, `MenubarItem`, `MenubarSeparator`, `MenubarShortcut`.

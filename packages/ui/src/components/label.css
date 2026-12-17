@@ -9,11 +9,9 @@
 	font-weight: 500;
 	line-height: var(--senly-leading-base, 1.125rem);
 	letter-spacing: var(--senly-tracking, 0em);
-	user-select: none;
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-label[data-disabled="true"]) {
+:where(.senly-label[data-disabled]:not([data-disabled="false"])) {
 	opacity: 0.5;
 	cursor: default;
 }

@@ -1,0 +1,48 @@
+---
+title: "Unique constraints"
+description: "Define single-column, composite, and conditional unique constraints with exact equality guarantees."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Use `unique(name).on(...columns)` inside `defineTable` to enforce uniqueness across one or more columns.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, unique } from "@senlys/schema";
+
+export const members = defineTable(
+	"members",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		email: column.string("email", { length: 320 }).notNull(),
+	},
+	(table) => [
+		unique("members_workspace_email_key").on(table.workspaceId, table.email),
+		unique("members_workspace_id_key").on(table.workspaceId, table.id),
+	],
+);
+```
+
+## Chained methods
+
+- `.where(expression)` or `.when(expression)`: Turns the constraint into a [partial unique index](/docs/schema/tables/partial-indexes).
+- `.metadata(record)`: Attaches custom compile-time metadata to `UniqueIR.metadata`.
+
+## Exact equality and key-width rules
+
+Unique keys in Senly Schema always enforce exact full-value equality with no prefix truncation:
+
+| Rule                             | Details                                                                                                                                                                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No unbounded columns             | `text` and `json` columns cannot participate in a unique constraint (`unportable_unique_key`, `unportable_btree_index_width`).                                                                                                                                                        |
+| Shared and InnoDB width ceilings | Total estimated MySQL key bytes across all member columns (plus 1 byte for a partial predicate column) must stay within two ceilings. The key must fit within the 2,600-byte shared ceiling (`unportable_btree_index_width`) and InnoDB's 3,072-byte limit (`unportable_unique_key`). |
+| Foreign key targets              | A [`foreignKey`](/docs/schema/tables/foreign-keys) can reference any unconditional `unique(name).on(...)` constraint that has no `.where(...)` predicate.                                                                                                                             |
+
+<Callout type="warn">
+	When a migration turns a non-unique index into a unique index, `diffSchema`
+	refuses it unless you set `acceptDataLoss: true`. Duplicate rows in the live
+	database will cause index creation to fail.
+</Callout>

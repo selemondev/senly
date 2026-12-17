@@ -1,0 +1,164 @@
+---
+title: "Pricing table"
+description: "Display monthly and yearly plans with recommended badges, current-plan state, and selection callbacks."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Pricing UI"
+	headline="Compare monthly and yearly plans in a responsive grid"
+	summary="`PricingTable` renders 1 to 4 plan columns with a monthly or yearly toggle, optional savings badge, recommended plan highlight, and current-plan state."
+/>
+
+## Quick start
+
+Pass an array of `PricingPlan` objects and respond to selection with `onSelect` (React and Svelte) or `@select` (Vue):
+
+<include meta='tab="react" tab-group="senly-fw" title="src/pricing-page.tsx"'>
+	../../../snippets/ui/react/pricing-table.tsx
+</include>
+
+<include meta='tab="vue" title="src/components/PricingTable.vue"'>
+	../../../snippets/ui/vue/PricingTable.vue
+</include>
+
+<include meta='tab="svelte" title="src/lib/PricingTable.svelte"'>
+	../../../snippets/ui/svelte/PricingTable.svelte
+</include>
+
+## Plan shape
+
+Each entry in `plans` uses the `PricingPlan` type:
+
+| Field         | Type                                                   | Description                                                                                      |
+| ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `id`          | `string`                                               | Plan identifier returned to `onSelect`. Required.                                                |
+| `name`        | `string`                                               | Plan heading. Required.                                                                          |
+| `description` | `string`                                               | Short subtitle below the plan name.                                                              |
+| `price`       | `{ monthly: Node \| number; yearly?: Node \| number }` | Numeric values roll between intervals with `/ month` or `/ year`. Custom nodes render as passed. |
+| `features`    | `string[]`                                             | Bullet list rendered inside the card. Required.                                                  |
+| `badge`       | `string`                                               | Optional pill badge next to the plan name (such as `"Most popular"`).                            |
+| `highlighted` | `boolean`                                              | Visually emphasizes the recommended plan card.                                                   |
+| `ctaLabel`    | `string`                                               | Per-plan button label overriding `ctaLabel`.                                                     |
+
+If no plan defines `price.yearly`, `PricingTable` hides the monthly and yearly toggle.
+
+## Controlled and uncontrolled interval
+
+When the component manages the toggle internally, pass `defaultInterval` (`"monthly"` or `"yearly"`). To synchronize the interval with URL search parameters or external state, bind the `interval` prop:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/pricing-page.tsx"
+import {
+	PricingTable,
+	type PricingInterval,
+	type PricingPlan,
+} from "@senlys/react";
+import { useState } from "react";
+
+export function ControlledPricing({ plans }: { plans: PricingPlan[] }) {
+	const [interval, setInterval] = useState<PricingInterval>("yearly");
+	return (
+		<PricingTable
+			plans={plans}
+			interval={interval}
+			onIntervalChange={setInterval}
+			currentPlanId="starter"
+			onSelect={(planId, chosen) => console.log(planId, chosen)}
+		/>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/ControlledPricing.vue"
+<script setup lang="ts">
+import {
+	PricingTable,
+	type PricingInterval,
+	type PricingPlan,
+} from "@senlys/vue";
+import { ref } from "vue";
+
+defineProps<{ plans: PricingPlan[] }>();
+const interval = ref<PricingInterval>("yearly");
+</script>
+
+<template>
+	<PricingTable
+		v-model:interval="interval"
+		:plans="plans"
+		current-plan-id="starter"
+		@select="(planId, chosen) => console.log(planId, chosen)"
+	/>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/ControlledPricing.svelte"
+<script lang="ts">
+	import { PricingTable, type PricingInterval, type PricingPlan } from "@senlys/svelte";
+
+	let { plans }: { plans: PricingPlan[] } = $props();
+	let interval = $state<PricingInterval>("yearly");
+</script>
+
+<PricingTable
+	{plans}
+	bind:interval
+	currentPlanId="starter"
+	onSelect={(planId, chosen) => console.log(planId, chosen)}
+/>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Formatting and multi-currency plans
+
+To format numeric plan prices, pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `locales`. Keep all plans in one ISO currency per table, or swap `plans` and the `format` currency together when a user switches currency. Senly never converts prices across currencies.
+
+## All props
+
+| Prop               | Default          | Purpose                                                       |
+| ------------------ | ---------------- | ------------------------------------------------------------- |
+| `plans`            | Required         | Array of `PricingPlan` items.                                 |
+| `interval`         | Uncontrolled     | Controlled billing interval (`"monthly"` or `"yearly"`).      |
+| `defaultInterval`  | `"monthly"`      | Initial interval when uncontrolled.                           |
+| `currentPlanId`    | `undefined`      | Disables selection on that plan and shows `currentPlanLabel`. |
+| `yearlyBadge`      | `undefined`      | Badge rendered inside the yearly toggle option.               |
+| `monthlyLabel`     | `"Monthly"`      | Monthly toggle label.                                         |
+| `yearlyLabel`      | `"Yearly"`       | Yearly toggle label.                                          |
+| `ctaLabel`         | `"Get started"`  | Default button label on each plan card.                       |
+| `currentPlanLabel` | `"Current plan"` | Button label for `currentPlanId`.                             |
+| `perMonthLabel`    | `"/ month"`      | Period suffix for numeric monthly prices.                     |
+| `perYearLabel`     | `"/ year"`       | Period suffix for numeric yearly prices.                      |
+| `format`           | `undefined`      | `Intl.NumberFormat` options passed to `AnimatedNumber`.       |
+| `locales`          | `undefined`      | BCP 47 locale tag used with `format`.                         |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Checkout"
+		description="Start a checkout session when a customer selects a plan."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Theming"
+		description="Customize card colors, borders, and typography with --senly-* tokens."
+		href="/docs/ui/theming"
+	/>
+</Cards>

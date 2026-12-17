@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
@@ -10,7 +7,7 @@ export interface BookTextIconHandle {
 	stopAnimation: () => void;
 }
 
-interface BookTextIconProps extends HTMLAttributes<HTMLDivElement> {
+interface BookTextIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -29,7 +26,7 @@ const BookTextIcon = forwardRef<BookTextIconHandle, BookTextIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -40,7 +37,7 @@ const BookTextIcon = forwardRef<BookTextIconHandle, BookTextIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -51,7 +48,7 @@ const BookTextIcon = forwardRef<BookTextIconHandle, BookTextIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -90,7 +87,7 @@ const BookTextIcon = forwardRef<BookTextIconHandle, BookTextIconProps>(
 					<path d="M8 11h8" />
 					<path d="M8 7h6" />
 				</motion.svg>
-			</div>
+			</span>
 		);
 	},
 );

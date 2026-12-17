@@ -1,5 +1,5 @@
-import type { JobsOptions, QueueOptions } from "bullmq";
-import { Queue } from "bullmq";
+import { createWorkerLog } from "@senly/logger";
+import type { ConnectionOptions, JobsOptions, QueueOptions } from "bullmq";
 
 import type {
 	ConnectionConfig,
@@ -8,6 +8,7 @@ import type {
 	SenlyQueueOptions,
 } from "@/core/types/queues.interface";
 
+import { bullmq } from "../bullmq";
 import {
 	DEFAULT_QUEUE_JOB_OPTIONS,
 	DEFAULT_QUEUE_JOB_RETENTION,
@@ -58,25 +59,53 @@ export const createQueueJobDefaultOptions = (opts: {
 	};
 };
 
+export const failFastConnection = (
+	connection: ConnectionOptions,
+): ConnectionOptions =>
+	bullmq().isRedisInstance(connection)
+		? connection
+		: { ...connection, enableOfflineQueue: false };
+
 export const createQueues = (
 	connectionConfig: ConnectionConfig,
 	options?: SenlyQueueOptions,
 ): InternalQueues => {
+	const { Queue } = bullmq();
 	const { connection, prefix } = connectionConfig;
+	// SAFETY: every required key in QUEUES is populated in the loop below before returning.
 	const queues = {} as InternalQueues;
+	const queueEntries: {
+		key: keyof InternalQueues;
+		id: keyof typeof QUEUE_IDS;
+	}[] = [
+		...QUEUES,
+		...(connectionConfig.email
+			? [{ key: "email", id: "QUEUE_EMAIL" } as const]
+			: []),
+		...(connectionConfig.testClocks
+			? [{ key: "testClock", id: "QUEUE_TEST_CLOCK" } as const]
+			: []),
+	];
 
-	for (const { key, id } of QUEUES) {
+	for (const { key, id } of queueEntries) {
 		const queueId = QUEUE_IDS[id];
 		const name = prefix ? `${prefix}-${queueId}` : queueId;
 		const retention = createQueueRetentionConfig(options?.[key]);
 		const queueOptions: QueueOptions = {
-			connection,
+			connection: failFastConnection(connection),
 			defaultJobOptions: createQueueJobDefaultOptions({
 				queueKey: key,
 				retentionConfig: retention,
 			}),
 		};
-		queues[key] = new Queue(name, queueOptions);
+		const queue = new Queue(name, queueOptions);
+		queue.on("error", (error) => {
+			createWorkerLog({
+				queue: { queueName: key },
+				outcome: "failed",
+			}).error(error, { error: { message: error.message } });
+		});
+		queues[key] = queue;
 	}
 
 	return queues;

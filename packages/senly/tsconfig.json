@@ -1,9 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src"],
+  "include": ["./src", "./tests/types", "./package.json"],
   "compilerOptions": {
     "paths": {
       "@/core/*": ["./src/*"],
+      "@/test-support/*": ["./tests/support/*"],
       "@/*": ["./src/*"]
     }
   }

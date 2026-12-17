@@ -31,7 +31,7 @@ describe("parsePullTransactionsResponse", () => {
 		const [tx] = parsed.transactions;
 		expect(tx!.transaction_id).toBe("yzlyrEsRG1");
 		expect(tx!.bill_ref_number).toBe("37207636392");
-		expect(tx!.amount).toBe(16800); // 168 shillings -> minor units
+		expect(tx!.amount).toBe(16800);
 		expect(tx!.msisdn).toBe("722000000");
 		expect(tx!.transaction_at).not.toBeNull();
 	});
@@ -58,16 +58,9 @@ describe("parsePullTransactionsResponse", () => {
 	it("drops a malformed row instead of failing the whole page", () => {
 		const parsed = parsePullTransactionsResponse({
 			ResponseCode: "1000",
-			Response: [
-				[
-					{ transactionId: "GOOD", amount: "5" },
-					{ nope: true }, // missing transactionId -> dropped
-				],
-			],
+			Response: [[{ transactionId: "GOOD", amount: "5" }, { nope: true }]],
 		});
 		expect(parsed.transactions.map((t) => t.transaction_id)).toEqual(["GOOD"]);
-		// total_returned counts the RAW rows (2), not the surviving one — this is what
-		// pagination keys off so a dropped row never ends the sweep early.
 		expect(parsed.total_returned).toBe(2);
 	});
 

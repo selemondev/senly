@@ -1,0 +1,170 @@
+---
+title: "Start a new app"
+description: "Create a new application from an empty folder and wire Senly billing, routes, and database tables in one pass."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Invoke `senly init` inside an empty folder with no `package.json` to scaffold a new application. The CLI then installs Senly billing, API routes, hosted checkout and portal pages, and database tables inside the new project directory.
+
+<Steps>
+<Step>
+
+### Create an empty directory
+
+```bash title="Terminal"
+mkdir billing-app && cd billing-app
+```
+
+</Step>
+<Step>
+
+### Run `init`
+
+Run `init` interactively to pick options from prompts, or pass `--framework` and `--name`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init --framework next --name billing-app
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next init --framework next --name billing-app
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next init --framework next --name billing-app
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next init --framework next --name billing-app
+```
+
+If you omit `--name` in non-interactive mode, the folder and package name default to `my-app`.
+
+</Step>
+<Step>
+
+### Create the framework project
+
+For frameworks with an official CLI, `init` invokes that create command first. Supported official CLIs are `next`, `nuxt`, `sveltekit`, `astro`, `react-router`, `solid-start`, `tanstack-start`, `waku`, `hono`, `nitro`, and `elysia` under Bun.
+
+For `express` and `elysia` outside Bun, `init` writes a minimal TypeScript starter with `package.json`, `tsconfig.json`, and `src/index.ts`. For `node` and `bun`, `init` writes `package.json`, `tsconfig.json`, and an empty `src/` folder before adding the Senly entry point.
+
+</Step>
+<Step>
+
+### Configure database, Redis, and billing
+
+The generated billing file sets `version: "2026-11-26"`. Every `createSenly` call requires an [API version](/docs/configuration#app).
+
+Once `package.json` exists in the new folder, `init` switches into that directory and completes billing setup:
+
+- Writes the billing file and mounts `/api/billing`.
+- Adds hosted `/checkout/<token>` and `/portal/<token>` pages for `next`, `nuxt`, `sveltekit`, `react-router`, `remix`, `tanstack-start`, and `waku`. New Remix projects start on `react-router`.
+- Updates `.gitignore` and adds `AGENTS.md` secrets guardrails.
+- Writes `.env` and `.env.example` with `SENLY_SECRET`, `SENLY_URL`, `DATABASE_URL`, and Redis keys.
+- Installs `@senlys/*` packages and invokes [`migrate`](/docs/cli/migrate) when `DATABASE_URL` is set.
+
+</Step>
+</Steps>
+
+## Flags for new applications
+
+| Flag                        | Value                  | Description                                                                                                                                    |
+| --------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--framework <FRAMEWORK>`   | framework              | Framework to create (`next`, `hono`, `nuxt`, `sveltekit`, and others).                                                                         |
+| `--name <NAME>`             | string                 | Folder and npm package name for the new application (defaults to `my-app`).                                                                    |
+| `--package-manager <NAME>`  | runner                 | Package manager to use (`npm`, `pnpm`, `yarn`, `bun`).                                                                                         |
+| `--dialect <DIALECT>`       | `postgres` \| `mysql`  | Database dialect wired into the billing file (defaults to `postgres`).                                                                         |
+| `--redis <REDIS>`           | `ioredis` \| `upstash` | Redis client wired into the billing file (defaults to `ioredis`).                                                                              |
+| `--tunnel`                  | boolean                | Activate the dev tunnel plugin for local payment provider callbacks.                                                                           |
+| `--agent <AGENT>`           | comma list             | Coding agents to set up (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). Pass `--agent ""` to skip all coding agents.                |
+| `--install`, `--no-install` | boolean                | Install Senly packages (default `true`). Pass `--no-install` to skip installation and pass the framework CLI skip-install flag when supported. |
+| `--migrate`, `--no-migrate` | boolean                | Run initial database migrations when `DATABASE_URL` is set (default `true`). Pass `--no-migrate` to skip migrations.                           |
+| `--yes`, `-y`               | boolean                | Create the project and write all files without prompts.                                                                                        |
+| `--dry-run`                 | boolean                | Preview planned changes without writing files. Requires an existing `package.json`. Exits with `invalid_arguments` inside an empty folder.     |
+
+## Non-interactive usage and JSON output
+
+In scripts or CI, pass `--framework` and `--yes` together:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+```
+
+With `--json`, the result includes a `scaffolded` object alongside the generated files:
+
+```json title="JSON output"
+{
+	"framework": "hono",
+	"database": "postgres",
+	"redis": "ioredis",
+	"billing": "src/billing.ts",
+	"scaffolded": {
+		"framework": "hono",
+		"name": "billing-app",
+		"dir": "/path/to/billing-app"
+	},
+	"files": [
+		"src/billing.ts",
+		"src/index.ts",
+		".gitignore",
+		"AGENTS.md",
+		".env.example",
+		".env"
+	],
+	"changes": [
+		{ "path": "src/billing.ts", "status": "create" },
+		{ "path": "src/index.ts", "status": "update" },
+		{ "path": ".gitignore", "status": "update" },
+		{ "path": "AGENTS.md", "status": "create" },
+		{ "path": ".env.example", "status": "create" },
+		{ "path": ".env", "status": "create" }
+	],
+	"manual": [],
+	"env": {
+		"added": ["DATABASE_URL", "REDIS_URL", "SENLY_SECRET", "SENLY_URL"],
+		"empty": ["DATABASE_URL"]
+	},
+	"install": {
+		"command": "pnpm add @senlys/core@next @senlys/schema@next bullmq pg ioredis && pnpm add -D @types/pg",
+		"ran": true
+	},
+	"agents": [],
+	"migration": null,
+	"outcome": "created"
+}
+```
+
+## Restrictions and error codes
+
+| Code                       | Exit | Cause                                                                                |
+| -------------------------- | ---- | ------------------------------------------------------------------------------------ |
+| `invalid_arguments`        | `2`  | You passed `--dry-run` before a `package.json` exists. Create the application first. |
+| `framework_not_scaffolded` | `2`  | You passed `--framework remix`. Use `--framework react-router` for new applications. |
+| `missing_framework`        | `2`  | You omitted `--framework` in non-interactive mode inside an empty folder.            |
+| `confirmation_required`    | `2`  | You omitted `--yes` in non-interactive mode.                                         |
+| `invalid_app_name`         | `2`  | `--name` is not a valid npm package name.                                            |
+| `file_exists`              | `1`  | Target folder `<name>` already exists and is not empty.                              |
+| `command_not_found`        | `1`  | The package manager or framework CLI binary is not available on `PATH`.              |
+| `scaffold_failed`          | `1`  | The framework CLI exited with a non-zero status code.                                |
+| `scaffold_missing`         | `1`  | The framework CLI finished without writing `package.json` inside `<name>`.           |
+
+## Related pages
+
+- [init](/docs/cli/init)
+- [migrate](/docs/cli/migrate)
+- [doctor](/docs/cli/doctor)
+- [Exit codes](/docs/cli/exit-codes)

@@ -1,10 +1,5 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefit_grants
- *
- * Source of truth for `benefitGrantSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	and,
 	column,
 	defineTable,
 	foreignKey,
@@ -29,11 +24,16 @@ export const benefitGrantSchema = defineTable(
 			.notNull(),
 		grantedAt: column.timestamptz("granted_at"),
 		revokedAt: column.timestamptz("revoked_at"),
+		expiresAt: column.timestamptz("expires_at"),
 		properties: column.json("properties").default({}).notNull(),
 		error: column.text("error"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitGrantsCustomerStatusIdxIndex: index(
@@ -45,16 +45,27 @@ export const benefitGrantSchema = defineTable(
 		benefitGrantsSubscriptionIdxIndex: index(
 			"benefit_grants_subscription_idx",
 		).on(table.subscriptionId),
+		benefitGrantsPaymentIntentIdxIndex: index(
+			"benefit_grants_payment_intent_idx",
+		).on(table.paymentIntentId),
+		benefitGrantsExpiresIdxIndex: index("benefit_grants_expires_idx").on(
+			table.expiresAt,
+		),
 		benefitGrantsSubscriptionScopedIdxUnique: unique(
 			"benefit_grants_subscription_scoped_idx",
 		)
 			.on(table.benefitId, table.customerId, table.subscriptionId)
 			.when(table.subscriptionId.isNotNull()),
-		benefitGrantsCustomerScopedIdxUnique: unique(
-			"benefit_grants_customer_scoped_idx",
+		benefitGrantsPaymentScopedIdxUnique: unique(
+			"benefit_grants_payment_scoped_idx",
+		)
+			.on(table.benefitId, table.customerId, table.paymentIntentId)
+			.when(table.subscriptionId.isNull()),
+		benefitGrantsManualScopedIdxUnique: unique(
+			"benefit_grants_manual_scoped_idx",
 		)
 			.on(table.benefitId, table.customerId)
-			.when(table.subscriptionId.isNull()),
+			.when(and(table.subscriptionId.isNull(), table.paymentIntentId.isNull())),
 		benefitGrantsGrantedAtCheck: requiredWhen(
 			"benefit_grants_granted_at_check",
 			{

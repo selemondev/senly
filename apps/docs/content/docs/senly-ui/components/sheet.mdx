@@ -1,0 +1,156 @@
+---
+title: "Sheet"
+description: "Side panel sliding from any edge of the screen for detail views and secondary forms."
+---
+
+Sheet slides a panel in from the `right`, `left`, `top`, or `bottom` edge of the viewport without navigating away from the current page.
+
+<ComponentPlayground name="sheet" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/invoice-sheet.tsx"
+import { Button } from "@senlys/ui/react/button";
+import {
+	Sheet,
+	SheetClose,
+	SheetContent,
+	SheetDescription,
+	SheetFooter,
+	SheetHeader,
+	SheetTitle,
+	SheetTrigger,
+} from "@senlys/ui/react/sheet";
+
+export function InvoiceSheet() {
+	return (
+		<Sheet>
+			<SheetTrigger>Inspect invoice</SheetTrigger>
+			<SheetContent side="right">
+				<SheetHeader>
+					<SheetTitle>INV-000142</SheetTitle>
+					<SheetDescription>
+						Paid KES 1,500.00 (12.00 USDC) on Nov 28.
+					</SheetDescription>
+				</SheetHeader>
+				<SheetFooter>
+					<SheetClose>Close</SheetClose>
+					<Button variant="outline">Download receipt</Button>
+				</SheetFooter>
+			</SheetContent>
+		</Sheet>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/InvoiceSheet.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Sheet,
+	SheetClose,
+	SheetContent,
+	SheetDescription,
+	SheetFooter,
+	SheetHeader,
+	SheetTitle,
+	SheetTrigger,
+} from "@senlys/ui/vue/sheet";
+</script>
+
+<template>
+	<Sheet>
+		<SheetTrigger as-child>
+			<Button variant="outline">Inspect invoice</Button>
+		</SheetTrigger>
+		<SheetContent side="right">
+			<SheetHeader>
+				<SheetTitle>INV-000142</SheetTitle>
+				<SheetDescription
+					>Paid KES 1,500.00 (12.00 USDC) on Nov 28.</SheetDescription
+				>
+			</SheetHeader>
+			<SheetFooter>
+				<SheetClose as-child>
+					<Button variant="outline">Close</Button>
+				</SheetClose>
+				<Button variant="default">Download receipt</Button>
+			</SheetFooter>
+		</SheetContent>
+	</Sheet>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/InvoiceSheet.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		Sheet,
+		SheetClose,
+		SheetContent,
+		SheetDescription,
+		SheetFooter,
+		SheetHeader,
+		SheetTitle,
+		SheetTrigger,
+	} from "@senlys/ui/svelte/sheet";
+</script>
+
+<Sheet>
+	<SheetTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="outline">Inspect invoice</Button>
+		{/snippet}
+	</SheetTrigger>
+	<SheetContent side="right">
+		<SheetHeader>
+			<SheetTitle>INV-000142</SheetTitle>
+			<SheetDescription>Paid KES 1,500.00 (12.00 USDC) on Nov 28.</SheetDescription>
+		</SheetHeader>
+		<SheetFooter>
+			<SheetClose>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Close</Button>
+				{/snippet}
+			</SheetClose>
+			<Button variant="default">Download receipt</Button>
+		</SheetFooter>
+	</SheetContent>
+</Sheet>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="sheet-sides"
+	title="Sides"
+	description="Slide in from the left, right, top, or bottom edge."
+/>
+
+## Props
+
+| Prop        | Component      | Type                                     | Default   | Description                          |
+| ----------- | -------------- | ---------------------------------------- | --------- | ------------------------------------ |
+| `side`      | `SheetContent` | `"top" \| "right" \| "bottom" \| "left"` | `"right"` | Viewport edge the sheet slides from. |
+| `showClose` | `SheetContent` | `boolean`                                | `true`    | Shows the corner close button.       |
+
+## Exports
+
+- `Sheet`, `SheetTrigger`, `SheetContent`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetFooter`, `SheetClose`.

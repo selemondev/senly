@@ -1,63 +1,43 @@
-/**
- * Integration tests for lost-callback recovery against a real PostgreSQL
- * database. Proves the status sweep converges a stuck intent idempotently via
- * compare-and-set, and never writes money state for a confirmed payment.
- *
- *   node --import tsx --test src/core/payments/status-sweeper.integration.test.ts
- *
- * Skips automatically when Docker is unavailable.
- */
-
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	TransactionStatus,
-} from "@senly/shared";
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
-import type { PaymentProvider } from "@/core/payments/provider-registry";
-import { sweepIntent } from "@/core/payments/status-sweeper";
+import { stripPrefix } from "@/core/db/utils";
+import { handlePaymentStatusPoll } from "@/core/queue/workers/payments";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
+const paymentRegistry = createTestPaymentRegistry();
+
 const skip = integrationUnavailableReason();
 
-// A real M-Pesa CheckoutRequestID — contains underscores and must be stored and
-// read back verbatim (regression guard for the id-prefix fix).
 const CHECKOUT_REQUEST_ID = "ws_CO_191220191020363925";
 
-const fakeProvider = (status: TransactionStatus | null): PaymentProvider => ({
-	id: PaymentProviders.DARAJA,
-	capabilities: () => [],
-	supports: () => true,
-	initiate: async () => {},
-	queryStatus: async () => ({
-		status,
-		providerReference: CHECKOUT_REQUEST_ID,
-		amount: null,
-		raw: {},
-	}),
-});
-
-describe(
+describe.skipIf(skip !== null)(
 	"status sweep — lost-callback recovery (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let kit: TestDatabase;
 
-		before(async () => {
+		beforeAll(async () => {
 			kit = await createTestDatabase();
-		});
+		}, 120_000);
 
-		after(async () => {
+		afterAll(async () => {
 			await kit?.teardown();
 		});
 
@@ -75,10 +55,8 @@ describe(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
-			// Move it to PROCESSING with a provider reference, as the initiation worker
-			// does after STK push — verbatim external id (not prefix-stripped).
 			const processing =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					intent.id,
@@ -88,87 +66,105 @@ describe(
 						provider_transaction_id: CHECKOUT_REQUEST_ID,
 					},
 				);
-			assert.ok(processing, "intent should move to PROCESSING");
-			return processing;
+			expect(processing, "intent should move to PROCESSING").toBeTruthy();
+			return processing!;
 		};
 
 		it("stores the external CheckoutRequestID verbatim (no prefix stripping)", async () => {
 			const intent = await seedProcessingIntent();
-			assert.equal(intent.provider_transaction_id, CHECKOUT_REQUEST_ID);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intent.id])
+			).get(intent.id);
+			expect(attempt?.provider_reference).toBe(CHECKOUT_REQUEST_ID);
+		});
+	},
+);
+
+describe.skipIf(skip !== null)(
+	"status poll — candidate selection (real Postgres)",
+	() => {
+		let kit: TestDatabase;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
 		});
 
-		it("converges a stuck intent to FAILED via compare-and-set, idempotently", async () => {
-			const intent = await seedProcessingIntent();
+		beforeEach(async () => {
+			await kit.reset();
+		});
 
-			const first = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.FAILED),
-				internalAdapter: kit.internalAdapter,
-			});
-			assert.deepEqual(first, {
-				polled: true,
-				action: "mark_failed",
-				transitioned: true,
-			});
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
 
-			const afterFirst = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
+		it("reaches a stale STK intent behind 100 older intents that have no CheckoutRequestID", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `poll-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const createIntent = () =>
+				kit.internalAdapter.createPaymentIntent({
+					amount: 1_000,
+					currency: Currency.KES,
+					phone_number: "+254700000000",
+					customer_id: customer.id,
+					provider: "DARAJA",
+				});
+			for (let i = 0; i < 100; i += 1) await createIntent();
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '2 hours'",
 			);
-			assert.equal(afterFirst?.status, PaymentIntentStatus.FAILED);
-
-			// Re-running must not re-transition a now-terminal intent (CAS no-op).
-			const second = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.FAILED),
-				internalAdapter: kit.internalAdapter,
+			const stk = await createIntent();
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[stripPrefix(stk.id)],
+			);
+			await kit.internalAdapter.updatePaymentIntent(stk.id, {
+				provider_transaction_id: "ws_CO_lost",
 			});
-			assert.deepEqual(second, {
-				polled: true,
-				action: "mark_failed",
-				transitioned: false,
-			});
-		});
+			await kit.pool.query(
+				`update payment_intents
+				   set updated_at = now() - interval '10 minutes'
+				 where id = $1`,
+				[stripPrefix(stk.id)],
+			);
 
-		it("delegates a confirmed payment and does not mutate intent state", async () => {
-			const intent = await seedProcessingIntent();
-			let confirmedFor: string | null = null;
+			const queried: string[] = [];
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.push(checkout_request_id);
+						return {
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
+							ResultCode: "4999",
+							ResultDesc: "The transaction is still under processing",
+						};
+					},
+				}),
+			);
 
-			const outcome = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.COMPLETED),
-				internalAdapter: kit.internalAdapter,
-				onConfirmed: async ({ intent: confirmed }) => {
-					confirmedFor = confirmed.id;
+			const summary = await handlePaymentStatusPoll(
+				kit.internalAdapter,
+				partialFake<InternalQueues>({}),
+				{
+					paymentRegistry,
+					staleBefore: new Date(Date.now() - 5 * 60_000),
+					limit: 100,
+					onError: () => {},
 				},
-			});
-
-			assert.deepEqual(outcome, {
-				polled: true,
-				action: "recover_success",
-				transitioned: false,
-			});
-			assert.equal(confirmedFor, intent.id);
-
-			// The sweep must not mark SUCCEEDED itself — application is delegated to the
-			// idempotent callback path so the transaction/invoice writes happen there.
-			const unchanged = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
 			);
-			assert.equal(unchanged?.status, PaymentIntentStatus.PROCESSING);
-		});
 
-		it("does nothing for an indeterminate provider state", async () => {
-			const intent = await seedProcessingIntent();
-			const outcome = await sweepIntent(intent, {
-				provider: fakeProvider(null),
-				internalAdapter: kit.internalAdapter,
+			expect({ summary, queried }).toEqual({
+				summary: { candidates: 1, polled: 1, errored: 0 },
+				queried: ["ws_CO_lost"],
 			});
-			assert.deepEqual(outcome, {
-				polled: true,
-				action: "none",
-				transitioned: false,
-			});
-			const unchanged = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			assert.equal(unchanged?.status, PaymentIntentStatus.PROCESSING);
 		});
 	},
 );

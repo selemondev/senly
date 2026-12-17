@@ -23,6 +23,17 @@ describe("resolveQueueConnection", () => {
 		});
 	});
 
+	test("keeps the database index and ACL username of the app's client", () => {
+		const raw = {
+			options: { host: "127.0.0.1", port: 6379, db: 1, username: "billing" },
+		};
+
+		expect(resolveQueueConnection(raw)).toMatchObject({
+			db: 1,
+			username: "billing",
+		});
+	});
+
 	test("returns the explicit connection verbatim when provided", () => {
 		const explicit = { host: "10.0.0.1", port: 6380 };
 		expect(
@@ -31,7 +42,6 @@ describe("resolveQueueConnection", () => {
 	});
 
 	test("returns null for a REST-only adapter (no host/port)", () => {
-		// Upstash REST clients expose no top-level `options`.
 		expect(resolveQueueConnection({})).toBeNull();
 		expect(resolveQueueConnection({ options: {} })).toBeNull();
 		expect(resolveQueueConnection({ options: { host: "x" } })).toBeNull();
@@ -39,8 +49,7 @@ describe("resolveQueueConnection", () => {
 	});
 
 	test("never falls back to a default localhost connection", () => {
-		// An explicit connection must win; otherwise there is no connection at all.
-		expect(resolveQueueConnection(undefined as never)).toBeNull();
-		expect(resolveQueueConnection(null as never)).toBeNull();
+		expect(resolveQueueConnection(undefined)).toBeNull();
+		expect(resolveQueueConnection(null)).toBeNull();
 	});
 });

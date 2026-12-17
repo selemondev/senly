@@ -1,0 +1,59 @@
+---
+title: "Column metadata"
+description: "Attach custom compile-time metadata to columns, indexes, and unique constraints for downstream tools."
+---
+
+Attach custom key-value data to the schema IR in two ways. Pass `metadata` in column options, or call `.metadata(...)` on table-level indexes and unique constraints.
+
+## Column metadata
+
+Column builders that accept an options object (`uuid`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, and `json`) accept `metadata?: Record<string, unknown>`:
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senlys/schema";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	taxId: column.text("tax_id", {
+		metadata: { pii: true, redactInLogs: true },
+	}),
+	notes: column.text("notes"),
+});
+```
+
+You can also pass `metadata` to `createColumn(name, type, { metadata })` for any column type.
+
+## Index and unique metadata
+
+Table-level `index()` and `unique()` builders expose `.metadata(record)` after `.on(...)`:
+
+```ts title="src/schema.ts"
+import { column, defineTable, index, unique } from "@senlys/schema";
+
+export const invoices = defineTable(
+	"invoices",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		number: column.string("number", { length: 64 }).notNull(),
+		customerId: column.uuid("customer_id").notNull(),
+	},
+	(table) => [
+		unique("invoices_number_key")
+			.on(table.number)
+			.metadata({ lookup: "exact" }),
+		index("invoices_customer_idx")
+			.on(table.customerId)
+			.metadata({ purpose: "dashboard-filter" }),
+	],
+);
+```
+
+Calling `.metadata(...)` multiple times on an index or unique constraint merges keys shallowly.
+
+## Behavior in the compiler
+
+| Stage                                | Behavior                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preserved in IR                      | `defineTable` copies `column.metadata` into `ColumnIR.metadata`, and `buildSchema` keeps it on the compiled `SchemaIR`.                        |
+| Ignored by SQL and migrations        | Neither `generateSQL` nor `diffSchema` emits comments or alters DDL based on `metadata`.                                                       |
+| Built-in guard and `check()` markers | Helpers such as `positive`, `requiredWhen`, `immutable`, and `freezeWhen` store their own marker keys (`invariant` and `guard`) in `metadata`. |

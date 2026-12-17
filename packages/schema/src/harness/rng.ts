@@ -1,13 +1,6 @@
-/**
- * Deterministic pseudo-randomness for the harness.
- *
- * Every random choice this package's test infrastructure makes is a pure
- * function of a 32-bit seed, so a failure is replayable from the seed alone and
- * the shrinker can re-run a candidate byte-for-byte. `Math.random` is never
- * used anywhere under `src/harness/`.
- */
+// Every harness choice is a pure function of a 32-bit seed, so failures replay from the seed alone; never use `Math.random`.
 
-/** Mulberry32 — small, fast, and passes gjrand for the sizes we generate. */
+/** Mulberry32: small, fast, and passes gjrand at these sizes. */
 export class Rng {
 	private state: number;
 	readonly seed: number;
@@ -17,7 +10,7 @@ export class Rng {
 		this.state = this.seed;
 	}
 
-	/** A fresh generator on the same seed — used to replay a candidate. */
+	/** A generator on seed + offset; offset 0 replays this one. */
 	fork(offset = 0): Rng {
 		return new Rng((this.seed + offset * 0x9e3779b9) >>> 0);
 	}
@@ -45,6 +38,7 @@ export class Rng {
 		if (items.length === 0) {
 			throw new Error("Rng.pick called with an empty list");
 		}
+		// SAFETY: `items` is non-empty and `int(0, items.length - 1)` is strictly in bounds.
 		return items[this.int(0, items.length - 1)] as T;
 	}
 
@@ -55,7 +49,7 @@ export class Rng {
 		const wanted = Math.min(count, pool.length);
 		for (let index = 0; index < wanted; index += 1) {
 			const position = this.int(0, pool.length - 1);
-			taken.push(pool.splice(position, 1)[0] as T);
+			taken.push(...pool.splice(position, 1));
 		}
 		return taken;
 	}
@@ -64,7 +58,9 @@ export class Rng {
 		const out = [...items];
 		for (let index = out.length - 1; index > 0; index -= 1) {
 			const swap = this.int(0, index);
+			// SAFETY: loop bounds guarantee `0 <= swap <= index < out.length`.
 			const a = out[index] as T;
+			// SAFETY: `swap` is in `[0, index]`, so `out[swap]` is strictly in bounds.
 			out[index] = out[swap] as T;
 			out[swap] = a;
 		}
@@ -79,18 +75,15 @@ export class Rng {
 			cursor -= weight;
 			if (cursor <= 0) return value;
 		}
-		return entries[entries.length - 1]?.[0] as T;
+		const fallback = entries[entries.length - 1];
+		if (!fallback) {
+			throw new Error("Rng.weighted called with an empty list");
+		}
+		return fallback[0];
 	}
 }
 
-/**
- * The seeds a property run uses when none is given.
- *
- * A fixed base means an unseeded local run and an unseeded CI run explore the
- * same space, so "it passes on my machine" is not a thing that can happen for a
- * reason nobody can reproduce. Override with an unsigned decimal
- * `SENLY_SCHEMA_SEED`.
- */
+/** A fixed default base so local and CI runs explore the same space; override with `SENLY_SCHEMA_SEED`. */
 export const baseSeed = (): number => {
 	const fromEnv = process.env.SENLY_SCHEMA_SEED;
 	if (fromEnv && /^\d+$/.test(fromEnv)) return Number(fromEnv) >>> 0;

@@ -1,0 +1,92 @@
+.pf-emails__card {
+	animation:
+		pf-emails-drop var(--pf-cycle) linear calc(var(--pf-delay) * 1s) infinite
+			both,
+		pf-emails-arrive var(--pf-cycle) linear calc(var(--pf-delay) * 1s) infinite
+			both;
+}
+
+.pf-emails__inbox {
+	animation: pf-emails-inbox var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+@keyframes pf-emails-drop {
+	2.143% {
+		transform: none;
+	}
+	2.5%,
+	14.286% {
+		transform: translateY(-84.5px);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	17.857% {
+		transform: translateY(0);
+	}
+}
+
+@keyframes pf-emails-arrive {
+	0% {
+		opacity: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	2.143% {
+		opacity: 0;
+		clip-path: inset(-32px round 44px);
+		filter: none;
+	}
+	2.5%,
+	14.286% {
+		opacity: 0;
+		clip-path: inset(0 0 calc(100% - 74.5px) 0 round 12px 12px 0 0);
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	17.857%,
+	26.429% {
+		opacity: 1;
+		clip-path: inset(0 0 calc(100% - 74.5px) 0 round 12px 12px 0 0);
+		filter: blur(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	30% {
+		clip-path: inset(0 round 12px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	32.143% {
+		clip-path: inset(-32px round 44px);
+	}
+}
+
+@keyframes pf-emails-inbox {
+	0% {
+		opacity: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	2.143% {
+		opacity: 0;
+		transform: translateY(0);
+		filter: none;
+	}
+	2.5% {
+		opacity: 0;
+		transform: translateY(-225.5px);
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	5.357%,
+	14.286% {
+		opacity: 1;
+		transform: translateY(-225.5px);
+		filter: blur(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	17.857%,
+	26.429% {
+		transform: translateY(-141px);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	30% {
+		transform: translateY(0);
+	}
+}

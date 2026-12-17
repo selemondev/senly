@@ -1,4 +1,5 @@
 import type {
+	InternalQueues,
 	QueueMechanicOpts,
 	WorkerMechanicOpts,
 } from "../types/queues.interface";
@@ -8,7 +9,7 @@ export const QUEUES = [
 	{ key: "payment", id: "QUEUE_PAYMENT" },
 	{ key: "invoice", id: "QUEUE_INVOICE" },
 	{ key: "subscription", id: "QUEUE_SUBSCRIPTION" },
-	{ key: "email", id: "QUEUE_EMAIL" },
+	{ key: "callbackIntake", id: "QUEUE_CALLBACK_INTAKE" },
 ] as const;
 
 export const QUEUE_IDS = {
@@ -17,6 +18,8 @@ export const QUEUE_IDS = {
 	QUEUE_INVOICE: "invoice-process",
 	QUEUE_SUBSCRIPTION: "subscription-process",
 	QUEUE_EMAIL: "email-delivery",
+	QUEUE_TEST_CLOCK: "test-clock-advance",
+	QUEUE_CALLBACK_INTAKE: "callback-intake",
 } as const;
 
 export const DEFAULT_QUEUE_JOB_RETENTION = {
@@ -30,7 +33,10 @@ export const DEFAULT_QUEUE_JOB_RETENTION = {
 	},
 };
 
-export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
+export const DEFAULT_WORKER_OPTIONS: Record<
+	keyof InternalQueues,
+	WorkerMechanicOpts
+> = {
 	webhook: {
 		concurrency: 10,
 		limiter: { max: 200, duration: 1000 },
@@ -51,21 +57,15 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 		concurrency: 10,
 		limiter: { max: 100, duration: 1000 },
 	},
+	testClock: {
+		concurrency: 10,
+		limiter: { max: 50, duration: 1000 },
+	},
+	callbackIntake: {
+		concurrency: 5,
+		limiter: { max: 200, duration: 1000 },
+	},
 };
-
-// ─── Webhook retry schedule ───────────────────────────────────────────
-// Custom curve: aggressive early for transient failures,
-// plateaus at 18h for sustained outages. ~72 hours total window.
-//
-// Attempt 1: immediate         →  0h 0m
-// Attempt 2: 5 minutes         →  0h 5m
-// Attempt 3: 30 minutes        →  0h 35m
-// Attempt 4: 2 hours           →  2h 35m
-// Attempt 5: 5 hours           →  7h 35m
-// Attempt 6: 10 hours          → 17h 35m
-// Attempt 7: 18 hours          → 35h 35m
-// Attempt 8: 18 hours          → 53h 35m
-// Attempt 9: 18 hours          → 71h 35m
 
 export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 	0,
@@ -81,15 +81,6 @@ export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 
 export const MAX_WEBHOOK_ATTEMPTS = WEBHOOK_RETRY_SCHEDULE_SECONDS.length;
 
-/**
- * Get the retry delay for a given attempt number.
- * Adds jitter (±25% by default) to prevent thundering herd
- * when an endpoint recovers and queued deliveries retry simultaneously.
- *
- * @param attempt - Zero-based attempt index (0 = first retry after initial failure)
- * @param jitter - Jitter factor (0.25 = ±25% of base delay)
- * @returns Delay in milliseconds
- */
 export const getWebhookRetryDelay = (
 	attempt: number,
 	jitter = 0.25,
@@ -104,11 +95,26 @@ export const getWebhookRetryDelay = (
 	return Math.max(0, Math.round(baseDelayMs + offset));
 };
 
-export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
+export const WEBHOOK_THROTTLE_STATUS_CODES: ReadonlySet<number> = new Set([
+	429, 502, 503, 504,
+]);
+
+export const DEFAULT_WEBHOOK_THROTTLE_MS = 60_000;
+
+export const UNRESOLVABLE_NETWORK_DELAY_MS = 60_000;
+
+export const ATTEMPT_SEND_BREAKER_WAIT_CAP_MS = 10 * 60_000;
+
+export const PAYOUT_OR_REFUND_SEND_BREAKER_WAIT_CAP_MS = 60 * 60_000;
+
+export const WEBHOOK_THROTTLE_JOB_AGE_CAP_MS = 96 * 60 * 60_000;
+
+export const DEFAULT_QUEUE_JOB_OPTIONS: Record<
+	keyof InternalQueues,
+	QueueMechanicOpts
+> = {
 	webhook: {
 		attempts: MAX_WEBHOOK_ATTEMPTS,
-		// Custom retry curve: BullMQ resolves the "custom" backoff type via the
-		// webhook worker's settings.backoffStrategy (getWebhookRetryDelay).
 		backoffType: "custom",
 		backoffDelay: 0,
 		jitter: 0,
@@ -131,6 +137,16 @@ export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 	email: {
 		attempts: 4,
 		backoffDelay: 30_000,
+		jitter: 0.5,
+	},
+	testClock: {
+		attempts: 1,
+		backoffDelay: 0,
+		jitter: 0,
+	},
+	callbackIntake: {
+		attempts: 5,
+		backoffDelay: 10_000,
 		jitter: 0.5,
 	},
 };

@@ -31,7 +31,6 @@ function isTypePredicateSubject(owner: ParameterOwner, parameterName: string): b
   );
 }
 
-/** Disallow unknown inputs except a named cause, a predicate subject, a decoded boundary, or a justified one. */
 export const noUnknownParametersRule = defineRule({
   meta: {
     type: "problem",

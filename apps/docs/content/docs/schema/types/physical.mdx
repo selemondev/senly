@@ -1,0 +1,56 @@
+---
+title: "Physical row types"
+description: "Derive TypeScript select and insert types keyed by physical SQL column names for raw drivers and Kysely."
+---
+
+`InferPhysicalSelect<typeof table>` and `InferPhysicalInsert<typeof table>` produce row types keyed by physical database column names (such as `customer_id` and `created_at`) instead of TypeScript property keys.
+
+## Usage
+
+```ts title="src/types.ts"
+import {
+	column,
+	defineTable,
+	type InferPhysicalInsert,
+	type InferPhysicalSelect,
+} from "@senlys/schema";
+
+export const invoices = defineTable("invoices", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	customerId: column.uuid("customer_id").notNull(),
+	totalAmount: column.bigint("total_amount").notNull(),
+	currency: column.string("currency", { length: 3 }).notNull(),
+	createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+});
+
+export type InvoiceRow = InferPhysicalSelect<typeof invoices>;
+// { id: string; customer_id: string; total_amount: bigint; currency: string; created_at: Date }
+
+export type NewInvoiceRow = InferPhysicalInsert<typeof invoices>;
+// { id?: string; customer_id: string; total_amount: bigint; currency: string; created_at?: Date }
+```
+
+## When to use physical row types
+
+| Consumer                                       | Type helper                                  | Keys                                        |
+| ---------------------------------------------- | -------------------------------------------- | ------------------------------------------- |
+| ORM or adapter mapping property keys           | `InferSelect`, `InferInsert`                 | `customerId`, `totalAmount`, `createdAt`    |
+| `pg`, `mysql2`, or Kysely raw table interfaces | `InferPhysicalSelect`, `InferPhysicalInsert` | `customer_id`, `total_amount`, `created_at` |
+
+## Typing a Kysely `Database` interface
+
+Map each table in your compiled schema to `InferPhysicalSelect`, or wrap `InferPhysicalSelect` and `InferPhysicalInsert` in a `Kysely` table helper. That mapping keeps SQL queries aligned with your schema definitions.
+
+```ts title="src/db-types.ts"
+import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";
+
+export const invoices = defineTable("invoices", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	totalAmount: column.bigint("total_amount").notNull(),
+	currency: column.string("currency", { length: 3 }).notNull(),
+});
+
+export interface Database {
+	invoices: InferPhysicalSelect<typeof invoices>;
+}
+```

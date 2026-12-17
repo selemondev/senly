@@ -1,15 +1,5 @@
-/**
- * The explorer's table surface: a dense, virtualized, keyboard-first grid.
- *
- * Purely presentational — every byte it shows arrives through props, and the
- * only state it owns is presentation state (column widths and the active
- * cell). Sorting and paging are the caller's business; the grid reports the
- * intent and re-renders whatever comes back.
- *
- * @tanstack/react-table owns the column model (sizing plus drag resizing) and
- * the core row model; @tanstack/react-virtual owns the row window.
- */
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
+import { useCopy } from "@senly/ui/react/copy-button";
 import {
 	columnResizingFeature,
 	columnSizingFeature,
@@ -33,19 +23,13 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import type { CellValue } from "../../../src/lanes/database/contract";
 import { cellToClipboardText, compactType } from "./cell-text";
 import { CellValueView } from "./cell-value";
+import { headerTypeFits, initialColumnWidth } from "./data-grid-width";
 
 import "./data-grid.css";
 
 export type DataGridColumn = {
 	id: string;
 	header: string;
-	/**
-	 * The physical type, or `null` where the surface has none to show. The
-	 * explorer's `"unknown"` is a statement about its snapshot — that column
-	 * is missing from it — and still paints; an arbitrary statement's column
-	 * has no metadata at all, and a badge reading `unknown` on every column
-	 * teaches the reader to ignore the one that means something.
-	 */
 	dataType: string | null;
 	isPrimaryKey: boolean;
 	nullable: boolean;
@@ -57,11 +41,9 @@ export type DataGridSort = { column: string; direction: "asc" | "desc" };
 export type DataGridProps = {
 	columns: DataGridColumn[];
 	rows: CellValue[][];
-	/** Absolute index of the first row, used for the gutter numbering. */
 	rowOffset: number;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
-	/** Enter or double click. `rowIndex` indexes `rows`, not the whole table. */
 	onRowActivate?: (rowIndex: number) => void;
 	isFetching: boolean;
 	emptyMessage: string;
@@ -72,70 +54,42 @@ const HEADER_HEIGHT = 32;
 const OVERSCAN = 12;
 const DEFAULT_COLUMN_WIDTH = 180;
 const MIN_COLUMN_WIDTH = 64;
-/**
- * A ceiling for both a runaway drag and the width-fill below, which is why it
- * is a whole viewport wide rather than a column's worth: a two-column table
- * still has to reach the right edge of a 1440px window.
- */
 const MAX_COLUMN_WIDTH = 1440;
+const RESIZE_STEP = 24;
 
-/**
- * The gutter is sized to the widest number it will actually show: monospace
- * 12px advances 7.2px per digit, so 8px per digit plus the cell's own 16px of
- * padding leaves the count comfortably unclipped without stealing width from
- * the data on a small page.
- */
 const GUTTER_DIGIT_WIDTH = 8;
 const GUTTER_PADDING = 16;
 const GUTTER_MIN_WIDTH = 40;
 
-/**
- * `name · varchar(15) · not null`, with whatever the column cannot say left
- * out rather than spelled as a placeholder.
- */
 const headerTitle = (column: DataGridColumn): string => {
 	const type = column.dataType === null ? "" : ` · ${column.dataType}`;
 	return `${column.header}${type}${column.nullable ? "" : " · not null"}`;
 };
 
-/**
- * Column widths for one layout pass: the user's own widths where they exist,
- * the default everywhere else, and any width left over in the viewport handed
- * to the columns the user has *not* sized — so the table fills its container
- * instead of stranding empty space past the last column, while an explicit
- * resize is never quietly overruled. When every column is user-sized the
- * slack is shared by all of them, since leaving a gap would be worse than
- * stretching widths nobody can otherwise reach.
- *
- * Wider-than-viewport tables get no fill at all: `spare` is negative and the
- * grid scrolls horizontally exactly as it did before.
- */
 const layoutWidths = (
 	columns: DataGridColumn[],
 	pinned: ColumnSizingState,
 	available: number,
+	initial: Record<string, number>,
 ): ColumnSizingState => {
 	const widths = columns.map((column) =>
 		Math.min(
-			Math.max(pinned[column.id] ?? DEFAULT_COLUMN_WIDTH, MIN_COLUMN_WIDTH),
+			Math.max(
+				pinned[column.id] ?? initial[column.id] ?? DEFAULT_COLUMN_WIDTH,
+				MIN_COLUMN_WIDTH,
+			),
 			MAX_COLUMN_WIDTH,
 		),
 	);
 	const total = widths.reduce((sum, width) => sum + width, 0);
 	let spare = Math.floor(available - total);
 
-	// The columns the user has not sized take the slack; when every column is
-	// pinned they all share it, because a gap reads worse than stretching a
-	// width nobody can otherwise reach.
 	const flexible: number[] = [];
 	const everyColumn: number[] = [];
 	for (let index = 0; index < widths.length; index += 1) {
 		everyColumn.push(index);
 		if (pinned[columns[index]?.id ?? ""] === undefined) flexible.push(index);
 	}
-	// Hand out the slack in equal shares and re-share whatever a column at its
-	// ceiling could not take, so the last pixels land somewhere and the loop
-	// always ends: every pass either spends slack or shrinks the pool.
 	let pool = flexible.length > 0 ? flexible : everyColumn;
 	while (spare > 0 && pool.length > 0) {
 		const share = Math.max(1, Math.floor(spare / pool.length));
@@ -152,18 +106,14 @@ const layoutWidths = (
 
 	const sizing: ColumnSizingState = {};
 	columns.forEach((column, index) => {
-		sizing[column.id] = widths[index] ?? DEFAULT_COLUMN_WIDTH;
+		sizing[column.id] =
+			widths[index] ?? initial[column.id] ?? DEFAULT_COLUMN_WIDTH;
 	});
 	return sizing;
 };
 
 type GridRow = CellValue[];
 
-/**
- * Only what the grid actually uses: the core table/row/header model plus the
- * two sizing features. Anything else (filtering, pagination, selection) is
- * served by the lane, so registering it would only cost state and renders.
- */
 const gridFeatures = {
 	...coreFeatures,
 	columnSizingFeature,
@@ -184,15 +134,11 @@ export const DataGrid = ({
 }: DataGridProps): ReactElement => {
 	const gridId = useId();
 	const scrollRef = useRef<HTMLDivElement>(null);
-	// Only what the user actually dragged. Everything else is laid out, so a
-	// container resize can reflow the table without forgetting an explicit
-	// width or inventing one for a column nobody touched.
 	const [pinnedSizing, setPinnedSizing] = useState<ColumnSizingState>({});
 	const [viewportWidth, setViewportWidth] = useState(0);
 	const [active, setActive] = useState({ row: 0, column: 0 });
+	const copy = useCopy();
 
-	// The fill is measured, never assumed: a window resize or a sidebar
-	// collapse changes the container without changing a prop.
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return;
@@ -204,7 +150,6 @@ export const DataGrid = ({
 		return () => observer.disconnect();
 	}, []);
 
-	// The last number this page will paint decides the gutter's width.
 	const gutterWidth = useMemo(() => {
 		const digits = String(Math.max(rowOffset + rows.length, 1)).length;
 		return Math.max(
@@ -213,9 +158,38 @@ export const DataGrid = ({
 		);
 	}, [rowOffset, rows.length]);
 
+	const columnsKey = columns.map((column) => column.id).join("\u0000");
+	const widthCache = useRef<{
+		key: string;
+		widths: Record<string, number>;
+	} | null>(null);
+	if (widthCache.current?.key !== columnsKey) {
+		widthCache.current = {
+			key: columnsKey,
+			widths: Object.fromEntries(
+				columns.map((column, index) => [
+					column.id,
+					initialColumnWidth(
+						column,
+						rows
+							.slice(0, 50)
+							.map((row) => cellToClipboardText(row[index] ?? null)),
+					),
+				]),
+			),
+		};
+	}
+	const initialWidths = widthCache.current.widths;
+
 	const columnSizing = useMemo(
-		() => layoutWidths(columns, pinnedSizing, viewportWidth - gutterWidth),
-		[columns, pinnedSizing, viewportWidth, gutterWidth],
+		() =>
+			layoutWidths(
+				columns,
+				pinnedSizing,
+				viewportWidth - gutterWidth,
+				initialWidths,
+			),
+		[columns, pinnedSizing, viewportWidth, gutterWidth, initialWidths],
 	);
 
 	const columnDefs = useMemo<ColumnDef<GridFeatures, GridRow>[]>(
@@ -238,8 +212,6 @@ export const DataGrid = ({
 			maxSize: MAX_COLUMN_WIDTH,
 		},
 		state: { columnSizing },
-		// A drag reports the whole map; the one width that moved is the one the
-		// user chose, so that is all this keeps. The rest stays laid out.
 		onColumnSizingChange: (updater) => {
 			const next = functionalUpdate(updater, columnSizing);
 			setPinnedSizing((current) => {
@@ -265,32 +237,21 @@ export const DataGrid = ({
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => ROW_HEIGHT,
 		overscan: OVERSCAN,
-		// The header row is sticky but still occupies flow space at the top of
-		// the scroll content, so the row window starts one header down.
 		scrollMargin: HEADER_HEIGHT,
 	});
 
-	// A page can be shorter than the previous one; clamping at render keeps the
-	// active cell inside the data without a state round-trip.
 	const activeRow =
 		rows.length === 0 ? -1 : Math.min(active.row, rows.length - 1);
 	const activeColumn =
 		columns.length === 0 ? -1 : Math.min(active.column, columns.length - 1);
 
-	// A new page is a new set of rows: start at the top of it.
 	useEffect(() => {
 		setActive((current) => ({ ...current, row: 0 }));
 	}, [rowOffset]);
 
-	// The table instance is read through a ref so this effect depends on the
-	// active cell and the gutter's measured width alone: re-running it on every
-	// render would drag the viewport back to the active cell whenever the
-	// caller re-rendered mid-scroll.
 	const tableRef = useRef(table);
 	tableRef.current = table;
 
-	// Keep the active cell on screen. Both axes are scrolled by hand because
-	// the sticky header and sticky gutter occlude the container's own edges.
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null || activeRow < 0) return;
@@ -329,10 +290,6 @@ export const DataGrid = ({
 		[onSortChange, sort],
 	);
 
-	// Double clicking the handle drops the column back into the layout;
-	// removing the entry (rather than writing a width) keeps the state a record
-	// of what the user actually resized, so the column takes its share of the
-	// container's slack again.
 	const resetColumnSize = useCallback((columnId: string) => {
 		setPinnedSizing((current) => {
 			const next: ColumnSizingState = {};
@@ -343,9 +300,35 @@ export const DataGrid = ({
 		});
 	}, []);
 
+	const handleResizeKey = (
+		event: ReactKeyboardEvent<HTMLSpanElement>,
+		columnId: string,
+		width: number,
+	): void => {
+		let next: number;
+		if (event.key === "ArrowLeft") next = width - RESIZE_STEP;
+		else if (event.key === "ArrowRight") next = width + RESIZE_STEP;
+		else if (event.key === "Enter") {
+			event.preventDefault();
+			event.stopPropagation();
+			resetColumnSize(columnId);
+			return;
+		} else return;
+		event.preventDefault();
+		event.stopPropagation();
+		const clamped = Math.min(
+			Math.max(Math.round(next), MIN_COLUMN_WIDTH),
+			MAX_COLUMN_WIDTH,
+		);
+		table.setColumnSizing((current) => ({ ...current, [columnId]: clamped }));
+	};
+
+	const activeCellId =
+		activeRow < 0 || activeColumn < 0
+			? undefined
+			: `${gridId}-cell-${activeRow}-${activeColumn}`;
+
 	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-		// A popover trigger or the resize handle inside a cell owns its own
-		// keys; the grid only answers for keys aimed at the grid itself.
 		if (event.target !== event.currentTarget) return;
 		if (rows.length === 0 || columns.length === 0) return;
 
@@ -395,24 +378,32 @@ export const DataGrid = ({
 				event.preventDefault();
 				onRowActivate?.(activeRow);
 				return;
+			case " ": {
+				const cell =
+					activeCellId === undefined
+						? null
+						: document.getElementById(activeCellId);
+				const trigger = cell?.querySelector<HTMLElement>("[data-cell-popover]");
+				if (trigger === null || trigger === undefined) return;
+				event.preventDefault();
+				trigger.click();
+				return;
+			}
 			default:
 				break;
 		}
 
 		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c") {
 			const row = rows[activeRow];
-			if (row === undefined) return;
+			const column = columns[activeColumn];
+			if (row === undefined || column === undefined) return;
 			event.preventDefault();
-			void navigator.clipboard?.writeText(
-				cellToClipboardText(row[activeColumn] ?? null),
-			);
+			copy({
+				text: cellToClipboardText(row[activeColumn] ?? null),
+				subject: `${column.header} from row ${rowOffset + activeRow + 1}`,
+			});
 		}
 	};
-
-	const activeCellId =
-		activeRow < 0 || activeColumn < 0
-			? undefined
-			: `${gridId}-cell-${activeRow}-${activeColumn}`;
 
 	return (
 		<div
@@ -420,8 +411,6 @@ export const DataGrid = ({
 			ref={scrollRef}
 			role="grid"
 			tabIndex={0}
-			// The page window is all the grid knows: the row total lives in a
-			// separate count request, so ARIA's "unknown" is the honest answer.
 			aria-rowcount={-1}
 			aria-colcount={columns.length + 1}
 			aria-busy={isFetching}
@@ -479,10 +468,8 @@ export const DataGrid = ({
 									<span className="senly-grid__head-name" translate="no">
 										{meta.header}
 									</span>
-									{/* The physical type reads as part of the label, the way a
-									    schema line does: `name varchar(15)`. The tooltip above
-									    still carries the type as postgres spells it. */}
-									{meta.dataType === null ? null : (
+									{meta.dataType === null ||
+									!headerTypeFits(meta, header.getSize()) ? null : (
 										<span className="senly-grid__head-type">
 											{compactType(meta.dataType)}
 										</span>
@@ -532,9 +519,16 @@ export const DataGrid = ({
 									role="separator"
 									aria-orientation="vertical"
 									aria-label={`Resize ${meta.header}`}
+									aria-valuenow={Math.round(header.getSize())}
+									aria-valuemin={MIN_COLUMN_WIDTH}
+									aria-valuemax={MAX_COLUMN_WIDTH}
+									tabIndex={0}
 									onMouseDown={header.getResizeHandler()}
 									onTouchStart={header.getResizeHandler()}
 									onDoubleClick={() => resetColumnSize(meta.id)}
+									onKeyDown={(event) =>
+										handleResizeKey(event, meta.id, header.getSize())
+									}
 								/>
 							</div>
 						);
@@ -567,7 +561,6 @@ export const DataGrid = ({
 							key={row.id}
 							className="senly-grid__row"
 							role="row"
-							// Row 1 is the header, so the data rows start at 2.
 							aria-rowindex={rowOffset + virtualRow.index + 2}
 							data-active={isActiveRow ? "true" : undefined}
 							style={{
@@ -605,8 +598,6 @@ export const DataGrid = ({
 									<CellValueView
 										value={values[index] ?? null}
 										dataType={meta.dataType}
-										// A value that points at another row is a handle, not
-										// prose: the pill says so before the tooltip does.
 										variant={meta.foreignKey === null ? "plain" : "reference"}
 									/>
 								</div>

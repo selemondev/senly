@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: license_key_activations
- *
- * Source of truth for `licenseKeyActivationSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const licenseKeyActivationSchema = defineTable(
@@ -17,7 +11,11 @@ export const licenseKeyActivationSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		licenseKeyActivationsLicenseKeyIdxIndex: index(

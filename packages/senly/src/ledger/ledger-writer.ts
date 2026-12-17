@@ -1,52 +1,49 @@
-import type { LedgerAccount } from "@senly/shared";
-import { Currency, LedgerDirection } from "@senly/shared";
+import type {
+	Currency,
+	LedgerAccount,
+	ProviderLedgerAccount,
+} from "@senly/shared";
+import { LedgerDirection } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { runWithTransaction } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
 
+import { isChartAccount } from "./chart-of-accounts";
 import {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";
 
-/** A single balanced-group leg: one account moved in one direction. */
-export interface LedgerLeg {
-	account: LedgerAccount;
+interface LegAmount {
 	direction: LedgerDirection;
-	/** Positive integer in the smallest currency unit (KES minor units). */
 	amount: number;
-	currency?: Currency;
+	currency: Currency;
 }
 
-/**
- * A set of legs describing one economic event. The legs must balance —
- * sum(DEBIT) === sum(CREDIT) — and share a single `entryGroupId` once written.
- */
+export type LedgerLeg =
+	| (LegAmount & {
+			account: Exclude<LedgerAccount, ProviderLedgerAccount>;
+			provider?: never;
+	  })
+	| (LegAmount & { account: ProviderLedgerAccount; provider: string });
+
 export interface LedgerGroup {
-	/** Generated (uuid v7) when omitted. */
 	entryGroupId?: string;
 	sourceType: string;
 	sourceId: string;
 	transactionId?: string;
 	description?: string;
+	effectiveAt?: Date | null;
+	createdAt?: Date | null;
 	legs: LedgerLeg[];
 }
 
 const isPositiveInteger = (value: number): boolean =>
-	Number.isInteger(value) && value > 0;
+	Number.isSafeInteger(value) && value > 0;
 
-/**
- * Validates a ledger group and, if valid, appends its legs to the append-only
- * `ledger_entries` table using the caller's adapter/transaction handle so the
- * write participates in the caller's DB transaction (the query layer resolves
- * the active transaction via AsyncLocalStorage). Nothing is written unless the
- * group passes every check.
- *
- * The double-entry invariant — debits equal credits per `entry_group_id` — is
- * the writer's responsibility and is enforced here, before any insert.
- */
 export const postLedgerGroup = async (
 	adapterOrTx: DBAdapter | DBTransactionAdapter,
 	group: LedgerGroup,
@@ -60,14 +57,25 @@ export const postLedgerGroup = async (
 		);
 	}
 
-	const firstCurrency = legs[0]!.currency ?? Currency.KES;
-	let debitTotal = 0;
-	let creditTotal = 0;
+	const firstCurrency = legs[0]!.currency;
+	let debitTotal = 0n;
+	let creditTotal = 0n;
 
 	for (const leg of legs) {
+		if (!isChartAccount(leg.account)) {
+			throw new LedgerGroupInvalidError(
+				"Every ledger leg must name an account in the chart of accounts.",
+				{
+					sourceType: group.sourceType,
+					sourceId: group.sourceId,
+					account: leg.account,
+				},
+			);
+		}
+
 		if (!isPositiveInteger(leg.amount)) {
 			throw new LedgerGroupInvalidError(
-				"Every ledger leg amount must be a positive integer in the smallest currency unit.",
+				"Every ledger leg amount must be a positive safe integer in the smallest currency unit.",
 				{
 					sourceType: group.sourceType,
 					sourceId: group.sourceId,
@@ -77,24 +85,37 @@ export const postLedgerGroup = async (
 			);
 		}
 
-		const legCurrency = leg.currency ?? Currency.KES;
-		if (legCurrency !== firstCurrency) {
+		if (leg.currency !== firstCurrency) {
 			throw new LedgerGroupInvalidError(
 				"All legs in a ledger group must share the same currency.",
 				{
 					sourceType: group.sourceType,
 					sourceId: group.sourceId,
 					expectedCurrency: firstCurrency,
-					foundCurrency: legCurrency,
+					foundCurrency: leg.currency,
 				},
 			);
 		}
 
 		if (leg.direction === LedgerDirection.DEBIT) {
-			debitTotal += leg.amount;
+			debitTotal += BigInt(leg.amount);
 		} else {
-			creditTotal += leg.amount;
+			creditTotal += BigInt(leg.amount);
 		}
+	}
+
+	if (
+		debitTotal > Number.MAX_SAFE_INTEGER ||
+		creditTotal > Number.MAX_SAFE_INTEGER
+	) {
+		throw new LedgerGroupInvalidError(
+			"Ledger debit and credit totals must each fit in a safe integer of minor units.",
+			{
+				sourceType: group.sourceType,
+				sourceId: group.sourceId,
+				currency: firstCurrency,
+			},
+		);
 	}
 
 	if (debitTotal !== creditTotal) {
@@ -103,8 +124,8 @@ export const postLedgerGroup = async (
 			{
 				sourceType: group.sourceType,
 				sourceId: group.sourceId,
-				debitTotal,
-				creditTotal,
+				debitTotal: Number(debitTotal),
+				creditTotal: Number(creditTotal),
 			},
 		);
 	}
@@ -112,21 +133,31 @@ export const postLedgerGroup = async (
 	const entryGroupId = group.entryGroupId ?? uuidv7();
 	const { create } = getAdapterOperations(adapterOrTx);
 
-	const inserted: DbLedgerEntry[] = [];
-	for (const leg of legs) {
-		const row = await create("ledger_entries", {
-			entry_group_id: entryGroupId,
-			account: leg.account,
-			direction: leg.direction,
-			amount: leg.amount,
-			currency: leg.currency ?? firstCurrency,
-			source_type: group.sourceType,
-			source_id: group.sourceId,
-			transaction_id: group.transactionId ?? null,
-			description: group.description ?? null,
-		});
-		inserted.push(row);
-	}
+	const insertLegs = async () => {
+		const inserted: DbLedgerEntry[] = [];
+		for (const leg of legs) {
+			const entry: Parameters<typeof create<"ledger_entries">>[1] = {
+				entry_group_id: entryGroupId,
+				account: leg.account,
+				direction: leg.direction,
+				amount: leg.amount,
+				currency: leg.currency,
+				source_type: group.sourceType,
+				source_id: group.sourceId,
+				transaction_id: group.transactionId ?? null,
+				description: group.description ?? null,
+				effective_at: group.effectiveAt ?? null,
+				provider: leg.provider ?? null,
+			};
+			if (group.createdAt) {
+				entry.created_at = group.createdAt;
+			}
+			inserted.push(await create("ledger_entries", entry));
+		}
+		return inserted;
+	};
 
-	return inserted;
+	return "transaction" in adapterOrTx
+		? runWithTransaction(adapterOrTx, insertLegs, { requireTransaction: true })
+		: insertLegs();
 };

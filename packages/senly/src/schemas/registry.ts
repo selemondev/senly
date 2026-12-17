@@ -1,6 +1,6 @@
-import * as SCHEMA_2026_08_27 from "./versions/2026-08-27/api";
+import * as SCHEMA_2026_11_26 from "./versions/2026-11-26/api";
 
-type SchemaModule = typeof SCHEMA_2026_08_27;
+type SchemaModule = typeof SCHEMA_2026_11_26;
 
 type SchemaVersionMetadata = {
 	releaseDate: string;
@@ -47,12 +47,12 @@ export const defineSchemaVersion = <
 ) => definition;
 
 export const SCHEMA_VERSION_REGISTRY = {
-	"2026-08-27": defineInitialSchemaVersion({
-		version: "2026-08-27",
-		releaseDate: "2026-08-27",
+	"2026-11-26": defineInitialSchemaVersion({
+		version: "2026-11-26",
+		releaseDate: "2026-11-26",
 		deprecated: false,
 		sunsetDate: null,
-		schema: SCHEMA_2026_08_27,
+		schema: SCHEMA_2026_11_26,
 	}),
 } as const satisfies SchemaVersionRegistry;
 
@@ -68,7 +68,7 @@ const resolveSchemaOverrides = (
 		return definition.schema;
 	}
 
-	return typeof definition.overrides === "function"
+	return definition.overrides instanceof Function
 		? definition.overrides()
 		: definition.overrides;
 };
@@ -81,6 +81,7 @@ export const resolveSchemaVersion = (
 		return cached;
 	}
 
+	// SAFETY: SCHEMA_VERSION_REGISTRY satisfies SchemaVersionRegistry, so every entry is a SchemaVersionDefinition.
 	const definition = SCHEMA_VERSION_REGISTRY[
 		version
 	] as SchemaVersionDefinition<
@@ -95,9 +96,7 @@ export const resolveSchemaVersion = (
 		"schema" in definition
 			? definition.schema
 			: {
-					...resolveSchemaVersion(
-						definition.extends as RegisteredSchemaVersion,
-					),
+					...resolveSchemaVersion(definition.extends),
 					...resolveSchemaOverrides(definition),
 				};
 

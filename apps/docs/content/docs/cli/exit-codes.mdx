@@ -1,0 +1,101 @@
+---
+title: "Exit codes"
+description: Process exit codes returned by the Senly CLI and how error classes map to them.
+---
+
+Every Senly CLI command exits with a deterministic status code. Shell scripts and CI pipelines can distinguish usage mistakes, operational failures, and signal interruptions.
+
+## Exit code table
+
+| Code  | Meaning    | When it happens                                                                                             |
+| ----- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `0`   | Success    | Command completed. `doctor` also exits `0` when diagnostics report only `warn`.                             |
+| `1`   | Failure    | Operational, network, database, configuration, policy, conflict, or diagnostic failure.                     |
+| `2`   | Usage      | Unknown command or flag, invalid argument value, or missing required input such as `--yes` or `--database`. |
+| `129` | Hangup     | Process received `SIGHUP`.                                                                                  |
+| `130` | Canceled   | Interrupted with `Ctrl+C` (`SIGINT`) or declined an interactive prompt.                                     |
+| `143` | Terminated | Process received `SIGTERM`.                                                                                 |
+
+## Error classes
+
+Every `CliError` maps to one internal class and fixed exit code:
+
+| Exit code | Classes                                                                                       | Common `reason` codes                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2`       | `usage`, `missing`                                                                            | `unknown_option`, `unknown_command`, `invalid_arguments`, `confirmation_required`, `missing_secret`, `missing_phone`, `timeout_required`      |
+| `1`       | `notFound`, `conflict`, `policy`, `network`, `platform`, `config`, `checks`, `unknown`, `bug` | `config_not_found`, `database_unreachable`, `app_unreachable`, `migration_blocked`, `migration_running`, `env_not_decrypted`, `checks_failed` |
+| `129`     | `hangup`                                                                                      | `hangup`                                                                                                                                      |
+| `130`     | `canceled`                                                                                    | `canceled`                                                                                                                                    |
+| `143`     | `terminated`                                                                                  | `terminated`                                                                                                                                  |
+
+Policy guards such as `app_not_local`, `production_app`, and `test_clocks_disabled` exit with `1`.
+
+## Terminal error format
+
+In text mode, errors print to stderr with the failure message, affected details, and the fix command:
+
+```txt title="Terminal output"
+✗ Can't migrate. The database needs a change made by hand.
+  invoices.status  Cannot reorder existing enum values safely
+
+Make the change in the database or in src/billing.ts, then run:
+    npx @senlys/cli@next migrate
+```
+
+With `--json`, the same error writes to stderr as a JSON object with `status`, `reason`, `next`, and `agent` fields. Read [JSON output](/docs/cli/json-output).
+
+## Checking exit codes in scripts
+
+Branch on exit codes in CI scripts to separate flag or approval errors (`2`) from infrastructure or migration failures (`1`):
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate --yes --json > migrate.json
+status=$?
+
+if [ "$status" -eq 2 ]; then
+  echo "Invalid CLI flags or missing --database/--yes confirmation"
+  exit 2
+elif [ "$status" -ne 0 ]; then
+  echo "Migration failed"
+  exit "$status"
+fi
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next migrate --yes --json > migrate.json
+status=$?
+
+if [ "$status" -eq 2 ]; then
+  echo "Invalid CLI flags or missing --database/--yes confirmation"
+  exit 2
+elif [ "$status" -ne 0 ]; then
+  echo "Migration failed"
+  exit "$status"
+fi
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next migrate --yes --json > migrate.json
+status=$?
+
+if [ "$status" -eq 2 ]; then
+  echo "Invalid CLI flags or missing --database/--yes confirmation"
+  exit 2
+elif [ "$status" -ne 0 ]; then
+  echo "Migration failed"
+  exit "$status"
+fi
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next migrate --yes --json > migrate.json
+status=$?
+
+if [ "$status" -eq 2 ]; then
+  echo "Invalid CLI flags or missing --database/--yes confirmation"
+  exit 2
+elif [ "$status" -ne 0 ]; then
+  echo "Migration failed"
+  exit "$status"
+fi
+```

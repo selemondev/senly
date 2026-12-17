@@ -1,0 +1,117 @@
+.billing-subs .billing-card__status[data-tone="warning"]::before {
+	background: var(--senly-color-destructive);
+}
+.billing-subs .billing-card__status[data-tone="running"]::before {
+	background: var(--senly-color-warning);
+}
+.billing-subs__periods,
+.billing-subs__history {
+	margin-inline: var(--gutter);
+}
+.billing-subs__periods {
+	padding-block: 0.75rem 1.25rem;
+}
+.billing-subs ol {
+	padding: 0;
+	list-style: none;
+	margin: 0.75rem 0 0;
+}
+.billing-subs__months {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: var(--senly-icon-gap-xs);
+	text-align: center;
+}
+.billing-subs__months [aria-current] {
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 500;
+}
+.billing-subs__months li > span {
+	display: block;
+	margin-bottom: 0.5rem;
+	height: 0.625rem;
+	overflow: hidden;
+	background: var(--senly-color-raised);
+	border-radius: var(--senly-radius-small);
+}
+.billing-subs__months li > span::before {
+	content: "";
+	display: block;
+	height: 100%;
+	background: var(--senly-color-brand);
+	transform-origin: left;
+	transform: scaleX(var(--fill));
+	transition: transform calc(var(--tick)*1ms) linear;
+}
+.billing-subs__history {
+	padding-block: 1rem 0.75rem;
+	border-top: 1px solid var(--bs-ring);
+}
+.billing-subs__history ol {
+	min-height: 11.25rem;
+}
+.billing-subs__history li {
+	display: grid;
+	grid-template-columns: 1fr auto 6rem;
+	align-items: center;
+	gap: 0.75rem;
+	min-height: 3.75rem;
+}
+.billing-subs__history li + li {
+	border-top: 1px solid var(--bs-ring);
+}
+.billing-subs__history li > div {
+	display: grid;
+	gap: 0.125rem;
+}
+.billing-subs__history code {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+}
+.billing-subs__history li > span:last-child {
+	text-align: right;
+	font-weight: 500;
+}
+.billing-subs__history [data-state="paid"] .senly-badge {
+	background: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
+}
+.billing-subs__history [data-state="failed"] .senly-badge {
+	background: var(--senly-color-destructive-subtle);
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+.billing-subs button[data-pressed] {
+	scale: 0.97;
+}
+@container (max-width:26rem) {
+	.billing-subs__history li {
+		gap: 0.375rem;
+		grid-template-columns: 1fr auto 4.75rem;
+	}
+	.billing-subs .billing-card__foot .senly-button {
+		--senly-button-padding-inline: 0.5rem;
+	}
+}
+@container (max-width:18rem) {
+	.billing-subs .billing-card__name .senly-badge {
+		display: none;
+	}
+	.billing-subs__history li {
+		grid-template-columns: 1fr auto;
+	}
+	.billing-subs__history li > div {
+		grid-row: span 2;
+	}
+	.billing-subs__history li > span:last-child {
+		grid-row: 1;
+		grid-column: 2;
+	}
+	.billing-subs__history .senly-badge {
+		justify-self: end;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.billing-subs__months li > span::before {
+		transition: none;
+	}
+}

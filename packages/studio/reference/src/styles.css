@@ -1,51 +1,92 @@
-/*
- * Order matters: Tailwind's own layers first, then the Fumadocs colour palette
- * (`neutral`), then the Fumadocs UI preset that maps that palette onto its
- * component classes, then the OpenAPI preset that adds the reference-specific
- * pieces (method badges, schema tables, playground).
- */
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-openapi/css/preset.css";
 
-/*
- * Tailwind v4 discovers utility classes by scanning sources. The Fumadocs
- * packages ship pre-built class names inside `dist`, which the default scan
- * skips because it honours `.gitignore`.
- */
+@source ".";
 @source "../node_modules/fumadocs-ui/dist";
 @source "../node_modules/fumadocs-openapi/dist";
-@source "../node_modules/@fumadocs/api-docs/dist";
 
-/*
- * Status classes reuse the four hues the sidebar already spends on HTTP
- * methods (`text-fd-info`, `-success`, `-warning`, `-error`), so a reader
- * learns one mapping. Fumadocs ships those at a single lightness for both
- * themes, which sits near 2:1 on the light panels — the hue angles are kept
- * and only the lightness is retuned per theme.
- */
 :root {
-	--senly-status-2xx: oklch(50% 0.13 149.579);
-	--senly-status-3xx: oklch(50% 0.16 259.815);
-	--senly-status-4xx: oklch(50% 0.12 70.08);
-	--senly-status-5xx: oklch(50% 0.17 25.331);
+	color-scheme: light;
+	--senly-brand: #ff5800;
+	--senly-brand-emphasis: #c64500;
+	--senly-status-2xx: #1d7d3e;
+	--senly-status-3xx: #2563eb;
+	--senly-status-4xx: #955816;
+	--senly-status-5xx: #c12633;
+
+	--color-fd-background: #f7f7f8;
+	--color-fd-foreground: #131316;
+	--color-fd-card: #ffffff;
+	--color-fd-card-foreground: #131316;
+	--color-fd-popover: #ffffff;
+	--color-fd-popover-foreground: #131316;
+	--color-fd-primary: #d14800;
+	--color-fd-primary-foreground: #ffffff;
+	--color-fd-secondary: #f0f0f2;
+	--color-fd-secondary-foreground: #131316;
+	--color-fd-muted: #f0f0f2;
+	--color-fd-muted-foreground: #5f5f6f;
+	--color-fd-accent: #f0f0f2;
+	--color-fd-accent-foreground: #131316;
+	--color-fd-border: rgb(19 19 22 / 8%);
+	--color-fd-ring: #c94600;
 }
 
 .dark {
-	--senly-status-2xx: oklch(76% 0.17 149.579);
-	--senly-status-3xx: oklch(72% 0.14 259.815);
-	--senly-status-4xx: oklch(80% 0.15 70.08);
-	--senly-status-5xx: oklch(70% 0.18 25.331);
+	color-scheme: dark;
+	--senly-brand: #ff6a1a;
+	--senly-brand-emphasis: #ff7c33;
+	--senly-status-2xx: #6ed889;
+	--senly-status-3xx: #8db4ff;
+	--senly-status-4xx: #f3b94c;
+	--senly-status-5xx: #fa8884;
+
+	--color-fd-background: #131316;
+	--color-fd-foreground: #f6f6f7;
+	--color-fd-card: #1b1b1f;
+	--color-fd-card-foreground: #f6f6f7;
+	--color-fd-popover: #212126;
+	--color-fd-popover-foreground: #f6f6f7;
+	--color-fd-primary: #d14800;
+	--color-fd-primary-foreground: #ffffff;
+	--color-fd-secondary: #2b2b34;
+	--color-fd-secondary-foreground: #f6f6f7;
+	--color-fd-muted: #212126;
+	--color-fd-muted-foreground: #a3a3ad;
+	--color-fd-accent: #2b2b34;
+	--color-fd-accent-foreground: #f6f6f7;
+	--color-fd-border: rgb(255 255 255 / 8%);
+	--color-fd-ring: #ff6a1a;
 }
 
-/*
- * Unlayered on purpose: Tailwind's utilities live in the `utilities` cascade
- * layer, so these win over the `text-fd-muted-foreground` and
- * `data-[state=active]:text-fd-primary` Fumadocs puts on the same buttons
- * without a specificity arms race. The active tab's border is untouched, so
- * the selected state still reads.
- */
+:is(
+	input:not([type="checkbox"], [type="radio"]),
+	textarea,
+	select
+):focus-visible,
+[role="combobox"]:focus {
+	border-color: var(--color-fd-ring);
+	outline: 1px solid var(--color-fd-ring);
+	outline-offset: -2px;
+	box-shadow: none;
+	transition-property: color, background-color;
+}
+
+figure.shiki {
+	background-color: var(--color-fd-card);
+	border-color: var(--color-fd-border);
+}
+
+figure.shiki > .absolute:not(:empty) + .fd-scroll-container {
+	margin-inline-end: 2.5rem;
+}
+
+[role="tablist"].overflow-x-auto {
+	flex-wrap: wrap;
+}
+
 [data-status-class="2xx"] {
 	color: var(--senly-status-2xx);
 }
@@ -62,8 +103,6 @@
 	color: var(--senly-status-5xx);
 }
 
-/* The accordion trigger's chevron strokes with `currentColor`; left alone it
- * becomes a coloured arrow competing with the code it points at. */
 [data-status-class] > svg {
 	color: var(--color-fd-muted-foreground);
 }
@@ -76,4 +115,7 @@ body,
 
 body {
 	margin: 0;
+	font-feature-settings: "cv01", "ss03", "cv11";
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
 }

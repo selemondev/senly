@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_items
- *
- * Source of truth for `subscriptionItemSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -21,8 +15,14 @@ export const subscriptionItemSchema = defineTable(
 		quantity: column.integer("quantity").default(1).notNull(),
 		metadata: column.json("metadata"),
 		meterId: column.uuid("meter_id"),
+		endedAt: column.timestamptz("ended_at"),
+		copiedFromItemId: column.uuid("copied_from_item_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		subscriptionItemSubscriptionIdxIndex: index(
@@ -30,6 +30,12 @@ export const subscriptionItemSchema = defineTable(
 		).on(table.subscriptionId),
 		subscriptionItemPriceIdxIndex: index("subscription_item_price_idx").on(
 			table.priceId,
+		),
+		subscriptionItemCopiedFromItemIdxIndex: index(
+			"subscription_item_copied_from_item_idx",
+		).on(table.copiedFromItemId),
+		subscriptionItemMeterIdxIndex: index("subscription_item_meter_idx").on(
+			table.meterId,
 		),
 		subscriptionItemsQuantityCheck: positive(
 			"subscription_items_quantity_check",
@@ -53,5 +59,10 @@ export const subscriptionItemSchema = defineTable(
 			.columns(table.meterId)
 			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
+		subscriptionItemsCopiedFromItemIdSubscriptionItemsIdFk3ForeignKey:
+			foreignKey("subscription_items_copied_from_item_id_fk_3")
+				.columns(table.copiedFromItemId)
+				.references((schema) => schema.subscriptionItemSchema!.id!)
+				.onDelete("no_action"),
 	}),
 );

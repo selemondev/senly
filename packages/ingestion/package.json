@@ -1,0 +1,126 @@
+{
+  "name": "@senly/ingestion",
+  "version": "0.0.0",
+  "description": "Ingestion strategies that turn LLM tokens, S3 uploads, OpenTelemetry spans, elapsed time, streamed bytes and hardware readings (energy meters, Wi-Fi counters, MQTT topics) into Senly meter events.",
+  "keywords": [
+    "iot",
+    "llm",
+    "metering",
+    "mqtt",
+    "opentelemetry",
+    "s3",
+    "senly",
+    "typescript",
+    "usage-based-billing"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/ingestion"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./mqtt": {
+      "dev-source": {
+        "types": "./src/mqtt.ts",
+        "default": "./dist/mqtt.js"
+      },
+      "types": "./dist/mqtt.d.ts",
+      "import": "./dist/mqtt.js",
+      "default": "./dist/mqtt.js"
+    },
+    "./s3": {
+      "dev-source": {
+        "types": "./src/strategies/s3.ts",
+        "default": "./dist/strategies/s3.js"
+      },
+      "types": "./dist/strategies/s3.d.ts",
+      "import": "./dist/strategies/s3.js",
+      "default": "./dist/strategies/s3.js"
+    },
+    "./llm": {
+      "dev-source": {
+        "types": "./src/strategies/llm/index.ts",
+        "default": "./dist/strategies/llm/index.js"
+      },
+      "types": "./dist/strategies/llm/index.d.ts",
+      "import": "./dist/strategies/llm/index.js",
+      "default": "./dist/strategies/llm/index.js"
+    },
+    "./opentelemetry": {
+      "dev-source": {
+        "types": "./src/opentelemetry.ts",
+        "default": "./dist/opentelemetry.js"
+      },
+      "types": "./dist/opentelemetry.d.ts",
+      "import": "./dist/opentelemetry.js",
+      "default": "./dist/opentelemetry.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts ./src/mqtt.ts ./src/strategies/s3.ts ./src/strategies/llm/index.ts ./src/opentelemetry.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/ingestion/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@aws-sdk/client-s3": "^3.1162.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@tanstack/ai": "^1.11.0",
+    "@types/bun": "^1.4.4",
+    "aedes": "^1.2.0",
+    "ai": "^7.0.163",
+    "mqtt": "^5.17.0",
+    "openai": "^7.69.0",
+    "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

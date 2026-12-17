@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefit_fulfillments
- *
- * Source of truth for `benefitFulfillmentSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -27,20 +21,24 @@ export const benefitFulfillmentSchema = defineTable(
 			)
 			.notNull(),
 		status: column
-			.enum("status", ["PENDING", "DELIVERED", "FAILED"] as const, {
-				enumName: "benefit_fulfillment_status",
-			})
+			.enum(
+				"status",
+				["PENDING", "DELIVERED", "FAILED", "REVOCATION_REQUIRED"] as const,
+				{ enumName: "benefit_fulfillment_status" },
+			)
 			.default("PENDING")
 			.notNull(),
-		// Provider-side identifier for the delivered artifact (e.g. Discord user id,
-		// GitHub invitation id, Slack invite id) — used for idempotent revoke.
 		externalRef: column.text("external_ref"),
 		attempts: column.integer("attempts").default(0).notNull(),
 		lastError: column.text("last_error"),
 		deliveredAt: column.timestamptz("delivered_at"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitFulfillmentsGrantIdxIndex: index(
@@ -49,7 +47,6 @@ export const benefitFulfillmentSchema = defineTable(
 		benefitFulfillmentsStatusIdxIndex: index(
 			"benefit_fulfillments_status_idx",
 		).on(table.status),
-		// One fulfillment row per (grant, provider): idempotent creation on regrant.
 		benefitFulfillmentsGrantProviderIdxUnique: unique(
 			"benefit_fulfillments_grant_provider_idx",
 		).on(table.benefitGrantId, table.provider),

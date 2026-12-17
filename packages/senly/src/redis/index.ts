@@ -23,7 +23,6 @@ export const resetRedis = (): void => {
 	instance = null;
 };
 
-// Provider adapters live in /redis subpaths; re-exported for backwards-compat.
 export { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 export { upstashAdapter } from "@senly/redis/upstash-adapter";
 export * from "./coordination";

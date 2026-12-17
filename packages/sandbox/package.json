@@ -1,0 +1,99 @@
+{
+  "name": "@senly/sandbox",
+  "version": "0.0.0",
+  "description": "Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron.",
+  "keywords": [
+    "daraja",
+    "evm",
+    "mpesa",
+    "payments",
+    "safaricom",
+    "sandbox",
+    "senly",
+    "solana",
+    "stablecoins",
+    "tron",
+    "usdc",
+    "usdt"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/sandbox"
+  },
+  "bin": {
+    "senly-sandbox": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./daraja": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "dev-source": {
+        "types": "./src/server.ts",
+        "default": "./dist/server.js"
+      },
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts ./src/server.ts ./src/bin.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
+    "start": "bun ./src/bin.ts",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/sandbox/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "7.0.2"
+  }
+}

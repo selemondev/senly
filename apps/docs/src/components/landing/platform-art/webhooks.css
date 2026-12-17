@@ -1,0 +1,224 @@
+.pf-webhooks__feed {
+	--pf-webhooks-step: 3.28125rem;
+	animation: pf-webhooks-feed var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+.pf-webhooks__arriving {
+	top: calc(-1 * var(--pf-webhooks-step));
+	opacity: 0;
+	filter: blur(3px);
+	animation: pf-webhooks-arriving var(--pf-cycle) linear
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-webhooks__ok {
+	animation: pf-webhooks-ok var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+.pf-webhooks__fail {
+	opacity: 0;
+	transform: scale(0.6);
+	animation: pf-webhooks-fail var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+.pf-webhooks__ok-code {
+	animation: pf-webhooks-ok-code var(--pf-cycle) linear
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-webhooks__fail-code {
+	opacity: 0;
+	transform: translateY(0.25rem);
+	animation: pf-webhooks-fail-code var(--pf-cycle) linear
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-webhooks__replay {
+	animation: pf-webhooks-replay var(--pf-cycle) linear
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-webhooks__spin {
+	animation: pf-webhooks-spin var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+@keyframes pf-webhooks-feed {
+	0% {
+		transform: translateY(0);
+		opacity: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	3.5714% {
+		transform: translateY(var(--pf-webhooks-step));
+	}
+	75.7143% {
+		transform: translateY(var(--pf-webhooks-step));
+		opacity: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	78.5714% {
+		transform: translateY(var(--pf-webhooks-step));
+		opacity: 0;
+	}
+	78.58% {
+		transform: translateY(0);
+		opacity: 0;
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	82.8571%,
+	100% {
+		transform: translateY(0);
+		opacity: 1;
+	}
+}
+
+@keyframes pf-webhooks-arriving {
+	0% {
+		opacity: 0;
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	3.5714%,
+	78.5714% {
+		opacity: 1;
+		filter: none;
+	}
+	78.58%,
+	100% {
+		opacity: 0;
+		filter: blur(3px);
+	}
+}
+
+@keyframes pf-webhooks-ok {
+	0%,
+	4.2857% {
+		opacity: 1;
+		transform: scale(1);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	6.4286%,
+	20.7143% {
+		opacity: 0;
+		transform: scale(0.6);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	23.5714%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes pf-webhooks-fail {
+	0%,
+	4.2857% {
+		opacity: 0;
+		transform: scale(0.6);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6.4286%,
+	20.7143% {
+		opacity: 1;
+		transform: scale(1);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	23.5714%,
+	100% {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}
+
+@keyframes pf-webhooks-ok-code {
+	0%,
+	4.2857% {
+		opacity: 1;
+		transform: translateY(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	6.4286% {
+		opacity: 0;
+		transform: translateY(-0.25rem);
+	}
+	6.43%,
+	20.7143% {
+		opacity: 0;
+		transform: translateY(0.25rem);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	23.5714%,
+	100% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes pf-webhooks-fail-code {
+	0%,
+	4.2857% {
+		opacity: 0;
+		transform: translateY(0.25rem);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6.4286%,
+	20.7143% {
+		opacity: 1;
+		transform: translateY(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	23.5714% {
+		opacity: 0;
+		transform: translateY(-0.25rem);
+	}
+	23.58%,
+	100% {
+		opacity: 0;
+		transform: translateY(0.25rem);
+	}
+}
+
+@keyframes pf-webhooks-replay {
+	0%,
+	15.7143% {
+		transform: scale(1);
+		background-color: transparent;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	17.1429% {
+		transform: scale(0.96);
+		background-color: color-mix(in oklab, var(--color-brand) 12%, transparent);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	19.2857%,
+	20.7143% {
+		transform: scale(1);
+		background-color: color-mix(in oklab, var(--color-brand) 12%, transparent);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	23.5714%,
+	100% {
+		transform: scale(1);
+		background-color: transparent;
+	}
+}
+
+@keyframes pf-webhooks-spin {
+	0%,
+	16.4286% {
+		transform: rotate(0deg);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	20.7143% {
+		transform: rotate(-360deg);
+		animation-timing-function: steps(1, end);
+	}
+	20.72%,
+	100% {
+		transform: rotate(0deg);
+	}
+}

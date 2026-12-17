@@ -1,0 +1,53 @@
+name: Test timings
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    name: Commit recorded test durations
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      - name: Download durations from the latest green dev run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --workflow ci.yml --branch dev --event push --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$run_id" ]; then
+            echo "No green CI run on dev yet."
+            exit 0
+          fi
+          gh run download "$run_id" --name test-timings --dir "$RUNNER_TEMP/timings"
+          cp "$RUNNER_TEMP/timings/test-timings.json" .github/test-timings.json
+          echo "RUN_ID=$run_id" >> "$GITHUB_ENV"
+
+      - name: Commit when the durations changed
+        run: |
+          if git diff --quiet -- .github/test-timings.json; then
+            echo "Recorded durations unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(ci): record test file durations from dev run ${RUN_ID}" -- .github/test-timings.json
+          git pull --rebase origin dev
+          git push origin HEAD:dev

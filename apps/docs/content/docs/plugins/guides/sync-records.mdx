@@ -1,0 +1,218 @@
+---
+title: Sync records to another system
+description: Push customers, subscriptions, invoices, and refunds to a CRM, ERP, or analytics service using durable hooks and retried jobs.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+To mirror billing state into a CRM, ERP, data warehouse, or analytics service, pair post-commit lifecycle hooks with declared BullMQ jobs. Hooks record work transactionally alongside the billing write, and jobs execute the external HTTP calls with retries and backoff.
+
+## Choose hooks by billing record
+
+| Hook                    | Trigger                                                                                                  | Payload                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `onCustomerCreated`     | `customer.created` commits, or `ctx.lifecycle.customerCreated()`.                                        | `{ customerId }`                                                                   |
+| `onSubscriptionCreated` | `subscription.created` commits.                                                                          | `{ subscriptionId }`                                                               |
+| `onSubscriptionUpdated` | `subscription.updated`, `subscription.canceled`, `subscription.paused`, or `subscription.resumed`.       | `{ subscriptionId }`                                                               |
+| `onInvoiceFinalized`    | `invoice.finalized` commits (draft becomes `OPEN`, or `PAID` on zero-total or balance-covered invoices). | `{ invoiceId, invoice, customer }` (`customer` can be `null`)                      |
+| `onInvoicePaid`         | `invoice.paid` commits.                                                                                  | `{ invoiceId, invoice, customer }` (`customer` can be `null`)                      |
+| `onInvoiceVoided`       | `invoice.voided` commits.                                                                                | `{ invoiceId, invoice, customer }` (`customer` can be `null`)                      |
+| `onRefundSucceeded`     | `refund.succeeded` commits.                                                                              | `{ refundId, refund, invoice, customer }` (`invoice` and `customer` can be `null`) |
+| `onPaymentSucceeded`    | `payment_intent.succeeded`, or `payment_intent.updated` with status `SUCCEEDED`.                         | `{ paymentIntentId }`                                                              |
+
+Senly writes all event-backed hooks above to `plugin_hook_deliveries` inside the same database transaction as the billing change. They execute one at a time in commit order after commit.
+
+## Keep hooks fast and idempotent
+
+- Enqueue jobs instead of making network calls in hooks. A slow hook stalls every later hook in the process until `pluginHookTimeoutMs` (default `30000` ms) expires. Senly then flips its delivery row to `FAILED` with no retries.
+- Pass a deterministic `jobId`. If the process crashes before a hook finishes, startup replay invokes pending deliveries again after their lease expires (`max(30000, pluginHookTimeoutMs) + 30000` ms). Keying `jobId` on the record ID prevents duplicate queued jobs.
+- Use `removeOnComplete: true` on repeatable sync jobs. One-shot events such as `onInvoicePaid` or `onRefundSucceeded` fire once per record. `onSubscriptionUpdated` can fire many times for the same `subscriptionId`. Removing completed jobs lets a later update enqueue a fresh sync while still deduplicating concurrent updates.
+- Reload records inside job handlers. Retries can execute minutes or hours after the hook fired. Reload the record with `ctx.internalAdapter` so the external system receives current state and skips deleted customers or voided invoices. Read [Stability](/docs/plugins/best-practices/rules#stability).
+- Stop retrying permanent errors. Throw an error with `name = "UnrecoverableError"` when the external API returns a permanent `4xx` rejection. BullMQ then invokes `onFailed` once instead of exhausting retries.
+
+## Example: CRM and ERP sync plugin
+
+```ts title="src/plugins/crm-sync.ts"
+// @filename: crm-client.ts
+export declare const crmClient: {
+	upsertCustomer(input: {
+		id: string;
+		email: string;
+		firstName: string;
+		lastName: string | null;
+	}): Promise<void>;
+	upsertSubscription(input: {
+		id: string;
+		customerId: string;
+		status: string;
+		currency: string;
+	}): Promise<void>;
+	recordPaidInvoice(input: {
+		id: string;
+		number: string | null;
+		customerId: string;
+		total: number;
+		currency: string;
+	}): Promise<{ externalId: string; url: string }>;
+	recordRefund(input: {
+		id: string;
+		invoiceId: string | null;
+		customerId: string;
+		amount: number;
+		currency: string;
+	}): Promise<void>;
+};
+// @filename: crm-sync.ts
+// ---cut---
+import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
+
+import { crmClient } from "./crm-client";
+
+const RETRY_OPTIONS = {
+	attempts: 6,
+	backoff: { type: "exponential" as const, delay: 15_000 },
+};
+
+const syncCustomer = defineSenlyJob<{ customerId: string }>({
+	options: { ...RETRY_OPTIONS, removeOnComplete: true },
+	async handler({ customerId }, ctx) {
+		const customer = await ctx.internalAdapter.findCustomerById(customerId);
+		if (!customer || customer.deleted) return;
+		await crmClient.upsertCustomer({
+			id: customer.id,
+			email: customer.email,
+			firstName: customer.first_name,
+			lastName: customer.last_name,
+		});
+	},
+});
+
+const syncSubscription = defineSenlyJob<{ subscriptionId: string }>({
+	options: { ...RETRY_OPTIONS, removeOnComplete: true },
+	async handler({ subscriptionId }, ctx) {
+		const subscription =
+			await ctx.internalAdapter.findSubscriptionById(subscriptionId);
+		if (!subscription) return;
+		await crmClient.upsertSubscription({
+			id: subscription.id,
+			customerId: subscription.customer_id,
+			status: subscription.status,
+			currency: subscription.currency,
+		});
+	},
+});
+
+const syncInvoice = defineSenlyJob<{ invoiceId: string }>({
+	options: RETRY_OPTIONS,
+	async handler({ invoiceId }, ctx) {
+		const invoice = await ctx.internalAdapter.findInvoiceById(invoiceId);
+		if (
+			!invoice ||
+			invoice.status !== "PAID" ||
+			invoice.external_references.crmSync?.status === "synced"
+		) {
+			return;
+		}
+		const saved = await crmClient.recordPaidInvoice({
+			id: invoice.id,
+			number: invoice.number,
+			customerId: invoice.customer_id,
+			total: invoice.total,
+			currency: invoice.currency,
+		});
+		await ctx.invoices.setExternalReference(invoiceId, {
+			id: saved.externalId,
+			url: saved.url,
+			status: "synced",
+		});
+	},
+	async onFailed({ invoiceId }, error, ctx) {
+		await ctx.invoices.setExternalReference(invoiceId, {
+			status: "failed",
+			metadata: { error: error.message },
+		});
+	},
+});
+
+const syncRefund = defineSenlyJob<{
+	refundId: string;
+	invoiceId: string | null;
+}>({
+	options: RETRY_OPTIONS,
+	async handler({ refundId, invoiceId }, ctx) {
+		const refund = await ctx.internalAdapter.findRefundById(refundId);
+		if (!refund || refund.status !== "SUCCEEDED") return;
+		await crmClient.recordRefund({
+			id: refund.id,
+			invoiceId,
+			customerId: refund.customer_id,
+			amount: refund.amount,
+			currency: refund.currency,
+		});
+	},
+});
+
+export const crmSync = defineSenlyPlugin({
+	id: "crm-sync",
+	hooks: {
+		async onCustomerCreated({ customerId }, ctx) {
+			await ctx.jobs.enqueue(
+				"syncCustomer",
+				{ customerId },
+				{ jobId: `crm-customer-${customerId}` },
+			);
+		},
+		async onSubscriptionCreated({ subscriptionId }, ctx) {
+			await ctx.jobs.enqueue(
+				"syncSubscription",
+				{ subscriptionId },
+				{ jobId: `crm-sub-${subscriptionId}` },
+			);
+		},
+		async onSubscriptionUpdated({ subscriptionId }, ctx) {
+			await ctx.jobs.enqueue(
+				"syncSubscription",
+				{ subscriptionId },
+				{ jobId: `crm-sub-${subscriptionId}` },
+			);
+		},
+		async onInvoicePaid({ invoiceId }, ctx) {
+			await ctx.invoices.setExternalReference(invoiceId, {
+				status: "pending",
+			});
+			await ctx.jobs.enqueue(
+				"syncInvoice",
+				{ invoiceId },
+				{ jobId: `crm-invoice-${invoiceId}` },
+			);
+		},
+		async onRefundSucceeded({ refundId, invoice }, ctx) {
+			await ctx.jobs.enqueue(
+				"syncRefund",
+				{ refundId, invoiceId: invoice?.id ?? null },
+				{ jobId: `crm-refund-${refundId}` },
+			);
+		},
+	},
+	jobs: () => ({ syncCustomer, syncSubscription, syncInvoice, syncRefund }),
+});
+```
+
+<Callout title="Preserve currencies and minor units">
+	Send every invoice and refund amount as an integer in minor units paired with
+	its ISO currency code. Never convert currencies or apply a fixed exchange rate
+	inside a sync job. Read [Money
+	rules](/docs/plugins/best-practices/rules#money-rules).
+</Callout>
+
+## Guard nullable payloads and zero-total invoices
+
+- `customer` on invoice and refund hooks is `null` if the customer record was deleted before hook dispatch.
+- `invoice` on `onRefundSucceeded` is `null` when the refunded payment intent had no associated invoice.
+- On zero-total or balance-covered invoices, `onInvoiceFinalized` receives an invoice whose `status` is already `PAID`, followed immediately by `onInvoicePaid`. Sync paid invoices only from `onInvoicePaid`, or guard on `external_references`, to prevent double delivery.
+
+## Related pages
+
+- [Build a plugin](/docs/plugins/build-a-plugin): Step-by-step walkthrough for a paid-invoice sync plugin.
+- [Rules](/docs/plugins/best-practices/rules): Full hook, job, money, and stability rules.
+- [Reference](/docs/plugins/reference#lifecycle-hooks): Complete lifecycle hook table.

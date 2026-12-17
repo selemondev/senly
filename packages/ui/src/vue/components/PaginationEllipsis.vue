@@ -1,0 +1,9 @@
+<template>
+	<span
+		aria-hidden="true"
+		data-slot="pagination-ellipsis"
+		class="senly-pagination__ellipsis"
+	>
+		…
+	</span>
+</template>

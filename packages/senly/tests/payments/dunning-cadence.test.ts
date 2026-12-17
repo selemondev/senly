@@ -1,19 +1,17 @@
 import { describe, expect, test } from "vitest";
 
 import {
-	DUNNING_SCAN_LEAD_DAYS,
+	dunningScanLeadDays,
 	planDunningAction,
 	REMINDER_STAGES,
 	UNCOLLECTIBLE_GRACE_DAYS,
 } from "@/core/payments/dunning-cadence";
 
 const DAY = 86_400;
-// Fixed due date (unix seconds) so every case reasons about offsets from it.
 const DUE = 1_700_000_000;
 
 describe("planDunningAction", () => {
 	test("waits with nothing sent before the first reminder window opens", () => {
-		// 4 days before due — earlier than the -3d upcoming stage.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 0,
@@ -21,7 +19,6 @@ describe("planDunningAction", () => {
 		});
 		expect(action.kind).toBe("wait");
 		if (action.kind === "wait") {
-			// Next scheduled moment is the upcoming stage at due - 3d.
 			expect(action.nextAttemptAt).toBe(DUE - 3 * DAY);
 		}
 	});
@@ -36,7 +33,7 @@ describe("planDunningAction", () => {
 		if (action.kind === "remind") {
 			expect(action.stage).toBe("upcoming");
 			expect(action.attemptCount).toBe(1);
-			expect(action.nextAttemptAt).toBe(DUE); // next stage: due day
+			expect(action.nextAttemptAt).toBe(DUE);
 		}
 	});
 
@@ -64,13 +61,11 @@ describe("planDunningAction", () => {
 		if (action.kind === "remind") {
 			expect(action.stage).toBe("overdue");
 			expect(action.attemptCount).toBe(3);
-			// No further reminders: next scheduled moment is the grace deadline.
 			expect(action.nextAttemptAt).toBe(DUE + UNCOLLECTIBLE_GRACE_DAYS * DAY);
 		}
 	});
 
 	test("does not re-send a stage already recorded in attempt_count", () => {
-		// Upcoming stage time has passed but attempt_count already counts it.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 1,
@@ -80,7 +75,6 @@ describe("planDunningAction", () => {
 	});
 
 	test("on catch-up sends only the latest due stage, advancing past skipped ones", () => {
-		// Sweep missed the upcoming + due windows; now at overdue with none sent.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 0,
@@ -88,7 +82,6 @@ describe("planDunningAction", () => {
 		});
 		expect(action.kind).toBe("remind");
 		if (action.kind === "remind") {
-			// Jumps straight to the current stage — no burst of the earlier two.
 			expect(action.stage).toBe("overdue");
 			expect(action.attemptCount).toBe(REMINDER_STAGES.length);
 		}
@@ -115,9 +108,9 @@ describe("planDunningAction", () => {
 	});
 
 	test("scan lead covers the earliest reminder offset", () => {
-		const earliestOffset = Math.min(
-			...REMINDER_STAGES.map((s) => s.offsetDays),
+		const offsets = REMINDER_STAGES.map((s) => s.offsetDays);
+		expect(dunningScanLeadDays(offsets)).toBe(
+			Math.max(0, -Math.min(...offsets)),
 		);
-		expect(DUNNING_SCAN_LEAD_DAYS).toBe(Math.max(0, -earliestOffset));
 	});
 });

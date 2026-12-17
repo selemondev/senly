@@ -7,11 +7,16 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
+	readErrorField,
 	serializeEmailRecipients,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
+
+const isRetryablePostmarkError = (cause: unknown): boolean =>
+	isRetryableHttpStatus(readErrorField(cause, "statusCode"));
 
 export interface PostmarkAdapterOptions extends EmailAdapterOptions {
 	serverToken: string;
@@ -26,6 +31,8 @@ export const postmarkAdapter = (
 	const client = new postmark.ServerClient(options.serverToken);
 
 	return {
+		provider: "postmark",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Postmark", message);
@@ -48,7 +55,11 @@ export const postmarkAdapter = (
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("postmark", error);
+				return createEmailAdapterError(
+					"postmark",
+					error,
+					isRetryablePostmarkError(error),
+				);
 			}
 		},
 	};

@@ -1,0 +1,138 @@
+---
+title: "Popover"
+description: "Floating panel anchored to a trigger button for compact forms, filters, and settings."
+---
+
+Popover opens a floating surface next to a trigger element without blocking the rest of the page.
+
+<ComponentPreview name="popover" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/webhook-retry-popover.tsx"
+import { Input } from "@senlys/ui/react/input";
+import {
+	Popover,
+	PopoverContent,
+	PopoverDescription,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@senlys/ui/react/popover";
+
+export function WebhookRetryPopover() {
+	return (
+		<Popover>
+			<PopoverTrigger>Retry policy</PopoverTrigger>
+			<PopoverContent>
+				<PopoverTitle>Auto-disable window</PopoverTitle>
+				<PopoverDescription>
+					Hours of failed deliveries before disabling the endpoint.
+				</PopoverDescription>
+				<Input type="number" defaultValue={120} />
+			</PopoverContent>
+		</Popover>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/WebhookRetryPopover.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import { Input } from "@senlys/ui/vue/input";
+import {
+	Popover,
+	PopoverContent,
+	PopoverDescription,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@senlys/ui/vue/popover";
+</script>
+
+<template>
+	<Popover>
+		<PopoverTrigger as-child>
+			<Button variant="outline">Retry policy</Button>
+		</PopoverTrigger>
+		<PopoverContent>
+			<PopoverTitle>Auto-disable window</PopoverTitle>
+			<PopoverDescription>
+				Hours of failed deliveries before disabling the endpoint.
+			</PopoverDescription>
+			<Input type="number" model-value="120" />
+		</PopoverContent>
+	</Popover>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/WebhookRetryPopover.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import { Input } from "@senlys/ui/svelte/input";
+	import {
+		Popover,
+		PopoverContent,
+		PopoverDescription,
+		PopoverTitle,
+		PopoverTrigger,
+	} from "@senlys/ui/svelte/popover";
+</script>
+
+<Popover>
+	<PopoverTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="outline">Retry policy</Button>
+		{/snippet}
+	</PopoverTrigger>
+	<PopoverContent>
+		<PopoverTitle>Auto-disable window</PopoverTitle>
+		<PopoverDescription>
+			Hours of failed deliveries before disabling the endpoint.
+		</PopoverDescription>
+		<Input type="number" value="120" />
+	</PopoverContent>
+</Popover>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="popover"
+		label="Range filter"
+		hint="Filter by min and max amount"
+	/>
+	<PreviewTile
+		name="popover-quick-note"
+		label="Quick note"
+		hint="Inline form inside a popover"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop         | Component        | Type                                     | Default    | Description                          |
+| ------------ | ---------------- | ---------------------------------------- | ---------- | ------------------------------------ |
+| `side`       | `PopoverContent` | `"top" \| "right" \| "bottom" \| "left"` | `"bottom"` | Preferred side relative to trigger.  |
+| `align`      | `PopoverContent` | `"start" \| "center" \| "end"`           | `"center"` | Alignment along the trigger edge.    |
+| `sideOffset` | `PopoverContent` | `number`                                 | `6`        | Distance in pixels from the trigger. |
+
+## Exports
+
+- `Popover`, `PopoverTrigger`, `PopoverContent`, `PopoverTitle`, `PopoverDescription`, `PopoverClose`.

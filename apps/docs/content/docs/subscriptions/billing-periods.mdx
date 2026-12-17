@@ -1,0 +1,100 @@
+---
+title: Billing Cycles & Time Zones
+description: Learn how Senly calculates subscription renewal dates, month-end anchors, IANA time zones, and daylight saving transitions.
+---
+
+A billing period is the time window between two renewal dates on a subscription. Senly anchors each period to one date and local clock time in one time zone. For example, a monthly subscription anchored on 31 January at `00:30` in `Africa/Nairobi` renews on 28 February, 31 March, and 30 April.
+
+Short months and daylight saving changes never drift a renewal date permanently. Senly locks `billing_cycle_anchor` and `billing_time_zone` on each subscription so renewal schedules stay predictable across time zones.
+
+Time zones use the IANA Time Zone Database, and Senly rejects fixed UTC offsets such as `+03:00`. Senly stores anchors and period boundaries as Unix timestamps in seconds. Cadences use `BillingInterval` values (`DAY`, `WEEK`, `MONTH`, or `YEAR`).
+
+## Period calculation
+
+1. When a subscription starts, Senly sets `billing_cycle_anchor` to the creation time. If the subscription starts with a trial, Senly sets the anchor to the trial end time instead. You can override this anchor when you choose a [billing day](#choosing-the-billing-day) in the create request. Senly resolves `billing_time_zone` from `customer.time_zone`, then `billingTimeZone` in `createSenly()`, then `Africa/Nairobi`.
+2. After creation, `billing_cycle_anchor` and `billing_time_zone` stay fixed on the subscription.
+3. For each renewal on an `ACTIVE`, `PAST_DUE`, or `UNPAID` subscription, Senly advances from the anchor in `billing_time_zone`. Each advance adds `billing_interval` (`DAY`, `WEEK`, `MONTH`, or `YEAR`) times `billing_interval_count`.
+4. Across short months and daylight saving transitions, Senly clamps to the last day of the month without drifting. Each renewal keeps the local wall-clock time of the anchor.
+
+## Month-end clamping
+
+When a month is shorter than the anchor day, Senly bills on the last day of that month. Longer months snap back to the anchor day:
+
+| Renewal _(anchor: 31 Jan 2027, 00:30 EAT)_ | Local renewal date & time |
+| ------------------------------------------ | ------------------------- |
+| 1st renewal                                | 28 Feb 2027, 00:30 EAT    |
+| 2nd renewal                                | 31 Mar 2027, 00:30 EAT    |
+| 3rd renewal                                | 30 Apr 2027, 00:30 EAT    |
+
+Leap years renew on 29 February, then return to 31 March.
+
+## Choosing the billing day
+
+You set the billing day in a create request with one of two fields:
+
+- `billing_cycle_anchor_config: { day_of_month: 25 }` bills on the 25th of each month at the local clock time when the period starts. It works with `MONTH` and `YEAR` prices. Days 29 to 31 clamp to the last day of shorter months in `billing_time_zone`, as in [month-end clamping](#month-end-clamping).
+- `billing_cycle_anchor` takes a Unix timestamp in seconds. The timestamp must come after the start (or after `trial_end`) and at most one billing interval after it. If the timestamp falls outside this range, the request returns `400` `VALIDATION_ERROR`.
+
+You cannot send both fields together or with `phases` (`400` `VALIDATION_ERROR`). You cannot change the billing day after creation.
+
+The first period is shorter than a full period and ends on the chosen day. By default, the customer pays a prorated amount rounded in minor units of the subscription currency. With `proration_behavior: "NONE"`, the first period costs nothing. Every later charge lands on the chosen day.
+
+For example, a customer paid on the 25th subscribes to a KES 1,500.00 (or 12.00 USDC) monthly plan on 10 July 2027:
+
+```ts title="scripts/subscribe-payday.ts"
+const subscription = await billing.subscriptions.create(
+	{
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		items: [{ price_id: proPrice.id, quantity: 1 }],
+		payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000030",
+		billing_cycle_anchor_config: { day_of_month: 25 },
+	},
+	{ idempotencyKey: "subscribe-payday-cus-0001" },
+);
+```
+
+| Charge date | Period                    | Amount                                 |
+| ----------- | ------------------------- | -------------------------------------- |
+| 10 July     | 10 to 25 July             | KES 750.00 / 6.00 USDC (15 of 30 days) |
+| 25 July     | 25 July to 25 August      | KES 1,500.00 / 12.00 USDC              |
+| 25 August   | 25 August to 25 September | KES 1,500.00 / 12.00 USDC              |
+
+With a trial, the trial lasts until `trial_end` first. The customer then pays the prorated amount from `trial_end` to the chosen day. Every later charge lands on the chosen day. Senly does not support a free first period after a trial. Sending `proration_behavior: "NONE"` with a trial returns `400` `VALIDATION_ERROR`.
+
+## Default and customer time zones
+
+Set `billingTimeZone` in `createSenly()` to override the `Africa/Nairobi` instance default. An invalid IANA name stops startup:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: pool,
+	billingTimeZone: "Africa/Nairobi",
+});
+```
+
+Set `time_zone` on a customer to renew new subscriptions on the local calendar of that customer:
+
+```ts title="src/customers.ts"
+const customer = await billing.customers.create({
+	first_name: "Daniel",
+	email: "daniel@example.com",
+	phone_number: "+254711000001",
+	time_zone: "America/New_York",
+});
+```
+
+- Senly accepts only IANA names such as `Africa/Nairobi` and `America/New_York`. Fixed offsets such as `+03:00` return `400` `INVALID_TIME_ZONE`. Send `null` on `PUT /customers/:id` to clear `time_zone`.
+- Changing a customer time zone affects new subscriptions only. Existing subscriptions keep their original `billing_time_zone` and `billing_cycle_anchor`.
+
+## Daylight saving
+
+In zones that observe daylight saving time, every renewal keeps the local clock time of the anchor:
+
+- Daily or weekly periods that cross a clock change last 23 or 25 real hours.
+- Spring-forward gaps shift forward by the gap. For example, a `02:30` New York anchor renews at `03:30` on 14 March 2027, then returns to `02:30` in April.
+- Fall-back ambiguous times select the earlier instant.
+- Use the [daylight saving test clock recipe](/docs/test-clocks#daylight-saving) to test daylight saving boundaries locally.

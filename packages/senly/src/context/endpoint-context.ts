@@ -3,22 +3,22 @@ import { getAsyncLocalStorage } from "../hooks";
 import type { PaymentEndpointContext } from "../types/context";
 import { __getSenlyGlobal } from "./global";
 
-const ensureAsyncStorage = async () => {
+const ensureAsyncStorage = async (): Promise<
+	AsyncLocalStorage<PaymentEndpointContext>
+> => {
 	const senlyGlobal = __getSenlyGlobal();
-	if (!senlyGlobal.context.endpointContextAsyncStorage) {
-		const AsyncLocalStorage = await getAsyncLocalStorage();
-		senlyGlobal.context.endpointContextAsyncStorage =
-			new AsyncLocalStorage<PaymentEndpointContext>();
+	const existing = senlyGlobal.context.endpointContextAsyncStorage;
+	if (existing) {
+		return existing;
 	}
-	return senlyGlobal.context
-		.endpointContextAsyncStorage as AsyncLocalStorage<PaymentEndpointContext>;
+	const AsyncLocalStorage = await getAsyncLocalStorage();
+	const storage =
+		senlyGlobal.context.endpointContextAsyncStorage ??
+		new AsyncLocalStorage<PaymentEndpointContext>();
+	senlyGlobal.context.endpointContextAsyncStorage = storage;
+	return storage;
 };
 
-/**
- * This is for internal use only. Most users should use `getCurrentPaymentContext` instead.
- *
- * It is exposed for advanced use cases where you need direct access to the AsyncLocalStorage instance.
- */
 export const getCurrentPaymentContextAsyncLocalStorage = () =>
 	ensureAsyncStorage();
 

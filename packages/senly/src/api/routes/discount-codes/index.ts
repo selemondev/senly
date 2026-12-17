@@ -1,0 +1,266 @@
+import { ApiError } from "@senly/errors";
+
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	discountCodeBatchCreateRequestSchema,
+	discountCodeBatchParamsSchema,
+	discountCodeListRequestSchema,
+	discountRedemptionListRequestSchema,
+} from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+
+import { createPaymentEndpoint } from "../..";
+
+const discountCodeSchemaOpenApi: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		id: publicIdOpenApi("dc"),
+		object: { type: "string", enum: ["discount_code"] },
+		discount_id: publicIdOpenApi("di"),
+		code: { type: "string" },
+		max_uses: { type: "integer" },
+		times_used: { type: "integer" },
+		customer_id: publicIdOpenApi("cus", { nullable: true }),
+		created_at: { type: "integer" },
+	},
+	required: [
+		"id",
+		"object",
+		"discount_id",
+		"code",
+		"max_uses",
+		"times_used",
+		"customer_id",
+		"created_at",
+	],
+};
+
+const listOf = (items: BetterCallOpenAPISchema): BetterCallOpenAPISchema => ({
+	type: "object",
+	properties: {
+		object: { type: "string", enum: ["list"] },
+		data: { type: "array", items },
+		has_more: { type: "boolean" },
+		url: { type: "string" },
+	},
+	required: ["object", "data", "has_more", "url"],
+});
+
+const requireDiscount = async (
+	internalAdapter: InternalAdapter,
+	id: string,
+) => {
+	const discount = await internalAdapter.findDiscountById(id);
+	if (!discount) {
+		throw new ApiError(
+			`No discount found with id: '${id}'`,
+			"DISCOUNT_NOT_FOUND",
+			404,
+		);
+	}
+	return discount;
+};
+
+export const createDiscountCodes = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/discounts/:id/codes",
+		{
+			method: "POST",
+			operationId: "createDiscountCodes",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: discountCodeBatchParamsSchema,
+			body: discountCodeBatchCreateRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Create a batch of discount codes",
+					tags: ["Discounts"],
+					description:
+						"Create up to 1,000 random codes for one discount and return them. Each code has its own max_uses, 1 by default, and an optional customer. A buyer who types a code gets the discount's rules; each use records the code.",
+					requestBodyExample: { count: 500, max_uses: 1, prefix: "LAUNCH" },
+					responses: {
+						"201": {
+							description: "Codes created",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: listOf(discountCodeSchemaOpenApi),
+								},
+							},
+						},
+						"404": errorResponseOpenApi(404, "Discount or customer not found", [
+							"DISCOUNT_NOT_FOUND",
+							"CUSTOMER_NOT_FOUND",
+						]),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { internalAdapter } = ctx.context;
+			const { id } = ctx.params;
+			await requireDiscount(internalAdapter, id);
+			const { count, max_uses, customer_id, prefix } = ctx.body;
+			if (
+				customer_id &&
+				!(await internalAdapter.findCustomerById(customer_id))
+			) {
+				throw new ApiError(
+					`No customer found with id: '${customer_id}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+			const data = await internalAdapter.createDiscountCodes({
+				discount_id: stripPrefix(id),
+				count,
+				max_uses,
+				customer_id: customer_id ?? null,
+				prefix: prefix ?? null,
+			});
+			return ctx.json(
+				{
+					object: "list" as const,
+					data,
+					has_more: false as const,
+					url: `/v1/discounts/${id}/codes`,
+				},
+				{ status: 201 },
+			);
+		},
+	);
+
+export const listDiscountCodes = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/discounts/:id/codes",
+		{
+			method: "GET",
+			operationId: "listDiscountCodes",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: discountCodeBatchParamsSchema,
+			query: discountCodeListRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "List the codes of a discount",
+					tags: ["Discounts"],
+					description:
+						"List the codes of one discount, newest first, each with its max_uses and times_used.",
+					responses: {
+						"200": {
+							description: "A paginated list of discount codes",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: listOf(discountCodeSchemaOpenApi),
+								},
+							},
+						},
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			await requireDiscount(ctx.context.internalAdapter, id);
+			const { limit, starting_after } = ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.listDiscountCodes({
+					discount_id: stripPrefix(id),
+					limit,
+					starting_after,
+				}),
+				{ status: 200 },
+			);
+		},
+	);
+
+export const listDiscountRedemptions = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/discounts/:id/redemptions",
+		{
+			method: "GET",
+			operationId: "listDiscountRedemptions",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: discountCodeBatchParamsSchema,
+			query: discountRedemptionListRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "List the uses of a discount",
+					tags: ["Discounts"],
+					description:
+						"List the redemptions of one discount, newest first. Each row shows the customer, the amount taken off and the discount_code_id the buyer typed, when the discount has codes. Filters narrow the list by code, customer, invoice or subscription.",
+					responses: {
+						"200": {
+							description: "A paginated list of discount redemptions",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: listOf({
+										type: "object",
+										properties: {
+											id: publicIdOpenApi("dr"),
+											object: {
+												type: "string",
+												enum: ["discount_redemption"],
+											},
+											discount_id: publicIdOpenApi("di"),
+											customer_id: publicIdOpenApi("cus"),
+											invoice_id: publicIdOpenApi("in", { nullable: true }),
+											subscription_id: publicIdOpenApi("sub", {
+												nullable: true,
+											}),
+											discount_code_id: publicIdOpenApi("dc", {
+												nullable: true,
+											}),
+											discount_amount: { type: "integer" },
+											created_at: { type: "integer" },
+										},
+									}),
+								},
+							},
+						},
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			await requireDiscount(ctx.context.internalAdapter, id);
+			const {
+				limit,
+				starting_after,
+				ending_before,
+				discount_code_id,
+				customer_id,
+				invoice_id,
+				subscription_id,
+			} = ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.listDiscountRedemptions(
+					limit,
+					starting_after && stripPrefix(starting_after),
+					ending_before && stripPrefix(ending_before),
+					{
+						discount_id: stripPrefix(id),
+						discount_code_id: discount_code_id && stripPrefix(discount_code_id),
+						customer_id: customer_id && stripPrefix(customer_id),
+						invoice_id: invoice_id && stripPrefix(invoice_id),
+						subscription_id: subscription_id && stripPrefix(subscription_id),
+					},
+				),
+				{ status: 200 },
+			);
+		},
+	);

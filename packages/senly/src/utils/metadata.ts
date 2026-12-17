@@ -1,12 +1,3 @@
-/**
- * Shared metadata schema.
- *
- * Metadata is a true JSON object: values may be any valid JSON type — string,
- * number, boolean, null, nested object, or array. This replaces the previous
- * string-only / string-or-number records that coerced everything to strings and
- * lost type information across serialization. Persistence (Postgres `jsonb`),
- * webhook payloads, and API responses all preserve these types verbatim.
- */
 import * as z from "zod";
 
 export type JsonValue =
@@ -28,13 +19,46 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 	]),
 );
 
-/**
- * A metadata bag: string keys mapped to arbitrary JSON values.
- *
- * Backwards compatible with the old string-only metadata — every previously
- * valid `Record<string, string>` is still a valid `Metadata` — while also
- * accepting numbers, booleans, null, arrays, and nested objects.
- */
-export const metadataSchema = z.record(z.string(), jsonValueSchema);
+export const MAX_METADATA_DEPTH = 20;
+
+export const MAX_METADATA_NODES = 10_000;
+
+// STRUCTURAL: guards arbitrary pre-parse metadata input against depth and node-count DoS before Zod recursion.
+const exceedsMetadataLimits = (root: unknown): "depth" | "size" | undefined => {
+	let level: unknown[] = [root];
+	let nodes = 1;
+	for (let depth = 0; level.length > 0; depth += 1) {
+		const next: unknown[] = [];
+		for (const value of level) {
+			if (!(value instanceof Object) || value instanceof Function) continue;
+			if (depth >= MAX_METADATA_DEPTH) return "depth";
+			for (const child of Array.isArray(value) ? value : Object.values(value)) {
+				nodes += 1;
+				if (nodes > MAX_METADATA_NODES) return "size";
+				next.push(child);
+			}
+		}
+		level = next;
+	}
+	return undefined;
+};
+
+export const metadataSchema = z.preprocess(
+	(value, context) => {
+		const exceeded = exceedsMetadataLimits(value);
+		if (exceeded) {
+			context.issues.push({
+				code: "custom",
+				input: value,
+				message:
+					exceeded === "depth"
+						? `Metadata can be nested at most ${MAX_METADATA_DEPTH} levels deep`
+						: `Metadata can hold at most ${MAX_METADATA_NODES} values`,
+			});
+		}
+		return value;
+	},
+	z.record(z.string(), jsonValueSchema),
+);
 
 export type Metadata = Record<string, JsonValue>;

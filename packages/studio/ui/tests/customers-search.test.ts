@@ -13,10 +13,10 @@ describe("customerQueryFromSearch", () => {
 		expect(
 			customerQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("sends the typed term as the lane's one search parameter", () => {
@@ -32,8 +32,6 @@ describe("customerQueryFromSearch", () => {
 	});
 
 	it("omits the term when the box is empty or only whitespace", () => {
-		// The lane's schema rejects `""`, so a cleared box must send nothing
-		// rather than an empty string it would answer with invalid_query.
 		expect(
 			customerQueryFromSearch({ ...initialCustomersSearch, q: "" }).search,
 		).toBeUndefined();
@@ -53,26 +51,25 @@ describe("customerQueryFromSearch", () => {
 });
 
 describe("customersSearchSchema", () => {
-	it("keeps the term, the cursor and the trail a shared link carries", () => {
+	it("keeps the term, the cursor and the page a shared link carries", () => {
 		expect(
 			customersSearchSchema.parse({
 				limit: "50",
 				q: "ruth.tumbo37@mailbox.test",
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
 			q: "ruth.tumbo37@mailbox.test",
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 		});
 	});
 
 	it("heals a hand-edited url instead of throwing the reader at an error", () => {
-		expect(customersSearchSchema.parse({ limit: "abc", trail: 7 })).toEqual({
-			limit: 25,
-			trail: [],
+		expect(customersSearchSchema.parse({ limit: "abc", page: "1" })).toEqual({
+			limit: 50,
 		});
 	});
 });

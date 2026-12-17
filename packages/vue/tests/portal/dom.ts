@@ -1,0 +1,99 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import type { ReactElement } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach } from "vitest";
+import type { VNode } from "vue";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+	for (const cleanup of cleanups.splice(0)) cleanup();
+	document.body.innerHTML = "";
+});
+
+export async function renderReact(element: ReactElement): Promise<HTMLElement> {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => root.render(element));
+	cleanups.push(() => act(() => root.unmount()));
+	return host;
+}
+
+export async function renderVue(render: () => VNode): Promise<HTMLElement> {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const wrapper = mount({ render }, { attachTo: host });
+	cleanups.push(() => wrapper.unmount());
+	await flushPromises();
+	return host.querySelector<HTMLElement>("[data-v-app]") ?? host;
+}
+
+const ID_REFERENCES = new Set([
+	"id",
+	"for",
+	"aria-labelledby",
+	"aria-describedby",
+	"aria-controls",
+]);
+
+type Options = {
+	opaque?: string[];
+	skip?: string[];
+	ignore?: Record<string, string[]>;
+};
+
+export function serialize(root: Element, options: Options = {}): string {
+	const ids = new Map<string, string>();
+	const idFor = (value: string) => {
+		if (!ids.has(value)) ids.set(value, `id${ids.size}`);
+		return ids.get(value)!;
+	};
+	const matches = (element: Element, selectors: string[] = []) =>
+		selectors.some((selector) => element.matches(selector));
+
+	const lines: string[] = [];
+	const walk = (element: Element, depth: number) => {
+		if (matches(element, options.skip)) return;
+		const indent = "  ".repeat(depth);
+		const opaque = matches(element, options.opaque);
+		const ignored = Object.entries(options.ignore ?? {})
+			.filter(([selector]) => element.matches(selector))
+			.flatMap(([, names]) => names);
+		const tag = opaque
+			? "opaque"
+			: element.tagName
+					.toLowerCase()
+					.replace(/^number-flow-.+$/, "number-flow");
+		const attributes = Array.from(element.attributes)
+			.filter(({ name }) => name !== "style" && !ignored.includes(name))
+			.filter(({ name }) => !opaque || name === "class")
+			.map(({ name, value }) => {
+				const normalized = ID_REFERENCES.has(name)
+					? value.split(" ").map(idFor).join(" ")
+					: value;
+				return `${name}="${normalized}"`;
+			})
+			.sort();
+		lines.push(`${indent}<${[tag, ...attributes].join(" ")}>`);
+		if (opaque) return;
+		let text = "";
+		const flush = () => {
+			if (text !== "") lines.push(`${indent}  ${JSON.stringify(text)}`);
+			text = "";
+		};
+		for (const child of element.childNodes) {
+			if (child.nodeType === Node.TEXT_NODE) text += child.textContent ?? "";
+			else if (child instanceof Element) {
+				flush();
+				walk(child, depth + 1);
+			}
+		}
+		flush();
+	};
+	for (const child of root.children) walk(child, 0);
+	return lines.join("\n");
+}

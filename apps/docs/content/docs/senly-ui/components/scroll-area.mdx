@@ -1,0 +1,140 @@
+---
+title: ScrollArea
+description: Scrollable viewport with custom-styled overlay scrollbars.
+---
+
+`ScrollArea` wraps overflowing content in a viewport with subtle, theme-aware scrollbars that stay consistent across operating systems without shifting layout width.
+
+<ComponentPreview name="scroll-area" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import { ScrollArea } from "@senlys/ui/react/scroll-area";
+import { Separator } from "@senlys/ui/react/separator";
+
+const events = [
+	"invoice.paid",
+	"invoice.finalized",
+	"subscription.created",
+	"subscription.renewed",
+	"refund.succeeded",
+	"payout.settled",
+];
+
+export function EventFeed() {
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>Recent events</CardTitle>
+			</CardHeader>
+			<CardContent>
+				<ScrollArea style={{ height: 180 }}>
+					{events.map((event) => (
+						<Card key={event}>
+							<CardContent>{event}</CardContent>
+							<Separator />
+						</Card>
+					))}
+				</ScrollArea>
+			</CardContent>
+		</Card>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { ScrollArea } from "@senlys/ui/vue/scroll-area";
+import { Separator } from "@senlys/ui/vue/separator";
+
+const events = [
+	"invoice.paid",
+	"invoice.finalized",
+	"subscription.created",
+	"subscription.renewed",
+	"refund.succeeded",
+	"payout.settled",
+];
+</script>
+
+<template>
+	<ScrollArea style="height: 180px">
+		<div v-for="event in events" :key="event">
+			<p>{{ event }}</p>
+			<Separator />
+		</div>
+	</ScrollArea>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { ScrollArea } from "@senlys/ui/svelte/scroll-area";
+import { Separator } from "@senlys/ui/svelte/separator";
+
+const events = [
+	"invoice.paid",
+	"invoice.finalized",
+	"subscription.created",
+	"subscription.renewed",
+	"refund.succeeded",
+	"payout.settled",
+];
+</script>
+
+<ScrollArea style="height: 180px">
+	{#each events as event (event)}
+		<div>
+			<p>{event}</p>
+			<Separator />
+		</div>
+	{/each}
+</ScrollArea>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="scroll-area"
+		label="Vertical list"
+		hint="Constrained height event feed"
+	/>
+	<PreviewTile
+		name="scroll-area-horizontal"
+		label="Horizontal strip"
+		hint="Scrollable tag rail"
+	/>
+</PreviewGrid>
+
+## Props
+
+`ScrollArea` accepts all root props from its underlying primitive (`@base-ui/react/scroll-area`, `reka-ui`, or `bits-ui`), plus `className` / `class` and `style`. Give the root a constrained height or max-height so the viewport can scroll.
+
+## Accessibility
+
+- Native wheel, trackpad, touch, and keyboard scrolling (`PageUp`, `PageDown`, `Home`, `End`, arrow keys) continue to work normally.

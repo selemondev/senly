@@ -17,27 +17,6 @@ interface CallFrame {
 	url: string;
 }
 
-interface CpuNode {
-	id: number;
-	callFrame: CallFrame;
-}
-
-interface CpuProfile {
-	nodes: CpuNode[];
-	samples?: number[];
-	timeDeltas?: number[];
-}
-
-interface HeapNode {
-	callFrame: CallFrame;
-	selfSize: number;
-	children?: HeapNode[];
-}
-
-interface HeapProfile {
-	head: HeapNode;
-}
-
 interface FrameSummary {
 	frame: string;
 	value: number;
@@ -66,14 +45,8 @@ interface Workload {
 	name: string;
 	cpuIterations: number;
 	memoryIterations: number;
-	// STRUCTURAL: each workload returns something different — a `SchemaIR`, a
-	// print result, an aggregate of both — and the profiler never reads it; it
-	// only holds the value so the allocation survives to be measured.
+	// STRUCTURAL: workloads return different values, held only so their allocations survive to be measured.
 	run(): unknown;
-}
-
-interface ProtocolSession {
-	post<T>(method: string, params?: Record<string, unknown>): Promise<T>;
 }
 
 const TABLE_COUNT = 1_600;
@@ -147,14 +120,15 @@ const topFrames = (
 		.slice(0, count);
 
 const forceGc = (): void => {
-	if (typeof globalThis.gc !== "function") {
+	const gc = globalThis.gc;
+	if (!(gc instanceof Function)) {
 		throw new Error("Run the profiler with node --expose-gc");
 	}
-	globalThis.gc();
+	gc();
 };
 
 const cpuProfile = async (
-	protocol: ProtocolSession,
+	protocol: Session,
 	workload: Workload,
 ): Promise<CpuSummary> => {
 	await protocol.post("Profiler.enable");
@@ -166,9 +140,7 @@ const cpuProfile = async (
 	}
 
 	const elapsedMs = performance.now() - startedAt;
-	const { profile } = await protocol.post<{ profile: CpuProfile }>(
-		"Profiler.stop",
-	);
+	const { profile } = await protocol.post("Profiler.stop");
 	await protocol.post("Profiler.disable");
 
 	const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
@@ -204,7 +176,7 @@ const cpuProfile = async (
 };
 
 const memoryProfile = async (
-	protocol: ProtocolSession,
+	protocol: Session,
 	workload: Workload,
 ): Promise<MemorySummary> => {
 	forceGc();
@@ -219,12 +191,13 @@ const memoryProfile = async (
 	const heapAfterRelease = process.memoryUsage().heapUsed;
 
 	await protocol.post("HeapProfiler.enable");
-	await protocol.post("HeapProfiler.startSampling", {
+	const samplingParams = {
 		samplingInterval: 32_768,
 		stackDepth: 128,
 		includeObjectsCollectedByMajorGC: true,
 		includeObjectsCollectedByMinorGC: true,
-	});
+	};
+	await protocol.post("HeapProfiler.startSampling", samplingParams);
 
 	for (
 		let iteration = 0;
@@ -234,9 +207,7 @@ const memoryProfile = async (
 		workload.run();
 	}
 
-	const { profile } = await protocol.post<{ profile: HeapProfile }>(
-		"HeapProfiler.stopSampling",
-	);
+	const { profile } = await protocol.post("HeapProfiler.stopSampling");
 	await protocol.post("HeapProfiler.disable");
 
 	const frameBytes = new Map<string, number>();
@@ -271,15 +242,14 @@ const memoryProfile = async (
 mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
 const session = new Session();
 session.connect();
-const protocol = session as unknown as ProtocolSession;
 const cpu: CpuSummary[] = [];
 const memory: MemorySummary[] = [];
 
 try {
 	for (const workload of workloads) {
 		workload.run();
-		cpu.push(await cpuProfile(protocol, workload));
-		memory.push(await memoryProfile(protocol, workload));
+		cpu.push(await cpuProfile(session, workload));
+		memory.push(await memoryProfile(session, workload));
 	}
 } finally {
 	session.disconnect();

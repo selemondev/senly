@@ -1,15 +1,17 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
 
-export const DEFAULT_INSTANCE_PATH = "./src/senly.ts";
+import { BILLING_FILE_CANDIDATES } from "@senly/shared";
+import { createJiti } from "jiti";
 
-export class StudioInstanceError extends Error {}
+import type { ReferenceRequestHandler } from "../lanes/reference";
+import { StudioInstanceError } from "./instance-error";
+import { studioCommand } from "./runner";
 
 export type ResolvedInstance = {
 	instance: {
 		options: { appName?: string; version?: string; database?: unknown };
-		handler?: unknown;
+		handler?: ReferenceRequestHandler | undefined;
 	};
 	path: string;
 };
@@ -19,24 +21,29 @@ export const resolveInstance = async (input: {
 	instancePath?: string;
 	env: NodeJS.ProcessEnv;
 }): Promise<ResolvedInstance> => {
-	const path = resolve(input.cwd, input.instancePath ?? DEFAULT_INSTANCE_PATH);
-	if (!existsSync(path)) {
-		const defaultNote =
-			input.instancePath === undefined
-				? ` (no instance path given; tried the default ${DEFAULT_INSTANCE_PATH})`
-				: "";
+	const tried = (
+		input.instancePath === undefined
+			? BILLING_FILE_CANDIDATES
+			: [input.instancePath]
+	).map((candidate) => resolve(input.cwd, candidate));
+	const path = tried.find((candidate) => existsSync(candidate));
+	if (path === undefined) {
 		throw new StudioInstanceError(
-			`Instance module not found: ${path}${defaultNote}. Pass your senly module, e.g. \`senly-studio ./src/app.ts\`.`,
+			input.instancePath === undefined
+				? `Instance module not found. No instance path given; tried ${tried.join(", ")}. Pass the billing file, e.g. \`${studioCommand(input.env)} ./src/billing.ts\`.`
+				: `Instance module not found: ${tried[0]}. Pass the billing file, e.g. \`${studioCommand(input.env)} ./src/billing.ts\`.`,
 		);
 	}
 
-	// The user's module boots createSenly at import; the studio flag makes that
-	// boot worker/scheduler-free, so it must be set before importing.
 	input.env.SENLY_STUDIO = "1";
 
-	// The specifier is a runtime-selected app module path; a static import
-	// cannot express it.
-	const module = await import(pathToFileURL(path).href);
+	const tsconfig = join(input.cwd, "tsconfig.json");
+	const jiti = createJiti(import.meta.url, {
+		interopDefault: false,
+		moduleCache: false,
+		tsconfigPaths: existsSync(tsconfig) ? tsconfig : false,
+	});
+	const module = await jiti.import<object>(path);
 	for (const value of Object.values(module)) {
 		if (isSenlyInstance(value)) {
 			return { instance: value, path };
@@ -50,9 +57,6 @@ export const resolveInstance = async (input: {
 const isSenlyInstance = (
 	value: unknown,
 ): value is ResolvedInstance["instance"] =>
-	// Discriminate at the value level: `in` throws on primitives, so
-	// objectness comes from instanceof, the handler from its constructor, and
-	// the database binding from a key-existence probe.
 	value instanceof Object &&
 	"options" in value &&
 	"handler" in value &&

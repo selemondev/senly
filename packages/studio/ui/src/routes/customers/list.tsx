@@ -1,66 +1,223 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import { Button } from "@senly/ui/react/button";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/react/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ChevronLeft,
-	ChevronRight,
-	RefreshCw,
-	Search,
-	UserPlus,
-	X,
-} from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { RefreshCw, Search, UserPlus, Users, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { formatDate, orDash, shortId } from "../../lib/domain-format";
+import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
+import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
+import { ViewMenu } from "../../components/data-table/view-menu";
+import { idColumn } from "../../components/domain-columns";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager, listTotal } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
-import { useDomainClient } from "./client";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
+import { useListHotkeys } from "../use-list-hotkeys";
 
 import "../domain.css";
+import { useDomainClient } from "./client";
 import { DomainErrorPanel } from "./errors";
-import { customerName } from "./format";
-import { customerQueryFromSearch, PAGE_SIZES } from "./search";
+import { customerName, metadataText } from "./format";
+import { customerQueryFromSearch } from "./search";
 import type { CustomersSearch } from "./search";
 import { CustomerCreateDialog } from "./write";
 
 const route = getRouteApi("/customers/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
+const HELD = "held";
 
-const COUNT = new Intl.NumberFormat();
+const BALANCE_OPTIONS = [{ value: HELD, label: "Has balance" }];
 
-/** The page-size trigger shows the item's label, not the bare number. */
-const PAGE_SIZE_ITEMS = Object.fromEntries(
-	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
-);
-
-/**
- * The columns are the customer object's own fields, in the order a reader
- * scans them: who they are, how to reach them, what the API calls them, and
- * when they arrived. Nothing derived or decorative — the id is here because
- * it is the handle every API call and log line uses.
- */
-const HEADERS = ["Name", "Email", "Phone", "ID", "External ID", "Created"];
+const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
+	{
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 1,
+		required: true,
+		className: "domain-rows__name",
+		title: (customer) => customerName(customer),
+		cell: (customer) => (
+			<Link
+				to="/customers/$id"
+				params={{ id: customer.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{customerName(customer)}
+			</Link>
+		),
+	},
+	{
+		id: "externalId",
+		header: "External ID",
+		kind: "id",
+		priority: 2,
+		hiddenByDefault: true,
+		cell: (customer) => (
+			<IdCell value={customer.externalId} subject="external ID" />
+		),
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 2,
+		hiddenByDefault: true,
+		cell: (customer) => <TextCell value={customer.phoneNumber} identifier />,
+	},
+	{
+		id: "email",
+		header: "Email",
+		kind: "text",
+		priority: 2,
+		cell: (customer) => <TextCell value={customer.email} clip />,
+	},
+	{
+		id: "subscription",
+		header: "Subscription",
+		kind: "status",
+		priority: 1,
+		cell: (customer) =>
+			customer.subscription === null ? (
+				<EmptyCell />
+			) : (
+				<SubscriptionStatusBadge status={customer.subscription.status} />
+			),
+	},
+	{
+		id: "plan",
+		header: "Plan",
+		kind: "text",
+		priority: 2,
+		title: (customer) =>
+			customer.subscription === null
+				? undefined
+				: `${customer.subscription.productName ?? "No product"}${
+						customer.subscriptionCount > 1
+							? ` and ${customer.subscriptionCount - 1} more`
+							: ""
+					}`,
+		cell: (customer) =>
+			customer.subscription === null ||
+			customer.subscription.productName === null ? (
+				<EmptyCell />
+			) : (
+				<span className="domain-cell__clip">
+					{customer.subscription.productName}
+					{customer.subscriptionCount > 1
+						? ` +${customer.subscriptionCount - 1}`
+						: null}
+				</span>
+			),
+	},
+	{
+		id: "lastPayment",
+		header: "Last payment",
+		kind: "status",
+		priority: 2,
+		cell: (customer) =>
+			customer.lastPayment === null ? (
+				<EmptyCell />
+			) : (
+				<StatusBadge
+					tone={PAYMENT_INTENT_STATUS_TONES[customer.lastPayment.status]}
+				>
+					{PAYMENT_INTENT_STATUS_LABELS[customer.lastPayment.status]}
+				</StatusBadge>
+			),
+	},
+	{
+		id: "lastPaid",
+		header: "Last paid",
+		kind: "datetime",
+		priority: 3,
+		cell: (customer) =>
+			customer.lastPayment === null ? (
+				<EmptyCell />
+			) : (
+				<TimeCell iso={customer.lastPayment.at} />
+			),
+	},
+	{
+		id: "totalPaid",
+		header: "Total paid",
+		kind: "money",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (customer) =>
+			customer.totalPaid.length === 0 ? (
+				<EmptyCell />
+			) : (
+				<span
+					style={{
+						display: "inline-flex",
+						flexDirection: "column",
+						gap: "0.1rem",
+					}}
+				>
+					{customer.totalPaid.map((line) => (
+						<MoneyCell
+							key={line.currency}
+							amount={line.amount}
+							currency={line.currency}
+						/>
+					))}
+				</span>
+			),
+	},
+	{
+		id: "metadata",
+		header: "Metadata",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (customer) => (
+			<TextCell value={metadataText(customer.metadata)} clip identifier />
+		),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		sortable: true,
+		cell: (customer) => (
+			<TimeCell iso={customer.createdAt} testClock={customer.testClock} />
+		),
+	},
+	idColumn((customer) => customer.id),
+];
 
 export const CustomersListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -71,168 +228,152 @@ export const CustomersListPage = (): ReactElement => {
 
 	const query = useMemo(() => customerQueryFromSearch(search), [search]);
 	const list = useCustomerList(client, query);
-	// The instance-wide customer count is an aggregate the overview already
-	// asks for and caches, so the header can name the whole set without the
-	// list lane having to count a table it pages by cursor.
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
-	// nuqs owns the one scalar this box types. The state it hands back updates
-	// on every keystroke, so the input stays responsive, while `debounce`
-	// holds the URL write — and with it the router's search state and the
-	// request the lane makes — until the reader pauses: a ten-character email
-	// is one request and one URL update rather than ten of each.
-	// `history: "replace"` keeps typing out of the back button's path, and
-	// `clearOnDefault` drops `?q=` from the URL once the box is empty again
-	// rather than leaving an empty key behind. The term reaches the URL
-	// untrimmed: `customerQueryFromSearch` already trims it and drops an empty
-	// one, and trimming on the way in would eat the space between two words
-	// as the reader types it.
-	const [term, setTerm] = useQueryState(
-		"q",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
-	);
-
-	// What the rows on screen were actually fetched with, which the box's own
-	// state runs ahead of by the debounce: the empty state has to name the
-	// term the lane answered, not the one still being typed. Trimmed to match
-	// `customerQueryFromSearch`, so a box holding nothing but spaces reads as
-	// no search at all.
-	const committed = (search.q ?? "").trim();
-
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
-		// `replace` keeps the URL shareable without turning every page step
-		// into a history entry the back button has to walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("customers", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
-	// A new term always lands on the first page: a cursor from the previous
-	// result set names a row this one may not contain, and the trail behind it
-	// describes pages of a different result set. This reset stays on
-	// `navigate` rather than moving into nuqs because `trail` is an array, and
-	// the router serialises arrays as repeated keys (`?trail=a&trail=b`) to
-	// match the query string the lane parses, where nuqs would write a single
-	// comma-joined key. It runs before the `setTerm` it accompanies, so the
-	// cleared pager is already in `location.search` by the time nuqs composes
-	// its own write from it, and it is a no-op on the first page, which keeps
-	// typing from replacing the URL on every keystroke.
-	const resetPager = (): void => {
-		if (
-			search.starting_after === undefined &&
-			search.ending_before === undefined &&
-			search.trail.length === 0
-		) {
-			return;
-		}
-		setSearch({
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
-		});
-	};
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
 
-	const changeSearch = (value: string): void => {
-		resetPager();
-		void setTerm(value);
-	};
-
-	const clearSearch = (): void => {
-		resetPager();
-		// Clearing is a decision rather than typing, so `defaultRateLimit`
-		// skips the debounce and the list comes back on the click.
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
+	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
-	// `hasMore` is the lane's over-fetch verdict in the direction it paged,
-	// which is always "older" for the pager: the cursor it produces is
-	// `ending_before`. The way back is the trail, not a verdict.
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
+	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "customers",
+		search: { ref: searchInput, label: "Search customers" },
+		hasRows: list.error === null && rows.length > 0,
+		create: handshake.readOnly
+			? undefined
+			: { label: "Create customer", run: () => setCreating(true) },
+	});
 
-	// Cursor paging has no offset to count from, but the pager's own history
-	// has one: the cursor on screen is one hop, and every cursor behind it in
-	// the trail is another. That is the page index, and the page size turns it
-	// into the position of the first row on screen.
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 
-	const openCustomer = (id: string): void => {
-		void navigate({ to: "/customers/$id", params: { id } });
+	const filters: ListFilter[] = [];
+	if (committed !== "") {
+		filters.push({
+			kind: "term",
+			label: "name, email or phone",
+			value: committed,
+		});
+	}
+	if (search.balance === HELD) {
+		filters.push({ kind: "value", label: "balance", value: "above 0" });
+	}
+	const filtered = emptyFilterCopy("customers", filters);
+	const filteredTotal = listTotal(total, filters.length);
+	const clearFilters = (): void => {
+		box.clear();
+		setSearch({ balance: undefined, ...firstPage });
 	};
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Customers</h1>
-				{total === undefined ? null : (
-					<Badge variant="secondary">{COUNT.format(total)}</Badge>
-				)}
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Customers</h1>
+				</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-search">
-						<Search
-							size={14}
-							className="domain-search__icon"
-							aria-hidden="true"
-						/>
-						<Input
-							className="domain-search__input"
-							value={term}
-							placeholder="Search name, email or phone"
-							aria-label="Search customers by name, email or phone"
-							autoComplete="off"
-							spellCheck={false}
-							onChange={(event) => changeSearch(event.target.value)}
-						/>
-						{term === "" ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								className="domain-search__clear"
-								aria-label="Clear search"
-								onClick={clearSearch}
-							>
-								<X size={13} aria-hidden="true" />
-							</Button>
-						)}
-					</div>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
-						// Disabled, never hidden: a missing button reads as a missing
-						// feature, and the reason belongs where a screen reader finds
-						// it rather than in a tooltip a keyboard never opens.
+						focusableWhenDisabled
 						aria-label={
 							handshake.readOnly
-								? "Create customer — unavailable, this connector is read-only"
+								? disabledActionLabel("Create customer", READ_ONLY_REASON)
 								: "Create customer"
 						}
 						onClick={() => setCreating(true)}
 					>
-						<UserPlus size={14} aria-hidden="true" />
+						<UserPlus aria-hidden="true" data-icon="inline-start" />
 						Create customer
 					</Button>
 				</div>
 			</div>
+
+			<DataTableToolbar
+				search={
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={searchInput}
+							value={box.term}
+							placeholder="Search name, email or phone"
+							aria-label="Search customers by name, email or phone"
+							autoComplete="off"
+							spellCheck={false}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
+						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										box.clear();
+										searchInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
+				}
+				filters={
+					<FacetFilter
+						title="Balance"
+						options={BALANCE_OPTIONS}
+						selected={search.balance === undefined ? [] : [search.balance]}
+						onChange={(values) =>
+							setSearch({
+								balance: values.includes(HELD) ? HELD : undefined,
+								...firstPage,
+							})
+						}
+					/>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh customers"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={CUSTOMER_COLUMNS}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -241,213 +382,75 @@ export const CustomersListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{committed === "" ? null : (
-						<Button variant="outline" size="sm" onClick={clearSearch}>
-							Clear search
+					{filtered === null ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
 						</Button>
 					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										// The skeleton wears the finished row's layout, so the
-										// table does not resize under the reader when the read
-										// lands.
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--name" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--email" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--phone" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--id" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--external" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--date" />
-											</TableCell>
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{committed === ""
-														? "No customers yet"
-														: `No customers match ${committed}`}
-												</p>
-												<p className="domain-empty__body">
-													{committed === ""
-														? "Customers appear here as soon as your app creates them."
-														: "No name, email or phone number here contains that."}
-												</p>
-												{committed === "" ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearSearch}
-													>
-														Clear search
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((customer) => (
-										<TableRow
-											key={customer.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the person for the pointer; the
-											// name is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openCustomer(customer.id);
-											}}
-										>
-											<TableCell className="domain-rows__name">
-												<Link
-													to="/customers/$id"
-													params={{ id: customer.id }}
-													className="domain-rows__link"
-												>
-													{customerName(customer)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-rows__email">
-												{orDash(customer.email)}
-											</TableCell>
-											<TableCell className="domain-rows__phone">
-												{orDash(customer.phoneNumber)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={customer.id}
-												translate="no"
+					<DomainListTable
+						label="Customers"
+						columns={CUSTOMER_COLUMNS}
+						visibleColumns={shownColumns.value}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={shownColumns.onChange}
+						rowActions={(customer) => ({
+							open: (
+								<Link
+									to="/customers/$id"
+									params={{ id: customer.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "customers",
+						})}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									icon={<Users />}
+									title="No customers yet"
+									body="Customers appear here as soon as the app creates them."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
 											>
-												{shortId(customer.id)}
-											</TableCell>
-											<TableCell className="domain-rows__external">
-												{orDash(customer.externalId)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={customer.createdAt}
-											>
-												{formatDate(customer.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: committed === "" && total !== undefined
-									? `Showing ${COUNT.format(from)}–${COUNT.format(to)} of ${COUNT.format(total)}`
-									: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
-						</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								items={PAGE_SIZE_ITEMS}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									// A different page size re-cuts the pages, so the trail of
-									// cursors behind this one no longer describes anything.
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										starting_after: undefined,
-										ending_before: undefined,
-										trail: [],
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Customers per page"
-								>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={!canNewer}
-								onClick={() =>
-									setSearch({
-										// Pop the hop that led here: the last trail entry is the
-										// cursor of the page before this one, and an empty trail
-										// means that page was the first one.
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+												<UserPlus aria-hidden="true" data-icon="inline-start" />
+												Create customer
+											</Button>
+										)
+									}
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						total={filteredTotal}
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 			<CustomerCreateDialog open={creating} onOpenChange={setCreating} />

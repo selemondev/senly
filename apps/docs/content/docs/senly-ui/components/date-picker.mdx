@@ -1,0 +1,121 @@
+---
+title: DatePicker
+description: Button trigger paired with a calendar popover for choosing a single date.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`DatePicker` combines a formatted button trigger, a `Popover`, and a `Calendar` so users can choose a single date without leaving the form.
+
+<Callout type="info">
+	React projects require `react-day-picker` as a peer dependency.
+</Callout>
+
+<ComponentPreview name="date-picker" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { useState } from "react";
+import { DatePicker } from "@senlys/ui/react/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/react/field";
+
+export function DueDateField() {
+	const [dueDate, setDueDate] = useState<Date | undefined>();
+
+	return (
+		<Field>
+			<FieldLabel>Invoice due date</FieldLabel>
+			<DatePicker
+				value={dueDate}
+				onChange={setDueDate}
+				minDate={new Date()}
+				placeholder="Pick a due date"
+			/>
+		</Field>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import { DatePicker } from "@senlys/ui/vue/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/vue/field";
+
+const dueDate = ref<Date | undefined>();
+</script>
+
+<template>
+	<Field>
+		<FieldLabel>Invoice due date</FieldLabel>
+		<DatePicker
+			v-model="dueDate"
+			:min-date="new Date()"
+			placeholder="Pick a due date"
+		/>
+	</Field>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { DatePicker } from "@senlys/ui/svelte/date-picker";
+import { Field, FieldLabel } from "@senlys/ui/svelte/field";
+
+let dueDate = $state<Date | undefined>();
+</script>
+
+<Field>
+	<FieldLabel>Invoice due date</FieldLabel>
+	<DatePicker
+		bind:value={dueDate}
+		minDate={new Date()}
+		placeholder="Pick a due date"
+	/>
+</Field>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile name="date-picker" label="Default" hint="Any selectable date" />
+	<PreviewTile
+		name="date-picker-restricted"
+		label="Future dates only"
+		hint="Past dates disabled via minDate"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop           | Type                                | Default         | Description                                                              |
+| -------------- | ----------------------------------- | --------------- | ------------------------------------------------------------------------ |
+| `value`        | `Date \| undefined`                 | `undefined`     | Controlled selected date.                                                |
+| `defaultValue` | `Date \| undefined`                 | `undefined`     | Initial date when uncontrolled.                                          |
+| `onChange`     | `(date: Date \| undefined) => void` | `undefined`     | Fires when the selected date changes (React).                            |
+| `minDate`      | `Date`                              | `undefined`     | Earliest selectable date. Earlier days are disabled.                     |
+| `placeholder`  | `string`                            | `"Pick a date"` | Text on the trigger when no date is selected.                            |
+| `locale`       | `string`                            | `undefined`     | BCP 47 locale tag that `Intl.DateTimeFormat` uses for the trigger label. |
+
+## Accessibility
+
+- Pressing `Escape` closes the calendar popover and returns focus to the trigger button.
+- Selecting a day closes the popover automatically so keyboard users can move to the next form field.

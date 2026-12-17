@@ -33,6 +33,7 @@ export const providerEventRecordSchema: any = pgTable(
 		paymentIntentId: uuid("payment_intent_id"),
 		checkoutSessionId: uuid("checkout_session_id"),
 		rawPayload: text("raw_payload").notNull(),
+		providerReceiptNumber: varchar("provider_receipt_number", { length: 64 }),
 		payloadHash: varchar("payload_hash", { length: 128 }).notNull(),
 		status: varchar("status", { length: 20 }).notNull(),
 		processedAt: timestamp("processed_at", {
@@ -51,7 +52,9 @@ export const providerEventRecordSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -68,6 +71,13 @@ export const providerEventRecordSchema: any = pgTable(
 			table.paymentIntentId,
 		),
 		index("provider_event_records_status_idx").on(table.status),
+		index("provider_event_records_stk_receipt_idx").on(
+			table.eventType,
+			table.providerReceiptNumber,
+		),
+		index("provider_event_records_checkout_session_idx").on(
+			table.checkoutSessionId,
+		),
 		uniqueIndex("provider_event_records_provider_event_idx").on(
 			table.provider,
 			table.providerAccountId,

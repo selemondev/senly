@@ -1,7 +1,12 @@
+import * as z from "zod";
+
 import type { SenlyPluginErrorDefinition } from "./types";
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+const foreignPluginErrorSchema = z.object({
+	pluginId: z.string(),
+	code: z.string(),
+	statusCode: z.number(),
+});
 
 export class SenlyPluginError extends Error {
 	readonly pluginId: string;
@@ -23,10 +28,7 @@ export class SenlyPluginError extends Error {
 
 export const isSenlyPluginError = (value: unknown): value is SenlyPluginError =>
 	value instanceof SenlyPluginError ||
-	(isPlainObject(value) &&
-		typeof value.pluginId === "string" &&
-		typeof value.code === "string" &&
-		typeof value.statusCode === "number");
+	foreignPluginErrorSchema.safeParse(value).success;
 
 export type SenlyPluginErrorFactory = (overrides?: {
 	message?: string;
@@ -39,35 +41,19 @@ export type SenlyPluginErrorFactories<
 	[K in keyof T]: SenlyPluginErrorFactory;
 };
 
-/**
- * Define a plugin's error contract next to the logic that throws it. Each
- * definition becomes a factory producing a typed `SenlyPluginError`, which
- * the API layer normalizes into a `plugin_error` response.
- *
- * ```ts
- * const errors = defineSenlyErrors("xero", {
- *   invoiceNotSynced: {
- *     code: "XERO_INVOICE_NOT_SYNCED",
- *     message: "The invoice has not been synced to Xero.",
- *     statusCode: 404,
- *   },
- * });
- *
- * throw errors.invoiceNotSynced();
- * ```
- */
 export const defineSenlyErrors = <
 	const T extends Record<string, SenlyPluginErrorDefinition>,
 >(
 	pluginId: string,
 	definitions: T,
 ): SenlyPluginErrorFactories<T> => {
-	const factories = {} as SenlyPluginErrorFactories<T>;
+	const entries: [string, SenlyPluginErrorFactory][] = Object.entries(
+		definitions,
+	).map(([key, definition]) => [
+		key,
+		(overrides) => new SenlyPluginError(pluginId, definition, overrides),
+	]);
 
-	for (const [key, definition] of Object.entries(definitions)) {
-		factories[key as keyof T] = (overrides) =>
-			new SenlyPluginError(pluginId, definition, overrides);
-	}
-
-	return factories;
+	// SAFETY: `entries` is built directly from `Object.entries(definitions)`, so its keys match `keyof T` and every value is a `SenlyPluginErrorFactory`.
+	return Object.fromEntries(entries) as SenlyPluginErrorFactories<T>;
 };

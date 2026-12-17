@@ -7,7 +7,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-surface,
-		cubic-bezier(0.4, 0.36, 0, 1)
+		cubic-bezier(0.32, 0.72, 0, 1)
 	);
 }
 
@@ -16,7 +16,6 @@
 	opacity: 0;
 }
 
-/* Modal surface: shadow-modal is the only edge; radius on top corners only. */
 :where(.senly-drawer) {
 	position: fixed;
 	z-index: 51;
@@ -29,6 +28,7 @@
 	width: 100vw;
 	max-height: calc(100dvh - 3rem);
 	overflow: auto;
+	overscroll-behavior: contain;
 	border: none;
 	border-top-left-radius: var(--senly-radius-surface, 0.75rem);
 	border-top-right-radius: var(--senly-radius-surface, 0.75rem);
@@ -49,7 +49,7 @@
 	transition-duration: var(--senly-duration-surface, 200ms);
 	transition-timing-function: var(
 		--senly-ease-surface,
-		cubic-bezier(0.4, 0.36, 0, 1)
+		cubic-bezier(0.32, 0.72, 0, 1)
 	);
 }
 

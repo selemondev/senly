@@ -1,0 +1,60 @@
+---
+title: "Customers"
+description: "Search, create, edit, and delete customers, manage per-currency credit balances, and inspect entitlements and billing history in Studio."
+---
+
+The Customers view (`G` then `C`) lets you search buyers and manage customer profiles and credit balances. You can trace every subscription, invoice, payment, and benefit grant tied to a customer.
+
+## Browse and create customers
+
+In the customer list, search by name, email, phone number, or `external_id`. You can sort results and choose visible columns.
+
+Click Create customer to open the creation sheet with these fields:
+
+| Field       | Requirement and format                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| First name  | Required.                                                                                          |
+| Last name   | Optional.                                                                                          |
+| Email       | Required. Stored in lowercase.                                                                     |
+| Phone       | Optional. International E.164 format starting with `+`.                                            |
+| External ID | Optional. Maps the customer to your application user ID.                                           |
+| Time zone   | Optional. IANA name such as `Africa/Nairobi` or `UTC`. Defaults to the instance `billingTimeZone`. |
+| Metadata    | Optional. String key-value pairs.                                                                  |
+
+On any customer detail page, click Edit (`E`) to update fields or metadata. Studio sends only the fields you change.
+
+## Per-currency credit balances
+
+Senly records money in integer minor units paired with an ISO currency code. Senly never converts or sums across currencies. On a customer detail page, the Balance card lists each currency balance separately and tracks adjustments in a paged history table.
+
+To record a customer balance transaction, click Grant or debit:
+
+1. Pick whether to grant (credit) or debit the customer balance.
+2. Select the ISO currency, enter the adjustment amount, and add an optional description.
+
+If you debit more than the available balance in that currency, the request fails with `customer_balance_insufficient`.
+
+## Entitlements, usage, and payment methods
+
+Each customer detail page displays live access state and payment records:
+
+| Section         | Contents                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Benefits        | Currently granted benefits, delivery status, and properties.                                                                                                                   |
+| Usage limits    | Active usage alerts and metered counters for the current billing period.                                                                                                       |
+| Payment methods | Saved payment methods and an Add payment method button to attach a new method directly.                                                                                        |
+| Related records | Paged tables for Subscriptions, Invoices, Credit notes, Payment intents, Transactions, Payouts, and Events. Includes View all checkout sessions and a Raw data JSON inspector. |
+
+If the customer belongs to a [test clock](/docs/studio/test-clocks), the header displays a badge with the clock name and current `frozenTime`.
+
+## Delete a customer
+
+Open the action menu on the customer detail page and choose Delete customer. Type the customer confirmation target before deleting.
+
+Studio refuses deletion if the customer holds a non-zero balance in any currency (`customer_has_balance`) or an open balance refund (`customer_has_balance_refund`). Debit every currency balance to zero and settle open refunds first.
+
+## Related
+
+- [Customers concepts](/docs/concepts/customers): API fields, `external_id` lookups, export, and anonymization.
+- [Customer balance](/docs/customer-balance): How prepaid credits apply to invoices.
+- [Benefits](/docs/studio/benefits): Inspect and manage customer entitlements in Studio.

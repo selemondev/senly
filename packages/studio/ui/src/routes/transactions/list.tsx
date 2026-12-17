@@ -1,23 +1,7 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { RefreshCw, TrendingUpDown, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -25,63 +9,203 @@ import {
 	transactionStatusSchema,
 	transactionTypeSchema,
 } from "../../../../src/lanes/domain/contract";
+import type { TransactionSummary } from "../../../../src/lanes/domain/contract";
 import {
-	formatDate,
-	formatMoney,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
-import { useTransactionList } from "../../lib/queries";
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
+import { ViewMenu } from "../../components/data-table/view-menu";
+import { idColumn } from "../../components/domain-columns";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager, listTotal } from "../../components/domain-pager";
+import { FailureReasonCell } from "../../components/payment-record-cells";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { TRANSACTION_STATUS_TONES } from "../../lib/domain-format";
+import {
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
+import {
+	useFacetCounts,
+	useListTotal,
+	useTransactionList,
+} from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { PAGE_SIZES, transactionQueryFromSearch } from "./search";
+import { useListHotkeys } from "../use-list-hotkeys";
+import { TRANSACTION_CHANNEL_LABELS } from "./channel";
+import { transactionQueryFromSearch } from "./search";
 import type { TransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/");
 
-const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
+const TYPE_OPTIONS = transactionTypeSchema.options.map((type) => ({
+	value: type,
+	label: TRANSACTION_TYPE_LABELS[type],
+}));
 
-/**
- * The columns are the transaction's own fields in the order a reader scans
- * them: what it is, which way and where it stands, whose it is, the intent it
- * settled, how much, through whom, and when.
- */
-const HEADERS = [
-	"Transaction",
-	"Type",
-	"Status",
-	"Customer",
-	"Payment intent",
-	"Amount",
-	"Provider",
-	"Created",
+const STATUS_OPTIONS = transactionStatusSchema.options.map((status) => ({
+	value: status,
+	label: TRANSACTION_STATUS_LABELS[status],
+	tone: TRANSACTION_STATUS_TONES[status],
+}));
+
+const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		required: true,
+		cell: (txn) => (
+			<Link
+				to="/transactions/$id"
+				params={{ id: txn.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				<MoneyCell amount={txn.amount} currency={txn.currency} />
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (txn) => (
+			<StatusBadge tone={TRANSACTION_STATUS_TONES[txn.status]}>
+				{TRANSACTION_STATUS_LABELS[txn.status]}
+			</StatusBadge>
+		),
+	},
+	{
+		id: "failureReason",
+		header: "Failure reason",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => (
+			<FailureReasonCell
+				providerCode={txn.providerCode}
+				message={txn.failureMessage}
+				code={txn.failureCode}
+			/>
+		),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => TRANSACTION_TYPE_LABELS[txn.type],
+	},
+	{
+		id: "channel",
+		header: "Channel",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => TRANSACTION_CHANNEL_LABELS[txn.channel],
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => <CustomerCell id={txn.customerId} name={txn.customerName} />,
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => <TextCell value={txn.phoneNumber} identifier />,
+	},
+	{
+		id: "receipt",
+		header: "Receipt",
+		kind: "id",
+		priority: 3,
+		cell: (txn) => <IdCell value={txn.receiptNumber} subject="receipt" />,
+	},
+	{
+		id: "paymentIntent",
+		header: "Payment intent",
+		kind: "id",
+		priority: 3,
+		cell: (txn) => (
+			<LinkedRecordCell
+				link={{
+					to: "/payment-intents/$id",
+					params: { id: txn.paymentIntentId },
+				}}
+				id={txn.paymentIntentId}
+			/>
+		),
+	},
+	{
+		id: "invoice",
+		header: "Invoice",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => (
+			<LinkedRecordCell
+				link={{ to: "/invoices/$id", params: { id: txn.invoiceId ?? "" } }}
+				id={txn.invoiceId}
+				label={txn.invoiceNumber}
+			/>
+		),
+	},
+	{
+		id: "callback",
+		header: "Callback",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (txn) => <IdCell value={txn.callbackId} subject="Callback" />,
+	},
+	{
+		id: "providerReference",
+		header: "Provider reference",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (txn) => (
+			<IdCell value={txn.providerReference} subject="provider reference" />
+		),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		sortable: true,
+		cell: (txn) => <TimeCell iso={txn.createdAt} />,
+	},
+	idColumn((txn) => txn.id),
 ];
-
-/** A filter's "no filter" option — a Select needs a non-empty value. */
-const ALL = "__all";
-
-/** What each filter value reads as in the trigger; the raw value is not a label. */
-const TYPE_ITEMS: Record<string, string> = {
-	[ALL]: "All types",
-	...Object.fromEntries(
-		transactionTypeSchema.options.map((type) => [type, type]),
-	),
-};
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: "All statuses",
-	...Object.fromEntries(
-		transactionStatusSchema.options.map((status) => [status, status]),
-	),
-};
-
-/** The page-size trigger shows the item's label, not the bare number. */
-const PAGE_SIZE_ITEMS = Object.fromEntries(
-	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
-);
 
 export const TransactionsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -90,123 +214,139 @@ export const TransactionsListPage = (): ReactElement => {
 
 	const query = useMemo(() => transactionQueryFromSearch(search), [search]);
 	const list = useTransactionList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<TransactionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
-
-	// A changed filter re-cuts the result set, so the cursor and its trail no
-	// longer describe anything — reset the pager alongside the filter.
-	const resetPager = {
-		starting_after: undefined,
-		ending_before: undefined,
-		trail: [] as string[],
-	};
+	const shownColumns = useListColumns(
+		"transactions",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
+	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "transactions",
+		hasRows: list.error === null && rows.length > 0,
+	});
 
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
-
-	const openTransaction = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/transactions/$id",
-			params: { id },
-			state: { from: "list" },
-		});
+	const typeCounts = useFacetCounts(client, "transactions", "type");
+	const statusCounts = useFacetCounts(client, "transactions", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
 	};
-
-	// What the view is narrowed by, named in the empty state that it explains.
-	const filters: string[] = [];
-	if (search.type !== undefined) filters.push(`type ${search.type}`);
-	if (search.status !== undefined) filters.push(`status ${search.status}`);
-	if (search.customer !== undefined) {
-		filters.push(`customer ${search.customer}`);
+	const filters: ListFilter[] = [];
+	if (search.type !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "type",
+			value: facetValueText(
+				search.type.map((type) => TRANSACTION_TYPE_LABELS[type]),
+			),
+		});
 	}
+	if (search.status !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: facetValueText(
+				search.status.map((status) => TRANSACTION_STATUS_LABELS[status]),
+			),
+		});
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
+	const filtered = emptyFilterCopy("transactions", filters);
+	const total = listTotal(
+		useListTotal(client, "transactions", filtered === null),
+		filters.length,
+		[
+			{ counts: typeCounts, selected: search.type },
+			{ counts: statusCounts, selected: search.status },
+		],
+	);
+	const clearFilters = (): void =>
+		setSearch({
+			type: undefined,
+			status: undefined,
+			customer: undefined,
+			...firstPage,
+		});
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Transactions</h1>
-
-				<div className="domain-list__tools">
-					<Select
-						items={TYPE_ITEMS}
-						value={search.type ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								type:
-									value === ALL
-										? undefined
-										: transactionTypeSchema.parse(value),
-								...resetPager,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by type"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All types</SelectItem>
-							{transactionTypeSchema.options.map((type) => (
-								<SelectItem key={type} value={type}>
-									{type}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								status:
-									value === ALL
-										? undefined
-										: transactionStatusSchema.parse(value),
-								...resetPager,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by status"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All statuses</SelectItem>
-							{transactionStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{status}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Transactions</h1>
 				</div>
 			</div>
+
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Type"
+							options={TYPE_OPTIONS}
+							counts={typeCounts}
+							selected={search.type ?? []}
+							onChange={(values) => {
+								const parsed = transactionTypeSchema.array().safeParse(values);
+								setSearch({
+									type:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = transactionStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh transactions"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={TRANSACTION_COLUMNS}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
+						/>
+					</>
+				}
+			/>
 
 			{search.customer === undefined ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
@@ -215,17 +355,17 @@ export const TransactionsListPage = (): ReactElement => {
 						className="domain-chip"
 						title={search.customer}
 					>
-						<span className="domain-chip__value" translate="no">
-							customer {search.customer}
+						<span className="domain-chip__value domain-chip__value--name">
+							customer <span translate="no">{customerLabel}</span>
 						</span>
 					</Badge>
 					<Button
 						variant="ghost"
 						size="icon-xs"
 						aria-label="Clear customer filter"
-						onClick={() => setSearch({ customer: undefined, ...resetPager })}
+						onClick={() => setSearch({ customer: undefined, ...firstPage })}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			)}
@@ -236,227 +376,64 @@ export const TransactionsListPage = (): ReactElement => {
 					onRetry={() => {
 						void list.refetch();
 					}}
-				/>
+				>
+					{filtered === null ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
+						</Button>
+					)}
+				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header}
-											className={
-												header === "Amount" ? "domain-cell--amount" : undefined
-											}
-										>
-											{header}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{filters.length === 0
-														? "No transactions yet"
-														: "No transactions match these filters"}
-												</p>
-												<p className="domain-empty__body">
-													{filters.length === 0
-														? "Transactions appear here as payment intents settle."
-														: `Filtered by ${filters.join(" and ")}.`}
-												</p>
-												{filters.length === 0 ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={() =>
-															setSearch({
-																type: undefined,
-																status: undefined,
-																customer: undefined,
-																...resetPager,
-															})
-														}
-													>
-														Clear filters
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((txn) => (
-										<TableRow
-											key={txn.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the transaction for the pointer;
-											// the id is the real link, so Tab, Enter and Cmd/Ctrl-
-											// or middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openTransaction(txn.id);
-											}}
-										>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.id}
-												translate="no"
-											>
-												<Link
-													to="/transactions/$id"
-													params={{ id: txn.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													aria-label={`Open transaction ${txn.id}`}
-												>
-													{shortId(txn.id)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{txn.type}
-											</TableCell>
-											<TableCell>
-												<Badge
-													variant="secondary"
-													className="domain-status"
-													data-tone={statusTone(txn.status)}
-												>
-													{txn.status}
-												</Badge>
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.customerId ?? undefined}
-												translate="no"
-											>
-												{txn.customerId === null
-													? "—"
-													: shortId(txn.customerId)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.paymentIntentId}
-												translate="no"
-											>
-												<Link
-													className="domain-row-link"
-													to="/payment-intents/$id"
-													params={{ id: txn.paymentIntentId }}
-												>
-													{shortId(txn.paymentIntentId)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{formatMoney(txn.amount, txn.currency)}
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{txn.provider}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={txn.createdAt}
-											>
-												{formatDate(txn.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
-						</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								items={PAGE_SIZE_ITEMS}
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...resetPager,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Transactions per page"
-								>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={!canNewer}
-								onClick={() =>
-									setSearch({
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Transactions"
+						columns={TRANSACTION_COLUMNS}
+						visibleColumns={shownColumns.value}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						sort={sort}
+						onColumnsChange={shownColumns.onChange}
+						rowActions={(txn) => ({
+							open: (
+								<Link
+									to="/transactions/$id"
+									params={{ id: txn.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "transactions",
+						})}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									icon={<TrendingUpDown />}
+									title="No transactions yet"
+									body="Transactions appear here as payment intents settle."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						total={total}
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 		</div>

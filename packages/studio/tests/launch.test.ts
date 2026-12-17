@@ -4,14 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StudioInstanceError } from "../src/server/instance";
+import { main } from "../src/main";
+import { StudioEnvironmentError } from "../src/server/handshake";
+import { StudioInstanceError } from "../src/server/instance-error";
 import {
 	launchStudio,
 	parseStudioFlags,
-	resolveReadOnly,
 	StudioFlagError,
+	studioUsage,
 } from "../src/server/launch";
 import { renderShellPage } from "../src/server/shell";
+import type { StudioLaunchRecord } from "../src/server/telemetry";
 
 const sandboxes: string[] = [];
 
@@ -51,6 +54,14 @@ describe("parseStudioFlags", () => {
 		});
 	});
 
+	it("keeps a --host value and strips IPv6 brackets", () => {
+		expect(parseStudioFlags(["--host", "0.0.0.0"]).host).toBe("0.0.0.0");
+		expect(parseStudioFlags(["--host", "[::1]"]).host).toBe("::1");
+		expect(() => parseStudioFlags(["--host", "[]"])).toThrowError(
+			StudioFlagError,
+		);
+	});
+
 	it("treats --instance like a positional and lets the positional win", () => {
 		expect(parseStudioFlags(["--instance", "x.ts"]).instancePath).toBe("x.ts");
 		expect(
@@ -62,7 +73,6 @@ describe("parseStudioFlags", () => {
 		expect(parseStudioFlags(["--dev-ui"]).devUiPort).toBe(4400);
 		expect(parseStudioFlags(["--dev-ui", "5173"]).devUiPort).toBe(5173);
 
-		// The path must survive: a non-numeric neighbour is not a port.
 		const withPath = parseStudioFlags(["--dev-ui", "./src/app.ts"]);
 		expect(withPath).toMatchObject({
 			devUiPort: 4400,
@@ -73,60 +83,76 @@ describe("parseStudioFlags", () => {
 	});
 
 	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
-		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
-		expect(() => parseStudioFlags(["--wat"])).toThrowError(
-			/usage: senly-studio \[instance-path\]/,
-		);
-		expect(() => parseStudioFlags(["--port", "abc"])).toThrowError(
+		const env = { npm_config_user_agent: "npm/10.8.2 node/v22.0.0" };
+		expect(() => parseStudioFlags(["--wat"], env)).toThrowError(
 			StudioFlagError,
 		);
-		expect(() => parseStudioFlags(["a.ts", "b.ts"])).toThrowError(
+		expect(() => parseStudioFlags(["--wat"], env)).toThrowError(
+			/usage: npx @senly\/studio \[instance-path\]/,
+		);
+		expect(() => parseStudioFlags(["--port", "abc"], env)).toThrowError(
 			StudioFlagError,
 		);
+		expect(() => parseStudioFlags(["a.ts", "b.ts"], env)).toThrowError(
+			StudioFlagError,
+		);
+	});
+
+	it("accepts --help and -h", () => {
+		expect(parseStudioFlags(["--help"]).help).toBe(true);
+		expect(parseStudioFlags(["-h"]).help).toBe(true);
 	});
 });
 
-describe("resolveReadOnly", () => {
-	it("honours an explicit --read-only even in development", () => {
-		expect(resolveReadOnly({ flag: true, environment: "development" })).toBe(
-			true,
-		);
+describe("studioUsage", () => {
+	it("names the package manager runner that started Studio", () => {
+		expect(
+			studioUsage({ npm_config_user_agent: "pnpm/9.12.0 npm/? node/v22" }),
+		).toMatch(/^usage: pnpm dlx @senly\/studio \[instance-path\]/);
+		expect(
+			studioUsage({ npm_config_user_agent: "yarn/4.5.0 npm/? node/v22" }),
+		).toMatch(/^usage: yarn dlx @senly\/studio /);
+		expect(
+			studioUsage({ npm_config_user_agent: "bun/1.3.0 npm/? node/v22" }),
+		).toMatch(/^usage: bunx @senly\/studio /);
+		expect(
+			studioUsage({ npm_execpath: "/usr/lib/node_modules/npm/bin/npx-cli.js" }),
+		).toMatch(/^usage: npx @senly\/studio /);
+		expect(studioUsage({})).toMatch(/^usage: npx @senly\/studio /);
 	});
+});
 
-	it("leaves development writable when the flag is absent", () => {
-		expect(resolveReadOnly({ flag: false, environment: "development" })).toBe(
-			false,
-		);
-	});
-
-	it("is read-only in production without the flag", () => {
-		expect(resolveReadOnly({ flag: false, environment: "production" })).toBe(
-			true,
-		);
-	});
-
-	it("is read-only in test without the flag", () => {
-		expect(resolveReadOnly({ flag: false, environment: "test" })).toBe(true);
-	});
-
-	it("is read-only when the environment cannot be classified", () => {
-		// NODE_ENV=staging must not read as development: an environment we
-		// cannot name is not one we hand writes to.
-		expect(resolveReadOnly({ flag: false, environment: "unknown" })).toBe(true);
+describe("main", () => {
+	it("prints the usage for --help and exits 0", async () => {
+		const logged: string[] = [];
+		const errors: string[] = [];
+		const log = console.log;
+		const error = console.error;
+		console.log = (...parts: unknown[]) => {
+			logged.push(parts.join(" "));
+		};
+		console.error = (...parts: unknown[]) => {
+			errors.push(parts.join(" "));
+		};
+		try {
+			expect(await main(["--help"])).toBe(0);
+		} finally {
+			console.log = log;
+			console.error = error;
+		}
+		expect(errors).toEqual([]);
+		expect(logged).toEqual([studioUsage(process.env)]);
 	});
 });
 
 describe("launchStudio", () => {
 	it("boots the resolved instance and serves its handshake", async () => {
-		// 24983 sits outside the 4983-4993 studio range, where the connector
-		// tests bind in parallel test files, and below the OS ephemeral range,
-		// so no other socket can hold it.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "launch-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
-		const env: NodeJS.ProcessEnv = {};
+		const env: NodeJS.ProcessEnv = { NODE_ENV: "development" };
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const openedUrls: string[] = [];
 		const session = await launchStudio({
@@ -143,11 +169,8 @@ describe("launchStudio", () => {
 			expect(process.env.SENLY_STUDIO).toBe("1");
 			expect(session.handshake.appName).toBe("launch-test");
 			expect(
-				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
+				session.pairingUrl.startsWith("https://studio.senly.dev/#token="),
 			).toBe(true);
-			// `/` now serves the shell bundle when one is built, so the served
-			// instance identity is read where this case is named for it: the
-			// handshake lane, reached with the token from the pairing url.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
@@ -155,10 +178,13 @@ describe("launchStudio", () => {
 				headers: { "x-studio-token": token ?? "" },
 			});
 			expect(served.status).toBe(200);
-			// SAFETY: the connector answers the handshake envelope.
+			// SAFETY: /api/studio/handshake responds with the HandshakeInfo JSON object.
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
-			expect(openedUrls).toEqual([session.url]);
+			expect(session.pairingUrl).toBe(
+				`https://studio.senly.dev/#token=${token}&port=24983`,
+			);
+			expect(openedUrls).toEqual([session.pairingUrl]);
 		} finally {
 			await session.stop();
 			if (priorStudioEnv === undefined) {
@@ -168,7 +194,6 @@ describe("launchStudio", () => {
 			}
 		}
 
-		// The connector is gone: the next fetch either refuses or 404s.
 		const stopped = await fetch(session.url).then(
 			(response) => response.status === 404,
 			() => true,
@@ -176,41 +201,117 @@ describe("launchStudio", () => {
 		expect(stopped).toBe(true);
 	});
 
-	it("defaults to read-only outside development", async () => {
-		// 24984 sits outside the 4983-4993 studio range, like its neighbour
-		// above, so no sibling suite can hold it.
+	it("records studio.launch with the session's settings and the app's telemetry option", async () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "readonly-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "telemetry-test", version: "2026-11-26", database: {}, telemetry: { enabled: false } }, handler: () => {} };\n',
+		);
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const recorded: StudioLaunchRecord[] = [];
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts", "--read-only", "--dev-ui"]),
+			cwd: dir,
+			env: { NODE_ENV: "development" },
+			pickPort: async () => 24991,
+			openBrowser: async () => {},
+			recordLaunch: async (record) => {
+				recorded.push(record);
+			},
+		});
+		try {
+			expect(recorded).toHaveLength(1);
+			expect(recorded[0]?.cwd).toBe(dir);
+			expect(recorded[0]?.telemetry).toEqual({ enabled: false });
+			expect(recorded[0]?.properties()).toEqual({
+				readOnly: true,
+				devUi: true,
+				database: null,
+				sqlAccess: false,
+			});
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+	});
+
+	it("refuses to start unless NODE_ENV is development or dev", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "env-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
+		);
+		const pickedPorts: number[] = [];
+		const refusals = [];
+		for (const env of [
+			{ NODE_ENV: "production" },
+			{ NODE_ENV: "test" },
+			{ NODE_ENV: "staging" },
+			{},
+		]) {
+			refusals.push(
+				await launchStudio({
+					flags: parseStudioFlags(["app.ts"]),
+					cwd: dir,
+					env,
+					pickPort: async () => {
+						pickedPorts.push(24984);
+						return 24984;
+					},
+					openBrowser: async () => {},
+				}).then(
+					() => "started",
+					(error: Error) =>
+						error instanceof StudioEnvironmentError ? error.message : "other",
+				),
+			);
+		}
+
+		expect({ refusals, pickedPorts }).toEqual({
+			refusals: [
+				"Senly Studio runs only in development. NODE_ENV is 'production'; set NODE_ENV=development to start Studio.",
+				"Senly Studio runs only in development. NODE_ENV is 'test'; set NODE_ENV=development to start Studio.",
+				"Senly Studio runs only in development. NODE_ENV is 'staging'; set NODE_ENV=development to start Studio.",
+				"Senly Studio runs only in development. NODE_ENV is unset; set NODE_ENV=development to start Studio.",
+			],
+			pickedPorts: [],
+		});
+	});
+
+	it("starts read-only in development with --read-only", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "readonly-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({
-			// No --read-only anywhere on the command line.
-			flags: parseStudioFlags(["app.ts"]),
+			flags: parseStudioFlags(["app.ts", "--read-only"]),
 			cwd: dir,
-			env: { NODE_ENV: "production" },
+			env: { NODE_ENV: "dev" },
 			pickPort: async () => 24984,
 			openBrowser: async () => {},
 		});
 		try {
-			expect(session.handshake.readOnly).toBe(true);
-			expect(session.handshake.environment).toBe("production");
-			// The value the connector hands the shell over the wire is the
-			// resolved one, not the raw flag.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
 			const served = await fetch(`${session.url}/api/studio/handshake`, {
 				headers: { "x-studio-token": token ?? "" },
 			});
-			// SAFETY: the connector answers the handshake envelope.
-			const envelope = (await served.json()) as { readOnly?: boolean };
-			expect(envelope.readOnly).toBe(true);
-			// The banner reads off the same value. It is rendered here rather
-			// than fetched from `/`, which serves the built SPA whenever
-			// `ui/dist` exists — the same reason shell-bundle.test.ts:5-9
-			// drives both bundle states from fixtures.
+			// SAFETY: /api/studio/handshake responds with the HandshakeInfo JSON object.
+			const envelope = (await served.json()) as {
+				readOnly?: boolean;
+				environment?: string;
+			};
+			expect(envelope).toMatchObject({
+				readOnly: true,
+				environment: "development",
+			});
 			expect(renderShellPage(session.handshake)).toContain("READ-ONLY");
 		} finally {
 			await session.stop();
@@ -222,18 +323,56 @@ describe("launchStudio", () => {
 		}
 	});
 
+	it("reports test clocks only when the app turned them on", async () => {
+		const served = async (options: string, port: number) => {
+			const dir = await makeDir();
+			await writeFile(
+				join(dir, "app.ts"),
+				`export const senly = { options: { appName: "clock-test", version: "2026-11-26", database: {}${options} }, $api: { testClocks: {} }, handler: () => {} };\n`,
+			);
+			const priorStudioEnv = process.env.SENLY_STUDIO;
+			const session = await launchStudio({
+				flags: parseStudioFlags(["app.ts"]),
+				cwd: dir,
+				env: { NODE_ENV: "development" },
+				pickPort: async () => port,
+				openBrowser: async () => {},
+			});
+			try {
+				const token = new URLSearchParams(
+					session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+				).get("token");
+				const response = await fetch(`${session.url}/api/studio/handshake`, {
+					headers: { "x-studio-token": token ?? "" },
+				});
+				return await response.json();
+			} finally {
+				await session.stop();
+				if (priorStudioEnv === undefined) {
+					delete process.env.SENLY_STUDIO;
+				} else {
+					process.env.SENLY_STUDIO = priorStudioEnv;
+				}
+			}
+		};
+
+		expect(await served("", 24986)).toMatchObject({ testClocks: false });
+		expect(await served(", testClocks: true", 24987)).toMatchObject({
+			testClocks: true,
+		});
+	});
+
 	it("journals the rpcs a launched connector answers", async () => {
-		// 24985: outside the 4983-4993 studio range, like its neighbours.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "journal-launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "journal-launch-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({
 			flags: parseStudioFlags(["app.ts"]),
 			cwd: dir,
-			env: {},
+			env: { NODE_ENV: "development" },
 			pickPort: async () => 24985,
 			openBrowser: async () => {},
 		});
@@ -246,7 +385,6 @@ describe("launchStudio", () => {
 			});
 			expect(served.status).toBe(200);
 		} finally {
-			// `stop` flushes the journal, so the file is complete after it.
 			await session.stop();
 			if (priorStudioEnv === undefined) {
 				delete process.env.SENLY_STUDIO;
@@ -260,16 +398,15 @@ describe("launchStudio", () => {
 		)
 			.split("\n")
 			.filter((line) => line !== "")
-			// SAFETY: the journal writes one entry per line.
-			.map(
-				(line) =>
-					JSON.parse(line) as { lane: string; op: string; actor: string },
-			);
+			.map((line) => {
+				// SAFETY: each non-empty line in rpc-audit.jsonl is a JSON-serialized RpcJournalEntry object.
+				return JSON.parse(line) as { lane: string; op: string; actor: string };
+			});
 		expect(journaled).toHaveLength(1);
 		expect(journaled[0]).toMatchObject({
 			lane: "handshake",
 			op: "handshake.get",
-			actor: "studio:dev",
+			actor: "studio:development",
 		});
 	});
 
@@ -280,7 +417,7 @@ describe("launchStudio", () => {
 			await launchStudio({
 				flags: parseStudioFlags([]),
 				cwd: dir,
-				env: {},
+				env: { NODE_ENV: "development" },
 				pickPort: async () => 4983,
 				openBrowser: async () => {},
 			});
@@ -289,7 +426,8 @@ describe("launchStudio", () => {
 		}
 		expect(caught).toBeInstanceOf(StudioInstanceError);
 		expect(
-			caught instanceof Error && caught.message.includes("./src/senly.ts"),
+			caught instanceof Error &&
+				caught.message.includes(join(dir, "src/billing.ts")),
 		).toBe(true);
 	});
 });

@@ -1,16 +1,16 @@
-/**
- * Verify tracked cross-database findings against live servers. Rejection cases
- * assert the returned SQLSTATE. Acceptance cases prove that a server accepts
- * the write silently instead of returning an unrelated error.
- */
+// Acceptance cases prove the server accepts the write silently, not that it fails with an unrelated error.
+import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
 import { check } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
+import { diffSchema } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
-import type { SchemaIR, TableIR } from "@/engine/ir";
+import type { QueryFn } from "@/engine/introspect/index";
+import { introspect } from "@/engine/introspect/index";
+import type { AnyColumnRef, SchemaIR, TableIR } from "@/engine/ir";
 import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
 import { applyMysql, runMysql, startMysql } from "@/harness/oracle/mysql";
@@ -125,7 +125,20 @@ describe.skipIf(skip !== undefined)(
 					{
 						kind: "foreign_key",
 						name: "members_org_fk",
-						columns: [{ kind: "column_ref", name: "org_id" } as never],
+						columns: [
+							{
+								kind: "column_ref",
+								name: "org_id",
+								isNull: () => ({
+									kind: "is_null",
+									expression: { kind: "column", name: "org_id" },
+								}),
+								isNotNull: () => ({
+									kind: "is_not_null",
+									expression: { kind: "column", name: "org_id" },
+								}),
+							} satisfies AnyColumnRef,
+						],
 						references: { table: "orgs", columns: ["id"] },
 						onUpdate: "cascade",
 					},
@@ -168,38 +181,36 @@ describe.skipIf(skip !== undefined)(
 							isFinal: column.boolean("is_final"),
 							finalizedAt: column.timestamptz("finalized_at"),
 						},
-						(table) =>
-							[
-								{
-									kind: "check" as const,
-									name: "inv_finalized",
-									expression: {
-										kind: "logical" as const,
-										operator: "or" as const,
-										expressions: [
-											{
-												kind: "binary" as const,
-												operator: "!=" as const,
-												left: {
-													kind: "binary" as const,
-													operator: "=" as const,
-													left: { kind: "column" as const, name: "is_final" },
-													right: { kind: "value" as const, value: true },
-												},
-												right: { kind: "value" as const, value: true },
+						() => [
+							{
+								kind: "check",
+								name: "inv_finalized",
+								expression: {
+									kind: "logical",
+									operator: "or",
+									expressions: [
+										{
+											kind: "binary",
+											operator: "!=",
+											left: {
+												kind: "binary",
+												operator: "=",
+												left: { kind: "column", name: "is_final" },
+												right: { kind: "value", value: true },
 											},
-											{
-												kind: "is_not_null" as const,
-												expression: {
-													kind: "column" as const,
-													name: "finalized_at",
-												},
+											right: { kind: "value", value: true },
+										},
+										{
+											kind: "is_not_null",
+											expression: {
+												kind: "column",
+												name: "finalized_at",
 											},
-										],
-									},
+										},
+									],
 								},
-								table.id,
-							].filter((entry) => entry !== table.id) as never,
+							},
+						],
 					),
 				},
 			});
@@ -207,9 +218,7 @@ describe.skipIf(skip !== undefined)(
 			expect(pg.error?.message).toBeUndefined();
 			expect(my.error?.message).toBeUndefined();
 
-			// is_final NULL, finalized_at NULL. `(NULL = true) != true` is NULL, the
-			// right disjunct is false, NULL OR false is NULL — and a CHECK is satisfied
-			// unless it is FALSE. The row a helper called "requiredWhen" is accepted.
+			// `(NULL = true) != true` is NULL, and a CHECK passes unless FALSE, so this "requiredWhen" row is accepted.
 			const pgInsert = await runPostgres(
 				postgres,
 				"insert into invoices (is_final, finalized_at) values (NULL, NULL);",
@@ -224,8 +233,7 @@ describe.skipIf(skip !== undefined)(
 			).toBe(true);
 			expect(myInsert.ok, "MySQL accepts it too — the two agree").toBe(true);
 
-			// And the control: with is_final = true it IS rejected, so the check is
-			// doing something and the finding is about NULL specifically.
+			// Control: with is_final = true the row is rejected, so the finding is about NULL specifically.
 			const pgReject = await runPostgres(
 				postgres,
 				"insert into invoices (is_final, finalized_at) values (true, NULL);",
@@ -244,8 +252,7 @@ describe.skipIf(skip !== undefined)(
 					value: column.string("value", { length: 64 }),
 				},
 				(table) => [
-					// An authored LIKE pattern reaches SQL verbatim: `%` is a
-					// wildcard, so this reads "starts with ABC and ends with b".
+					// An authored LIKE pattern reaches SQL verbatim, so `%` is a wildcard.
 					check("wildcard_like", table.value.like("ABC%b")),
 					check("starts_with_literal", table.value.matches("^ABC")),
 				],
@@ -258,8 +265,6 @@ describe.skipIf(skip !== undefined)(
 			).toBeUndefined();
 			expect(my.error, `mysql rejected: ${my.error?.message}`).toBeUndefined();
 
-			// The wildcard spans arbitrary text — the pattern is a pattern, not a
-			// literal to be found inside the value.
 			const accepted =
 				"insert into portable_patterns (value) values ('ABCxyzb');";
 			expect((await runPostgres(postgres, accepted)).ok).toBe(true);
@@ -276,6 +281,121 @@ describe.skipIf(skip !== undefined)(
 				"insert into portable_patterns (value) values ('xABCxyzb');";
 			expect((await runPostgres(postgres, unanchored)).ok).toBe(false);
 			expect((await runMysql(mysql, unanchored)).ok).toBe(false);
+		}, 300_000);
+
+		it("accepts and refuses the same values for an anchored class run on both targets", async () => {
+			const classRuns = defineTable(
+				"class_runs",
+				{
+					id: column.id(),
+					currency: column.string("currency", { length: 8 }),
+					code: column.string("code", { length: 8 }),
+				},
+				(table) => [
+					check("class_runs_currency", table.currency.matches("^[A-Z]{3}$")),
+					check("class_runs_code", table.code.matches("^[A-Z]{2}[0-9]{1,3}$")),
+				],
+			);
+			const { pg, my } = await applyBoth(
+				buildSchema({ tables: { classRuns } }),
+			);
+			expect(
+				pg.error,
+				`postgres rejected: ${pg.error?.message}`,
+			).toBeUndefined();
+			expect(my.error, `mysql rejected: ${my.error?.message}`).toBeUndefined();
+
+			const outcome = async (field: string, value: string) => {
+				const hex = Buffer.from(value, "utf8").toString("hex");
+				return {
+					postgres: (
+						await runPostgres(
+							postgres,
+							`insert into class_runs (${field}) values (convert_from(decode('${hex}', 'hex'), 'UTF8'));`,
+						)
+					).ok,
+					mysql: (
+						await runMysql(
+							mysql,
+							`insert into class_runs (${field}) values (convert(x'${hex}' using utf8mb4));`,
+						)
+					).ok,
+				};
+			};
+			const cases: [string, string, boolean][] = [
+				["currency", "KES", true],
+				["currency", "USD", true],
+				["code", "AB1", true],
+				["code", "AB123", true],
+				["currency", "kes", false],
+				["currency", "", false],
+				["currency", "KE", false],
+				["currency", "KESX", false],
+				["currency", "K3S", false],
+				["currency", "ÉUR", false],
+				["currency", "KES\n", false],
+				["currency", "KES\r", false],
+				["currency", "KES\u2028", false],
+				["code", "AB1\n", false],
+				["code", "ab1", false],
+				["code", "AB1234", false],
+			];
+			for (const [field, value, accepted] of cases) {
+				expect(
+					await outcome(field, value),
+					`${field} ${JSON.stringify(value)}`,
+				).toEqual({
+					postgres: accepted,
+					mysql: accepted,
+				});
+			}
+		}, 300_000);
+
+		it("migrates an anchored class-run check on MySQL, and a second migrate plans nothing", async () => {
+			const schema = buildSchema({
+				tables: {
+					classRuns: defineTable(
+						"class_runs",
+						{
+							id: column.id(),
+							currency: column.string("currency", { length: 8 }),
+						},
+						(table) => [
+							check(
+								"class_runs_currency",
+								table.currency.matches("^[A-Z]{3}$"),
+							),
+						],
+					),
+				},
+			});
+			const query: QueryFn = async (sql, params) => {
+				const [rows] = await mysql.connection.query<RowDataPacket[]>(
+					sql,
+					params,
+				);
+				return {
+					rows: Array.isArray(rows) ? rows : [],
+				};
+			};
+			const plan = async () =>
+				diffSchema({
+					schema,
+					live: await introspect({ dialect: "mysql", query }),
+					dialect: "mysql",
+				});
+			await mysql.reset();
+			const first = await plan();
+			expect(first.refusals).toEqual([]);
+			for (const statement of [
+				...first.session,
+				...first.statements.map((entry) => entry.sql),
+			]) {
+				await mysql.connection.query(statement);
+			}
+			const second = await plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements.map((entry) => entry.sql)).toEqual([]);
 		}, 300_000);
 	},
 );

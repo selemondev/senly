@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
-import { openApiDocumentSchema } from "../src/lib/connector.ts";
+import {
+	type OpenApiDocument,
+	openApiDocumentSchema,
+} from "../src/lib/connector.ts";
 
-/**
- * The parsed document is forwarded whole to the renderer, which resolves
- * `$ref` pointers by looking them up in that same object. So validation that
- * drops a branch produces a document that is valid and unrenderable — which
- * is what happened: a strict object deleted `components`, every request-body
- * ref dangled, and the throw unmounted the page.
- */
 const document = {
 	openapi: "3.1.0",
 	info: {
 		title: "Acme Payments API",
-		version: "2026-08-27",
+		version: "2026-11-26",
 		license: { name: "MIT" },
 	},
 	tags: [{ name: "Agents", externalDocs: { url: "https://example.test" } }],
@@ -43,15 +40,40 @@ const document = {
 	},
 };
 
-/** Walks a `#/a/b/c` pointer the way the renderer's proxy does. */
-const resolvePointer = (root: unknown, pointer: string): unknown => {
-	let node = root;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.array(jsonValueSchema),
+		z.record(z.string(), jsonValueSchema),
+	]),
+);
+
+const resolvePointer = (
+	root: OpenApiDocument,
+	pointer: string,
+): JsonValue | undefined => {
+	let node: JsonValue | undefined = jsonValueSchema.parse(root);
 	for (const segment of pointer.replace(/^#\//, "").split("/")) {
-		if (typeof node !== "object" || node === null || !(segment in node)) {
+		if (node === null || node === undefined || !(node instanceof Object)) {
 			return undefined;
 		}
-		const record: Record<string, unknown> = { ...node };
-		node = record[segment];
+		if (Array.isArray(node)) {
+			const index = Number(segment);
+			node = Number.isInteger(index) ? node[index] : undefined;
+		} else {
+			node = Object.hasOwn(node, segment) ? node[segment] : undefined;
+		}
 	}
 	return node;
 };
@@ -78,7 +100,7 @@ describe("openApiDocumentSchema", () => {
 		expect(() =>
 			openApiDocumentSchema.parse({
 				openapi: "3.1.0",
-				info: { title: "Acme", version: "2026-08-27" },
+				info: { title: "Acme", version: "2026-11-26" },
 			}),
 		).toThrow();
 	});

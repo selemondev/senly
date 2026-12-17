@@ -7,7 +7,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-surface,
-		cubic-bezier(0.4, 0.36, 0, 1)
+		cubic-bezier(0.32, 0.72, 0, 1)
 	);
 }
 
@@ -16,7 +16,6 @@
 	opacity: 0;
 }
 
-/* Modal surface: shadow-modal is the only edge. */
 :where(.senly-dialog) {
 	position: fixed;
 	z-index: 51;
@@ -25,8 +24,9 @@
 	box-sizing: border-box;
 	width: calc(100vw - 2rem);
 	max-width: 28rem;
-	max-height: calc(100vh - 2rem);
+	max-height: calc(100dvh - 2rem);
 	overflow: auto;
+	overscroll-behavior: contain;
 	translate: -50% -50%;
 	border: none;
 	border-radius: var(--senly-radius-surface, 0.75rem);
@@ -44,17 +44,27 @@
 		0 16px 40px -12px rgb(19 19 22 / 24%)
 	);
 	transition-property: opacity, transform;
-	transition-duration: var(--senly-duration-control, 150ms);
+	transition-duration: var(--senly-duration-surface, 200ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
 :where(.senly-dialog[data-starting-style]),
 :where(.senly-dialog[data-ending-style]) {
 	opacity: 0;
-	transform: scale(0.97);
+	transform: scale(0.95);
+}
+
+:where(.senly-dialog[data-ending-style]),
+:where(.senly-dialog__backdrop[data-ending-style]) {
+	transition-duration: var(--senly-duration-control, 150ms);
+}
+
+:where(.senly-dialog[data-instant]),
+:where(.senly-dialog__backdrop[data-instant]) {
+	transition-duration: 0ms;
 }
 
 :where(.senly-dialog__header) {
@@ -87,11 +97,10 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 }
 
-/* Ghost close control. */
 :where(.senly-dialog__close) {
 	position: absolute;
-	top: 1rem;
-	right: 1rem;
+	top: calc(1.5rem + (var(--senly-leading-lg, 1.5rem) - 1.75rem) / 2);
+	right: calc(1.5rem - (1.75rem - 1rem) / 2);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -106,7 +115,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -132,8 +141,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:where(.senly-dialog),
-	:where(.senly-dialog__backdrop),
 	:where(.senly-dialog__close) {
 		transition-duration: 0.01ms;
 	}

@@ -1,18 +1,12 @@
-import { uuidv7 } from "uuidv7";
+import { isWhereSubquery, type Where } from "@/core/types/db/adapter";
 
-import type { Where } from "@/core/types/db/adapter";
+import { holdsPrefixedId } from "../canonical-table-metadata";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
-/**
- * Self-describing ID prefixes, one per resource. Every public id Senly returns —
- * in response bodies, webhook headers, and logs — is `${prefix}_${uuid}` so the
- * resource is identifiable from the id alone. The bare uuid is what's stored in
- * the DB (see {@link stripPrefix} / {@link addPrefix}). Keep this map in sync
- * with the `publicIdSchema(...)` validators in `core/schemas`. See WEBHOOKS.md
- * for the webhook-specific convention (`we_` endpoints, `whd_` deliveries).
- */
 export const PREFIXES = {
 	customers: "cus",
+	customer_balance_transactions: "cbt",
+	credit_notes: "cn",
 	agent_identities: "agi",
 	agent_authorization_policies: "agp",
 	agent_quotes: "agq",
@@ -27,20 +21,28 @@ export const PREFIXES = {
 	invoices: "in",
 	invoice_line_items: "il",
 	payment_intents: "pi",
+	payment_attempts: "pat",
 	refunds: "ref",
+	payouts: "po",
 	payment_methods: "pm",
 	events: "evt",
 	webhook_endpoints: "we",
 	webhook_deliveries: "whd",
 	transactions: "txn",
+	ledger_entries: "le",
+	ledger_findings: "lfd",
 	discounts: "di",
+	discount_codes: "dc",
 	discount_redemptions: "dr",
 	checkout_sessions: "cs",
 	usage_records: "mbur",
 	meters: "mtr",
 	usage_events: "uev",
+	meter_usage_rollups: "mur",
+	usage_alerts: "ua",
 	customer_meter_credit_balances: "cmcb",
 	customer_meter_credit_consumptions: "cmcc",
+	customer_meter_credit_adjustments: "cmca",
 	audit_logs: "al",
 	benefits: "ben",
 	benefit_grants: "bgr",
@@ -50,23 +52,38 @@ export const PREFIXES = {
 	license_keys: "lk",
 	license_key_activations: "lka",
 	customer_meter_credits: "cmc",
+	test_clocks: "clock",
+	payment_receipts: "rcpt",
+	provider_callbacks: "pcb",
+	plugin_hook_deliveries: "phd",
+	entitlement_overrides: "eov",
+	payment_links: "plink",
+	vat_bad_debt_reliefs: "vbdr",
+	operator_approvals: "oap",
+	x402_payments: "x402",
 } as const;
 
-const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));
-const UUID_RE =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
+export const PORTAL_SESSION_PREFIXES = {
+	billing: "cps",
+	benefits: "bps",
+} as const;
 
-/**
- * Strip a Senly ID prefix down to its stored identifier.
- *
- * UUID-backed resources strip only a known Senly prefix wrapping a UUID.
- * Invoice line items are the one numeric-ID resource and accept the known
- * `il_` prefix wrapping a positive integer. External provider IDs that contain
- * underscores — for example, an M-Pesa CheckoutRequestID such as
- * `ws_CO_191220191020363925` — and arbitrary `external_id` values remain
- * untouched.
- */
+export type PortalSessionKind = keyof typeof PORTAL_SESSION_PREFIXES;
+
+export type PublicIdPrefix =
+	| (typeof PREFIXES)[keyof typeof PREFIXES]
+	| (typeof PORTAL_SESSION_PREFIXES)[PortalSessionKind];
+
+export const PUBLIC_ID_PREFIXES: readonly PublicIdPrefix[] = [
+	...Object.values(PREFIXES),
+	...Object.values(PORTAL_SESSION_PREFIXES),
+];
+
+const PREFIX_VALUES: ReadonlySet<string> = new Set(PUBLIC_ID_PREFIXES);
+export const UUID_RE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
+
 export const stripPrefix = (id: string): string => {
 	const idx = id.indexOf("_");
 	if (idx === -1) return id;
@@ -80,59 +97,65 @@ export const stripPrefix = (id: string): string => {
 		: id;
 };
 
-const isIdField = (field: string): boolean =>
-	field === "id" || field.endsWith("_id");
+const isString = <V>(value: V): value is Extract<V, string> =>
+	Object.prototype.toString.call(value) === "[object String]";
 
-/**
- * Symmetric counterpart to {@link stripWhereIds} for insert/update payloads:
- * strips Senly id prefixes from `id` / `*_id` column values so callers may pass
- * prefixed ids (e.g. `"cus_…"`) for foreign keys exactly as they can in where
- * clauses. Without this, a prefixed FK value reaches a `uuid` column verbatim
- * and fails with `invalid input syntax for type uuid`. External provider ids
- * are left untouched (see {@link stripPrefix}).
- */
-export const stripDataIds = <T extends Record<string, unknown>>(data: T): T => {
+export const stripDataIds = <T extends Record<string, unknown>>(
+	model: string,
+	data: T,
+): T => {
 	let changed = false;
-	const next: Record<string, unknown> = {};
-	for (const [field, value] of Object.entries(data)) {
-		if (isIdField(field) && typeof value === "string") {
+	const entries = Object.entries(data).map(([field, value]) => {
+		if (isString(value) && holdsPrefixedId(model, field)) {
 			const stripped = stripPrefix(value);
-			next[field] = stripped;
 			if (stripped !== value) changed = true;
-		} else {
-			next[field] = value;
+			return [field, stripped] as const;
 		}
-	}
-	return changed ? (next as T) : data;
+		return [field, value] as const;
+	});
+	if (!changed) return data;
+	// SAFETY: entries preserve every key of data with only prefixed ID string values stripped.
+	return Object.fromEntries(entries) as T;
 };
 
 const stripWhereIdValue = (value: string | number) =>
-	typeof value === "string" ? stripPrefix(value) : value;
+	isString(value) ? stripPrefix(value) : value;
 
-export const stripWhereIds = (where: Where[]): Where[] => {
-	return where.map((w) => {
-		if (!w.field.endsWith("_id") && w.field !== "id") return w;
-
-		if (Array.isArray(w.value)) {
+export const stripWhereIds = (model: string, where: Where[]): Where[] => {
+	return where.map((w): Where => {
+		if (isWhereSubquery(w.value)) {
 			return {
 				...w,
-				value: w.value.map(stripWhereIdValue) as string[] | number[],
+				value: {
+					...w.value,
+					where: stripWhereIds(w.value.model, w.value.where),
+				},
 			};
 		}
 
-		if (typeof w.value === "string") {
+		if (!holdsPrefixedId(model, w.field)) return w;
+
+		if (Array.isArray(w.value)) {
+			const mapped = w.value.map(stripWhereIdValue);
+			// SAFETY: w.value is homogeneously string[] or number[], and stripWhereIdValue preserves each element's type.
+			const value = mapped as string[] | number[];
+			return { ...w, value };
+		}
+
+		if (isString(w.value)) {
 			return { ...w, value: stripWhereIdValue(w.value) };
 		}
 
 		return w;
-	}) as Where[];
+	});
 };
-export const addPrefix = (model: keyof typeof PREFIXES, id: string): string => {
-	const prefix = PREFIXES[model];
-	if (id.startsWith(`${prefix}_`)) return id;
-	return `${prefix}_${id}`;
-};
-export const generateInvoiceNumber = () => {
-	const rand = uuidv7().replace(/-/g, "").slice(-8).toUpperCase();
-	return `INV-${rand}`;
-};
+const withPrefix = (prefix: PublicIdPrefix, id: string): string =>
+	id.startsWith(`${prefix}_`) ? id : `${prefix}_${id}`;
+
+export const addPrefix = (model: keyof typeof PREFIXES, id: string): string =>
+	withPrefix(PREFIXES[model], id);
+
+export const addPortalSessionPrefix = (
+	kind: PortalSessionKind,
+	id: string,
+): string => withPrefix(PORTAL_SESSION_PREFIXES[kind], id);

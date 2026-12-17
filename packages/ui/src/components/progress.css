@@ -15,9 +15,9 @@
 :where(.senly-progress__indicator) {
 	height: 100%;
 	border-radius: 999px;
-	background-color: var(--senly-color-primary, #e04e00);
+	background-color: var(--senly-color-primary, #d14800);
 	transition: width var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 @media (prefers-reduced-motion: reduce) {

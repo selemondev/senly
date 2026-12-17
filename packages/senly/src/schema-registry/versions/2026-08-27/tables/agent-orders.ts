@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_orders
- *
- * Source of truth for `agentOrderSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -17,7 +11,6 @@ import {
 	requiredWhen,
 	unique,
 } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
 
 export const agentOrderSchema = defineTable(
 	"agent_orders",
@@ -33,18 +26,8 @@ export const agentOrderSchema = defineTable(
 			})
 			.default("PAYMENT")
 			.notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
-		provider: column
-			.enum(
-				"provider",
-				Object.values(PaymentProviders) as [string, ...string[]],
-				{ enumName: "provider_type" },
-			)
-			.default(PaymentProviders.DARAJA)
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		status: column
 			.enum(
 				"status",
@@ -61,7 +44,7 @@ export const agentOrderSchema = defineTable(
 			)
 			.default("REQUIRES_APPROVAL")
 			.notNull(),
-		totalAmount: column.integer("total_amount").notNull(),
+		totalAmount: column.bigint("total_amount").notNull(),
 		approvalRequired: column
 			.boolean("approval_required")
 			.default(true)
@@ -85,9 +68,17 @@ export const agentOrderSchema = defineTable(
 		invoiceId: column.uuid("invoice_id"),
 		metadata: column.json("metadata").default({}).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		agentOrdersCurrencyCheck: check(
+			"agent_orders_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		agentOrdersIdentityIdxIndex: index("agent_orders_identity_idx").on(
 			table.agentIdentityId,
 			table.createdAt,
@@ -105,10 +96,6 @@ export const agentOrderSchema = defineTable(
 		agentOrdersCheckoutSessionIdxIndex: index(
 			"agent_orders_checkout_session_idx",
 		).on(table.checkoutSessionId),
-		agentOrdersPaymentModeCheck: check(
-			"agent_orders_payment_mode_check",
-			table.mode.eq("PAYMENT"),
-		),
 		agentOrdersApprovalRequiredCheck: check(
 			"agent_orders_approval_required_check",
 			table.approvalRequired.eq(true),

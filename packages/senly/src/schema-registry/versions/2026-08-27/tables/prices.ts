@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: prices
- *
- * Source of truth for `priceSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -23,11 +17,8 @@ export const priceSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		productId: column.uuid("product_id").notNull(),
 		meterId: column.uuid("meter_id"),
-		unitAmount: column.integer("unit_amount").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		unitAmount: column.bigint("unit_amount").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		type: column
 			.enum("type", ["ONE_TIME", "RECURRING", "METERED"] as const, {
 				enumName: "price_type",
@@ -51,7 +42,16 @@ export const priceSchema = defineTable(
 		trialPeriodDays: column.integer("trial_period_days"),
 		usageAggregation: column.enum(
 			"usage_aggregation",
-			["COUNT", "SUM", "MAX", "LAST_DURING_PERIOD", "LAST_EVER"] as const,
+			[
+				"COUNT",
+				"SUM",
+				"MAX",
+				"LAST_DURING_PERIOD",
+				"LAST_EVER",
+				"UNIQUE_COUNT",
+				"MIN",
+				"AVG",
+			] as const,
 			{ enumName: "usage_aggregation_type" },
 		),
 		transformQuantityDivideBy: column.integer("transform_quantity_divide_by"),
@@ -62,27 +62,34 @@ export const priceSchema = defineTable(
 		archivedAt: column.timestamptz("archived_at"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+		billingThresholdAmountGte: column.bigint("billing_threshold_amount_gte"),
+		taxBehavior: column
+			.enum("tax_behavior", ["exclusive", "inclusive"] as const, {
+				enumName: "tax_behavior_type",
+			})
+			.default("exclusive")
+			.notNull(),
 	},
 	(table) => ({
+		pricesCurrencyCheck: check(
+			"prices_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		priceProductIdIdxIndex: index("price_product_id_idx").on(table.productId),
 		priceMeterIdIdxIndex: index("price_meter_id_idx").on(table.meterId),
 		pricesIdProductIdIdxUnique: unique("prices_id_product_id_idx").on(
 			table.id,
 			table.productId,
 		),
-		// Plain index: a partial predicate on a NON-unique index is not portable
-		// (MySQL has no partial indexes). The status bit in the key keeps active
-		// lookups tight without the predicate.
 		priceProductActiveIdxIndex: index("price_product_active_idx").on(
 			table.productId,
 			table.active,
 		),
-		// METERED bills per billing period with metered aggregation, so it
-		// requires an interval exactly like RECURRING. The original definition
-		// branched only for RECURRING and ONE_TIME, which made this CHECK
-		// unsatisfiable for METERED prices even though the public API advertises
-		// them (proven against PostgreSQL 18 on 2026-08-27).
 		priceRecurringFieldsCheck: check(
 			"price_recurring_fields_check",
 			or(
@@ -126,7 +133,7 @@ export const priceSchema = defineTable(
 				and(
 					table.model.in(["FLAT", "PER_UNIT", "PACKAGE"]),
 					table.unitAmount.isNotNull(),
-					table.unitAmount.gte(0),
+					table.unitAmount.gte(0n),
 				),
 				table.model.in(["TIERED", "VOLUME"]),
 			),
@@ -138,6 +145,13 @@ export const priceSchema = defineTable(
 		priceTransformQuantityCheck: positiveWhenPresent(
 			"price_transform_quantity_check",
 			table.transformQuantityDivideBy,
+		),
+		pricePackageSizeCheck: check(
+			"price_package_size_check",
+			or(
+				table.model.notIn(["PACKAGE"]),
+				table.transformQuantityDivideBy.isNotNull(),
+			),
 		),
 		pricesProductIdProductsIdFk0ForeignKey: foreignKey(
 			"prices_product_id_products_id_fk_0",

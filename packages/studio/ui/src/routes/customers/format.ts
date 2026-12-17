@@ -1,14 +1,12 @@
+import * as z from "zod";
+
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 
-/**
- * What to call this customer on screen.
- *
- * A seeded instance is full of customers who never gave a name, and an email
- * address is how their owner thinks of them — so the address's local part
- * stands in for the name rather than leaving the identity column half empty.
- * The id is the last resort: a customer with nothing else is still someone
- * who has to be recognisable in a list.
- */
+const metadataContainerSchema = z.union([
+	z.record(z.string(), z.unknown()),
+	z.array(z.unknown()),
+]);
+
 export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]
 		.filter((part): part is string => part !== null && part !== "")
@@ -19,4 +17,16 @@ export const customerName = (customer: CustomerSummary): string => {
 		return at === -1 ? customer.email : customer.email.slice(0, at);
 	}
 	return customer.phoneNumber ?? customer.id;
+};
+
+export const defaultTimeZoneLabel = (zone: string): string =>
+	`Default (${zone})`;
+
+export const metadataText = (metadata: unknown): string | null => {
+	if (metadata === null || metadata === undefined) return null;
+	const container = metadataContainerSchema.safeParse(metadata);
+	if (container.success && Object.keys(container.data).length === 0) {
+		return null;
+	}
+	return JSON.stringify(metadata);
 };

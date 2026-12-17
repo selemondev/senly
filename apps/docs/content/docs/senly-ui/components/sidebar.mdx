@@ -1,0 +1,232 @@
+---
+title: Sidebar
+description: Collapsible application navigation rail with groups, tooltips, and inset main content.
+---
+
+`Sidebar` structures application navigation with a collapsible `<aside>` rail and grouped menu items. It supports an icon-only collapse mode with hover tooltips and a `SidebarInset` container for the main page view.
+
+<ComponentPreview name="sidebar" flush />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarFooter,
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarInset,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarProvider,
+	SidebarSeparator,
+	SidebarTrigger,
+} from "@senlys/ui/react/sidebar";
+
+export function DashboardShell() {
+	return (
+		<SidebarProvider defaultOpen>
+			<Sidebar collapsible="icon">
+				<SidebarHeader>Acme Billing</SidebarHeader>
+				<SidebarContent>
+					<SidebarGroup>
+						<SidebarGroupLabel>Billing</SidebarGroupLabel>
+						<SidebarMenu>
+							<SidebarMenuItem>
+								<SidebarMenuButton isActive tooltip="Invoices">
+									Invoices
+								</SidebarMenuButton>
+							</SidebarMenuItem>
+							<SidebarMenuItem>
+								<SidebarMenuButton tooltip="Customers">
+									Customers
+								</SidebarMenuButton>
+							</SidebarMenuItem>
+						</SidebarMenu>
+					</SidebarGroup>
+				</SidebarContent>
+				<SidebarSeparator />
+				<SidebarFooter>v1.0</SidebarFooter>
+			</Sidebar>
+			<SidebarInset>
+				<SidebarTrigger />
+			</SidebarInset>
+		</SidebarProvider>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarFooter,
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarInset,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarProvider,
+	SidebarSeparator,
+	SidebarTrigger,
+} from "@senlys/ui/vue/sidebar";
+</script>
+
+<template>
+	<SidebarProvider :default-open="true">
+		<Sidebar collapsible="icon">
+			<SidebarHeader>Acme Billing</SidebarHeader>
+			<SidebarContent>
+				<SidebarGroup>
+					<SidebarGroupLabel>Billing</SidebarGroupLabel>
+					<SidebarMenu>
+						<SidebarMenuItem>
+							<SidebarMenuButton is-active tooltip="Invoices">
+								Invoices
+							</SidebarMenuButton>
+						</SidebarMenuItem>
+						<SidebarMenuItem>
+							<SidebarMenuButton tooltip="Customers">
+								Customers
+							</SidebarMenuButton>
+						</SidebarMenuItem>
+					</SidebarMenu>
+				</SidebarGroup>
+			</SidebarContent>
+			<SidebarSeparator />
+			<SidebarFooter>v1.0</SidebarFooter>
+		</Sidebar>
+		<SidebarInset>
+			<SidebarTrigger />
+		</SidebarInset>
+	</SidebarProvider>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarFooter,
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarInset,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarProvider,
+	SidebarSeparator,
+	SidebarTrigger,
+} from "@senlys/ui/svelte/sidebar";
+</script>
+
+<SidebarProvider defaultOpen>
+	<Sidebar collapsible="icon">
+		<SidebarHeader>Acme Billing</SidebarHeader>
+		<SidebarContent>
+			<SidebarGroup>
+				<SidebarGroupLabel>Billing</SidebarGroupLabel>
+				<SidebarMenu>
+					<SidebarMenuItem>
+						<SidebarMenuButton isActive tooltip="Invoices">
+							Invoices
+						</SidebarMenuButton>
+					</SidebarMenuItem>
+					<SidebarMenuItem>
+						<SidebarMenuButton tooltip="Customers">
+							Customers
+						</SidebarMenuButton>
+					</SidebarMenuItem>
+				</SidebarMenu>
+			</SidebarGroup>
+		</SidebarContent>
+		<SidebarSeparator />
+		<SidebarFooter>v1.0</SidebarFooter>
+	</Sidebar>
+	<SidebarInset>
+		<SidebarTrigger />
+	</SidebarInset>
+</SidebarProvider>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="sidebar-collapsed"
+	title="Initially collapsed"
+	description="Starts in icon-rail mode with defaultOpen={false}."
+	flush
+/>
+
+## Exports
+
+| Export              | Role                                                                 |
+| ------------------- | -------------------------------------------------------------------- |
+| `SidebarProvider`   | Context root managing `open`, `setOpen`, and `toggle`.               |
+| `Sidebar`           | Collapsible `<aside>` container supporting `side` and `collapsible`. |
+| `SidebarHeader`     | Sticky top region for a workspace switcher or brand mark.            |
+| `SidebarContent`    | Scrollable navigation area. Supports `density="compact"`.            |
+| `SidebarGroup`      | Logical section of navigation items. Supports `pinned`.              |
+| `SidebarGroupLabel` | Heading label for a `SidebarGroup`.                                  |
+| `SidebarMenu`       | Unordered list of navigation entries.                                |
+| `SidebarMenuItem`   | List item wrapping a `SidebarMenuButton`.                            |
+| `SidebarMenuButton` | Interactive navigation button with `isActive` and `tooltip` props.   |
+| `SidebarSeparator`  | Hairline divider inside the sidebar.                                 |
+| `SidebarFooter`     | Bottom region for account or version controls.                       |
+| `SidebarInset`      | Main content column rendered beside the sidebar.                     |
+| `SidebarTrigger`    | Button that toggles the sidebar open or collapsed.                   |
+| `useSidebar`        | Hook or composable returning `{ open, setOpen, toggle }`.            |
+
+## Props
+
+### SidebarProvider
+
+| Prop           | Type                      | Default     | Description                               |
+| -------------- | ------------------------- | ----------- | ----------------------------------------- |
+| `defaultOpen`  | `boolean`                 | `true`      | Initial expanded state when uncontrolled. |
+| `open`         | `boolean`                 | `undefined` | Controlled expanded state.                |
+| `onOpenChange` | `(open: boolean) => void` | `undefined` | Fires when the sidebar toggles (React).   |
+
+### Sidebar
+
+| Prop          | Type                    | Default       | Description                                                                            |
+| ------------- | ----------------------- | ------------- | -------------------------------------------------------------------------------------- |
+| `side`        | `"left" \| "right"`     | `"left"`      | Edge of the viewport where the sidebar docks.                                          |
+| `collapsible` | `"offcanvas" \| "icon"` | `"offcanvas"` | Hides completely when collapsed (`"offcanvas"`) or shrinks to an icon rail (`"icon"`). |
+
+### SidebarMenuButton
+
+| Prop       | Type      | Default     | Description                                                                  |
+| ---------- | --------- | ----------- | ---------------------------------------------------------------------------- |
+| `isActive` | `boolean` | `false`     | Marks the current route with active styling and `data-active="true"`.        |
+| `tooltip`  | `string`  | `undefined` | Tooltip label shown on hover when the sidebar is collapsed to `"icon"` mode. |
+
+## Accessibility
+
+- `Sidebar` renders an `<aside>` landmark. `SidebarTrigger` toggles `aria-expanded` automatically.
+- When you use `collapsible="icon"`, set `tooltip` on every `SidebarMenuButton` so icon-only buttons stay clear.

@@ -1,3 +1,5 @@
+import { realClock } from "@/core/context/clock";
+
 const SSE_RESPONSE_HEADERS = {
 	"Content-Type": "text/event-stream",
 	"Cache-Control": "no-cache, no-transform",
@@ -9,17 +11,12 @@ export interface SseConnection {
 	send(frame: string): void;
 }
 
-/**
- * Build a Server-Sent Events response with keepalive heartbeats and unified
- * cleanup. Cleanup runs once on request abort, stream cancellation, or
- * enqueue failure; `subscribe` returns the unsubscribe callback to run then.
- */
 export const createSseResponse = (
 	subscribe: (connection: SseConnection) => (() => void) | undefined,
 	options?: { signal?: AbortSignal; heartbeatMs?: number },
 ): Response => {
 	const encoder = new TextEncoder();
-	const heartbeatMs = options?.heartbeatMs ?? 15_000;
+	const heartbeatMs = options?.heartbeatMs ?? 5_000;
 	let cleanup = () => {};
 
 	const stream = new ReadableStream<Uint8Array>({
@@ -46,7 +43,7 @@ export const createSseResponse = (
 			};
 
 			const heartbeat = setInterval(() => {
-				send(`: keepalive ${Date.now()}\n\n`);
+				send(`: keepalive ${realClock.now().getTime()}\n\n`);
 			}, heartbeatMs);
 
 			const unsubscribe = subscribe({ send });

@@ -1,0 +1,86 @@
+---
+title: "integer, bigint and decimal"
+description: "Store 32-bit integers, 64-bit bigints for minor-unit amounts, and exact decimals across PostgreSQL and MySQL."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Senly Schema provides three numeric column builders: `column.integer()`, `column.bigint()`, and `column.decimal()`. Each enforces identical numeric ranges and precision across PostgreSQL and MySQL.
+
+## Signatures
+
+```ts title="Signatures"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function integer(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+
+declare function bigint(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+
+declare function decimal(
+	name: string,
+	options: { precision: number; scale: number },
+): ColumnBuilder;
+```
+
+| Builder            | PostgreSQL type                                | MySQL type      | TypeScript type | Range / Rules                                                  |
+| ------------------ | ---------------------------------------------- | --------------- | --------------- | -------------------------------------------------------------- |
+| `column.integer()` | `integer` (`serial` with `.autoIncrement()`)   | `integer`       | `number`        | `-2,147,483,648` to `2,147,483,647`                            |
+| `column.bigint()`  | `bigint` (`bigserial` with `.autoIncrement()`) | `bigint`        | `bigint`        | `-9,223,372,036,854,775,808n` to `9,223,372,036,854,775,807n`  |
+| `column.decimal()` | `decimal(p, s)` (`numeric(p, s)`)              | `decimal(p, s)` | `string`        | Precision `1` to `65`, scale `0` to `30`, `scale <= precision` |
+
+## Money and minor units
+
+Senly records money as integer minor units paired with an ISO currency code and never converts between currencies. Use `column.bigint()` (or `column.integer()` when bounded) for amounts and `column.string("currency", { length: 3 })` for the currency code. Keep totals and caps separate per currency.
+
+```ts title="src/schema.ts"
+import { column, defineTable, nonNegative } from "@senlys/schema";
+
+export const invoiceLines = defineTable(
+	"invoice_lines",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		quantity: column.integer("quantity").notNull().default(1),
+		unitAmount: column.bigint("unit_amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		taxRate: column
+			.decimal("tax_rate", { precision: 7, scale: 4 })
+			.notNull()
+			.default("0.0000"),
+	},
+	(table) => [
+		nonNegative("invoice_lines_unit_amount_non_negative", table.unitAmount),
+	],
+);
+```
+
+Here `unitAmount` stores whole minor units, such as `150000n` for KES 1,500.00 or `2500n` for USD 25.00. At 1:1, USD amounts also cover USDC and USDT. `taxRate` uses `column.decimal()` for a fractional percentage.
+
+## Decimals as strings
+
+Both PostgreSQL and MySQL drivers return `decimal` values as strings so IEEE-754 floating-point rounding never loses exact digits. Pass string literals (such as `"0.0000"` or `"12.50"`) to `.default()`, not JavaScript numbers.
+
+<Callout type="warn">
+	Do not install a custom `pg` type parser for `NUMERIC` (OID `1700`) or set
+	`decimalNumbers: true` on `mysql2`. If decimals arrive as JavaScript numbers,
+	Senly tests decimal round-tripping at startup and refuses to boot with
+	`LossyDecimalError`.
+</Callout>
+
+## Validation rules
+
+- `column.integer()` literal defaults must be safe integers within the 32-bit signed range (`invalid_default_value`).
+- `column.bigint()` literal defaults must be `bigint` values within the 64-bit signed range (`invalid_default_value`).
+- `column.decimal()` rejects precision outside `1..65` (`invalid_decimal_precision`), scale outside `0..30`, or `scale > precision` (`invalid_decimal_scale`). Default strings must fit within `precision - scale` integer digits and `scale` fractional digits.
+- Foreign keys that connect `integer` and `bigint` columns across tables fail with `unportable_foreign_key_width` because MySQL requires identical integer widths.
+
+## Next steps
+
+- [`autoIncrement`](/docs/schema/modifiers/auto-increment) documents sequence-backed `integer` and `bigint` columns.
+- [`CHECK` helpers](/docs/schema/tables/check-helpers) documents `positive()` and `nonNegative()`.
+- [PostgreSQL guide](/docs/schema/guides/postgresql) and [MySQL guide](/docs/schema/guides/mysql) explain driver decimal settings.

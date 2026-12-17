@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+
+import type {
+	CloudflareClient,
+	RelayUpload,
+} from "@/core/plugins/tunnel/cloudflare";
+import { CloudflarePermissionError } from "@/core/plugins/tunnel/cloudflare";
+import {
+	deriveRelayKey,
+	provisionRelay,
+	relayCallbackPaths,
+	relayHash,
+} from "@/core/plugins/tunnel/reconcile";
+import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
+
+const config = {
+	accountId: "acct1",
+	apiToken: "tok",
+	hostname: "pay.myapp.dev",
+	workerName: "senly-my-app",
+	tunnelName: "senly-my-app",
+};
+
+const fakeClient = (
+	state: {
+		deployedHash?: string | null;
+		record?: "created" | "migrated" | "updated" | "unchanged";
+		probe?: () => Promise<void>;
+	} = {},
+) => {
+	const calls: string[] = [];
+	const uploads: RelayUpload[] = [];
+	const client: CloudflareClient = {
+		probeScriptsPermission: async () => ({ status: "granted" }),
+		probeTunnelsPermission: async () => ({ status: "granted" }),
+		assertScriptsWritable: async () => {
+			calls.push("probe");
+			await state.probe?.();
+		},
+		findZone: async () => {
+			calls.push("zone");
+			return { id: "z1", name: "myapp.dev" };
+		},
+		getRelayHash: async () => {
+			calls.push("hash");
+			return state.deployedHash ?? null;
+		},
+		uploadRelay: async (upload) => {
+			calls.push("upload");
+			uploads.push(upload);
+		},
+		ensureOriginlessRecord: async () => {
+			calls.push("record");
+			return state.record ?? "created";
+		},
+		ensureRoute: async () => {
+			calls.push("route");
+			return "created";
+		},
+	};
+	return { client, calls, uploads };
+};
+
+describe("provisionRelay", () => {
+	it("checks permissions, then uploads the Worker, then points DNS and the route at it", async () => {
+		const { client, calls, uploads } = fakeClient({ record: "migrated" });
+
+		const result = await provisionRelay({
+			config,
+			basePath: "/api/senly/",
+			client,
+			source: "export default {};",
+		});
+
+		expect(calls).toEqual([
+			"probe",
+			"zone",
+			"hash",
+			"upload",
+			"record",
+			"route",
+		]);
+		expect(result).toMatchObject({
+			url: "https://pay.myapp.dev",
+			hostname: "pay.myapp.dev",
+			workerName: "senly-my-app",
+			uploaded: true,
+			record: "migrated",
+			route: "created",
+		});
+		const [upload] = uploads;
+		expect(upload?.scriptName).toBe("senly-my-app");
+		expect(upload?.source).toBe("export default {};");
+		// SAFETY: upload.bindings is an array of worker binding objects emitted by reconcile.
+		const rawBindings = (upload?.bindings ?? []) as Array<{
+			name: string;
+			text?: string;
+		}>;
+		const bindings = Object.fromEntries(
+			rawBindings.map((binding) => [binding.name, binding]),
+		);
+		expect(bindings.RELAY).toMatchObject({
+			type: "durable_object_namespace",
+			class_name: "SenlyRelay",
+		});
+		expect(JSON.parse(bindings.CALLBACK_PATHS?.text ?? "")).toEqual([
+			"/api/senly/payment_intents/callback",
+			"/api/senly/providers/daraja/c2b/confirmation",
+			"/api/senly/providers/daraja/c2b/validation",
+		]);
+		expect(JSON.parse(bindings.ALLOWED_IPS?.text ?? "")).toEqual([
+			...DARAJA_CALLBACK_IPS,
+		]);
+		expect(bindings.RELAY_KEY).toMatchObject({
+			type: "secret_text",
+			text: deriveRelayKey("tok"),
+		});
+		expect(bindings.SENLY_RELAY_HASH?.text).toBe(upload?.hash);
+		expect(result.relayKey).toBe(deriveRelayKey("tok"));
+	});
+
+	it("uploads again only when the script hash changes", async () => {
+		const source = "export default {};";
+		const first = fakeClient();
+		await provisionRelay({
+			config,
+			basePath: "/",
+			client: first.client,
+			source,
+		});
+		const deployed = first.uploads[0]?.hash;
+
+		const same = fakeClient({ deployedHash: deployed });
+		const unchanged = await provisionRelay({
+			config,
+			basePath: "/",
+			client: same.client,
+			source,
+		});
+		expect(unchanged.uploaded).toBe(false);
+		expect(same.calls).not.toContain("upload");
+		expect(same.calls).toContain("route");
+
+		const edited = fakeClient({ deployedHash: deployed });
+		await provisionRelay({
+			config,
+			basePath: "/",
+			client: edited.client,
+			source: "export default { changed: true };",
+		});
+		expect(edited.calls).toContain("upload");
+
+		const moved = fakeClient({ deployedHash: deployed });
+		await provisionRelay({
+			config,
+			basePath: "/billing",
+			client: moved.client,
+			source,
+		});
+		expect(moved.calls).toContain("upload");
+
+		const rekeyed = fakeClient({ deployedHash: deployed });
+		await provisionRelay({
+			config: { ...config, apiToken: "other-token" },
+			basePath: "/",
+			client: rekeyed.client,
+			source,
+		});
+		expect(rekeyed.calls).toContain("upload");
+	});
+
+	it("stops before any change when the token cannot write Workers Scripts", async () => {
+		const { client, calls } = fakeClient({
+			probe: async () => {
+				throw new CloudflarePermissionError("Workers Scripts Write (account)");
+			},
+		});
+
+		await expect(
+			provisionRelay({ config, basePath: "/", client, source: "x" }),
+		).rejects.toThrow('lacks the "Workers Scripts Write (account)" permission');
+		expect(calls).toEqual(["probe"]);
+	});
+});
+
+describe("relay values", () => {
+	it("builds callback paths under the base path with and without a trailing slash", () => {
+		expect(relayCallbackPaths("/")).toEqual([
+			"/payment_intents/callback",
+			"/providers/daraja/c2b/confirmation",
+			"/providers/daraja/c2b/validation",
+		]);
+		expect(relayCallbackPaths("/a/b/")[0]).toBe(
+			"/a/b/payment_intents/callback",
+		);
+	});
+
+	it("derives one stable key per token", () => {
+		expect(deriveRelayKey("tok")).toBe(deriveRelayKey("tok"));
+		expect(deriveRelayKey("tok")).not.toBe(deriveRelayKey("tok2"));
+		expect(Buffer.from(deriveRelayKey("tok"), "base64url")).toHaveLength(32);
+	});
+
+	it("hashes every input", () => {
+		const base = {
+			source: "s",
+			callbackPaths: ["/a"],
+			allowedIps: ["1.1.1.1"],
+			key: "k",
+		};
+		const hash = relayHash(base);
+
+		expect(relayHash(base)).toBe(hash);
+		expect(relayHash({ ...base, source: "t" })).not.toBe(hash);
+		expect(relayHash({ ...base, callbackPaths: ["/b"] })).not.toBe(hash);
+		expect(relayHash({ ...base, allowedIps: ["2.2.2.2"] })).not.toBe(hash);
+		expect(relayHash({ ...base, key: "j" })).not.toBe(hash);
+	});
+});

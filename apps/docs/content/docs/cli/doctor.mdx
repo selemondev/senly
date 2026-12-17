@@ -1,0 +1,115 @@
+---
+title: "doctor"
+description: "Inspect the runtime, environment, database, Redis, payment providers, and application routes with 22 diagnostic tests."
+---
+
+The `doctor` command inspects a local or deployed Senly setup. It reports every failure or warning and prints the exact command or edit needed to fix it.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next doctor
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor
+```
+
+Pass `--json` for CI or automation. Pass `--cwd` or `--config` when you invoke `doctor` outside the application root:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next doctor --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor --json
+```
+
+`doctor` accepts all [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Diagnostic checks
+
+| Diagnostic ID     | What it inspects                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `runtime`         | Node.js 24 or later, or Bun.                                                                                                                                                                                                               |
+| `envFiles`        | Plaintext secrets in git, `.env.keys` exposure, encrypted values without keys, and coding agent deny rules.                                                                                                                                |
+| `config`          | Billing file exists and loads.                                                                                                                                                                                                             |
+| `secret`          | `SENLY_SECRET` is set, decodes to 24 to 64 bytes, and `createSenly` omits a hardcoded `secret`.                                                                                                                                            |
+| `walletConnect`   | Reports whether `walletConnectProjectId` or `SENLY_WALLETCONNECT_PROJECT_ID` is `set` or `not set`. Always passes.                                                                                                                         |
+| `packages`        | Installed Senly-named packages match the [official package list](/docs/manual-setup#install).                                                                                                                                              |
+| `database`        | Database connection in the billing file responds.                                                                                                                                                                                          |
+| `decimals`        | A 38-digit decimal loads unchanged without custom parser rounding.                                                                                                                                                                         |
+| `redis`           | Required Redis keys exist (with `SENLY_QUEUE_PREFIX` if set) and Redis responds to `PING`. Cluster mode is off, `maxmemory-policy` is `noeviction`, persistence (`appendonly` or `save`) is set, and no legacy queue jobs remain.          |
+| `schema`          | Live database tables match `billing.$schema`.                                                                                                                                                                                              |
+| `migration`       | All migration steps are complete and none reference missing tables.                                                                                                                                                                        |
+| `endpointSecrets` | Stored webhook endpoint secrets decrypt with `SENLY_SECRET`.                                                                                                                                                                               |
+| `instanceMode`    | Database mode (`test` or `live`) matches the active environment.                                                                                                                                                                           |
+| `providerReport`  | Active payment providers, missing variables, network status, and EVM contract consistency (`STABLECOIN_CONTRACT_CODE_MISMATCH`).                                                                                                           |
+| `paybillUrls`     | Registered callback URLs match the current `baseURL` or `SENLY_URL` when a paybill provider is active.                                                                                                                                     |
+| `localChains`     | Configured local test chain RPCs respond and database watch cursors are not ahead of chain heads.                                                                                                                                          |
+| `x402`            | When `SENLY_X402_FACILITATOR_URL` is set, tests HTTPS outside dev or test, tests `SENLY_X402_FACILITATOR_TOKEN` (`X402_FACILITATOR_TOKEN_INVALID`), and reads `/supported` for active networks. Executes even when `config` fails to load. |
+| `receipts`        | Recorded inflows match settled payments for each of the last 7 closed days.                                                                                                                                                                |
+| `goLive`          | Every active live network has at least one settled payment on its pinned receiving account.                                                                                                                                                |
+| `vatBasis`        | Finalized invoices have a consistent `cash` or `accrual` VAT basis matching `tax.vatBasis`.                                                                                                                                                |
+| `tunnel`          | Dev tunnel credentials and permissions when the tunnel plugin is active.                                                                                                                                                                   |
+| `route`           | Active application responds at `${baseURL}${basePath}/reference` (such as `/api/billing/reference`) using `baseURL` or `SENLY_URL`.                                                                                                        |
+
+Read [Env file diagnostics](/docs/env-checks) for details on every `envFiles` finding code.
+
+## Check statuses and exit codes
+
+Each diagnostic reports `pass`, `warn`, `fail`, or `skip`:
+
+- `doctor` exits with `1` (`checks_failed`) when one or more diagnostics report `fail`.
+- Diagnostics that report only `warn`, such as a stopped local dev server, still exit with `0`.
+- A diagnostic reports `skip` when an earlier diagnostic fails. Examples include `schema` when `database` fails, or later diagnostics when `.env` values remain encrypted.
+
+## Sample terminal and JSON output
+
+```txt title="Terminal output"
+Env files   .env
+Decryption  none
+Runtime     Node 24.0.0 (default)
+Env files   Read .env
+Config      Loaded lib/billing.ts
+...
+✓ All checks passed
+```
+
+With `--json`, `doctor` outputs `context`, `checks`, and `outcome` (`passed`, `warnings`, or `failed`). Variable values never print:
+
+```json title="JSON output"
+{
+	"context": {
+		"envFiles": [".env"],
+		"decryption": "none"
+	},
+	"checks": [
+		{
+			"id": "runtime",
+			"status": "pass",
+			"message": "Node 24.0.0 (default)",
+			"findings": []
+		}
+	],
+	"outcome": "passed"
+}
+```
+
+When `outcome` is `failed`, `doctor --json` writes the diagnostic report to stdout and the `checks_failed` error document to stderr, then exits with `1`. Read [JSON output](/docs/cli/json-output) and [Exit codes](/docs/cli/exit-codes).

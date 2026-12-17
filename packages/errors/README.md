@@ -1,79 +1,50 @@
-# @senly/errors
+<p align="center">
+  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+</p>
 
-Typed errors, stable error codes, and provider error normalization for Senly packages and services.
+<h1 align="center">Senly Errors</h1>
 
-## What it provides
+<p align="center">
+  Private workspace package defining typed API errors and provider error codes.
+</p>
 
-- Error classes for API, validation, delivery, schema, and persistence operations.
-- Stable error codes with default messages.
-- Provider error normalization through canonical registries.
-- Shared TypeScript contracts for error responses and adapters.
+<p align="center">
+  <a href="https://beta.senly.dev/docs/errors"><strong>Documentation</strong></a>
+  ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/errors">Source</a>
+  ·
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+</p>
 
-## Install
+This private workspace package is bundled into public Senly packages and is not published to npm.
 
-```sh
-bun add @senly/errors
-```
+## Create a typed API error
 
-The package uses ECMAScript modules and does not import Node.js built-ins.
-
-## Use an API error
+Construct an `ApiError` for a missing customer with a stable error code and HTTP status.
 
 ```ts
 import { ApiError } from "@senly/errors";
 
-throw new ApiError("Customer not found", "CUSTOMER_NOT_FOUND", 404, {
-	customerId: "cus_123",
-});
+export function customerNotFound(customerId: string) {
+	return new ApiError("Customer not found", "CUSTOMER_NOT_FOUND", 404, {
+		customerId,
+	});
+}
 ```
 
-`ApiError` stores the error code, status code, optional context, request ID, and timestamp.
+The error carries a machine-readable code and HTTP status for route handlers. Keep published error codes stable without renaming them. Omit API keys, tokens, passwords, and credentials from error context, and attach only non-sensitive diagnostic IDs.
 
-## Normalize a provider error
+## Source files
 
-```ts
-import { createProviderError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
+- [`index.ts`](./src/index.ts)
+- [`base-error-codes.ts`](./src/base-error-codes.ts)
+- [`utils.ts`](./src/utils.ts)
 
-const response = createProviderError(PaymentProviders.DARAJA, "1");
+## Documentation
 
-console.log(response.error.code);
-console.log(response.error.statusCode);
-```
+- [Error catalog](https://beta.senly.dev/docs/errors)
+- [Logging and errors](https://beta.senly.dev/docs/logging-and-errors)
 
-Unknown provider result codes map to the canonical `unknown_error` definition.
+## License
 
-## Use the base error codes
-
-```ts
-import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-
-const error = SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
-
-console.log(error.code);
-console.log(error.message);
-```
-
-## Package exports
-
-| Export                           | Purpose                                                |
-| -------------------------------- | ------------------------------------------------------ |
-| `@senly/errors`                  | Error classes and provider error normalization.        |
-| `@senly/errors/types`            | Public error contracts and code types.                 |
-| `@senly/errors/shared`           | Error definitions that providers share.                |
-| `@senly/errors/utils`            | Error initialization and code normalization utilities. |
-| `@senly/errors/base-error-codes` | Stable application error codes and messages.           |
-
-## Development
-
-```sh
-bun run check
-bun run build
-bun run pack:dry-run
-```
-
-`check` runs the linter and TypeScript compiler. `build` creates JavaScript and declaration files in `dist`.
-
-## Current provider support
-
-The provider registry currently normalizes Daraja error codes.
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/errors/LICENSE). © 2026 Senly.

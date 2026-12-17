@@ -1,13 +1,5 @@
-/**
- * Deterministically generate schema specifications from a seed. Named hazard
- * axes bias samples toward malformed and database-specific edge cases that
- * uniform random generation rarely reaches.
- *
- * `WELL_FORMED` disables every hazard. `ALL_HAZARDS` enables them for search
- * runs. Retired axes represent shapes the compiler now rejects; malformed cases
- * cover those refusals, and property tests prevent them from leaking into valid
- * samples.
- */
+// Hazard axes bias seeded samples toward edge cases that uniform generation rarely reaches.
+// Retired axes are shapes the compiler refuses; the malformed cases cover them.
 
 import type { ColumnDataType } from "@/engine/ir";
 import { Rng } from "@/harness/rng";
@@ -23,11 +15,10 @@ import type {
 	UniqueSpec,
 } from "@/harness/spec";
 
-/** Independently selectable sources of adversarial schema shapes. */
 export type Hazard =
 	/** Names at the 63-character limit to stress derived-name validation. */
 	| "maximal-identifiers"
-	/** RETIRED (EXP-007, refused by `identifier_case_collision`): names differing only in case. */
+	/** Retired: refused by `identifier_case_collision`. */
 	| "case-collisions"
 	/** Foreign-key cycles and self-references. */
 	| "cycles"
@@ -39,21 +30,20 @@ export type Hazard =
 	| "escaping"
 	/** Partial unique indexes, which drive the MySQL generated-column emulation. */
 	| "partial-uniques"
-	/** RETIRED (EXP-002, refused by `unportable_inline_unique`): inline `.unique()` on wide varchars. */
+	/** Retired: refused by `unportable_inline_unique`. */
 	| "wide-inline-uniques"
-	/** RETIRED (EXP-004, refused by `invalid_auto_increment_column`): `.autoIncrement()` on a non-key column. */
+	/** Retired: refused by `invalid_auto_increment_column`. */
 	| "loose-auto-increment"
-	/** Bigint literal defaults. */
 	| "bigint-defaults"
-	/** RETIRED (EXP-013: `enumName` is always derived now): enum columns without `enumName`. */
+	/** Retired: `enumName` is always derived. */
 	| "unnamed-enums"
-	/** RETIRED (EXP-010, refused by `invalid_enum_value_length`): enum labels over 63 bytes. */
+	/** Retired: refused by `invalid_enum_value_length`. */
 	| "long-enum-labels"
-	/** RETIRED (EXP-011, refused by `empty_expression`): `exclusiveFields({})` / `atLeastOne([])`. */
+	/** Retired: refused by `empty_expression`. */
 	| "empty-predicates"
 	/** Cascading updates on columns read by checks. */
 	| "cascading-updates"
-	/** RETIRED (EXP-008, refused by `unportable_foreign_key_width`): mismatched integer widths across a foreign key. */
+	/** Retired: refused by `unportable_foreign_key_width`. */
 	| "mixed-width-keys"
 	/** Nested expressions up to depth 40; the depth-64 invariant is unreachable here. */
 	| "deep-expressions"
@@ -224,8 +214,7 @@ const generateColumn = (
 ): ColumnSpec => {
 	const type = rng.weighted(SCALAR_TYPES);
 	const maximal = hazards.has("maximal-identifiers") && rng.bool(0.15);
-	// Keep maximal authored column names on PostgreSQL's 63-byte boundary.
-	// MySQL permits 64 characters; derived names are validated separately.
+	// Authored names stop at PostgreSQL's 63 bytes; derived names are validated separately.
 	const nameCap = 63;
 	const property = names.next("c", maximal ? nameCap : undefined);
 	const spec: ColumnSpec = { property, name: property, type };
@@ -237,8 +226,7 @@ const generateColumn = (
 				: rng.int(8, 191);
 	}
 	if (type === "enum") {
-		// Long enum labels are refused, and enum names are always derived.
-		// Malformed cases cover both invalid shapes.
+		// Long enum labels are refused, so they belong to the malformed cases.
 		spec.enumValues = enumValues(rng, false);
 		if (hazards.has("escaping") && spec.enumValues[0]) {
 			spec.enumValues[0] = `${spec.enumValues[0]}\\X`;
@@ -258,19 +246,14 @@ const generateColumn = (
 	}
 
 	const uniqueCapable = !["text", "json", "id"].includes(type);
-	// Over-budget inline keys and indexes are deliberate malformed cases, not
-	// useful samples in the well-formed generator.
+	// Over-budget keys are malformed cases, not useful well-formed samples.
 	const completeKeyFits =
 		type !== "string" || (spec.length ?? 191) * 4 + 2 <= 2_600;
 	if (uniqueCapable && completeKeyFits && rng.bool(0.12)) spec.unique = true;
-	// `.index()` derives `<table>_<column>_idx` in defineTable, which the
-	// identifier validator then rejects if it exceeds 63. That rejection is real
-	// library behavior and is covered by its own case. The caller checks the
-	// derived length before materialization.
+	// The derived `<table>_<column>_idx` can exceed 63; the caller checks its length before materializing.
 	if (uniqueCapable && completeKeyFits && rng.bool(0.15)) spec.indexed = true;
 
-	// Auto-increment columns that lead no key are refused because MySQL rejects
-	// them. The malformed suite covers this path.
+	// MySQL rejects auto-increment columns that lead no key, so they stay in the malformed suite.
 	if (type === "uuid" && rng.bool(0.25)) spec.defaultUuidV7 = true;
 	if ((type === "timestamp" || type === "timestamptz") && rng.bool(0.2)) {
 		spec.onUpdateNow = true;
@@ -297,8 +280,7 @@ const generatePredicate = (
 	columns: readonly ColumnSpec[],
 	hazards: ReadonlySet<Hazard>,
 ): PredicateSpec | undefined => {
-	// `id` is NOT NULL and database-assigned, so a predicate over it has no
-	// falsifying witness — generating one only produces an untestable check.
+	// `id` is NOT NULL and database-assigned, so a predicate over it has no falsifying witness.
 	const usable = columns.filter(
 		(column) => !column.array && column.type !== "id",
 	);
@@ -334,8 +316,7 @@ const generateChecks = (
 	const booleans = columns.filter(
 		(column) => !column.array && column.type === "boolean",
 	);
-	// `id` is NOT NULL in the IR no matter what the spec says, so a helper that
-	// needs a NULL witness can never be attacked through it.
+	// `id` is always NOT NULL, so a helper that needs a NULL witness can't be tested through it.
 	const nullable = columns.filter(
 		(column) => !column.notNull && !column.array && column.type !== "id",
 	);
@@ -383,19 +364,11 @@ const generateChecks = (
 			});
 		}
 	}
-	// Empty logical predicates are refused because they render invalid DDL.
+	// Empty logical predicates are refused, so none are generated.
 	return out;
 };
 
-/**
- * Drop checks that would compile to the same expression.
- *
- * `validateTables` rejects two checks on one table whose `stable(expression)`
- * matches (`validators/schema.ts:461-471`). That rejection is real and has its
- * own case; hitting it at random only burns samples. The key mirrors what the
- * helpers actually build, so two spellings that produce one expression collapse
- * here the same way they would there.
- */
+// The validator rejects duplicate checks; hitting that at random only burns samples.
 const dedupeChecks = (checks: readonly CheckSpec[]): CheckSpec[] => {
 	const seen = new Set<string>();
 	const out: CheckSpec[] = [];
@@ -421,7 +394,7 @@ const generateGuard = (
 	if (enums.length > 0 && rng.bool(0.4)) {
 		const target = rng.pick(enums);
 		const values = target.enumValues ?? ["ALPHA0"];
-		const chosen = [values[0] as string];
+		const chosen = [values[0] ?? "ALPHA0"];
 		return { kind: "freezeWhen", column: target.property, values: chosen };
 	}
 	return rng.bool() ? { kind: "immutable" } : { kind: "undeletable" };
@@ -439,27 +412,16 @@ export const generateSpec = (
 	const tables: TableSpec[] = [];
 	for (let index = 0; index < tableCount; index += 1) {
 		const maximal = hazards.has("maximal-identifiers") && rng.bool(0.25);
-		/**
-		 * Guard function names add the 12-byte `senly_guard_` prefix. Two table
-		 * names with the same first 51 bytes therefore collide after PostgreSQL
-		 * truncates identifiers to 63 bytes. Random padding rarely produces this
-		 * pair, so the generator creates it explicitly.
-		 */
+		// Names sharing the first 51 bytes collide after the `senly_guard_` prefix and 63-byte truncation.
+		// Random padding rarely produces that pair, so it is built explicitly.
 		const sibling =
 			maximal && tables.length > 0 && rng.bool(0.5)
 				? names.claim(
-						`${(tables[rng.int(0, tables.length - 1)] as TableSpec).name
-							.padEnd(51, "z")
-							.slice(0, 51)}_sib${index}`,
+						`${rng.pick(tables).name.padEnd(51, "z").slice(0, 51)}_sib${index}`,
 					)
 				: undefined;
 		const key = sibling ?? names.next("t", maximal ? 55 : undefined);
-		// A guard derives `senly_guard_<table>_truncate` — 21 characters on top of
-		// the table name — and the compiler now refuses a derived name over 63
-		// (`derived_identifier_too_long`). Long names and guards are both wanted as
-		// hazards, but only one of them can apply to a given table, so the guard is
-		// withheld from tables whose name leaves no budget. The refusal itself is
-		// exercised deliberately by `malformed.ts`.
+		// A guard adds 21 characters to the table name, so guards skip tables with no budget left.
 		const guardNameBudget = key.length + 21 <= 63;
 		const columnCount =
 			hazards.has("degenerate-shapes") && rng.bool(0.1)
@@ -476,13 +438,9 @@ export const generateSpec = (
 		for (let position = 0; position < columnCount; position += 1) {
 			columns.push(generateColumn(rng, names, hazards));
 		}
-		// Case-only collisions belong to malformed cases because the compiler
-		// refuses them; emitting one here would consume a valid random sample.
+		// Case-only collisions are refused, so they belong to the malformed cases.
 
-		// `defineTable` derives `<table>_<column>_idx` for every `.index()` column
-		// and the validator rejects it over 63 characters. That path has its own
-		// dedicated case; dropping the flag here keeps random samples from being
-		// consumed by a rejection we already cover deliberately.
+		// Drop `.index()` when its derived name would exceed 63; that rejection has its own case.
 		for (const columnSpec of columns) {
 			if (columnSpec.indexed && `${key}_${columnSpec.name}_idx`.length > 63) {
 				columnSpec.indexed = false;
@@ -514,8 +472,7 @@ export const generateSpec = (
 			const members = rng
 				.sample(indexable, rng.int(1, 2))
 				.map((c) => c.property);
-			// The validator rejects two indexes on the same columns. A duplicate is
-			// a deliberate case elsewhere, not a random one.
+			// Duplicate indexes are rejected and covered by a dedicated case.
 			if (!columnIndexDefinitions.has(definition(members))) {
 				indexes.push({
 					name: names.next("idx", maximal ? 63 : undefined),
@@ -523,8 +480,7 @@ export const generateSpec = (
 				});
 			}
 		}
-		// A unique key on the identity column is unattackable by construction —
-		// the database picks the value, so no write sequence can collide on it.
+		// The database picks the identity value, so a unique key on it can never collide.
 		const uniquable = indexable.filter(
 			(column) =>
 				!column.unique &&
@@ -539,14 +495,13 @@ export const generateSpec = (
 				hazards.has("partial-uniques") && rng.bool(0.5)
 					? generatePredicate(rng, columns, hazards)
 					: undefined;
-			// A partial unique derives `senly_<name>` for MySQL, capped at 64, so a
-			// partial one gets at most 58 characters of name. Long names remain a
-			// hazard on non-partial uniques.
-			uniques.push({
+			// MySQL derives `senly_<name>` capped at 64, so a partial unique name gets at most 58 characters.
+			const unique: UniqueSpec = {
 				name: names.next("uq", maximal ? (where ? 58 : 63) : undefined),
 				columns: members,
-				...(where ? { where } : {}),
-			});
+			};
+			if (where) unique.where = where;
+			uniques.push(unique);
 		}
 
 		const checks = dedupeChecks(generateChecks(rng, names, columns, hazards));
@@ -576,27 +531,24 @@ export const generateSpec = (
 		if (!rng.bool(0.6)) continue;
 
 		const target = rng.pick(candidates);
-		// Keep the local key width aligned with bigint `id` targets. Malformed cases
-		// cover mixed-width foreign keys.
+		// Match the bigint `id` targets; mixed widths are malformed cases.
 		const localType = "bigint";
 		const fkColumn: ColumnSpec = {
 			property: names.next("fk"),
 			name: names.next("fkc"),
 			type: localType,
-			// A NOT NULL foreign-key cycle is uninsertable. Keep at least one edge
-			// nullable when cycle generation is enabled; malformed cases cover the
-			// refusal.
-			...(hazards.has("not-null-foreign-keys") &&
+		};
+		// A NOT NULL FK cycle is uninsertable, so FKs stay nullable whenever cycles are on.
+		if (
+			hazards.has("not-null-foreign-keys") &&
 			!hazards.has("cycles") &&
 			rng.bool(0.5)
-				? { notNull: true }
-				: {}),
-		};
+		) {
+			fkColumn.notNull = true;
+		}
 		table.columns.push(fkColumn);
 
-		// Non-self writing actions are valid on guarded children because MySQL
-		// lowers them through parent-trigger DML. A self-reference must stay native,
-		// so a guarded self-reference uses non-writing actions only.
+		// MySQL lowers non-self writing actions through parent triggers, but a self-reference stays native, so a guarded one gets no writing actions.
 		const guardedSelfReference = target === table && table.guard !== undefined;
 		const onDelete = rng.weighted([
 			[undefined, 3],
@@ -631,13 +583,12 @@ export const generateSpec = (
 			columns: [fkColumn.property],
 			targetTable: target.key,
 			targetColumns: ["id"],
-			...(onDelete ? { onDelete } : {}),
-			...(onUpdate ? { onUpdate } : {}),
 		};
+		if (onDelete) fk.onDelete = onDelete;
+		if (onUpdate) fk.onUpdate = onUpdate;
 		table.foreignKeys.push(fk);
 
-		// A CHECK on a native writing self-reference is now a deliberate refusal.
-		// Keep it in malformed.ts rather than consuming a well-formed sample.
+		// A CHECK on a native writing self-reference is refused, so it lives in malformed.ts.
 		if (wantsCheckOnFk && !writingSelfReference) {
 			table.checks.push({
 				name: names.next("chk"),
@@ -651,7 +602,6 @@ export const generateSpec = (
 	return { tables };
 };
 
-/** A batch of specs from consecutive seeds. */
 export const generateSpecs = (
 	seedList: readonly number[],
 	config?: GenConfig,

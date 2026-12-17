@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentPropsWithoutRef, CSSProperties } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
@@ -16,7 +16,7 @@ const AspectRatio = forwardRef<HTMLDivElement, AspectRatioProps>(
 				ref={ref}
 				data-slot="aspect-ratio"
 				className={cn("senly-aspect-ratio", className)}
-				style={{ aspectRatio: String(ratio), ...(style as CSSProperties) }}
+				style={{ aspectRatio: String(ratio), ...style }}
 				{...props}
 			/>
 		);

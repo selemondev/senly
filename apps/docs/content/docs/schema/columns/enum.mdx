@@ -1,0 +1,96 @@
+---
+title: "enum"
+description: "Declare fixed string enumerations enforced on both PostgreSQL and MySQL with column.enum() and column.enumOf()."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Senly Schema provides `column.enum()` for inline string tuples and `column.enumOf()` for existing TypeScript enums or constant maps. PostgreSQL emits a named `CREATE TYPE ... AS ENUM` statement. MySQL emits an inline `enum(...)` column with a `CHECK` constraint so invalid values fail even if a session relaxes strict mode.
+
+## Signatures
+
+```ts title="Signatures"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function enumColumn(
+	name: string,
+	values: readonly [string, ...string[]],
+	options?: { enumName?: string; length?: number },
+): ColumnBuilder;
+
+declare function enumOf(
+	name: string,
+	values: Record<string, string>,
+	options?: { enumName?: string; length?: number },
+): ColumnBuilder;
+```
+
+| Property        | Value                                                              |
+| --------------- | ------------------------------------------------------------------ |
+| PostgreSQL type | Named enum (`enumName` or `${name}_enum`)                          |
+| MySQL type      | `enum('a', 'b', ...)` + `senly_enum_<table>_<col>` `CHECK`         |
+| TypeScript type | Literal union (`column.enum`) or enum value type (`column.enumOf`) |
+
+## Usage with inline tuples
+
+`column.enum()` infers the literal union directly into `InferSelect` and `InferInsert`.
+
+```ts title="src/schema.ts"
+import { column, defineTable, type InferSelect } from "@senlys/schema";
+
+export const orders = defineTable("orders", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	status: column
+		.enum("status", ["pending", "paid", "canceled"], {
+			enumName: "order_status",
+		})
+		.notNull()
+		.default("pending"),
+});
+
+export type Order = InferSelect<typeof orders>;
+```
+
+## Usage with `enumOf`
+
+Use `column.enumOf()` when you already have a string-backed TypeScript `enum` or constant object. The inferred row type keeps that enum type.
+
+```ts title="src/schema.ts"
+import { column, defineTable, type InferSelect } from "@senlys/schema";
+
+export enum PayoutState {
+	Queued = "queued",
+	Sent = "sent",
+	Failed = "failed",
+}
+
+export const payouts = defineTable("payouts", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	state: column
+		.enumOf("state", PayoutState, { enumName: "payout_state" })
+		.notNull()
+		.default(PayoutState.Queued),
+});
+
+export type Payout = InferSelect<typeof payouts>;
+```
+
+## Validation rules
+
+| Rule                    | Requirement                                                                                   | Error code                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Non-empty unique values | List between `1` and `65,535` unique, non-empty, trimmed strings without NUL bytes.           | `invalid_enum_values`                                                              |
+| 63-byte label cap       | Keep every label within PostgreSQL's 63-byte `NAMEDATALEN` UTF-8 limit.                       | `invalid_enum_value_length`                                                        |
+| Shared enum consistency | When two columns share one `enumName`, declare the exact same values in the exact same order. | `conflicting_enum_type`                                                            |
+| Name collisions         | Do not match any table name, start with the `senly_` prefix, or use an invalid identifier.    | `enum_name_collides_with_table`, `reserved_identifier_prefix`, `invalid_enum_name` |
+
+<Callout type="info">
+	`diffSchema` can append or insert new PostgreSQL enum labels automatically.
+	`diffSchema` refuses label removal or reordering, which requires a manual
+	migration.
+</Callout>
+
+## Next steps
+
+- [`diffSchema`](/docs/schema/engine/diff-schema) documents enum label migrations and refusals.
+- [Identifiers](/docs/schema/reference/identifiers) documents the 63-character limit.

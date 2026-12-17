@@ -1,17 +1,3 @@
-/**
- * Phase 2 — property-based / model-based invariant tests.
- *
- * Two kinds of property:
- *   (A) PRESERVATION — random *legal* operation sequences (driven by the REAL
- *       @senly/machines transition functions and balanced-by-construction ledger
- *       postings) must never violate an invariant.
- *   (B) SOUNDNESS — a randomly injected violation of a given class must be caught by
- *       exactly that invariant (the invariant is not vacuous).
- *
- * Model-based generation from the real machine means these tests also cross-check that
- * the invariant module's terminal set agrees with the state machine itself.
- */
-
 import {
 	canTransitionPaymentIntent,
 	transitionPaymentIntent,
@@ -29,17 +15,16 @@ const PI_EVENTS = [
 	{ type: "UPDATE" },
 	{ type: "PAYMENT_SUCCEEDED" },
 	{ type: "PAYMENT_FAILED" },
-	{ type: "REQUIRES_ACTION" },
+	{ type: "ATTEMPT_FAILED" },
+	{ type: "INITIATION_UNSENT" },
 ] as const;
 
 type PiEvent = (typeof PI_EVENTS)[number];
 
-// Drive the real machine through a random event stream, skipping illegal events, and
-// record the legal transition log. The log is legal-by-construction.
 const driveLegalPaymentIntent = (
 	events: readonly PiEvent[],
 ): StatusTransition[] => {
-	let status = PaymentIntentStatus.REQUIRES_CONFIRMATION as PaymentIntentStatus;
+	let status: PaymentIntentStatus = PaymentIntentStatus.REQUIRES_CONFIRMATION;
 	const log: StatusTransition[] = [];
 	let seq = 0;
 	for (const event of events) {
@@ -80,12 +65,11 @@ describe("property: invariant preservation under legal operation sequences", () 
 			fc.property(
 				fc.array(fc.constantFrom(...PI_EVENTS), { maxLength: 40 }),
 				(events) => {
-					let status =
-						PaymentIntentStatus.REQUIRES_CONFIRMATION as PaymentIntentStatus;
+					let status: PaymentIntentStatus =
+						PaymentIntentStatus.REQUIRES_CONFIRMATION;
 					const terminals = TERMINAL_STATES.payment_intent;
 					for (const event of events) {
 						if (terminals.has(status)) {
-							// Once terminal, the machine must reject EVERY event.
 							if (canTransitionPaymentIntent(status, event)) return false;
 							continue;
 						}
@@ -111,7 +95,7 @@ describe("property: invariant preservation under legal operation sequences", () 
 			.map(({ id, amount }): LedgerLeg[] => [
 				{
 					entryGroupId: `grp_${id}`,
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "DEBIT",
 					amount,
 					currency: "KES",
@@ -154,7 +138,7 @@ describe("property: invariant soundness (injected violations are caught)", () =>
 					const ledgerLegs: LedgerLeg[] = [
 						{
 							entryGroupId: "g",
-							account: "MPESA_CLEARING",
+							account: "PROVIDER_CLEARING",
 							direction: "DEBIT",
 							amount: debit,
 							currency: "KES",

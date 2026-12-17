@@ -1,0 +1,262 @@
+---
+title: Telemetry
+description: Anonymous usage telemetry events, excluded fields, identifier generation, and opt-out controls across Senly packages.
+---
+
+The [CLI](/docs/cli), `createSenly`, and Studio send anonymous usage events to Senly's collector at `telemetry.senly.dev`.
+
+These events never appear in Studio or application logs unless [payload preview](#payload-preview) is active. Events record command names, flag names, built-in identifiers, versions, and feature flags. Senly never includes customer records, payment data, or configuration values.
+
+## Collected events
+
+Each event includes the shared fields below plus event-specific properties.
+
+| Event           | Sent by          | Sent when                                                                                                                                                                                                                                                |
+| --------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.command`   | `@senlys/cli`    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the command that prints the first-use notice send nothing.                                                                                                                            |
+| `core.boot`     | `@senlys/core`   | `createSenly` starts once per process with `NODE_ENV` set to `development` or `dev`. Any other `NODE_ENV` (or unset) sends nothing so production servers, containers, and Workers send nothing. The boot that prints the first-use notice sends nothing. |
+| `studio.launch` | `@senlys/studio` | Studio starts. The launch that prints the first-use notice sends nothing.                                                                                                                                                                                |
+
+### Shared fields
+
+| Field                        | Value                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `schemaVersion`              | `1`                                                                       |
+| `event`                      | `cli.command`, `core.boot`, or `studio.launch`                            |
+| `anonymousId`                | Random UUID for the machine                                               |
+| `projectId`                  | Keyed hash identifying the project on this machine, or `null`             |
+| `sessionId`                  | Random UUID for the process                                               |
+| `timestamp`                  | ISO 8601 timestamp                                                        |
+| `packageName`                | `@senlys/cli`, `@senlys/core`, or `@senlys/studio`                        |
+| `senlyVersion`               | Version of the sending package                                            |
+| `environment.os`             | `linux`, `darwin`, `win32`, or `other`                                    |
+| `environment.arch`           | CPU architecture, such as `x64` or `arm64`                                |
+| `environment.runtime`        | `node`, `bun`, `deno`, `workerd`, or `other`                              |
+| `environment.runtimeVersion` | Runtime version, such as `22.11.0`                                        |
+| `environment.ci`             | `true` when a CI variable is set (`CI`, `GITHUB_ACTIONS`, or `GITLAB_CI`) |
+| `environment.nodeEnv`        | `development`, `production`, `test`, or `other`                           |
+
+### `cli.command`
+
+| Property         | Value                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `command`        | Command name, such as `migrate`                                                           |
+| `subcommand`     | Subcommand name, such as `advance` for `clocks advance`, or `null`                        |
+| `flags`          | Flag names, such as `["dry-run", "json"]`. Flag values are never sent.                    |
+| `framework`      | Framework ID detected by `init` or `doctor`, such as `next`, or `null`                    |
+| `database`       | `postgres`, `mysql`, or `null`                                                            |
+| `redis`          | `ioredis`, `upstash`, or `null`                                                           |
+| `packageManager` | `npm`, `pnpm`, `yarn`, `bun`, or `null`                                                   |
+| `agents`         | Coding agent IDs configured or invoked, such as `["claude", "codex"]`                     |
+| `outcome`        | `success`, `failure`, or `cancelled`                                                      |
+| `errorCode`      | The CLI error code, such as `CONFIRM_REQUIRED`, or `null`. Error messages are never sent. |
+| `durationMs`     | Command duration in milliseconds                                                          |
+
+### `core.boot`
+
+| Property                     | Value                                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `database`                   | `postgres`, `mysql`, or `null`                                                                                               |
+| `databaseDriver`             | `pg`, `mysql2`, `kysely`, `drizzle`, or `other`                                                                              |
+| `redis`                      | `ioredis`, `upstash`, or `other`                                                                                             |
+| `apiVersion`                 | The API version set in `createSenly`                                                                                         |
+| `providers`                  | Active payment provider identifiers                                                                                          |
+| `plugins`                    | Built-in plugin IDs (`better-auth`, `github`, `discord`, `slack`, `tunnel`). Custom plugins report as `custom`.              |
+| `features.testClocks`        | `true` when `testClocks` is on                                                                                               |
+| `features.email`             | `aws-ses`, `mailersend`, `nodemailer`, `postmark`, `resend`, or `sendgrid`. Reports `custom` for another adapter, or `null`. |
+| `features.storage`           | `true` when `storage` is configured                                                                                          |
+| `features.trustedOrigins`    | `true` when `trustedOrigins` lists at least one origin                                                                       |
+| `features.rateLimitDisabled` | `true` when `rateLimit.enabled` is `false`                                                                                   |
+| `features.queueConnection`   | `true` when `queueConnection` is configured                                                                                  |
+
+### `studio.launch`
+
+| Property    | Value                                                            |
+| ----------- | ---------------------------------------------------------------- |
+| `readOnly`  | `true` when Studio starts in read-only mode                      |
+| `devUi`     | `true` when Studio starts with `--dev-ui`                        |
+| `database`  | `postgres`, `mysql`, or `null`                                   |
+| `sqlAccess` | `true` when Studio can query the application's database directly |
+
+## Excluded data
+
+String fields in telemetry events contain only short IDs, versions, error codes, and hashes. Events never include:
+
+- Customer records, payment records, or amounts
+- Phone numbers or email addresses
+- URLs, hostnames, or IP addresses
+- File paths, project names, or repository names
+- Secrets, keys, tokens, or environment variable values
+- Error messages or stack traces
+- Custom plugin IDs or custom email adapter names
+
+The collector rate-limits requests per client, drops replayed events, and deletes stored events after 400 days. It uses client IP addresses for rate limiting only and never stores them. It saves only the request body, never headers.
+
+## Anonymous IDs
+
+| Identifier    | Generation and storage                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `anonymousId` | Random UUID stored in `~/.config/senly/telemetry.json`, `$XDG_CONFIG_HOME/senly/telemetry.json`, or `%APPDATA%\senly\telemetry.json` on Windows. Set `SENLY_TELEMETRY_ID` to a valid UUID to override it. |
+| `projectId`   | HMAC-SHA256 of the project's `origin` Git remote (or nearest `package.json` name), keyed by a random secret in the settings file. Senly never sends the remote, name, or secret.                          |
+| `sessionId`   | Random UUID scoped to one process.                                                                                                                                                                        |
+
+Senly creates `anonymousId` and the HMAC secret only when the first event sends. Until then, `telemetry status` displays `none yet`.
+
+## Turn off telemetry
+
+`telemetry disable` turns telemetry off for the CLI, `createSenly`, and Studio for the current user on this machine:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next telemetry disable
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next telemetry disable
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next telemetry disable
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next telemetry disable
+```
+
+`telemetry enable` turns it back on. To disable telemetry for one shell, server, or CI job, export either environment variable:
+
+```bash title="Terminal"
+export SENLY_TELEMETRY=0
+export DO_NOT_TRACK=1
+```
+
+`SENLY_TELEMETRY` accepts `0`, `false`, `off`, `no`, or `disabled` (case-insensitive) to turn telemetry off. `DO_NOT_TRACK` also accepts `true`.
+
+The `telemetry` option in `createSenly` disables `core.boot` and `studio.launch` for a single application:
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../snippets/telemetry.ts
+</include>
+
+Precedence follows the first matching rule:
+
+1. `DO_NOT_TRACK=1` turns telemetry off.
+2. `SENLY_TELEMETRY` set to `0`, `false`, `off`, `no`, or `disabled` turns telemetry off.
+3. `telemetry: { enabled: false }` in `createSenly` turns off `core.boot` and `studio.launch`.
+4. `telemetry disable` turns telemetry off unless `SENLY_TELEMETRY` is `1`, `true`, `on`, or `yes`.
+5. Test environments (`NODE_ENV=test`, Vitest, or Jest) turn telemetry off.
+6. Otherwise telemetry is on.
+
+## First-use notice
+
+The first CLI command on a machine prints this notice to stderr once without sending an event. Telemetry starts on the next command.
+
+```txt title="CLI first-use notice"
+Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.
+Customer and payment data are never collected.
+Turn it off with npx @senlys/cli@next telemetry disable or SENLY_TELEMETRY=0.
+Details: https://senly.dev/docs/telemetry
+```
+
+The CLI suppresses this notice when you pass `--json`, when telemetry is off, and during `telemetry` commands.
+
+No event leaves the machine before the notice prints. When `createSenly` or Studio starts first, it prints the notice once and sends nothing during that startup. `createSenly` prints through its logger, and Studio prints to stderr. A runtime that cannot store the notice sends nothing.
+
+```txt title="Runtime first-use notice"
+Senly collects anonymous usage data, never customer or payment data. Turn it off with SENLY_TELEMETRY=0 or the @senlys/cli command telemetry disable. Details: https://senly.dev/docs/telemetry
+```
+
+## Telemetry status
+
+`telemetry status` reports whether telemetry is on, the active rule, the anonymous ID, and the collector URL:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next telemetry status
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next telemetry status
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next telemetry status
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next telemetry status
+```
+
+```txt title="Sample status output"
+│  Telemetry is off: turned off with npx @senlys/cli@next telemetry disable.
+│  anonymous id  be746a99-23e4-496d-9b44-2d351be0a9bd
+│  endpoint      https://telemetry.senly.dev
+```
+
+With `--json`, `data` contains `enabled`, `reason`, `anonymousId`, and `endpoint`. `anonymousId` is `null` until the first event sends. `reason` is one of `do-not-track`, `env-disabled`, `user-disabled`, `env-enabled`, `test-environment`, or `default`.
+
+## Payload preview
+
+`SENLY_TELEMETRY_DEBUG=1` prints each event payload to stderr instead of sending it. `telemetry: { debug: true }` in `createSenly` does the same for `core.boot` and `studio.launch`.
+
+```bash tab="npm" tab-group="senly-pm"
+SENLY_TELEMETRY_DEBUG=1 npx @senlys/cli@next telemetry status --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+SENLY_TELEMETRY_DEBUG=1 pnpm dlx @senlys/cli@next telemetry status --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+SENLY_TELEMETRY_DEBUG=1 yarn dlx @senlys/cli@next telemetry status --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+SENLY_TELEMETRY_DEBUG=1 bunx @senlys/cli@next telemetry status --json
+```
+
+```json title="Sample payload"
+{
+	"events": [
+		{
+			"schemaVersion": 1,
+			"anonymousId": "be746a99-23e4-496d-9b44-2d351be0a9bd",
+			"projectId": null,
+			"sessionId": "15b6fea2-bcfa-4902-8708-eb7e6729099f",
+			"timestamp": "2026-10-29T21:28:23.608Z",
+			"packageName": "@senlys/cli",
+			"senlyVersion": "0.0.0",
+			"environment": {
+				"os": "linux",
+				"arch": "x64",
+				"runtime": "bun",
+				"runtimeVersion": "1.4.3",
+				"ci": true,
+				"nodeEnv": "development"
+			},
+			"event": "cli.command",
+			"properties": {
+				"command": "telemetry",
+				"subcommand": "status",
+				"flags": ["json"],
+				"framework": null,
+				"database": null,
+				"redis": null,
+				"packageManager": null,
+				"agents": [],
+				"outcome": "success",
+				"errorCode": null,
+				"durationMs": 33
+			}
+		}
+	]
+}
+```
+
+## Environment variables
+
+| Variable                   | Effect                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SENLY_TELEMETRY`          | `0`, `false`, `off`, `no`, or `disabled` turns telemetry off. `1`, `true`, `on`, or `yes` turns it on over `telemetry disable` (any case). |
+| `DO_NOT_TRACK`             | `1` or `true` turns telemetry off.                                                                                                         |
+| `SENLY_TELEMETRY_DEBUG`    | `1` or `true` prints payloads to stderr instead of sending them.                                                                           |
+| `SENLY_TELEMETRY_ID`       | UUID that replaces `anonymousId`. Senly ignores any other value.                                                                           |
+| `SENLY_TELEMETRY_ENDPOINT` | Collector URL override.                                                                                                                    |

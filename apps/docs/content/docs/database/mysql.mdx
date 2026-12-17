@@ -1,0 +1,119 @@
+---
+title: "MySQL"
+description: "Connect Senly to MySQL using a mysql2 connection pool and configure required session settings."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Senly stores its billing tables in your MySQL database. Pass a `mysql2/promise` pool as `database` in `createSenly()`.
+
+<Steps>
+<Step>
+
+### Install mysql2
+
+```bash tab="npm" tab-group="senly-pm"
+npm install mysql2
+```
+
+```bash tab="pnpm"
+pnpm add mysql2
+```
+
+```bash tab="yarn"
+yarn add mysql2
+```
+
+```bash tab="bun"
+bun add mysql2
+```
+
+</Step>
+<Step>
+
+### Configure the pool
+
+Set `DATABASE_URL` in your environment and pass `createPool()` to `createSenly()`:
+
+```bash title=".env"
+DATABASE_URL=mysql://root@localhost:3306/acme
+```
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { createPool } from "mysql2/promise";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: createPool({ uri: process.env.DATABASE_URL }),
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+</Step>
+<Step>
+
+### Apply migrations
+
+Before you start the server, create Senly's tables:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next migrate
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next migrate
+```
+
+</Step>
+</Steps>
+
+## Session settings
+
+Senly sets two session variables on every connection the pool opens or borrows, then tests them at startup:
+
+| Variable    | Required value                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `sql_mode`  | `ONLY_FULL_GROUP_BY`, `STRICT_ALL_TABLES`, `NO_ZERO_IN_DATE`, `NO_ZERO_DATE`, `ERROR_FOR_DIVISION_BY_ZERO`, `NO_ENGINE_SUBSTITUTION` |
+| `time_zone` | `+00:00`                                                                                                                             |
+
+If either setting does not persist across queries, startup stops with an error. Two configurations cause this failure:
+
+- `resetOnRelease` is active on the `mysql2` pool and clears session variables after each query. Remove `resetOnRelease` from `createPool()`.
+- A MySQL proxy drops session state between queries. Connect Senly directly to MySQL, or configure your proxy to pin session state.
+
+## Limits on MySQL
+
+| Area                | Behavior on MySQL                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Kysely              | Unsupported on MySQL. Senly rejects it at startup. Pass the `mysql2` pool directly.                                                   |
+| Decimals            | Setting `decimalNumbers: true` on `mysql2` stops startup with `LossyDecimalError`. Leave it unset.                                    |
+| Failed migrations   | MySQL commits each DDL statement on its own. A failed `senly migrate` can leave partial changes. Run `senly migrate` again to resume. |
+| Online index builds | Senly creates new indexes with `algorithm=inplace, lock=none`.                                                                        |
+
+## Accepted values
+
+| `database` value            | Notes                                                       |
+| --------------------------- | ----------------------------------------------------------- |
+| A `mysql2` pool             | Recommended. Turns on the schema version and decimal tests. |
+| An adapter factory function | Starts without the schema version test and logs a warning.  |
+
+## Next steps
+
+- [Migrations](/docs/database/migrations): Keep Senly's schema aligned across releases.
+- [Redis](/docs/redis): Configure the required Redis service.
+- [PostgreSQL](/docs/database/postgresql): Review setup for PostgreSQL.

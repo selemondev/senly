@@ -1,8 +1,29 @@
+import type { LogFieldInput } from "@senly/logger";
+import type { TableBuilder, TableIR } from "@senly/schema/engine";
+import type { TaxBehavior } from "@senly/shared";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
-import type { JobsOptions } from "bullmq";
+import type { Job, JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
+import type { EventDataFor } from "../db/adapters/internal/adapter-event-types";
+import type {
+	ReportingResource,
+	ReportingValue,
+	ReportingValueInput,
+} from "../reporting/reporting-values";
 import type { SenlyRuntimeEvents } from "../runtime/events";
+import type {
+	BenefitResponse,
+	CapWebhookLists,
+	CustomerResponse,
+	EventResponse,
+	InvoiceExternalReferenceInput,
+	InvoiceResponse,
+	JsonValue,
+	RefundResponse,
+	SenlyWebhookEvent,
+	SenlyWebhookEventEnvelope,
+} from "../schemas";
 import type { InternalAdapter } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
@@ -18,13 +39,16 @@ export interface SenlyPluginEndpointTree {
 
 export type SenlyPluginEndpointScope = "rpc" | "server" | "http";
 
-// STRUCTURAL: the erased view of another plugin's server-scoped endpoint,
-// resolved by string namespace through `SenlyEndpointRegistry`, whose callers
-// supply the concrete tree type themselves. Neither the argument nor the
-// result belongs to the host: both are whatever the owning plugin's own
-// body/query schema decodes to, and better-call's StrictEndpoint is
-// contravariant in its options, so the generic endpoint type cannot stand in
-// for a concrete one here either.
+export type SenlyPluginCallbackIntakeVerifier = "payout" | "collect";
+
+export type SenlyPluginCallbackIntake = {
+	/** Relative POST path without leading slash (e.g. "splits/callbacks/mobile-money/result"). */
+	readonly path: string;
+	/** Active payment provider port whose inbound verifier validates callback source trust during intake. */
+	readonly verifyVia: SenlyPluginCallbackIntakeVerifier;
+};
+
+// STRUCTURAL: another plugin's erased endpoint; its input and output are that plugin's schema types, and StrictEndpoint's contravariance rules out a generic type.
 export type SenlyWrappedEndpoint = {
 	(data?: unknown): Promise<unknown>;
 	path?: string | undefined;
@@ -35,9 +59,7 @@ export interface SenlyWrappedEndpointTree {
 	[key: string]: SenlyWrappedEndpoint | SenlyWrappedEndpointTree;
 }
 
-// STRUCTURAL: this is the parse boundary itself. A Zod/Valibot-style `parse`
-// accepts any value by contract — the named domain type is its `Output` — so
-// the input side has nothing narrower to name.
+// STRUCTURAL: the parse boundary itself; `parse` accepts any value by contract.
 export interface SenlyParserSchema<Output = unknown> {
 	parse(value: unknown): Output;
 }
@@ -66,19 +88,25 @@ export type SenlyPluginErrorDefinition<Code extends string = string> = {
 export type SenlyPluginJobDefinition<Payload = unknown> = {
 	handler: (payload: Payload, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
+	/** Runs once after the last attempt fails, with the error from that attempt. */
+	onFailed?:
+		| ((
+				payload: Payload,
+				error: Error,
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 };
 
-// Payload is contravariant in the handler, so the map's value type uses
-// `never` — every concrete SenlyPluginJobDefinition<P> is assignable to it.
-export type SenlyAnyPluginJobDefinition = {
-	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
-	options?: JobsOptions | undefined;
-};
+export type SenlyPluginJobMap = Record<string, SenlyPluginJobDefinition<never>>;
 
-export type SenlyPluginJobMap = Record<string, SenlyAnyPluginJobDefinition>;
+export type SenlyPluginTableDefinition =
+	| TableBuilder
+	| TableIR
+	| { name?: string; modelName?: string };
 
 export type SenlyPluginSchema = {
-	tables?: Record<string, unknown>;
+	tables?: Record<string, SenlyPluginTableDefinition>;
 };
 
 export interface SenlyEndpointRegistry {
@@ -89,24 +117,20 @@ export interface SenlyEndpointRegistry {
 }
 
 export interface SenlyPluginLogger {
-	set(context: Record<string, unknown>): void;
+	set(context: LogFieldInput): void;
 	debug(message: string, ...args: unknown[]): void;
 	info(message: string, ...args: unknown[]): void;
 	warn(message: string, ...args: unknown[]): void;
 	error(message: string, ...args: unknown[]): void;
 }
 
-/**
- * Middleware compatible with better-call's `use` chain and with plugin
- * `middlewares` mounts. Structurally typed to avoid a value-level dependency
- * on the API layer from the plugin contract.
- */
+/** Middleware for better-call's `use` chain and plugin mounts. */
+// STRUCTURAL: better-call middleware returns arbitrary context enrichments or void; the host forwards it without inspecting the value.
 export type SenlyPluginMiddleware = (
 	context: never,
 ) => Promise<unknown> | unknown;
 
 export type SenlyPluginMiddlewareMount = {
-	/** Exact path (`"/xero/sync"`) or prefix wildcard (`"/xero/*"`). */
 	path: string;
 	middleware: SenlyPluginMiddleware;
 };
@@ -114,17 +138,26 @@ export type SenlyPluginMiddlewareMount = {
 export type SenlyPluginRateLimitOptions =
 	| RateLimitCategory
 	| {
-			/** Requests allowed per window. */
 			max: number;
-			/** Window length in seconds. */
 			window: number;
-			/**
-			 * Redis key for the counter. Defaults to `plugin:<pluginId>` so all
-			 * endpoints using this limiter share one bucket; pass a custom key for
-			 * per-endpoint buckets.
-			 */
+			/** Redis counter key per client IP; defaults to `plugin:<pluginId>`. */
 			key?: string | undefined;
 	  };
+
+/** Invoice hook payload: the stored invoice with its lines and tax, and its customer. */
+export type SenlyInvoiceHookEvent = {
+	invoiceId: string;
+	invoice: InvoiceResponse;
+	customer: CustomerResponse | null;
+};
+
+/** Refund hook payload; `invoice` is null when the refunded payment has no invoice. */
+export type SenlyRefundHookEvent = {
+	refundId: string;
+	refund: RefundResponse;
+	invoice: InvoiceResponse | null;
+	customer: CustomerResponse | null;
+};
 
 export type SenlyPluginHooks = Partial<{
 	onCustomerResolved(
@@ -143,8 +176,20 @@ export type SenlyPluginHooks = Partial<{
 		event: { subscriptionId: string },
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
+	onInvoiceFinalized(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
 	onInvoicePaid(
-		event: { invoiceId: string },
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onInvoiceVoided(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onRefundSucceeded(
+		event: SenlyRefundHookEvent,
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
 	onPaymentSucceeded(
@@ -173,6 +218,8 @@ export type SenlyPluginHooks = Partial<{
 	): void | Promise<void>;
 }>;
 
+export type SenlyPluginEventData = Record<string, JsonValue | undefined>;
+
 export type SenlyPluginEventEmitOptions = {
 	objectType?: string | undefined;
 	objectId?: string | undefined;
@@ -184,16 +231,14 @@ export type SenlyPluginContext = {
 	namespace: string;
 	appName: string;
 	baseURL: string;
+	readonly tunnelURL?: string | undefined;
 	version: string;
+	secret: string;
 	options: SenlyOptions;
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	runtimeEvents: SenlyRuntimeEvents;
-	/**
-	 * Identity bridges use these notifications when they resolve or create a
-	 * customer outside the core customer routes. Delivery remains post-commit
-	 * and isolated exactly like core-originated lifecycle hooks.
-	 */
+	/** Lifecycle events for identity bridges that resolve or create customers outside core routes. */
 	lifecycle: {
 		customerResolved(event: {
 			customerId: string;
@@ -201,40 +246,44 @@ export type SenlyPluginContext = {
 		}): Promise<void>;
 		customerCreated(event: { customerId: string }): Promise<void>;
 	};
-	/** Server-scoped endpoints of other plugins, callable by namespace. */
 	endpoints: SenlyEndpointRegistry;
 	logger: SenlyPluginLogger;
-	/**
-	 * Build a rate-limit middleware for this plugin's endpoints. Pass a core
-	 * category (`"read"`, `"billing"`, …) to share the platform buckets, or a
-	 * custom `{ max, window }` for a plugin-owned bucket.
-	 */
 	rateLimit(options: SenlyPluginRateLimitOptions): PaymentMiddleware;
 	events: {
-		/**
-		 * Emit one of this plugin's declared events: validates the payload
-		 * against the event's schema, persists an event record, publishes it on
-		 * the runtime bus, and — when the declaration is `webhook: true` —
-		 * enqueues webhook deliveries, exactly like a core event.
-		 */
 		emit(
 			name: string,
-			data: Record<string, unknown>,
+			data: SenlyPluginEventData,
 			options?: SenlyPluginEventEmitOptions,
-		): Promise<unknown>;
+		): Promise<EventResponse>;
 	};
 	jobs: {
-		/** Enqueue one of this plugin's declared jobs onto its own queue. */
-		enqueue(
+		enqueue<Payload>(
 			name: string,
-			payload: unknown,
+			payload: Payload,
 			options?: JobsOptions,
-		): Promise<unknown>;
+		): Promise<Job | null>;
 	};
 	email: {
-		enqueue(data: EmailJobData): Promise<unknown>;
+		enqueue(data: EmailJobData): Promise<Job | null>;
+	};
+	invoices: {
+		/** Stores this plugin's reference on the invoice under its namespace and emits `invoice.updated`. */
+		setExternalReference(
+			invoiceId: string,
+			reference: InvoiceExternalReferenceInput,
+		): Promise<InvoiceResponse>;
+	};
+	reporting: {
+		/** Stores or replaces a merchant reporting value on an invoice, credit note, payment intent, refund, or payout. */
+		set(
+			resource: ReportingResource,
+			id: string,
+			value: ReportingValueInput,
+		): Promise<ReportingValue>;
 	};
 };
+
+export type { ReportingResource, ReportingValue, ReportingValueInput };
 
 type SenlyVersionNumber = `${number}`;
 export type SenlyExactVersion =
@@ -247,36 +296,57 @@ export type SenlyPluginVersion =
 	| `${SenlyExactVersion}+${string}`
 	| `${SenlyExactVersion}-${string}+${string}`;
 
-// Endpoint trees are constrained loosely (`Record<string, unknown>`) rather
-// than to SenlyPluginEndpointTree: StrictEndpoint is contravariant in its
-// options, so a concrete endpoint tree never extends the generic tree. The
-// runtime narrows values with `isStrictEndpoint` instead.
+// STRUCTURAL: erased endpoint leaf for generic plugin trees; StrictEndpoint is contravariant in its options, so `(...args: never[]) => unknown` is the sound supertype.
+export type SenlyPluginEndpointLeaf = (...args: never[]) => unknown;
+export type SenlyPluginEndpointNode =
+	| SenlyPluginEndpointLeaf
+	| SenlyPluginEndpointMap;
+export type SenlyPluginEndpointMap = {
+	[key: string]: SenlyPluginEndpointNode;
+};
+
 export type SenlyPlugin<
 	Id extends string = string,
-	Endpoints extends Record<string, unknown> = Record<string, unknown>,
+	Endpoints extends SenlyPluginEndpointMap = SenlyPluginEndpointMap,
 	Events extends SenlyPluginEvents = SenlyPluginEvents,
 > = {
 	id: Id;
 	version?: SenlyPluginVersion | undefined;
 	schema?: SenlyPluginSchema | undefined;
 	events?: Events | undefined;
+	callbackIntake?: readonly SenlyPluginCallbackIntake[] | undefined;
 	endpoints?: ((ctx: SenlyPluginContext) => Endpoints) | undefined;
-	/**
-	 * Applied to this plugin's own HTTP-routed endpoints by path match.
-	 * HTTP-only: in-process SDK calls (`billing.<namespace>.*`) and
-	 * server-scoped endpoint calls are trusted and bypass these mounts —
-	 * put invariants that must always hold in the endpoint handler or its
-	 * `use` chain instead.
-	 */
+	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
+	/** Use the event delivery log instead of inline benefit announcements. */
+	benefitHookDelivery?: "event" | undefined;
 	hooks?: SenlyPluginHooks | undefined;
+	/** Runs before a benefit create or properties update is written; a throw rejects the request. */
+	validateBenefit?:
+		| ((
+				input: { type: string; properties: BenefitResponse["properties"] },
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
+	/** Splits a product line into net amount and tax; synchronous and pure. At most one plugin may provide it. */
+	calculateLineTax?:
+		| ((input: {
+				amount: number;
+				taxRate: number;
+				taxBehavior: `${TaxBehavior}`;
+				productId: string;
+				priceId?: string | undefined;
+				customerId?: string | undefined;
+				currency: string;
+		  }) => { amount: number; taxAmount: number })
+		| undefined;
 	init?: ((ctx: SenlyPluginContext) => void | Promise<void>) | undefined;
 };
 
 export type SenlyAnyPlugin = SenlyPlugin<
 	string,
-	Record<string, unknown>,
+	SenlyPluginEndpointMap,
 	SenlyPluginEvents
 >;
 
@@ -284,9 +354,9 @@ export const defineSenlyPlugin = <const T extends SenlyAnyPlugin>(
 	plugin: T,
 ): T => plugin;
 
-export const defineSenlyEvent = <const Name extends string, Payload = unknown>(
-	event: SenlyPluginEventDefinition<Name, Payload>,
-): SenlyPluginEventDefinition<Name, Payload> => event;
+export const defineSenlyEvent = <const T extends SenlyPluginEventDefinition>(
+	event: T,
+): T => event;
 
 export const defineSenlyEvents = <const T extends SenlyPluginEvents>(
 	events: T,
@@ -348,17 +418,11 @@ type FlattenEndpointLeaf<T> =
 					: () => Promise<R>
 		: never;
 
-// Both branches must avoid non-infer checks against the generic
-// StrictEndpoint/SenlyPluginEndpointTree types: endpoints are contravariant
-// in their options, so a concrete endpoint (or tree of them) never extends
-// the generic form. The leaf is detected via `infer`, the tree structurally.
 type FlattenEndpoint<T> =
 	T extends StrictEndpoint<string, infer _Opts, infer _R>
 		? FlattenEndpointLeaf<T>
-		: T extends Record<string, unknown>
-			? // Guard against the generic index-signature tree (e.g. from
-				// `SenlyAnyPlugin`), which would otherwise recurse without bound.
-				string extends keyof T
+		: T extends SenlyPluginEndpointMap
+			? string extends keyof T
 				? {}
 				: OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>
 			: T;
@@ -373,11 +437,7 @@ type PluginEndpointsFor<P> = P extends {
 
 type PluginNamespaceObject<P> = P extends {
 	id: infer Id extends string;
-	// STRUCTURAL: the return type is intentionally unconstrained — StrictEndpoint
-	// is contravariant in its options, so concrete endpoint trees do not extend
-	// the generic SenlyPluginEndpointTree. This pattern only has to recognize
-	// that a plugin declares endpoints; `PluginEndpointsFor` infers the real
-	// tree afterwards.
+	// STRUCTURAL: unconstrained because concrete endpoint trees don't extend the generic tree; `PluginEndpointsFor` infers the real one.
 	endpoints: (...args: never[]) => unknown;
 }
 	? keyof PluginEndpointsFor<P> extends never
@@ -397,3 +457,44 @@ export type PluginNamespacesFromPlugins<Plugins> =
 	Plugins extends readonly (infer P)[]
 		? UnionToIntersection<PluginNamespaceObject<P>>
 		: {};
+
+type PluginEventPayload<Event, Name extends string> = Event extends {
+	schema: infer Schema;
+}
+	? Schema extends StandardSchemaV1
+		? StandardSchemaV1.InferOutput<Schema>
+		: Schema extends SenlyParserSchema<infer Parsed>
+			? Parsed
+			: EventDataFor<Name>
+	: EventDataFor<Name>;
+
+type PluginWebhookEvent<Event> = Event extends {
+	name: infer Name extends string;
+	webhook: true;
+}
+	? SenlyWebhookEventEnvelope<
+			Name,
+			CapWebhookLists<PluginEventPayload<Event, Name>>
+		>
+	: never;
+
+type DeclaredKeys<T> = keyof {
+	[K in keyof T as string extends K ? never : K]: T[K];
+};
+
+type PluginWebhookEvents<Plugin> = Plugin extends {
+	events?: infer Events;
+}
+	? Events extends SenlyPluginEvents
+		? PluginWebhookEvent<Events[DeclaredKeys<Events>]>
+		: never
+	: never;
+
+type AllWebhookEvents<Options extends SenlyOptions> =
+	| SenlyWebhookEvent
+	| PluginWebhookEvents<NonNullable<Options["plugins"]>[number]>;
+
+export type InferWebhookEvents<
+	Billing extends { options: SenlyOptions },
+	Only extends string = AllWebhookEvents<Billing["options"]>["type"],
+> = Extract<AllWebhookEvents<Billing["options"]>, { type: Only }>;

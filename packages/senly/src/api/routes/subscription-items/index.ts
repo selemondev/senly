@@ -1,27 +1,46 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import {
+	ensureSubscriptionModifiable,
+	finalizeSubscriptionDrafts,
+	startSubscriptionProrationAutoCharge,
+} from "@/core/api/routes/subscriptions/index";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
+	transactionalInternalErrorResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import {
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { stageBenefitWork } from "@/core/benefits/recovery";
+import { realClock, runWithClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
+import { violatesConstraint } from "@/core/idempotency";
+import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
+import { runFinalizedInvoiceEffects } from "@/core/invoices/finalize-invoice";
+import {
+	priceAvailability,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -32,11 +51,16 @@ import type {
 } from "@/core/schemas";
 import {
 	subscriptionItemCreateSchema,
+	subscriptionItemDeleteQuerySchema,
 	subscriptionItemListSchema,
+	subscriptionItemRetrieveSchema,
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
+import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -82,33 +106,6 @@ const getSubscriptionItemApiEventMeta = (
 			}
 		: null;
 
-const getSubscriptionItemErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitSubscriptionItemFailure = (
 	ctx: SubscriptionItemRouteContext,
 	options: {
@@ -117,10 +114,13 @@ const emitSubscriptionItemFailure = (
 		startedAt: number;
 		error: unknown;
 		itemId?: string | null;
-		input?: Record<string, unknown>;
+		input?:
+			| SubscriptionItemCreateRequest
+			| SubscriptionItemUpdateRequest
+			| SubscriptionItemListRequest;
 	},
 ) => {
-	const errorMeta = getSubscriptionItemErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -143,27 +143,22 @@ const emitSubscriptionItemFailure = (
 	});
 };
 
-const ensureSubscriptionModifiable = (subscription: SubscriptionResponse) => {
-	if (subscription.status !== "ACTIVE" && subscription.status !== "TRIALING") {
-		throw new ApiError(
-			`Subscription '${subscription.id}' is '${subscription.status}' and cannot be modified`,
-			"SUBSCRIPTION_NOT_ACTIVE",
-			400,
-		);
-	}
-};
-
 const ensureRecurringActivePrice = async (
 	ctx: SubscriptionItemRouteContext,
+	subscription: SubscriptionResponse,
 	priceId: string,
 ) => {
-	const price = await ctx.context.internalAdapter.findPriceById(priceId);
+	const price = await ctx.context.internalAdapter.findPriceById(priceId, {
+		includeArchived: true,
+	});
 
 	if (!price) {
 		throw new ApiError(`Price '${priceId}' not found`, "PRICE_NOT_FOUND", 404);
 	}
 
-	if (!price.active) {
+	if (!subscription.items.some((item) => item.price.id === price.id)) {
+		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
+	} else if (priceAvailability(price) === "inactive") {
 		throw new ApiError(
 			`Price '${priceId}' is not active`,
 			"PRICE_NOT_ACTIVE",
@@ -232,6 +227,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: subscriptionItemCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as SubscriptionItemCreateRequest,
 				},
@@ -239,38 +235,9 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					summary: "Create a subscription item",
 					tags: ["Subscription Items"],
 					description:
-						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										subscription_id: {
-											type: "string",
-											format: "uuid",
-										},
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
-										quantity: {
-											type: "integer",
-											minimum: 1,
-											default: 1,
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-									required: ["subscription_id", "price_id"],
-								},
-							},
-						},
-					},
+						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items. " +
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
 							description: "Subscription item created successfully",
@@ -278,65 +245,82 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_RECURRING",
-										"PRICE_NOT_ACTIVE",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"PRICE_BILLING_INTERVAL_MISMATCH",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
+							[
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVOICE_TOTAL_NEGATIVE",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_RECURRING",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Resource not found", [
+							"PRICE_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is canceled, another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the price",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"METER_ALREADY_SUBSCRIBED",
+								"METER_INACTIVE",
+								"PRICE_TIERS_INCOMPLETE",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								"SUBSCRIPTION_NOT_ACTIVE",
+								"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
+						"500": transactionalInternalErrorResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items";
-			const { subscription_id, price_id, quantity, metadata } = ctx.body;
+			const {
+				subscription_id,
+				price_id,
+				quantity,
+				metadata,
+				proration_behavior,
+			} = ctx.body;
+			let idempotency: RouteIdempotency<SubscriptionItemsResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `subscription_item.create:${subscription_id}`,
+					request: ctx.body,
+				};
+				const replay =
+					await findIdempotencyReplayForRoute<SubscriptionItemsResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 201 });
+				}
+
 				const subscription =
 					await ctx.context.internalAdapter.findSubscriptionById(
 						subscription_id,
@@ -350,90 +334,144 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				ensureSubscriptionModifiable(subscription);
-
-				const price = await ensureRecurringActivePrice(ctx, price_id);
-				ensureSubscriptionItemCadence(subscription, price);
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemsResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.createSubscriptionItem({
-									subscription_id,
-									price_id,
-									quantity: quantity ?? 1,
-									metadata,
-								}),
-							event: (item) => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
-								data: { subscription_item: item },
-								object_type: "subscription_item",
-								object_id: item.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_CREATED,
-									item.id,
-								),
-							}),
-							afterEvent: async ({ result: item, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.CREATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: item.id,
-									changes: { after: item },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
-								});
-							},
-						},
-					);
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
 
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.created",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "created",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									201,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-									price: {
-										id: price.id,
-										billing_interval: price.billing_interval,
-										billing_interval_count: price.billing_interval_count,
+						const price = await ensureRecurringActivePrice(
+							ctx,
+							subscription,
+							price_id,
+						);
+						ensureSubscriptionItemCadence(subscription, price);
+
+						idempotency =
+							await claimRouteIdempotencyKey<SubscriptionItemsResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 201,
+							});
+						}
+						const claimed = idempotency;
+
+						let finalizedInvoices: FinalizedInvoice[] = [];
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemsResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									requireTransaction: true,
+									execute: () =>
+										ctx.context.internalAdapter.createSubscriptionItem({
+											subscription_id,
+											price_id,
+											quantity: quantity ?? 1,
+											metadata,
+											proration_behavior:
+												proration_behavior ?? "CREATE_PRORATIONS",
+										}),
+									event: (item) => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+										data: { subscription_item: item },
+										object_type: "subscription_item",
+										object_id: item.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+											item.id,
+										),
+									}),
+									afterEvent: async ({ result: item, event }) => {
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"sync",
+										);
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: item.id,
+											changes: { after: item },
+											api_version: event.api_version,
+											ip_address: getAuditIpAddress(
+												ctx.request,
+												ctx.context.options,
+											),
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
+										if (proration_behavior === "ALWAYS_INVOICE") {
+											finalizedInvoices = await finalizeSubscriptionDrafts(
+												ctx,
+												subscription.id,
+												SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+											);
+										}
+										await claimed.complete(item, 201);
 									},
 								},
-							}),
-						});
-					},
-				});
+							);
 
-				return ctx.json(result, { status: 201 });
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.create",
+							task: async () => {
+								if (
+									proration_behavior === "ALWAYS_INVOICE" &&
+									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+								) {
+									await startSubscriptionProrationAutoCharge(
+										ctx,
+										subscription.id,
+										new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+									);
+								}
+								emitEvent(ctx.context, {
+									type: "subscription_item.created",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "created",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											201,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+											price: {
+												id: price.id,
+												billing_interval: price.billing_interval,
+												billing_interval_count: price.billing_interval_count,
+											},
+										},
+									}),
+								});
+							},
+						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
+
+						return ctx.json(result, { status: 201 });
+					},
+				);
 			} catch (error) {
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.create_failed",
 					route,
@@ -441,7 +479,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					error,
 					input: ctx.body,
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
@@ -453,19 +491,12 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a subscription item",
 					tags: ["Subscription Items"],
 					description: "Retrieve a subscription item by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription item retrieved successfully",
@@ -473,31 +504,20 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
 						},
-						"404": {
-							description: "Subscription item not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_ITEM_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Subscription item not found", [
+							"SUBSCRIPTION_ITEM_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 
 			try {
@@ -537,6 +557,12 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+class UnchangedSubscriptionItem extends Error {
+	constructor(readonly item: SubscriptionItemsResponse) {
+		super();
+	}
+}
+
 export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/subscription_items/:id",
@@ -544,8 +570,10 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionItemRetrieveSchema,
 			body: subscriptionItemUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as SubscriptionItemUpdateRequest,
 				},
@@ -554,39 +582,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
-										quantity: {
-											type: "integer",
-											minimum: 1,
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Subscription item updated successfully",
@@ -594,65 +589,52 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_RECURRING",
-										"PRICE_NOT_ACTIVE",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"PRICE_BILLING_INTERVAL_MISMATCH",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_ITEM_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
+							[
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"INVOICE_TOTAL_NEGATIVE",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_RECURRING",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Resource not found", [
+							"PRICE_NOT_FOUND",
+							"SUBSCRIPTION_ITEM_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is canceled, quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the new price",
+							[
+								"METER_ALREADY_SUBSCRIBED",
+								"METER_INACTIVE",
+								"PRICE_TIERS_INCOMPLETE",
+								"SEAT_QUANTITY_BELOW_ASSIGNED",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								"SUBSCRIPTION_NOT_ACTIVE",
+								"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+							],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 			const { id } = ctx.params;
-			const { price_id, quantity, metadata } = ctx.body;
+			const { price_id, quantity, metadata, proration_behavior } = ctx.body;
 
 			try {
 				const existing =
@@ -678,116 +660,220 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionModifiable(subscription);
-
-				let nextPrice = null;
-				if (price_id) {
-					nextPrice = await ensureRecurringActivePrice(ctx, price_id);
-					ensureSubscriptionItemCadence(subscription, nextPrice, existing.id);
-				}
-
-				const previousAttributes: Record<string, unknown> = {};
-				if (price_id !== undefined) {
-					previousAttributes.price_id = existing.price_id;
-				}
-				if (quantity !== undefined) {
-					previousAttributes.quantity = existing.quantity;
-				}
-				if (metadata !== undefined) {
-					previousAttributes.metadata = existing.metadata;
-				}
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemsResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.updateSubscriptionItem(id, {
-									price_id,
-									quantity,
-									metadata,
-								}),
-							event: (item) => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
-								data: {
-									subscription_item: item,
-									previous_attributes: previousAttributes,
-								},
-								object_type: "subscription_item",
-								object_id: item.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
-									item.id,
-								),
-							}),
-							afterEvent: async ({ result: item, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.UPDATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: item.id,
-									changes: {
-										before: previousAttributes,
-										after: item,
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
+
+						let nextPrice = null;
+						if (price_id) {
+							nextPrice = await ensureRecurringActivePrice(
+								ctx,
+								subscription,
+								price_id,
+							);
+							ensureSubscriptionItemCadence(
+								subscription,
+								nextPrice,
+								existing.id,
+							);
+						}
+						const prorationBehavior =
+							proration_behavior ??
+							(nextPrice &&
+							stripPrefix(nextPrice.id).toLowerCase() !==
+								stripPrefix(existing.price_id).toLowerCase()
+								? "CREATE_PRORATIONS"
+								: undefined);
+
+						const previousAttributes: Partial<
+							Pick<
+								SubscriptionItemsResponse,
+								"price_id" | "quantity" | "metadata"
+							>
+						> = {};
+						if (price_id !== undefined) {
+							previousAttributes.price_id = existing.price_id;
+						}
+						if (quantity !== undefined) {
+							previousAttributes.quantity = existing.quantity;
+						}
+						if (metadata !== undefined) {
+							previousAttributes.metadata = existing.metadata;
+						}
+
+						let finalizedInvoices: FinalizedInvoice[] = [];
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemsResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: async () => {
+										await ctx.context.internalAdapter.lockSubscription(
+											existing.subscription_id,
+										);
+										const current =
+											await ctx.context.internalAdapter.findSubscriptionItemById(
+												id,
+											);
+										if (
+											current &&
+											(price_id === undefined ||
+												stripPrefix(price_id).toLowerCase() ===
+													stripPrefix(current.price_id).toLowerCase()) &&
+											(quantity === undefined ||
+												quantity === current.quantity) &&
+											(metadata === undefined ||
+												isDeepStrictEqual(metadata, current.metadata))
+										) {
+											throw new UnchangedSubscriptionItem(current);
+										}
+										return ctx.context.internalAdapter.updateSubscriptionItem(
+											id,
+											{
+												price_id,
+												quantity,
+												metadata,
+												proration_behavior: prorationBehavior,
+											},
+										);
 									},
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
+									event: (item) => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+										data: {
+											subscription_item: item,
+											previous_attributes: previousAttributes,
+										},
+										object_type: "subscription_item",
+										object_id: item.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+											item.id,
+										),
+									}),
+									afterEvent: async ({ result: item, event }) => {
+										if (nextPrice)
+											await stageBenefitWork(
+												ctx.context,
+												event.id,
+												subscription.id,
+												"sync",
+											);
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.UPDATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: item.id,
+											changes: {
+												before: previousAttributes,
+												after: item,
+											},
+											api_version: event.api_version,
+											ip_address: getAuditIpAddress(
+												ctx.request,
+												ctx.context.options,
+											),
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
+										if (proration_behavior === "ALWAYS_INVOICE") {
+											finalizedInvoices = await finalizeSubscriptionDrafts(
+												ctx,
+												subscription.id,
+												SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+											);
+										}
+									},
+								},
+							);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.update",
+							task: async () => {
+								if (
+									proration_behavior === "ALWAYS_INVOICE" &&
+									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+								) {
+									await startSubscriptionProrationAutoCharge(
+										ctx,
+										subscription.id,
+										new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+									);
+								}
+								emitEvent(ctx.context, {
+									type: "subscription_item.updated",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "updated",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											200,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										details: {
+											previousAttributes,
+											nextPrice: nextPrice
+												? {
+														id: nextPrice.id,
+														billing_interval: nextPrice.billing_interval,
+														billing_interval_count:
+															nextPrice.billing_interval_count,
+													}
+												: null,
+										},
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+										},
+									}),
 								});
 							},
-						},
-					);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.update",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.updated",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "updated",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									200,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								details: {
-									previousAttributes,
-									nextPrice: nextPrice
-										? {
-												id: nextPrice.id,
-												billing_interval: nextPrice.billing_interval,
-												billing_interval_count:
-													nextPrice.billing_interval_count,
-											}
-										: null,
-								},
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-								},
-							}),
 						});
-					},
-				});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
+				if (error instanceof UnchangedSubscriptionItem) {
+					if (proration_behavior === "ALWAYS_INVOICE") {
+						const subscription =
+							await ctx.context.internalAdapter.findSubscriptionById(
+								error.item.subscription_id,
+							);
+						if (subscription?.collection_method === "CHARGE_AUTOMATICALLY") {
+							await runWithClock(
+								await resolveRowClock(
+									ctx.context.internalAdapter,
+									subscription.test_clock_id,
+								),
+								() =>
+									runPostCommitEffects(ctx, {
+										scope: "subscription_item.update",
+										task: () =>
+											startSubscriptionProrationAutoCharge(
+												ctx,
+												subscription.id,
+												new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+											),
+									}),
+							);
+						}
+					}
+					return ctx.json(error.item, { status: 200 });
+				}
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.update_failed",
 					route,
@@ -808,20 +894,16 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: subscriptionItemRetrieveSchema,
+			query: subscriptionItemDeleteQuerySchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a subscription item",
 					tags: ["Subscription Items"],
 					description:
-						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
+						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion. " +
+						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means CREATE_PRORATIONS. " +
+						"The subscription's next period invoice bills the removed item's metered or reported usage up to the removal.",
 					responses: {
 						"200": {
 							description: "Subscription item deleted successfully",
@@ -843,39 +925,31 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Cannot delete the last item",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"LAST_ITEM",
-										"SUBSCRIPTION_NOT_ACTIVE",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Subscription item not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_ITEM_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the proration charge is invalid or above the M-PESA limit",
+							["INVOICE_TOTAL_NEGATIVE", "PAYMENT_AMOUNT_EXCEEDS_LIMIT"],
+						),
+						"404": errorResponseOpenApi(404, "Subscription item not found", [
+							"SUBSCRIPTION_ITEM_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Last item on the subscription, the item has usage, or the subscription is canceled or not active",
+							[
+								"LAST_ITEM",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_ITEM_HAS_USAGE",
+								"SUBSCRIPTION_NOT_ACTIVE",
+							],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 
 			try {
@@ -903,100 +977,102 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionModifiable(subscription);
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemDeleteResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: async () => {
-								const siblingItems =
-									await ctx.context.internalAdapter.findSubscriptionItemsBySubscription(
-										existing.subscription_id,
-									);
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
 
-								if (siblingItems.length <= 1) {
-									throw new ApiError(
-										"Cannot delete the last item on a subscription. Cancel the subscription instead.",
-										"LAST_ITEM",
-										400,
-									);
-								}
-
-								return ctx.context.internalAdapter.deleteSubscriptionItem(id);
-							},
-							event: () => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
-								data: {
-									subscription_item: {
-										id: existing.id,
-										object: "subscription_item" as const,
-										deleted: true as const,
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemDeleteResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: () =>
+										ctx.context.internalAdapter.deleteSubscriptionItem(
+											id,
+											ctx.query?.proration_behavior ?? "CREATE_PRORATIONS",
+										),
+									event: () => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+										data: {
+											subscription_item: {
+												id: existing.id,
+												object: "subscription_item" as const,
+												deleted: true as const,
+											},
+										},
+										object_type: "subscription_item",
+										object_id: id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+											id,
+										),
+									}),
+									afterEvent: async ({ event }) => {
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"sync",
+										);
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.DELETE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: id,
+											changes: { before: existing },
+											api_version: event.api_version,
+											ip_address: getAuditIpAddress(
+												ctx.request,
+												ctx.context.options,
+											),
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
 									},
 								},
-								object_type: "subscription_item",
-								object_id: id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_DELETED,
-									id,
-								),
-							}),
-							afterEvent: async ({ event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.DELETE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: id,
-									changes: { before: existing },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
+							);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.delete",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_item.deleted",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "deleted",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											200,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										details: {
+											previous: existing,
+										},
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+										},
+									}),
 								});
 							},
-						},
-					);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.delete",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.deleted",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "deleted",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									200,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								details: {
-									previous: existing,
-								},
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-								},
-							}),
 						});
-					},
-				});
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.delete_failed",
@@ -1005,15 +1081,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					error,
 					itemId: ctx.params.id,
 				});
-				// Usage records reference subscription items with onDelete: restrict, so
-				// deleting an item that has recorded usage surfaces a raw FK violation.
-				// Map it to a clean 409 instead of leaking the constraint name.
-				const message = error instanceof Error ? error.message : String(error);
 				if (
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_item_id_subscription_items_id_fk_1",
 					) ||
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_id_subscriptions_id_fk_0",
 					)
 				) {
@@ -1037,6 +1111,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: subscriptionItemListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as SubscriptionItemListRequest,
 				},
@@ -1046,44 +1121,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 					description:
 						"List subscription items. Must filter by subscription_id.",
 					parameters: [
-						{
-							name: "subscription_id",
-							in: "query",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "price_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
+						{ name: "subscription_id", in: "query", required: true },
 					],
 					responses: {
 						"200": {
@@ -1109,41 +1147,17 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Missing required parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"MISSING_SUBSCRIPTION_ID",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid query parameter, or subscription_id is missing",
+							["MISSING_SUBSCRIPTION_ID"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items";
 			const {
 				subscription_id,

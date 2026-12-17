@@ -1,6 +1,9 @@
 export interface EmailBrand {
+	/** Name shown in the header of every customer email. */
 	name: string;
+	/** Absolute https address of a logo image shown above the name. */
 	logoUrl?: string;
+	/** Reply-to address of every customer email. */
 	supportEmail?: string;
 }
 
@@ -10,7 +13,6 @@ export interface EmailAdapterOptions {
 	brand?: EmailBrand;
 }
 
-/** Transactional email message with plain-text and HTML alternatives. */
 export interface SendParams {
 	to: string | readonly string[];
 	subject: string;
@@ -28,8 +30,11 @@ export interface SendResult {
 	rejected?: readonly string[];
 }
 
-/** Provider adapter that sends one transactional email message. */
 export interface EmailAdapter<TResult = SendResult> {
+	/** Provider name reported in telemetry; built-in adapters set it, custom adapters may omit it. */
+	provider?: string;
+	/** Brand whose name and logo head every customer email; built-in adapters expose their `brand` option. */
+	brand?: EmailBrand;
 	send(params: Readonly<SendParams>): Promise<TResult>;
 }
 
@@ -38,7 +43,6 @@ export type EmailAdapterFactory<
 	TAdapter extends EmailAdapter = EmailAdapter,
 > = (options: TOptions) => TAdapter;
 
-/** Preserves the concrete type of an email adapter declaration. */
 export const defineEmailAdapter = <TAdapter extends EmailAdapter<unknown>>(
 	adapter: TAdapter,
 ): TAdapter => adapter;

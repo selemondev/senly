@@ -1,19 +1,5 @@
-/**
- * Shrinking, to a 1-minimal failing schema.
- *
- * Delta debugging over {@link SchemaSpec}: repeatedly apply a reduction, keep
- * it if the property still fails, and stop when a whole pass changes nothing.
- * The result is 1-minimal within the reduction set and budget: no single
- * further reduction preserves the failure. It does not prove global minimality.
- * Reductions are ordered coarse-to-fine (drop a table, then a constraint, then
- * a column, then simplify a field) because a coarse win removes a great many
- * fine candidates for free.
- *
- * Shrinking a *write sequence* falls out of this for free: the sequences are a
- * pure function of the schema (`planWriteSequences`), so shrinking the schema
- * to the one table and one constraint that still fails shrinks the sequence
- * set with it.
- */
+// Coarse reductions run first, since one coarse win removes many fine candidates; the result is 1-minimal, not global.
+// Write sequences are a pure function of the schema, so shrinking the schema shrinks them too.
 import type { SchemaSpec, TableSpec } from "@/harness/spec";
 import { cloneSpec } from "@/harness/spec";
 
@@ -55,8 +41,7 @@ const withoutTable = (
 	if (!table) return undefined;
 	const next = cloneSpec(spec);
 	next.tables.splice(index, 1);
-	// Drop foreign keys that pointed at it, or the result will not compile and
-	// the predicate will be answering a different question.
+	// Drop FKs pointing at it, or the result won't compile and the predicate answers a different question.
 	for (const other of next.tables) {
 		other.foreignKeys = other.foreignKeys.filter(
 			(fk) => fk.targetTable !== table.key,
@@ -68,7 +53,6 @@ const withoutTable = (
 const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 	const out: Reduction[] = [];
 
-	// Coarsest first: halve the table list, then drop single tables.
 	if (spec.tables.length > 1) {
 		out.push({
 			name: "keep first half of tables",
@@ -133,8 +117,7 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 		}
 	};
 
-	// Constraints before columns: a constraint reads columns, so dropping it
-	// first frees the columns to be dropped too.
+	// Constraints before columns: dropping a constraint frees the columns it reads.
 	perTable("drop all checks", (table) =>
 		table.checks.length ? { ...table, checks: [] } : undefined,
 	);
@@ -150,8 +133,29 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 	perTable("drop guard", (table) => {
 		if (!table.guard) return undefined;
 		const { guard: _guard, ...rest } = table;
-		return rest as TableSpec;
+		return rest;
 	});
+
+	const dropFromCollection = (
+		table: TableSpec,
+		collection: "checks" | "indexes" | "uniques" | "foreignKeys",
+		position: number,
+	): void => {
+		switch (collection) {
+			case "checks":
+				table.checks.splice(position, 1);
+				return;
+			case "indexes":
+				table.indexes.splice(position, 1);
+				return;
+			case "uniques":
+				table.uniques.splice(position, 1);
+				return;
+			case "foreignKeys":
+				table.foreignKeys.splice(position, 1);
+				return;
+		}
+	};
 
 	for (const [collection, label] of [
 		["checks", "check"],
@@ -175,7 +179,7 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 						const next = cloneSpec(candidate);
 						const replacement = next.tables[index];
 						if (!replacement) return undefined;
-						(replacement[collection] as unknown[]).splice(position, 1);
+						dropFromCollection(replacement, collection, position);
 						return next;
 					},
 				});
@@ -183,8 +187,7 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 		}
 	}
 
-	// Columns last, and never the id column — every table keeps an addressable
-	// key so a shrunk case is still one a write sequence can be built against.
+	// Never drop the id column, so a shrunk case still has a key a write sequence can target.
 	for (let index = 0; index < spec.tables.length; index += 1) {
 		const table = spec.tables[index];
 		if (!table) continue;
@@ -232,7 +235,6 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 		}
 	}
 
-	// Finest: simplify individual fields that hazards inflated.
 	for (let index = 0; index < spec.tables.length; index += 1) {
 		for (
 			let position = 0;

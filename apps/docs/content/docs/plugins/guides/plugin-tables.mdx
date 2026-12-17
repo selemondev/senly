@@ -1,0 +1,119 @@
+---
+title: Store plugin data in tables
+description: Declare plugin-owned SQL tables with Senly Schema, apply migrations, and query plugin rows through the database adapter.
+---
+
+A plugin that needs persistent storage beyond invoice `external_references` can declare its own database tables under `schema.tables`. `createSenly()` bridges those tables into `billing.$schema` and the database adapter so migrations and queries include them automatically.
+
+## Declare tables with `defineTable`
+
+Build each table with `defineTable` and `column` from `@senlys/schema`, then expose the map on `schema.tables`.
+
+- Start every physical SQL table name with the plugin name (for example, `erp_sync_links`). Never start a table name with `senly_`. Colliding with a core table or another plugin table fails schema compilation (`conflicting_table_definition`) and plugin startup tests.
+- `createSenly()` bridges only `schema.tables` into `buildSchema()`. Extending core tables or declaring schema-level plugin dependencies lives in `@senlys/schema` directly. Read the Schema guides below for those features.
+
+```ts title="src/plugins/erp-links/schema.ts"
+import { column, defineTable, index, unique } from "@senlys/schema";
+
+export const erpSyncLinksTable = defineTable(
+	"erp_sync_links",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		externalAccountId: column
+			.string("external_account_id", { length: 255 })
+			.notNull(),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+	},
+	(table) => [
+		unique("erp_sync_links_customer_key").on(table.customerId),
+		index("erp_sync_links_external_idx").on(table.externalAccountId),
+	],
+);
+
+export const erpSyncTables = {
+	erpSyncLinks: erpSyncLinksTable,
+};
+```
+
+## Query plugin tables through `ctx.adapter`
+
+Pass the logical key from `schema.tables` (here `erpSyncLinks`) to `ctx.adapter` methods (`findOne`, `findMany`, `create`, `update`, `updateMany`, `delete`, `deleteMany`, `count`, and `transaction`).
+
+```ts title="src/plugins/erp-links/plugin.ts"
+// @filename: schema.ts
+import { column, defineTable } from "@senlys/schema";
+export const erpSyncTables = {
+	erpSyncLinks: defineTable("erp_sync_links", {
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		externalAccountId: column
+			.string("external_account_id", { length: 255 })
+			.notNull(),
+	}),
+};
+// @filename: plugin.ts
+// ---cut---
+import { defineSenlyPlugin, type SenlyPluginContext } from "@senlys/core";
+
+import { erpSyncTables } from "./schema";
+
+type ErpSyncLink = {
+	id: string;
+	customer_id: string;
+	external_account_id: string;
+};
+
+const LINK_MODEL = "erpSyncLinks" as Parameters<
+	SenlyPluginContext["adapter"]["findOne"]
+>[0]["model"];
+
+export async function findErpLink(
+	ctx: SenlyPluginContext,
+	customerId: string,
+): Promise<ErpSyncLink | null> {
+	const row = await ctx.adapter.findOne({
+		model: LINK_MODEL,
+		where: [{ field: "customer_id", value: customerId }],
+	});
+	return (row as ErpSyncLink | null) ?? null;
+}
+
+export const erpLinks = defineSenlyPlugin({
+	id: "erp-links",
+	schema: {
+		tables: erpSyncTables,
+	},
+});
+```
+
+`ctx.adapter` is an internal database surface with no backward-compatibility promise across core releases. Keep queries isolated in small repository helpers inside the plugin. Read [Stability](/docs/plugins/best-practices/rules#stability).
+
+## Apply migrations
+
+Apply migrations with the CLI whenever a plugin adds, alters, or removes tables:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next migrate
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next migrate
+```
+
+## Schema documentation
+
+For full column types, constraints, table extensions, and safe table retirement when removing a plugin, read the Schema guides:
+
+- [`defineTable`](/docs/schema/tables/define-table): Columns, unique constraints, indexes, foreign keys, CHECK constraints, and mutation guards.
+- [`definePlugin`](/docs/schema/plugins/define-plugin): Schema-level plugin declarations, table ownership, and `dependsOn`.
+- [Table extensions](/docs/schema/plugins/table-extensions): Adding columns, indexes, and constraints to existing tables.
+- [Compose plugins](/docs/schema/plugins/compose): Compilation order and retiring removed plugin tables safely.

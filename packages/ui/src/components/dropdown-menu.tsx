@@ -5,6 +5,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { CheckIcon } from "./icons";
 
 type DropdownMenuProps = ComponentPropsWithoutRef<typeof MenuPrimitive.Root>;
 
@@ -83,6 +84,60 @@ const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps>(
 	},
 );
 
+const DropdownMenuCheckboxItem = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof MenuPrimitive.CheckboxItem>
+>(function DropdownMenuCheckboxItem({ className, children, ...props }, ref) {
+	return (
+		<MenuPrimitive.CheckboxItem
+			ref={ref}
+			data-slot="dropdown-menu-checkbox-item"
+			className={cn("senly-menu__item", className)}
+			{...props}
+		>
+			<MenuPrimitive.CheckboxItemIndicator
+				keepMounted
+				className="senly-menu__checkbox"
+			>
+				<CheckIcon />
+			</MenuPrimitive.CheckboxItemIndicator>
+			{children}
+		</MenuPrimitive.CheckboxItem>
+	);
+});
+
+const DropdownMenuRadioGroup = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof MenuPrimitive.RadioGroup>
+>(function DropdownMenuRadioGroup(props, ref) {
+	return (
+		<MenuPrimitive.RadioGroup
+			ref={ref}
+			data-slot="dropdown-menu-radio-group"
+			{...props}
+		/>
+	);
+});
+
+const DropdownMenuRadioItem = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof MenuPrimitive.RadioItem>
+>(function DropdownMenuRadioItem({ className, children, ...props }, ref) {
+	return (
+		<MenuPrimitive.RadioItem
+			ref={ref}
+			data-slot="dropdown-menu-radio-item"
+			className={cn("senly-menu__item", className)}
+			{...props}
+		>
+			{children}
+			<MenuPrimitive.RadioItemIndicator className="senly-menu__indicator">
+				<CheckIcon />
+			</MenuPrimitive.RadioItemIndicator>
+		</MenuPrimitive.RadioItem>
+	);
+});
+
 const DropdownMenuGroup = forwardRef<
 	HTMLDivElement,
 	ComponentPropsWithoutRef<typeof MenuPrimitive.Group>
@@ -139,10 +194,13 @@ export type {
 };
 export {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuItem,
 	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
 	DropdownMenuTrigger,

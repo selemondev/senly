@@ -9,10 +9,30 @@ import { SenlyError } from "../index.js";
 import {
 	createEmailAdapterError,
 	normalizeSendParams,
+	readErrorNumber,
+	readErrorString,
 	serializeEmailRecipients,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
+
+const PERMANENT_NODEMAILER_CODES = new Set([
+	"EAUTH",
+	"ENOAUTH",
+	"ECONFIG",
+	"EENVELOPE",
+	"EMESSAGE",
+	"EREQUIRETLS",
+]);
+
+const isRetryableSmtpError = (cause: unknown): boolean => {
+	const responseCode = readErrorNumber(cause, "responseCode");
+	if (responseCode !== undefined && responseCode >= 400) {
+		return responseCode < 500;
+	}
+	const code = readErrorString(cause, "code");
+	return !(code !== undefined && PERMANENT_NODEMAILER_CODES.has(code));
+};
 
 export interface NodemailerAdapterOptions extends EmailAdapterOptions {
 	host: string;
@@ -47,6 +67,8 @@ export const nodemailerAdapter = (
 	});
 
 	return {
+		provider: "nodemailer",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Nodemailer", message);
@@ -75,7 +97,11 @@ export const nodemailerAdapter = (
 					rejected: rejected?.length ? rejected : undefined,
 				};
 			} catch (error) {
-				return createEmailAdapterError("nodemailer", error);
+				return createEmailAdapterError(
+					"nodemailer",
+					error,
+					isRetryableSmtpError(error),
+				);
 			}
 		},
 	};

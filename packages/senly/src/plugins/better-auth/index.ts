@@ -1,6 +1,7 @@
-import { Buffer } from "node:buffer";
-import { timingSafeEqual } from "node:crypto";
-
+import {
+	findWebhookSecretProblem,
+	verifyWebhookFromRequest,
+} from "@senly/webhooks";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -36,13 +37,14 @@ export type {
 
 const DEFAULT_PROVIDER = "better-auth";
 
-/**
- * Split an auth user into Senly's required first/last name fields. Falls
- * back to the email local part when the auth provider has no name.
- */
+export type DerivedCustomerNames = {
+	first_name: string;
+	last_name?: string;
+};
+
 export const deriveCustomerNames = (
 	user: Pick<BetterAuthUser, "email"> & { name?: string | null },
-): { first_name: string; last_name?: string } => {
+): DerivedCustomerNames => {
 	const parts = (user.name ?? "").trim().split(/\s+/).filter(Boolean);
 	const [first, ...rest] = parts;
 
@@ -56,25 +58,32 @@ export const deriveCustomerNames = (
 		: { first_name: first };
 };
 
-const constantTimeEqual = (left: string, right: string): boolean => {
-	const leftBuffer = Buffer.from(left);
-	const rightBuffer = Buffer.from(right);
-	return (
-		leftBuffer.length === rightBuffer.length &&
-		timingSafeEqual(leftBuffer, rightBuffer)
-	);
-};
+const webhookMiddlewareContextSchema = z.object({
+	request: z.instanceof(Request).optional(),
+});
 
-/**
- * HTTP-only guard for the inbound webhook receiver. Rejects everything when
- * no secret is configured — auth-side deletion cleanup is opt-in.
- */
+const webhookErrorSchema = z.object({
+	code: z.string(),
+});
+
 const verifyWebhookSignature =
-	(secret: string | undefined) => async (context: unknown) => {
-		const headers = (context as { headers?: Headers }).headers;
-		const signature = headers?.get?.("x-senly-auth-signature");
+	(
+		secret: string | undefined,
+		logger: () => SenlyPluginContext["logger"] | undefined,
+	) =>
+	async (context: unknown) => {
+		const parsedContext = webhookMiddlewareContextSchema.safeParse(context);
+		const request = parsedContext.success
+			? parsedContext.data.request
+			: undefined;
+		if (!secret || !request) throw betterAuthErrors.webhookUnauthorized();
 
-		if (!secret || !signature || !constantTimeEqual(signature, secret)) {
+		const result = await verifyWebhookFromRequest(request, { secret });
+		if (!result.ok) {
+			const parsedError = webhookErrorSchema.safeParse(result.error);
+			logger()?.warn("Better Auth webhook rejected.", {
+				code: parsedError.success ? parsedError.data.code : "UNKNOWN",
+			});
 			throw betterAuthErrors.webhookUnauthorized();
 		}
 	};
@@ -91,19 +100,13 @@ const serializeSession = (session: BetterAuthSession) => ({
 	},
 });
 
-/**
- * `better-auth` bridge plugin.
- *
- * Bridges an existing Better Auth instance to Senly: reads the auth session
- * from request headers, links the auth subject to a Senly customer through
- * the plugin-owned `customer_auth_links` table (auto-creating the customer
- * by default), and emits webhook-visible events when links are created or
- * removed. Auth flows (sign in/up, providers, MFA) stay in Better Auth.
- */
+/** Links Better Auth subjects to Senly customers; sign-in, providers and MFA stay in Better Auth. */
 export const betterAuth = (options: BetterAuthPluginOptions) => {
 	const provider = options.provider ?? DEFAULT_PROVIDER;
 	const autoCreateCustomer = options.autoCreateCustomer !== false;
 	const syncProfile = options.syncProfile !== false;
+
+	let pluginLogger: SenlyPluginContext["logger"] | undefined;
 
 	const requireSession = async (
 		headers: Headers,
@@ -113,24 +116,19 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return session;
 	};
 
-	/**
-	 * Drift remediation: Better Auth is the source of truth for identity, so
-	 * whenever the auth profile and the linked customer disagree on
-	 * email/name, the customer is corrected immediately and
-	 * `better_auth.customer_synced` is emitted. Historical billing records
-	 * (issued invoices, event payloads) are unaffected — they keep their own
-	 * copies by design.
-	 */
 	const syncCustomerProfile = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; email: string; first_name: string },
-		user: Pick<BetterAuthUser, "id" | "email"> & { name?: string | null },
+		user: Pick<BetterAuthUser, "id" | "email" | "emailVerified"> & {
+			name?: string | null;
+		},
 	) => {
 		if (!syncProfile) return customer;
 
 		const names = deriveCustomerNames(user);
 		const changedFields: string[] = [];
-		if (customer.email !== user.email) changedFields.push("email");
+		const syncEmail = user.emailVerified && customer.email !== user.email;
+		if (syncEmail) changedFields.push("email");
 		if (customer.first_name !== names.first_name) {
 			changedFields.push("first_name");
 		}
@@ -142,11 +140,18 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 			changedFields,
 		});
 
-		const updated = await ctx.internalAdapter.updateCustomer(customer.id, {
-			email: user.email,
+		const customerPatch: Parameters<
+			SenlyPluginContext["internalAdapter"]["updateCustomer"]
+		>[1] = {
 			first_name: names.first_name,
-			...(names.last_name ? { last_name: names.last_name } : {}),
-		});
+		};
+		if (syncEmail) customerPatch.email = user.email;
+		if (names.last_name) customerPatch.last_name = names.last_name;
+
+		const updated = await ctx.internalAdapter.updateCustomer(
+			customer.id,
+			customerPatch,
+		);
 
 		await ctx.events.emit("better_auth.customer_synced", {
 			customer_id: customer.id,
@@ -158,10 +163,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return updated;
 	};
 
-	/**
-	 * The core resolution flow: session subject → bridge link → customer,
-	 * creating the customer and link on first sight when auto-create is on.
-	 */
 	const resolveCustomerForSubject = async (
 		ctx: SenlyPluginContext,
 		user: BetterAuthUser,
@@ -187,9 +188,22 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				throw betterAuthErrors.customerNotLinked();
 			}
 
-			const existing = await ctx.internalAdapter.findCustomerByEmail(
+			if (!user.emailVerified) throw betterAuthErrors.emailNotVerified();
+
+			const sameEmail = await ctx.internalAdapter.findCustomersByEmail(
 				user.email,
 			);
+			const unlinked: typeof sameEmail = [];
+			for (const candidate of sameEmail) {
+				if (candidate.metadata?.created_by === "checkout") continue;
+				const links = await findLinksByCustomer(
+					ctx.adapter,
+					provider,
+					candidate.id,
+				);
+				if (links.length === 0) unlinked.push(candidate);
+			}
+			const existing = unlinked.length === 1 ? (unlinked[0] ?? null) : null;
 			const customer =
 				existing ??
 				(await ctx.internalAdapter.createCustomer({
@@ -232,36 +246,32 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		events: betterAuthEvents,
 
 		endpoints: (ctx) => ({
-			/**
-			 * rpc — `billing.betterAuth.getSession({ headers })` and
-			 * `GET /better-auth/session`.
-			 */
 			getSession: createSenlyEndpoint(
 				"/better-auth/session",
 				{
 					method: "GET",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit("read")],
 				},
 				async ({ headers }) => {
+					// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 					const session = await requireSession(headers as Headers);
 					return serializeSession(session);
 				},
 			),
 
-			/**
-			 * rpc — the linked customer for the authenticated subject, or null
-			 * when no link exists. Never creates anything.
-			 */
 			getCustomer: createSenlyEndpoint(
 				"/better-auth/customer",
 				{
 					method: "GET",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit("read")],
 				},
 				async ({ headers }) => {
 					return runWithTransaction(ctx.adapter, async () => {
+						// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 						const session = await requireSession(headers as Headers);
 						const link = await findLinkBySubject(
 							ctx.adapter,
@@ -291,18 +301,16 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * rpc — resolve the authenticated subject to a customer, creating the
-			 * customer and bridge link on first sight (unless auto-create is off).
-			 */
 			requireCustomer: createSenlyEndpoint(
 				"/better-auth/customer/resolve",
 				{
 					method: "POST",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit({ max: 120, window: 60 })],
 				},
 				async ({ headers }) => {
+					// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 					const session = await requireSession(headers as Headers);
 					const { customer, created } = await resolveCustomerForSubject(
 						ctx,
@@ -313,11 +321,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * server — the auth bridge consumed by other plugins via
-			 * `ctx.endpoints.require("betterAuth")`. Never HTTP-routed, never in
-			 * the SDK.
-			 */
+			/** Server-only auth bridge other plugins reach via `ctx.endpoints.require("betterAuth")`. */
 			resolveSubject: createSenlyEndpoint(
 				"/better-auth/internal/resolve-subject",
 				{
@@ -335,16 +339,12 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * http — inbound webhook from the auth side when a subject is
-			 * deleted. Signature-checked by the plugin middleware; the actual
-			 * cleanup runs on the plugin's own queue.
-			 */
 			subjectDeleted: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-deleted",
 				{
 					method: "POST",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
+					cloneRequest: true,
 					body: z.object({ auth_subject_id: z.string().min(1) }),
 				},
 				async ({ body }) => {
@@ -355,19 +355,17 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * http — inbound webhook from the auth side when a subject's profile
-			 * changes (email/name). Drift is corrected urgently rather than
-			 * waiting for the subject's next session resolve.
-			 */
+			/** Subject-updated webhook that syncs profile changes to the linked customer. */
 			subjectUpdated: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-updated",
 				{
 					method: "POST",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
+					cloneRequest: true,
 					body: z.object({
 						auth_subject_id: z.string().min(1),
 						email: z.email(),
+						email_verified: z.boolean().optional(),
 						name: z.string().nullish(),
 					}),
 				},
@@ -375,6 +373,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					await ctx.jobs.enqueue("syncSubject", {
 						auth_subject_id: body.auth_subject_id,
 						email: body.email,
+						email_verified: body.email_verified === true,
 						name: body.name ?? null,
 					});
 					return { received: true };
@@ -385,7 +384,10 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		middlewares: [
 			{
 				path: "/better-auth/webhooks/*",
-				middleware: verifyWebhookSignature(options.webhookSecret),
+				middleware: verifyWebhookSignature(
+					options.webhookSecret,
+					() => pluginLogger,
+				),
 			},
 		],
 
@@ -421,14 +423,11 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				options: { attempts: 3 },
 			}),
 
-			/**
-			 * Drift remediation from the subject-updated webhook: re-syncs the
-			 * linked customer's profile from the pushed auth data.
-			 */
 			syncSubject: defineSenlyJob({
 				handler: async (payload: {
 					auth_subject_id: string;
 					email: string;
+					email_verified?: boolean;
 					name: string | null;
 				}) => {
 					const link = await findLinkBySubject(
@@ -460,16 +459,13 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					await syncCustomerProfile(ctx, customer, {
 						id: payload.auth_subject_id,
 						email: payload.email,
+						emailVerified: payload.email_verified === true,
 						name: payload.name,
 					});
 				},
 				options: { attempts: 3 },
 			}),
 
-			/**
-			 * Operator-triggered audit: logs customers that have more than one
-			 * link for this provider (a sign of subject churn on the auth side).
-			 */
 			auditLinks: defineSenlyJob({
 				handler: async (payload: { customer_id: string }) => {
 					const links = await findLinksByCustomer(
@@ -489,13 +485,19 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		}),
 
 		init: (ctx) => {
-			if (typeof options.auth?.api?.getSession !== "function") {
+			pluginLogger = ctx.logger;
+			if (!(options.auth?.api?.getSession instanceof Function)) {
 				throw new Error(
 					"betterAuth plugin requires a Better Auth instance exposing api.getSession.",
 				);
 			}
 
-			if (!options.webhookSecret) {
+			if (options.webhookSecret) {
+				const problem = findWebhookSecretProblem(options.webhookSecret);
+				if (problem) {
+					throw new Error(`betterAuth webhookSecret ${problem}.`);
+				}
+			} else {
 				ctx.logger.warn(
 					"No webhookSecret configured; the subject-deleted webhook receiver will reject all requests.",
 				);

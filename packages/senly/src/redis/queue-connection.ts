@@ -1,49 +1,40 @@
 import type { ConnectionOptions } from "bullmq";
+import type { RedisOptions } from "ioredis";
 
-/**
- * Redis capability boundary for BullMQ.
- *
- * The normalized `RedisClient` contract (rate limiting, coordination) is
- * satisfied by any Redis surface, including the Upstash REST client. BullMQ,
- * however, requires an ioredis-compatible connection. This helper resolves that
- * connection explicitly and refuses to guess:
- *
- *  - an explicit `queueConnection` is used verbatim;
- *  - otherwise an ioredis raw client's `options` (host/port) is used;
- *  - otherwise `null`, and the caller must fail startup rather than silently
- *    letting BullMQ fall back to a default localhost instance.
- *
- * STRUCTURAL: the raw client is whichever Redis surface the application
- * configured — ioredis, Upstash REST, or a custom adapter — and only ioredis
- * carries the `options` read below, so no client type can be required here.
- */
+interface IoRedisClientLike {
+	options:
+		| {
+				host?: string;
+				port?: number;
+				db?: number;
+				username?: string;
+				password?: string;
+				tls?: RedisOptions["tls"];
+		  }
+		| undefined;
+}
+
+// STRUCTURAL: the raw client is whichever Redis surface the app configured; only ioredis has `options`.
 export const resolveQueueConnection = (
 	rawClient: unknown,
 	explicit?: ConnectionOptions,
 ): ConnectionOptions | null => {
 	if (explicit) return explicit;
+	if (!(rawClient instanceof Object) || !("options" in rawClient)) return null;
 
-	const options = (
-		rawClient as
-			| {
-					options?: {
-						host?: string;
-						port?: number;
-						password?: string;
-						tls?: unknown;
-					};
-			  }
-			| null
-			| undefined
-	)?.options;
+	// SAFETY: rawClient is checked to be an object with an `options` property; all option fields are optional and validated below.
+	const client = rawClient as IoRedisClientLike;
+	const options = client.options;
 
 	if (!options?.host || !options?.port) return null;
 
 	return {
 		host: options.host,
 		port: options.port,
+		db: options.db,
+		username: options.username,
 		password: options.password,
-		tls: options.tls ? {} : undefined,
+		tls: options.tls ? options.tls : undefined,
 		maxRetriesPerRequest: null,
 		enableReadyCheck: false,
 	};

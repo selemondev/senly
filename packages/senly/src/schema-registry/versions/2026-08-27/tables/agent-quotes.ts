@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_quotes
- *
- * Source of truth for `agentQuoteSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	check,
 	column,
@@ -12,7 +6,6 @@ import {
 	index,
 	positive,
 } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
 
 export const agentQuoteSchema = defineTable(
 	"agent_quotes",
@@ -27,25 +20,15 @@ export const agentQuoteSchema = defineTable(
 			})
 			.default("PAYMENT")
 			.notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
-		provider: column
-			.enum(
-				"provider",
-				Object.values(PaymentProviders) as [string, ...string[]],
-				{ enumName: "provider_type" },
-			)
-			.default(PaymentProviders.DARAJA)
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		status: column
 			.enum("status", ["OPEN", "ACCEPTED", "EXPIRED", "CANCELED"] as const, {
 				enumName: "agent_quote_status",
 			})
 			.default("OPEN")
 			.notNull(),
-		totalAmount: column.integer("total_amount").notNull(),
+		totalAmount: column.bigint("total_amount").notNull(),
 		approvalRequired: column
 			.boolean("approval_required")
 			.default(true)
@@ -55,9 +38,17 @@ export const agentQuoteSchema = defineTable(
 		acceptedAt: column.timestamptz("accepted_at"),
 		metadata: column.json("metadata").default({}).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		agentQuotesCurrencyCheck: check(
+			"agent_quotes_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		agentQuotesIdentityIdxIndex: index("agent_quotes_identity_idx").on(
 			table.agentIdentityId,
 			table.createdAt,
@@ -68,10 +59,6 @@ export const agentQuoteSchema = defineTable(
 		),
 		agentQuotesCustomerIdxIndex: index("agent_quotes_customer_idx").on(
 			table.customerId,
-		),
-		agentQuotesPaymentModeCheck: check(
-			"agent_quotes_payment_mode_check",
-			table.mode.eq("PAYMENT"),
 		),
 		agentQuotesApprovalRequiredCheck: check(
 			"agent_quotes_approval_required_check",

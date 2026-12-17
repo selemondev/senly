@@ -1,7 +1,7 @@
-import { Button } from "@senly/ui/button";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button } from "@senly/ui/react/button";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { getRouteApi } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -16,6 +16,7 @@ import {
 	useTableRowCount,
 	useTableRows,
 } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDatabaseClient } from "./client";
 
 import "./database.css";
@@ -30,16 +31,9 @@ import { ExplorerToolbar } from "./toolbar";
 
 const route = getRouteApi("/database/$table");
 
-/** Rows a skeleton stands in for, so the grid area keeps its height. */
 const SKELETON_ROWS = 12;
 
-/**
- * A composite foreign key contributes one entry per position, so the grid can
- * label each participating column with the column it actually points at.
- */
-const foreignKeysByColumn = (
-	meta: TableMeta | null,
-): Record<string, { table: string; column: string }> => {
+const foreignKeysByColumn = (meta: TableMeta | null) => {
 	const byColumn: Record<string, { table: string; column: string }> = {};
 	if (meta === null) return byColumn;
 	for (const key of meta.foreignKeys) {
@@ -64,17 +58,30 @@ export const DatabaseTablePage = (): ReactElement => {
 		() => rowsQueryFromSearch(table, search),
 		[table, search],
 	);
-	const rows = useTableRows(client, query);
+	const resolvedSchema = useMemo(() => {
+		const tables = snapshot.data?.tables;
+		if (tables === undefined) return null;
+		const inSchema = tables.some(
+			(candidate) =>
+				candidate.name === table && candidate.schema === search.schema,
+		);
+		if (inSchema) return search.schema;
+		return (
+			tables.find((candidate) => candidate.name === table)?.schema ??
+			search.schema
+		);
+	}, [snapshot.data, table, search.schema]);
+	const rows = useTableRows(
+		client,
+		query,
+		resolvedSchema !== null && resolvedSchema === search.schema,
+	);
 
-	// The exact count is pinned to the filters it was asked for: changing
-	// them silently retires the number instead of showing a stale total.
 	const countKey = `${query.schema}.${query.table}|${query.filters.map(encodeFilter).join("&")}`;
 	const [countFor, setCountFor] = useState<string | null>(null);
 	const count = useTableRowCount(client, query, countFor === countKey);
 
 	const [activeRow, setActiveRow] = useState<number | null>(null);
-	// Visibility is a glance, not a view: it stays out of the URL so a shared
-	// link never hides a column from the person opening it.
 	const [hidden, setHidden] = useState<Record<string, true>>({});
 
 	const meta =
@@ -82,27 +89,24 @@ export const DatabaseTablePage = (): ReactElement => {
 			(candidate) =>
 				candidate.name === table && candidate.schema === search.schema,
 		) ?? null;
+	const { refresh, refreshing } = useRefresh(async () => {
+		if (search.view === "structure") await snapshot.refetch();
+		else await rows.refetch();
+	});
 
-	/**
-	 * Everything except `view` still writes through the router, and stays that
-	 * way. Sorting, resizing the page and changing a filter each reset `offset`
-	 * in the same action, so `offset` has exactly one owner only while those
-	 * updates are one write; splitting them across nuqs keys would race, and
-	 * would cost a history entry and a refetch each. `filter` cannot move at
-	 * all: the contract's `encodeRowsQuery` appends repeated `filter` params
-	 * and `decodeRowsQuery` reads them with `getAll`, which is what makes a URL
-	 * from the address bar the same string the connector's rows route parses.
-	 */
 	const setSearch = (patch: Partial<TableSearch>): void => {
-		// `replace` keeps the URL shareable without turning every sort click
-		// into a history entry the back button has to walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// `keepPreviousData` is what stops within-table paging from flashing, but
-	// across tables it would hand us the previous table's rows while the new
-	// query resolves — one table's data under another's header. The page says
-	// which table it belongs to, so anything else counts as absent.
+	useEffect(() => {
+		if (resolvedSchema !== null && resolvedSchema !== search.schema) {
+			void navigate({
+				search: (prev) => ({ ...prev, schema: resolvedSchema }),
+				replace: true,
+			});
+		}
+	}, [resolvedSchema, search.schema, navigate]);
+
 	const fresh =
 		rows.data !== undefined &&
 		rows.data.table === table &&
@@ -114,9 +118,6 @@ export const DatabaseTablePage = (): ReactElement => {
 	for (const column of meta?.columns ?? []) columnsByName[column.name] = column;
 	const foreignKeys = foreignKeysByColumn(meta);
 
-	// One pass over the columns yields both halves of the projection: the
-	// grid's own column list, and the cell positions a hidden column removes
-	// from every row (the grid reads rows positionally).
 	const gridColumns: DataGridColumn[] = [];
 	const keptIndexes: number[] = [];
 	for (let index = 0; index < columnNames.length; index++) {
@@ -146,8 +147,6 @@ export const DatabaseTablePage = (): ReactElement => {
 			: pageRows.map((row) => keptIndexes.map((index) => row[index] ?? null));
 
 	const exact = count.data?.count;
-	// A filtered page that came back empty names what matched nothing; the
-	// chips above it carry the "Clear filters" action.
 	const [firstFilter] = query.filters;
 	const emptyMessage =
 		firstFilter === undefined
@@ -155,8 +154,6 @@ export const DatabaseTablePage = (): ReactElement => {
 			: query.filters.length === 1
 				? `No rows match ${describeFilter(firstFilter)}.`
 				: `No rows match all ${query.filters.length} filters.`;
-	// The row sheet shows the whole row, including columns folded out of the
-	// grid: the reader asked for this record, not for the current projection.
 	const activeValues = activeRow === null ? undefined : pageRows[activeRow];
 	const fields: RowField[] =
 		activeValues === undefined
@@ -191,8 +188,9 @@ export const DatabaseTablePage = (): ReactElement => {
 		<div className="db-table">
 			<ExplorerToolbar
 				view={search.view}
+				onViewChange={(view) => setSearch({ view })}
 				columns={columnNames}
-				filterColumns={meta?.columns ?? []}
+				filterColumns={meta?.columns ?? null}
 				filters={query.filters}
 				onFiltersChange={(next: RowFilter[]) =>
 					setSearch({ filter: next.map(encodeFilter), offset: 0 })
@@ -211,10 +209,16 @@ export const DatabaseTablePage = (): ReactElement => {
 				limit={query.limit}
 				onLimitChange={(next) => setSearch({ limit: next, offset: 0 })}
 				rangeStart={pageRows.length === 0 ? 0 : query.offset + 1}
-				rangeEnd={query.offset + pageRows.length}
+				rangeEnd={page === undefined ? null : query.offset + pageRows.length}
 				total={exact ?? null}
 				counting={count.isFetching}
-				onCount={() => setCountFor(countKey)}
+				countError={
+					countFor === countKey && !count.isFetching ? count.error : null
+				}
+				onCount={() => {
+					if (countFor === countKey) void count.refetch();
+					else setCountFor(countKey);
+				}}
 				canPrevious={query.offset > 0}
 				canNext={
 					exact === undefined
@@ -225,11 +229,8 @@ export const DatabaseTablePage = (): ReactElement => {
 					setSearch({ offset: Math.max(0, query.offset - query.limit) })
 				}
 				onNext={() => setSearch({ offset: query.offset + query.limit })}
-				isFetching={structure ? snapshot.isFetching : rows.isFetching}
-				onRefresh={() => {
-					if (structure) void snapshot.refetch();
-					else void rows.refetch();
-				}}
+				refreshing={refreshing}
+				onRefresh={refresh}
 			/>
 
 			{structure ? (
@@ -259,9 +260,8 @@ export const DatabaseTablePage = (): ReactElement => {
 							onRetry={() => {
 								void rows.refetch();
 							}}
-						>
-							{query.filters.length === 0 ? null : (
-								<div className="db-error__actions">
+							actions={
+								query.filters.length === 0 ? undefined : (
 									<Button
 										variant="outline"
 										size="sm"
@@ -269,9 +269,9 @@ export const DatabaseTablePage = (): ReactElement => {
 									>
 										Clear filters
 									</Button>
-								</div>
-							)}
-						</DatabaseErrorPanel>
+								)
+							}
+						/>
 					) : rows.isPending || !fresh ? (
 						<div className="db-table__skeleton" aria-busy="true">
 							{Array.from({ length: SKELETON_ROWS }, (_, row) => (
@@ -306,7 +306,7 @@ export const DatabaseTablePage = (): ReactElement => {
 				onOpenChange={(next) => {
 					if (!next) setActiveRow(null);
 				}}
-				table={table}
+				title={table}
 				rowIndex={(page?.offset ?? query.offset) + (activeRow ?? 0)}
 				fields={fields}
 			/>

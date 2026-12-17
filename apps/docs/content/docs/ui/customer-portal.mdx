@@ -1,0 +1,118 @@
+---
+title: "Customer portal"
+description: "Render customer subscriptions, saved payment methods, invoices, credit balances, and usage in one view."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Portal UI"
+	headline="Self-service billing management in one view"
+	summary="`CustomerPortal` combines five views (`overview`, `plans`, `payment-methods`, `invoices`, and `usage`). It reports plan changes, cancellations, payment method updates, and invoice payments to your callbacks."
+/>
+
+## Quick start
+
+Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and callbacks for the actions you want to show:
+
+<include meta='tab="react" tab-group="senly-fw" title="src/billing-page.tsx"'>
+	../../../snippets/ui/react/customer-portal.tsx
+</include>
+
+<include meta='tab="vue" title="src/components/CustomerPortal.vue"'>
+	../../../snippets/ui/vue/CustomerPortal.vue
+</include>
+
+<include meta='tab="svelte" title="src/lib/CustomerPortal.svelte"'>
+	../../../snippets/ui/svelte/CustomerPortal.svelte
+</include>
+
+Action controls (Cancel plan, Resume plan, Pay now, Remove, and Set default) render only when you pass their matching callback prop.
+
+To load data from a portal session instead, pass a `client` from `createCustomerPortalClient`. See [Portal sessions](/docs/ui/portal-sessions#render-the-portal-page).
+
+## Subscription and invoice statuses
+
+`CustomerPortal` styles status pills with fixed status enums:
+
+| Field                 | Allowed values                               |
+| --------------------- | -------------------------------------------- |
+| Subscription `status` | `active`, `trialing`, `past_due`, `canceled` |
+| Invoice `status`      | `paid`, `open`, `overdue`, `void`            |
+
+When you pass `onCancelSubscription`, destructive cancellations use `HoldToConfirm`. The control requires a sustained press and gives the customer an undo window before committing.
+
+## Per-currency credit balances
+
+To display customer credit balances on the overview card, pass `balances`. Pass integer minor units for each ISO currency. The component renders one formatted line for each currency without summing or converting across currencies:
+
+```tsx title="src/billing-page.tsx"
+<CustomerPortal
+	customer={{ name: "Lucas Meyer", email: "lucas@acme.example" }}
+	balances={{ KES: 150_000, USD: 2_500 }}
+/>
+```
+
+You can pass an array of `{ currency, amount }` objects (`CustomerPortalBalance[]`) instead.
+
+## Paying open invoices inline
+
+When you want Pay now on an `open` or `overdue` invoice to open `Checkout` in a drawer, pass `invoiceCheckout`:
+
+```tsx title="src/billing-page.tsx"
+import { CustomerPortal, createCheckoutClient } from "@senlys/react";
+
+export function PortalWithInlinePay({ token }: { token: string }) {
+	return (
+		<CustomerPortal
+			customer={{ name: "Lucas Meyer", email: "lucas@acme.example" }}
+			invoices={[
+				{
+					id: "in_open_1",
+					number: "INV-0047",
+					date: "Oct 1",
+					amount: 2500,
+					status: "open",
+				},
+			]}
+			invoiceCheckout={async (invoiceId) => {
+				const res = await fetch(
+					`/api/billing/customer_portal/${token}/invoices/${invoiceId}/pay`,
+					{
+						method: "POST",
+					},
+				);
+				const { token: payToken } = await res.json();
+				return createCheckoutClient({
+					apiURL: "/api/billing",
+					token: payToken,
+					kind: "pay",
+				});
+			}}
+		/>
+	);
+}
+```
+
+When you omit both `invoiceCheckout` and `onPayInvoice`, `CustomerPortal` hides the pay button.
+
+## Navigating sections and plan checkout
+
+- Control the active tab with `section` and `onSectionChange` (React and Svelte), `v-model:section` (Vue), or `bind:section` (Svelte). For local state, pass `defaultSection`.
+- Control the inline plan upgrade drawer with `checkoutPlanId` (`string | null`) and `onCheckoutPlanIdChange`, `v-model:checkout-plan-id`, or `bind:checkoutPlanId`.
+- To customize copy and button labels, pass a partial `labels` object (`Partial<CustomerPortalLabels>`).
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Portal sessions"
+		description="Wire CustomerPortal to POST /customer_portal/sessions and /customer_portal/:token."
+		href="/docs/ui/portal-sessions"
+	/>
+	<Card
+		title="Customer Portal (Benefits)"
+		description="Share file downloads, license keys, and OAuth account links through /benefits/:token."
+		href="/docs/customer-portal"
+	/>
+</Cards>

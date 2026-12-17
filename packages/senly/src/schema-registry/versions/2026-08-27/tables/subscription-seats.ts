@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_seats
- *
- * Source of truth for `subscriptionSeatSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -31,7 +25,11 @@ export const subscriptionSeatSchema = defineTable(
 		revokedAt: column.timestamptz("revoked_at"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		subscriptionSeatsItemStatusIdxIndex: index(

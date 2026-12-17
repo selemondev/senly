@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@senly/billing-core/test-support": [
+        "../../packages/billing-core/tests/support/wallet-simulation.ts"
+      ],
+      "@senly/billing-core/test-support/eip1193": [
+        "../../packages/billing-core/tests/support/eip1193-simulation.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "e2e",
+    "e2e-server",
+    "scripts",
+    "e2e.config.ts",
+    "e2e.server.config.ts",
+    "vite.config.ts"
+  ]
+}

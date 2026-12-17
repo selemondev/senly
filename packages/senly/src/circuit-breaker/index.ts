@@ -1,60 +1,35 @@
-import { createLogContext } from "@senly/logger";
-import { PaymentProviders } from "@senly/shared";
-import CircuitBreaker from "opossum";
+import * as z from "zod";
 
-/**
- * Creates circuit breakers for payment providers.
- *
- * These wrap the STK push and status query calls.
- * Usage:
- *   const result = await breakers.darajaFn.fire(stkPushFn);
- *
- * Opossum handles: CLOSED → OPEN → HALF_OPEN transitions,
- * rolling window stats, timeout, and fallback.
- */
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 
-export const createProviderCircuitBreakers = () => {
-	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
-		name: "provider:daraja",
-		timeout: 30_000, // Daraja can be slow
-		errorThresholdPercentage: 50, // Open after 50% failure rate
-		resetTimeout: 30_000, // Try again after 30s
-		rollingCountTimeout: 60_000, // 60s rolling window
-		rollingCountBuckets: 6, // 10s per bucket
-		volumeThreshold: 5, // Min 5 requests before tripping
-	});
+import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
 
-	// Log state transitions
-	for (const breaker of [darajaFn]) {
-		const emitCircuitLog = (state: "open" | "half_open" | "closed") => {
-			const log = createLogContext({
-				domain: "circuit_breaker",
-				action: "provider.state_change",
-				provider: {
-					provider: PaymentProviders.DARAJA,
-				},
-				details: {
-					breaker: breaker.name,
-					state,
-				},
-				outcome: state === "open" ? "failed" : "info",
-			});
-			if (state === "open") {
-				log.error("Provider circuit breaker opened");
-			} else {
-				log.info("Provider circuit breaker state changed");
-			}
-		};
-		breaker.on("open", () => emitCircuitLog("open"));
-		breaker.on("halfOpen", () => emitCircuitLog("half_open"));
-		breaker.on("close", () => emitCircuitLog("closed"));
-	}
+export type {
+	CircuitBreakerHandle,
+	CircuitBreakerStats,
+	WebhookCircuitBreakerHandle,
+} from "./types";
+export type CircuitBreakerState = "open" | "half_open" | "closed";
 
-	return { darajaFn };
+const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
+	"EOPENBREAKER",
+	"ESEMLOCKED",
+	"ESHUTDOWN",
+]);
+
+const breakerErrorSchema = z.object({
+	code: z.string(),
+});
+
+export const isBreakerRefusal = (error: unknown): boolean => {
+	const parsed = breakerErrorSchema.safeParse(error);
+	return parsed.success && BREAKER_REFUSED_CODES.has(parsed.data.code);
 };
+
+export const createProviderCircuitBreakers = (
+	providers: ProviderRegistry = new ProviderRegistry(),
+) => ({ providers, webhook: createWebhookCircuitBreakers() });
 
 export type ProviderCircuitBreakers = ReturnType<
 	typeof createProviderCircuitBreakers
 >;
-
-export { CircuitBreaker };

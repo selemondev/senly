@@ -1,18 +1,29 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
+	transactionalInternalErrorResponse,
 } from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
+import { createInvoiceItemInTransaction } from "@/core/invoices/create-invoice";
+import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemListRequest,
+	InvoiceItemsResponse,
 	InvoiceItemUpdateRequest,
 } from "@/core/schemas";
 import {
@@ -22,25 +33,98 @@ import {
 	invoiceItemRetrieveSchema,
 	invoiceItemUpdateSchema,
 } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 
 const responses = (success: string, status = "200") => ({
 	[status]: { description: success, headers: { ...commonHeaders } },
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
 });
 const mapInvoiceItemError = (cause: unknown): never => {
+	if (cause instanceof ApiError) throw cause;
 	if (cause instanceof Error && cause.message.includes("not found")) {
 		throw new ApiError(cause.message, "INVOICE_ITEM_NOT_FOUND", 404);
 	}
-	if (cause instanceof Error && cause.message.includes("not a draft")) {
-		throw new ApiError(cause.message, "INVOICE_NOT_DRAFT", 409);
-	}
 	throw cause;
 };
+
+const refuseUnsellableItemPrice = async (
+	ctx: { context: PaymentContext },
+	priceId: string,
+) => {
+	const price = await ctx.context.internalAdapter.findPriceById(priceId, {
+		includeArchived: true,
+	});
+	if (price) {
+		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
+	}
+};
+
+const TRACKED_ITEM_FIELDS = [
+	"price_id",
+	"discount_id",
+	"description",
+	"quantity",
+	"unit_amount",
+	"amount",
+	"discount_amount",
+	"tax_amount",
+	"currency",
+	"invoice_period_start",
+	"invoice_period_end",
+	"metadata",
+] as const satisfies ReadonlyArray<keyof InvoiceItemsResponse>;
+
+type TrackedItemAttributes = Partial<
+	Pick<InvoiceItemsResponse, (typeof TRACKED_ITEM_FIELDS)[number]>
+>;
+
+const previousItemAttributes = (
+	before: InvoiceItemsResponse,
+	after: InvoiceItemsResponse,
+) => {
+	const previous: TrackedItemAttributes = {};
+	for (const field of TRACKED_ITEM_FIELDS) {
+		if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) {
+			Object.assign(previous, { [field]: before[field] });
+		}
+	}
+	return previous;
+};
+
+class UnchangedInvoiceItem extends Error {
+	constructor(readonly item: InvoiceItemsResponse) {
+		super();
+	}
+}
+
+const changesInvoiceItem = (
+	item: InvoiceItemsResponse,
+	data: InvoiceItemUpdateRequest,
+) =>
+	(data.price_id !== undefined &&
+		(data.price_id ? stripPrefix(data.price_id).toLowerCase() : null) !==
+			(item.price_id ? stripPrefix(item.price_id).toLowerCase() : null)) ||
+	(data.description !== undefined && data.description !== item.description) ||
+	(data.quantity !== undefined && data.quantity !== item.quantity) ||
+	(data.unit_amount !== undefined && data.unit_amount !== item.unit_amount) ||
+	(data.discount_id !== undefined &&
+		(data.discount_id ? stripPrefix(data.discount_id).toLowerCase() : null) !==
+			(item.discount_id
+				? stripPrefix(item.discount_id).toLowerCase()
+				: null)) ||
+	(data.currency !== undefined && data.currency !== item.currency) ||
+	(data.invoice_period_start !== undefined &&
+		(data.invoice_period_start &&
+			Math.floor(data.invoice_period_start.getTime() / 1000)) !==
+			item.invoice_period_start) ||
+	(data.invoice_period_end !== undefined &&
+		(data.invoice_period_end &&
+			Math.floor(data.invoice_period_end.getTime() / 1000)) !==
+			item.invoice_period_end) ||
+	(data.metadata !== undefined &&
+		!isDeepStrictEqual(data.metadata, item.metadata));
 
 export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -51,23 +135,82 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: invoiceItemCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as InvoiceItemCreateRequest },
 				openapi: openapi({
 					summary: "Create an invoice item",
 					tags: ["Invoice Items"],
 					description: "Create an invoice item.",
-					responses: responses("Invoice item created", "201"),
+					responses: {
+						...responses("Invoice item created", "201"),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, the item would make the invoice total negative, or its price or product is inactive",
+							[
+								"INVOICE_TOTAL_NEGATIVE",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice or price not found", [
+							"INVOICE_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVOICE_NOT_DRAFT"],
+						),
+						"500": transactionalInternalErrorResponse,
+					},
 				}),
 			},
 		},
 		async (ctx) => {
 			try {
 				const { invoice_id, price_id, ...rest } = ctx.body;
-				const result = await ctx.context.internalAdapter.createInvoiceItem({
+				if (price_id) await refuseUnsellableItemPrice(ctx, price_id);
+				const itemInput: InvoiceItemCreateRequest = {
 					...rest,
 					invoice_id: stripPrefix(invoice_id),
-					...(price_id ? { price_id: stripPrefix(price_id) } : {}),
+				};
+				if (price_id) {
+					itemInput.price_id = stripPrefix(price_id);
+				}
+				const { item: result, event } = await runWithTransaction(
+					ctx.context.adapter,
+					() =>
+						createInvoiceItemInTransaction(
+							ctx.context.internalAdapter,
+							itemInput,
+							{
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									metadata: { request_id: ctx.context.requestId },
+								},
+							},
+						),
+					{ requireTransaction: true },
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.created",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "created",
+								resource: result,
+								apiEvent: getApiEventMeta(event),
+							}),
+						});
+					},
 				});
+
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				return mapInvoiceItemError(error);
@@ -88,7 +231,12 @@ export const retrieveInvoiceItem = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve an invoice item",
 					tags: ["Invoice Items"],
 					description: "Retrieve an invoice item.",
-					responses: responses("Invoice item retrieved"),
+					responses: {
+						...responses("Invoice item retrieved"),
+						"404": errorResponseOpenApi(404, "Invoice item not found", [
+							"INVOICE_ITEM_NOT_FOUND",
+						]),
+					},
 				}),
 			},
 		},
@@ -117,29 +265,136 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 			params: invoiceItemRetrieveSchema,
 			body: invoiceItemUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as InvoiceItemUpdateRequest },
 				openapi: openapi({
 					summary: "Update an invoice item",
 					tags: ["Invoice Items"],
 					description: "Update a draft invoice item.",
-					responses: responses("Invoice item updated"),
+					responses: {
+						...responses("Invoice item updated"),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the change would make the invoice total negative, or the new price or its product is inactive",
+							[
+								"INVOICE_TOTAL_NEGATIVE",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice item, invoice or price not found",
+							[
+								"INVOICE_ITEM_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+								"PRICE_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The invoice is not a draft, the request changes the period of an invoice item that bills meter usage, or a tax plugin is installed and the request sends price_id without quantity and unit_amount on a usage or tiered item",
+							[
+								"INVOICE_ITEM_AMOUNT_REQUIRED",
+								"INVOICE_ITEM_USAGE_PERIOD_FIXED",
+								"INVOICE_NOT_DRAFT",
+							],
+						),
+						"500": transactionalInternalErrorResponse,
+					},
 				}),
 			},
 		},
 		async (ctx) => {
 			try {
+				const { id } = ctx.params;
 				const { price_id, ...rest } = ctx.body;
-				const result = await ctx.context.internalAdapter.updateInvoiceItem(
-					ctx.params.id,
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
 					{
-						...rest,
-						...(price_id !== undefined
-							? { price_id: price_id ? stripPrefix(price_id) : null }
-							: {}),
+						requireTransaction: true,
+						execute: async () => {
+							const before =
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
+							if (!changesInvoiceItem(before, ctx.body)) {
+								throw new UnchangedInvoiceItem(before);
+							}
+							if (
+								price_id &&
+								stripPrefix(price_id).toLowerCase() !==
+									(before.price_id
+										? stripPrefix(before.price_id).toLowerCase()
+										: null)
+							) {
+								await refuseUnsellableItemPrice(ctx, price_id);
+							}
+							const updateInput: InvoiceItemUpdateRequest = { ...rest };
+							if (price_id !== undefined) {
+								updateInput.price_id = price_id ? stripPrefix(price_id) : null;
+							}
+							const item = await ctx.context.internalAdapter.updateInvoiceItem(
+								id,
+								updateInput,
+							);
+							return {
+								item,
+								previous_attributes: previousItemAttributes(before, item),
+							};
+						},
+						event: ({ item, previous_attributes }) => ({
+							type: EventsEnum.INVOICE_ITEM_UPDATED,
+							data: { invoice_item: item, previous_attributes },
+							object_type: "invoice_item",
+							object_id: item.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_ITEM_UPDATED,
+								item.id,
+							),
+						}),
+						afterEvent: async ({
+							result: { item, previous_attributes },
+							event,
+						}) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "invoice_item",
+								object_id: item.id,
+								changes: { before: previous_attributes, after: item },
+								api_version: event.api_version,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
 					},
 				);
-				return ctx.json(result, { status: 200 });
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.updated",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "updated",
+								resource: result.item,
+								apiEvent: getApiEventMeta(event),
+								details: {
+									previousAttributes: result.previous_attributes,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result.item, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedInvoiceItem) {
+					return ctx.json(error.item, { status: 200 });
+				}
 				return mapInvoiceItemError(error);
 			}
 		},
@@ -158,16 +413,87 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 					summary: "Delete an invoice item",
 					tags: ["Invoice Items"],
 					description: "Delete an invoice item.",
-					responses: responses("Invoice item deleted"),
+					responses: {
+						...responses("Invoice item deleted"),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the deletion would make the invoice total negative",
+							["INVOICE_TOTAL_NEGATIVE"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice item or invoice not found",
+							["INVOICE_ITEM_NOT_FOUND", "INVOICE_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVOICE_NOT_DRAFT"],
+						),
+						"500": transactionalInternalErrorResponse,
+					},
 				}),
 			},
 		},
 		async (ctx) => {
 			try {
-				return ctx.json(
-					await ctx.context.internalAdapter.deleteInvoiceItem(ctx.params.id),
-					{ status: 200 },
+				const { id } = ctx.params;
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						requireTransaction: true,
+						execute: async () => {
+							const existing =
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
+							const deleted =
+								await ctx.context.internalAdapter.deleteInvoiceItem(id);
+							return { existing, deleted };
+						},
+						event: ({ deleted }) => ({
+							type: EventsEnum.INVOICE_ITEM_DELETED,
+							data: { invoice_item: deleted },
+							object_type: "invoice_item",
+							object_id: deleted.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_ITEM_DELETED,
+								deleted.id,
+							),
+						}),
+						afterEvent: async ({ result: { existing, deleted }, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.DELETE,
+								actor_type: AuditActor.API,
+								object_type: "invoice_item",
+								object_id: deleted.id,
+								changes: { before: existing },
+								api_version: event.api_version,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
 				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.delete",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.deleted",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "deleted",
+								resource: result.deleted,
+								apiEvent: getApiEventMeta(event),
+								details: { previous: result.existing },
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result.deleted, { status: 200 });
 			} catch (error) {
 				return mapInvoiceItemError(error);
 			}
@@ -183,12 +509,15 @@ export const listInvoiceItems = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: invoiceItemListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as InvoiceItemListRequest },
 				openapi: openapi({
 					summary: "List invoice items",
 					tags: ["Invoice Items"],
 					description: "List invoice items.",
-					responses: responses("Invoice items retrieved"),
+					responses: {
+						...responses("Invoice items retrieved"),
+					},
 				}),
 			},
 		},

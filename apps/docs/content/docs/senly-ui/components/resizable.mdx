@@ -1,0 +1,159 @@
+---
+title: Resizable
+description: Split-pane layout with draggable and keyboard-adjustable dividers.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`ResizablePanelGroup`, `ResizablePanel`, and `ResizableHandle` create multi-pane layouts where users can drag or use arrow keys to resize panels.
+
+<Callout type="info">
+	React projects require `react-resizable-panels` as a peer dependency. Svelte
+	projects require `paneforge`. Vue uses a built-in resizable implementation
+	with no extra peer dependency.
+</Callout>
+
+<ComponentPreview name="resizable" flush />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@senlys/ui/react/resizable";
+
+export function SplitInspector() {
+	return (
+		<ResizablePanelGroup orientation="horizontal">
+			<ResizablePanel defaultSize="40%" minSize="25%">
+				<Card>
+					<CardHeader>
+						<CardTitle>Invoices</CardTitle>
+					</CardHeader>
+					<CardContent>Select an invoice to inspect.</CardContent>
+				</Card>
+			</ResizablePanel>
+			<ResizableHandle withHandle />
+			<ResizablePanel defaultSize="60%">
+				<Card>
+					<CardHeader>
+						<CardTitle>Details</CardTitle>
+					</CardHeader>
+					<CardContent>Line items and payment timeline.</CardContent>
+				</Card>
+			</ResizablePanel>
+		</ResizablePanelGroup>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@senlys/ui/vue/resizable";
+</script>
+
+<template>
+	<ResizablePanelGroup direction="horizontal">
+		<ResizablePanel :default-size="40" :min-size="25">
+			<Card>
+				<CardHeader>
+					<CardTitle>Invoices</CardTitle>
+				</CardHeader>
+				<CardContent>Select an invoice to inspect.</CardContent>
+			</Card>
+		</ResizablePanel>
+		<ResizableHandle with-handle />
+		<ResizablePanel :default-size="60">
+			<Card>
+				<CardHeader>
+					<CardTitle>Details</CardTitle>
+				</CardHeader>
+				<CardContent>Line items and payment timeline.</CardContent>
+			</Card>
+		</ResizablePanel>
+	</ResizablePanelGroup>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@senlys/ui/svelte/resizable";
+</script>
+
+<ResizablePanelGroup direction="horizontal">
+	<ResizablePanel defaultSize={40} minSize={25}>
+		<Card>
+			<CardHeader>
+				<CardTitle>Invoices</CardTitle>
+			</CardHeader>
+			<CardContent>Select an invoice to inspect.</CardContent>
+		</Card>
+	</ResizablePanel>
+	<ResizableHandle withHandle />
+	<ResizablePanel defaultSize={60}>
+		<Card>
+			<CardHeader>
+				<CardTitle>Details</CardTitle>
+			</CardHeader>
+			<CardContent>Line items and payment timeline.</CardContent>
+		</Card>
+	</ResizablePanel>
+</ResizablePanelGroup>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="resizable-vertical"
+	title="Vertical split"
+	description="Drag the horizontal divider between top and bottom panes."
+	flush
+/>
+
+## Exports
+
+| Export                | Role                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `ResizablePanelGroup` | Container arranging panels horizontally or vertically.                                 |
+| `ResizablePanel`      | Individual pane with optional `defaultSize`, `minSize`, and `maxSize`.                 |
+| `ResizableHandle`     | Draggable separator between panels. Set `withHandle` to show a visible grip indicator. |
+
+## Accessibility
+
+- `ResizableHandle` renders `role="separator"` and is focusable with `Tab`.
+- Arrow keys resize adjacent panels in small increments. `Home` and `End` jump to minimum and maximum bounds.

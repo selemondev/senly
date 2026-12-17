@@ -1,21 +1,11 @@
-/**
- * F2 end-to-end: a "success" STK callback whose reported amount does not match the
- * amount we requested must NOT settle. Drives the real `handlePaymentCallbackDurable`
- * against real Postgres and asserts the intent stays non-terminal with no ledger post
- * and no provider-event record.
- *
- *   node --import tsx --test src/core/payments/callback-amount-mismatch.integration.test.ts
- */
+import { Currency, PaymentIntentStatus } from "@senly/shared";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
-
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -24,30 +14,26 @@ import {
 
 const skip = integrationUnavailableReason();
 
-describe(
+describe.skipIf(skip !== null)(
 	"STK callback amount mismatch is not settled (F2, real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let database: TestDatabase;
 		const warnings: string[] = [];
 
-		// Minimal context: the rejection path only reads the payment intent and logs a warning
-		// before returning, so a capturing logger is all it needs.
-		const context = {
+		const context = partialFake<PaymentContext>({
 			logger: {
-				warn: (message: string) => warnings.push(message),
+				warn: (message: string) => {
+					warnings.push(message);
+				},
 				info: () => {},
 				error: () => {},
-				debug: () => {},
 			},
-		} as unknown as PaymentContext;
-
-		before(async () => {
-			database = await createTestDatabase();
 		});
-		after(async () => {
+
+		beforeAll(async () => {
+			database = await createTestDatabase();
+		}, 120_000);
+		afterAll(async () => {
 			await database?.teardown();
 		});
 		beforeEach(async () => {
@@ -67,7 +53,7 @@ describe(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const processing =
 				await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -75,7 +61,7 @@ describe(
 					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 					{ status: PaymentIntentStatus.PROCESSING },
 				);
-			assert.ok(processing, "intent should move to PROCESSING");
+			expect(processing, "intent should move to PROCESSING").toBeTruthy();
 			return intent;
 		};
 
@@ -83,7 +69,7 @@ describe(
 			intentId: string,
 			reportedAmount: number,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: "ws_CO_mismatch",
@@ -92,7 +78,6 @@ describe(
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount: reportedAmount,
-			raw_callback: {},
 		});
 
 		const rowCount = async (table: string): Promise<number> => {
@@ -116,22 +101,21 @@ describe(
 			const after = await database.internalAdapter.findPaymentIntentById(
 				intent.id,
 			);
-			assert.equal(
-				after?.status,
+			expect(after?.status, "intent must stay non-terminal").toBe(
 				PaymentIntentStatus.PROCESSING,
-				"intent must stay non-terminal",
 			);
-			assert.equal(
+			expect(
 				await rowCount("ledger_entries"),
-				0,
 				"no money may be posted on a mismatch",
-			);
-			assert.equal(
+			).toBe(0);
+			expect(
 				await rowCount("provider_event_records"),
-				0,
 				"no settlement event recorded",
-			);
-			assert.ok(warnings.length >= 1, "the mismatch must be logged for review");
+			).toBe(0);
+			expect(
+				warnings.length,
+				"the mismatch must be logged for review",
+			).toBeGreaterThanOrEqual(1);
 		});
 
 		it("refuses to settle an overpayment as well", async () => {
@@ -148,8 +132,8 @@ describe(
 			const after = await database.internalAdapter.findPaymentIntentById(
 				intent.id,
 			);
-			assert.equal(after?.status, PaymentIntentStatus.PROCESSING);
-			assert.equal(await rowCount("ledger_entries"), 0);
+			expect(after?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(await rowCount("ledger_entries")).toBe(0);
 		});
 	},
 );

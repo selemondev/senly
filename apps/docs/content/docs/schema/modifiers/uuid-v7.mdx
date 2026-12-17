@@ -1,0 +1,39 @@
+---
+title: "runtimeDefaultUuidV7"
+description: "Mark a UUID column to receive time-ordered UUIDv7 values from the application adapter on insert."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`.runtimeDefaultUuidV7()` marks a `uuid` column so application adapters generate a UUIDv7 value at insert time. TypeScript treats the column as optional in `InferInsert`.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, type InferInsert } from "@senlys/schema";
+
+export const payments = defineTable("payments", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	amount: column.bigint("amount").notNull(),
+	currency: column.string("currency", { length: 3 }).notNull(),
+});
+
+export type NewPayment = InferInsert<typeof payments>;
+// { id?: string; amount: bigint; currency: string }
+```
+
+You can also set this behavior with `column.uuid("id", { generated: { kind: "uuidv7" } })`.
+
+## How it works
+
+| Behavior                | Details                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No SQL `DEFAULT` clause | PostgreSQL and MySQL do not both ship a built-in `uuidv7()` SQL function across supported versions. `generateSQL` emits no `DEFAULT` expression for the column.     |
+| Adapter-supplied value  | Senly database adapters populate missing `generated: { kind: "uuidv7" }` fields before they execute `INSERT`.                                                       |
+| Optional on insert      | `InferInsert` and `InferPhysicalInsert` mark the column optional. `InferSelect` keeps the column required when you combine it with `.notNull()` or `.primaryKey()`. |
+
+<Callout type="warn">
+	If you insert rows with raw SQL outside an adapter, supply `id` explicitly in
+	your `INSERT` statement. Without an explicit value, the database rejects the
+	insert because the column has no SQL default.
+</Callout>

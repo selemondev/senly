@@ -1,0 +1,111 @@
+---
+title: "Checkout"
+description: "Embed server-authoritative checkout forms with payment methods, currency switching, and live status polling."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Checkout UI"
+	headline="Embed server-authoritative checkout forms"
+	summary="`Checkout` renders the payment form for a Checkout Session or an invoice pay link. With a `CheckoutClient`, it loads payment methods, currencies, and totals from your Senly server and polls attempt status until completion."
+/>
+
+## Quick start
+
+Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pass it to `Checkout`. When the route unmounts or the token changes, call `destroy()` to stop active requests and poll timers.
+
+<include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>
+	../../../snippets/ui/react/checkout.tsx
+</include>
+
+<include meta='tab="vue" title="src/components/Checkout.vue"'>
+	../../../snippets/ui/vue/Checkout.vue
+</include>
+
+<include meta='tab="svelte" title="src/lib/Checkout.svelte"'>
+	../../../snippets/ui/svelte/Checkout.svelte
+</include>
+
+<Callout type="warn">
+	Fulfill orders and grant entitlements only from signed server
+	[webhooks](/docs/webhooks) (`checkout_session.completed`). Never treat
+	`onContinue` or `success_url` as proof of payment, or buyers can bypass
+	payment.
+</Callout>
+
+## Server-authoritative totals
+
+When you pass `client`, `Checkout` ignores client-supplied pricing so tampered browser props cannot alter what a buyer sees or pays:
+
+- `price`, `total`, `product`, and `merchant` become optional.
+- `Checkout` renders a loading skeleton while it loads session options (`loading`). Once `ready`, it displays only server totals and ignores `price`, `total`, `items`, `summary`, and `discount.amount`.
+- If you omit `product`, the heading defaults to the single line item name or `"Order summary"` for multiple items.
+- If the initial request fails (`error`), `Checkout` shows an error message instead of an amount.
+
+To attach thumbnails or icons to server line items without carrying prices, pass `lineItemImages` keyed by `price_id`.
+
+## Client lifecycle and polling
+
+`createCheckoutClient` wraps `createHttpCheckoutTransport` with `credentials: "omit"` so the browser never sends cookies to public token routes.
+
+| Behavior           | Details                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Idempotent retries | `Checkout` creates an `Idempotency-Key` for each payment submission and reuses it across retries for the same attempt.                                                                                        |
+| ETag polling       | `pollAttempt()` polls every 3 seconds for the first 2 minutes (`CHECKOUT_POLL_FAST_MS`), then every 10 seconds (`CHECKOUT_POLL_SLOW_MS`). It sends `If-None-Match` and pauses when `document.hidden` is true. |
+| Preloaded options  | When your server loader already fetches `payment_options`, pass `initialPaymentOptions` to `createCheckoutClient` to skip the initial client request.                                                         |
+| Pay-link mode      | When you mount `Checkout` for an invoice pay token instead of a checkout session token, pass `kind: "pay"`.                                                                                                   |
+
+## Multi-currency switching
+
+Senly stores and charges amounts in integer minor units paired with their ISO currency code. It never converts currencies. When a session configures multiple currencies in `alternate_currencies`, `Checkout` renders a currency selector that calls `client.switchCurrency(currency)`.
+
+To update surrounding page copy when the active session currency changes, pass `onCurrencyChange`. To customize failure copy, pass `currencySwitchErrorMessage`.
+
+## Phone prompts
+
+While a mobile money payment waits on the buyer phone, `Checkout` shows three items:
+
+| Element    | Behavior                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| PIN hint   | Prompts the buyer for the network PIN on the phone. `Checkout` never asks for the PIN.                                               |
+| Countdown  | Shows the remaining approval time from the attempt `expires_at` value. Without `client`, pass `promptExpiresAt` as an ISO 8601 time. |
+| Send again | Shows "Send the prompt again" when the network reports an unanswered prompt or the countdown ends.                                   |
+
+## Common props
+
+| Prop               | Type                         | Purpose                                                                   |
+| ------------------ | ---------------------------- | ------------------------------------------------------------------------- |
+| `client`           | `CheckoutClient`             | Server-backed store created with `createCheckoutClient`.                  |
+| `merchant`         | `CheckoutMerchant`           | Merchant `name` and optional `logo` shown in the header.                  |
+| `product`          | `CheckoutProduct`            | Optional override for the heading `name` and `description`.               |
+| `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.           |
+| `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.                |
+| `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                       |
+| `onContinue`       | `() => void`                 | Fires when the buyer clicks Continue on the receipt.                      |
+| `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.              |
+| `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.        |
+| `promptExpiresAt`  | `string`                     | Without `client`, the ISO 8601 time when the phone prompt countdown ends. |
+
+In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled fields (`v-model:email`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, `v-model:discount-open`). In React and Svelte, pass `onContinue`, `onPay`, and `on<Field>Change` callbacks.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Content Security Policy"
+		description="Lock down /checkout/* with nonces, frame-ancestors, and token-safe analytics."
+		href="/docs/ui/content-security-policy"
+	/>
+	<Card
+		title="Wallet buttons"
+		description="Add browser and mobile wallet connectors for EVM, Solana, and Tron."
+		href="/docs/ui/wallets"
+	/>
+	<Card
+		title="Checkout Sessions"
+		description="Create sessions on your backend and process checkout_session.completed webhooks."
+		href="/docs/checkout"
+	/>
+</Cards>

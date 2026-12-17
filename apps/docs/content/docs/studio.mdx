@@ -1,0 +1,118 @@
+---
+title: Studio
+description: Inspect customers, subscriptions, invoices, payments, webhooks, usage meters, and test clocks directly from your database in a local web UI.
+---
+
+<DocsHero
+	eyebrow="Local workspace"
+	headline="Inspect every customer, invoice, webhook, and test clock, straight from your database"
+	summary="Senly Studio (`@senlys/studio`) is a local developer dashboard that connects directly to your billing instance. Debug renewals, advance test clocks, and inspect billing records without writing ad-hoc SQL."
+	pills={[
+		"Direct DB access",
+		"Dev-only safety lock",
+		"Live test clocks",
+		"Zero cloud sync",
+	]}
+	ctaHref="/studio"
+	ctaLabel="Try the interactive Studio demo"
+	secondaryHref="/docs/studio/launch"
+	secondaryLabel="Launch Studio"
+/>
+
+## Launching Studio
+
+Pass the path to the billing file that exports your `billing` instance (usually `./src/billing.ts`):
+
+```bash tab="npm" tab-group="senly-pm"
+NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
+```
+
+```bash tab="bun" tab-group="senly-pm"
+NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
+```
+
+Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
+
+<Callout type="warn">
+	Never expose Studio directly on the public internet. Studio starts only in
+	local development when `NODE_ENV` is `development` or `dev`.
+</Callout>
+
+## What you can do in Studio
+
+<FeatureGrid>
+	<FeatureTile
+		icon="box"
+		title="Products & Prices"
+		description="Create, edit, and archive products, prices, discounts, promotion codes, and payment links from the UI without writing seed scripts."
+		href="/docs/studio/products"
+	/>
+	<FeatureTile
+		icon="database"
+		title="Customers & Balances"
+		description="Search customers, inspect payment methods and live entitlements, and grant or debit per-currency customer credit balances."
+		href="/docs/studio/customers"
+	/>
+	<FeatureTile
+		icon="refresh"
+		title="Subscriptions & Invoices"
+		description="Track subscription schedules, pause or cancel plans, edit draft invoices, download PDFs, and issue credit notes."
+		href="/docs/studio/subscriptions"
+	/>
+	<FeatureTile
+		icon="gauge"
+		title="Payments & Refunds"
+		description="Inspect payment intents, receipts, transactions, and payouts, resolve unmatched transfers, and process or approve refunds."
+		href="/docs/studio/payments"
+	/>
+	<FeatureTile
+		icon="webhook"
+		title="Events, Logs & Webhooks"
+		description="Stream live application logs, inspect background job queues, inspect webhook signing secrets, and replay failed deliveries."
+		href="/docs/studio/webhooks"
+	/>
+	<FeatureTile
+		icon="clock"
+		title="Test Clocks"
+		description="Advance billing time from the UI (+1 day, +1 month, or a custom timestamp) to trigger renewals and dunning immediately."
+		href="/docs/studio/test-clocks"
+	/>
+</FeatureGrid>
+
+Studio also includes a [schema visualizer](/docs/studio/schema-visualizer) to inspect PostgreSQL and MySQL tables, columns, foreign keys, and the full schema.
+
+## Recommended local workflow
+
+Studio pairs with the CLI during day-to-day development:
+
+<StepRail>
+	<StepItem number="01" title="Start your application">
+		Start your dev server in Terminal 1:{" "}
+		<code>NODE_ENV=development npm run dev</code>.
+	</StepItem>
+	<StepItem number="02" title="Launch Studio">
+		Open Studio in Terminal 2:{" "}
+		<code>NODE_ENV=development npx @senlys/studio@next ./src/billing.ts</code>.
+	</StepItem>
+	<StepItem number="03" title="Trigger events & watch live">
+		In Terminal 3, run <code>npx @senlys/cli@next trigger invoice.paid</code> or{" "}
+		<code>npx @senlys/cli@next listen</code>. Every customer, invoice, payment,
+		and webhook delivery appears in Studio right away.
+	</StepItem>
+</StepRail>
+
+## Related
+
+- [Quickstart](/docs): Set up Senly and open Studio for the first time.
+- [Launch Studio](/docs/studio/launch): Flags, ports, and billing file discovery.
+- [Access tokens](/docs/studio/access): Pairing URLs, origin rules, and read-only mode.
+- [Local workflow](/docs/studio/local-workflow): Keyboard shortcuts, SQL console, and jobs.
+- [CLI](/docs/cli): Trigger test events, apply migrations, and inspect your setup with `doctor`.

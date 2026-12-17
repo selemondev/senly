@@ -12,6 +12,8 @@ const Slider = forwardRef<HTMLDivElement, SliderProps>(function Slider(
 	{ className, ...props },
 	ref,
 ) {
+	const values = props.value ?? props.defaultValue;
+	const thumbs = Array.isArray(values) ? values.length : 1;
 	return (
 		<SliderPrimitive.Root
 			ref={ref}
@@ -22,7 +24,13 @@ const Slider = forwardRef<HTMLDivElement, SliderProps>(function Slider(
 			<SliderPrimitive.Control className="senly-slider__control">
 				<SliderPrimitive.Track className="senly-slider__track">
 					<SliderPrimitive.Indicator className="senly-slider__indicator" />
-					<SliderPrimitive.Thumb className="senly-slider__thumb" />
+					{Array.from({ length: thumbs }, (_, index) => (
+						<SliderPrimitive.Thumb
+							key={index}
+							index={index}
+							className="senly-slider__thumb"
+						/>
+					))}
 				</SliderPrimitive.Track>
 			</SliderPrimitive.Control>
 		</SliderPrimitive.Root>

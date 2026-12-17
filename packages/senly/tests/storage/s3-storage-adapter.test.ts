@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { s3StorageAdapter } from "@/core/storage/s3-storage-adapter";
 
-// Presigning is a LOCAL signing operation (no network), so we can assert the
-// generated download URL offline with static credentials.
 const client = new S3Client({
 	region: "us-east-1",
 	credentials: { accessKeyId: "AKIATESTTESTTEST", secretAccessKey: "secret" },
@@ -41,7 +39,6 @@ describe("s3StorageAdapter", () => {
 		});
 		const url = await storage.getSignedUrl("f.bin");
 		expect(url).toContain("benefits/f.bin");
-		// Default short TTL.
 		expect(url).toContain("X-Amz-Expires=300");
 	});
 
@@ -54,8 +51,14 @@ describe("s3StorageAdapter", () => {
 		const url = await storage.getSignedUrl("k", {
 			downloadFilename: "report.pdf",
 		});
-		// Response-content-disposition is signed into the query string.
 		expect(url.toLowerCase()).toContain("response-content-disposition");
 		expect(decodeURIComponent(url)).toContain("report.pdf");
+	});
+});
+
+describe("s3StorageAdapter preload", () => {
+	it("loads both AWS SDK packages and resolves", async () => {
+		const storage = s3StorageAdapter({ bucket: "b", region: "us-east-1" });
+		await expect(storage.preload?.()).resolves.toBeUndefined();
 	});
 });

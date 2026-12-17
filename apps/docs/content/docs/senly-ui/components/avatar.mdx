@@ -1,0 +1,114 @@
+---
+title: Avatar
+description: Displays a user or workspace image with an automatic text fallback.
+---
+
+`Avatar` renders a circular image for a customer, team member, or workspace. If the image loads slowly or fails to load, `AvatarFallback` displays initials or a placeholder.
+
+<ComponentPreview name="avatar" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { Avatar, AvatarFallback, AvatarImage } from "@senlys/ui/react/avatar";
+
+export function CustomerAvatar() {
+	return (
+		<Avatar>
+			<AvatarImage
+				src="https://example.com/avatars/elena.png"
+				alt="Elena Brooks"
+			/>
+			<AvatarFallback>EB</AvatarFallback>
+		</Avatar>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Avatar, AvatarFallback, AvatarImage } from "@senlys/ui/vue/avatar";
+</script>
+
+<template>
+	<Avatar>
+		<AvatarImage
+			src="https://example.com/avatars/elena.png"
+			alt="Elena Brooks"
+		/>
+		<AvatarFallback>EB</AvatarFallback>
+	</Avatar>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import {
+	Avatar,
+	AvatarFallback,
+	AvatarImage,
+} from "@senlys/ui/svelte/avatar";
+</script>
+
+<Avatar>
+	<AvatarImage
+		src="https://example.com/avatars/elena.png"
+		alt="Elena Brooks"
+	/>
+	<AvatarFallback>EB</AvatarFallback>
+</Avatar>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="avatar"
+		label="Image and fallbacks"
+		hint="Automatic initials fallback"
+	/>
+	<PreviewTile
+		name="avatar-group"
+		label="Avatar stack"
+		hint="Overlapping team members"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-invoice-header"
+	pattern
+	title="Invoice header"
+	description="Avatar paired with customer metadata and status badge."
+/>
+
+## Exports
+
+| Export           | Role                                                                          |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `Avatar`         | Circular container sized with `--senly-radius-full` and muted surface tokens. |
+| `AvatarImage`    | Image element that tracks load state and hides itself on error.               |
+| `AvatarFallback` | Displays while the image loads or when no valid `src` exists.                 |
+
+## Accessibility
+
+- Pass a descriptive `alt` attribute to `AvatarImage` that names the person or organization.
+- Keep `AvatarFallback` concise (one or two initials) so it fits inside the circle without clipping.

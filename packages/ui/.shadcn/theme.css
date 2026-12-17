@@ -111,12 +111,11 @@
 	--popover: #ffffff;
 	--popover-foreground: #131316;
 	--brand: #ff5800;
-	--brand-emphasis: #c94600;
-	/* The fill is one step deeper than the brand hue so white text meets AA. */
-	--primary: #e04e00;
+	--brand-emphasis: #c64500;
+	--primary: #d14800;
 	--primary-foreground: #ffffff;
-	--primary-border: #c94600;
-	--primary-hover: #c94600;
+	--primary-border: #bc4100;
+	--primary-hover: #bc4100;
 	--secondary: #f0f0f2;
 	--secondary-foreground: #131316;
 	--muted: #f0f0f2;
@@ -148,7 +147,7 @@
 	--chart-5: #c11574;
 	--sidebar: #ffffff;
 	--sidebar-foreground: #131316;
-	--sidebar-primary: #e04e00;
+	--sidebar-primary: #d14800;
 	--sidebar-primary-foreground: #ffffff;
 	--sidebar-accent: #f0f0f2;
 	--sidebar-accent-foreground: #131316;
@@ -166,10 +165,10 @@
 	--popover-foreground: #f6f6f7;
 	--brand: #ff6a1a;
 	--brand-emphasis: #ff5800;
-	--primary: #e04e00;
+	--primary: #d14800;
 	--primary-foreground: #ffffff;
 	--primary-border: #ff6a1a;
-	--primary-hover: #f05400;
+	--primary-hover: #bc4100;
 	--secondary: #2b2b34;
 	--secondary-foreground: #f6f6f7;
 	--muted: #212126;
@@ -201,7 +200,7 @@
 	--chart-5: #f670c7;
 	--sidebar: #1b1b1f;
 	--sidebar-foreground: #f6f6f7;
-	--sidebar-primary: #e04e00;
+	--sidebar-primary: #d14800;
 	--sidebar-primary-foreground: #ffffff;
 	--sidebar-accent: #2b2b34;
 	--sidebar-accent-foreground: #f6f6f7;

@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
 
-/**
- * Every non-document state (unpaired, unreachable, rejected token, malformed
- * document) renders through here so each one carries a title, an explanation
- * and a concrete next step instead of a bare spinner or a thrown error.
- */
 export const StateScreen = (props: {
 	title: string;
 	tone: "neutral" | "warning" | "error";
@@ -14,14 +9,16 @@ export const StateScreen = (props: {
 }) => {
 	const accent = {
 		neutral: "text-fd-muted-foreground",
-		warning: "text-fd-warning",
-		error: "text-fd-error",
+		warning: "text-(--senly-status-4xx)",
+		error: "text-(--senly-status-5xx)",
 	}[props.tone];
 
 	return (
-		<main className="flex h-full w-full items-center justify-center bg-fd-background p-8">
+		<main className="flex h-full w-full items-center justify-center bg-fd-background p-4 md:p-8">
 			<div className="w-full max-w-xl rounded-xl border border-fd-border bg-fd-card p-6 shadow-sm">
-				<h1 className={`text-lg font-semibold ${accent}`}>{props.title}</h1>
+				<h1 className={`text-lg font-semibold text-balance ${accent}`}>
+					{props.title}
+				</h1>
 				<div className="mt-2 space-y-3 text-sm text-fd-muted-foreground">
 					{props.children}
 				</div>

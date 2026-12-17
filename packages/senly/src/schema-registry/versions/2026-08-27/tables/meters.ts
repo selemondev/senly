@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: meters
- *
- * Source of truth for `meterSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -25,7 +19,16 @@ export const meterSchema = defineTable(
 		aggregation: column
 			.enum(
 				"aggregation",
-				["COUNT", "SUM", "MAX", "LAST_DURING_PERIOD", "LAST_EVER"] as const,
+				[
+					"COUNT",
+					"SUM",
+					"MAX",
+					"LAST_DURING_PERIOD",
+					"LAST_EVER",
+					"UNIQUE_COUNT",
+					"MIN",
+					"AVG",
+				] as const,
 				{ enumName: "usage_aggregation_type" },
 			)
 			.notNull(),
@@ -33,7 +36,12 @@ export const meterSchema = defineTable(
 		active: column.boolean("active").default(true).notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		rollupsReadyAt: column.timestamptz("rollups_ready_at"),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		metersEventNameIdxIndex: index("meters_event_name_idx").on(table.eventName),

@@ -1,19 +1,18 @@
 import type { WideEvent } from "evlog";
 
-import type { LogFields } from "./fields.js";
+import type { LogFields, LogFieldValue } from "./fields.js";
 import type { LogEnricher } from "./logger.js";
 
-/** Adds normalized runtime metadata to every event. */
+const isPlainObject = (
+	value: unknown,
+): value is Readonly<Record<string, LogFieldValue>> =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
 export const createRuntimeEnricher = (
 	runtime: NonNullable<LogFields["runtime"]>,
 ): LogEnricher => {
 	return (event: WideEvent) => {
-		const currentRuntime =
-			event.runtime !== null &&
-			typeof event.runtime === "object" &&
-			!Array.isArray(event.runtime)
-				? event.runtime
-				: {};
+		const currentRuntime = isPlainObject(event.runtime) ? event.runtime : {};
 
 		return {
 			...event,
@@ -25,5 +24,4 @@ export const createRuntimeEnricher = (
 	};
 };
 
-/** Preserves inference when declaring a logger enricher. */
 export const createEnricher = (enricher: LogEnricher): LogEnricher => enricher;

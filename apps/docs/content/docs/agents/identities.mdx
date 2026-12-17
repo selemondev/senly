@@ -1,0 +1,81 @@
+---
+title: "Agent identities"
+description: "Create, retrieve, list, and revoke identities for autonomous agents in Senly."
+---
+
+<DocsHero
+	eyebrow="Identities"
+	headline="Register and revoke autonomous buyer identities"
+	summary="An agent identity (`agi_...`) represents an agent that creates quotes, places orders, or pays x402 routes. Every policy, order, and audit log links back to an identity."
+/>
+
+## Create an identity
+
+Call `billing.agents.identities.create()` to register a new agent. Each identity starts with status `ACTIVE`.
+
+```ts title="scripts/identities.ts"
+import { billing } from "../src/billing";
+
+const agent = await billing.agents.identities.create({
+	name: "Procurement assistant",
+	external_id: "assistant-1",
+	metadata: { team: "ops" },
+});
+```
+
+| Field         | Required | Meaning                                                              |
+| ------------- | -------- | -------------------------------------------------------------------- |
+| `name`        | Yes      | Display name for the agent, 1 to 255 characters.                     |
+| `external_id` | No       | Unique external identifier in your application, 1 to 255 characters. |
+| `metadata`    | No       | Key-value metadata stored on the identity.                           |
+
+If you pass an `external_id` that another identity already uses, Senly fails with `409` `AGENT_IDENTITY_ALREADY_EXISTS`.
+
+## Retrieve and list identities
+
+Fetch one identity by ID or page through identities newest first:
+
+```ts title="src/identities.ts"
+import { billing } from "./billing";
+
+const agent = await billing.agents.identities.retrieve({
+	id: "agi_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+});
+
+const activeAgents = await billing.agents.identities.list({
+	status: "ACTIVE",
+	limit: 25,
+});
+```
+
+`list()` accepts `status` (`ACTIVE` or `REVOKED`) and cursor pagination (`limit` from 1 to 100, `starting_after`, and `ending_before`).
+
+## Revoke or reactivate an identity
+
+To stop an agent immediately, update its status to `REVOKED`:
+
+```ts title="src/revoke-agent.ts"
+import { billing } from "./billing";
+
+await billing.agents.identities.update({
+	id: "agi_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+	status: "REVOKED",
+});
+```
+
+While an identity is `REVOKED`, Senly refuses new policies, quotes, orders, checkout sessions, and x402 route charges. Each refusal returns `409` `AGENT_IDENTITY_NOT_ACTIVE`. You can reactivate the identity later by setting `status: "ACTIVE"`.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Spend policies"
+		description="Attach per-currency spend caps and approval rules to an identity."
+		href="/docs/agents/policies"
+	/>
+	<Card
+		title="Events"
+		description="Listen for agent_identity.created and agent_identity.updated webhooks."
+		href="/docs/agents/events"
+	/>
+</Cards>

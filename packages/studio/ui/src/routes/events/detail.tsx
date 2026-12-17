@@ -1,247 +1,241 @@
-import { Badge } from "@senly/ui/badge";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { useRef } from "react";
+import type { ReactElement } from "react";
 
-import { JsonCode } from "../../components/json-code";
+import type {
+	DeliverySummary,
+	EventSkippedEndpoint,
+} from "../../../../src/lanes/domain/contract";
+import { DeliveryStatusBadge } from "../../components/delivery-columns";
+import { DetailActions } from "../../components/detail-actions";
 import {
-	formatDateTime,
-	orDash,
-	shortId,
-	statusTone,
+	ActivityCard,
+	AttentionBanner,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import {
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+} from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
+import { JsonCard } from "../../components/json-card";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { RelatedPagedTable } from "../../components/related-table";
+import {
+	deliveryActivityRow,
+	eventActivityRow,
+} from "../../lib/detail-activity";
+import type { ActivityRow } from "../../lib/detail-activity";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
+import {
+	DELIVERY_STATUS_TONES,
+	formatDate,
+	toneOf,
 } from "../../lib/domain-format";
+import { deliveryStatusLabel } from "../../lib/domain-labels";
 import { useEvent } from "../../lib/queries";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-
-import "../domain.css";
-import { DomainErrorPanel } from "../customers/errors";
-import { initialEventsSearch, paymentIntentIdOfObjectRef } from "./search";
+import {
+	DELIVERY_FILTER_LABELS,
+	EVENT_DELIVERY_TABLE_COLUMNS,
+} from "../webhooks/related-columns";
+import { hostOf } from "../webhooks/search";
+import { initialEventsSearch } from "./search";
 
 const route = getRouteApi("/events/$id");
 
-/** Passthrough JSON the SDK owns; the detail displays, never interprets. */
-const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
+const TABLE = "events";
 
-/** A labelled field in the Details card; `—` when the value is absent. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
+const SKIPPED_REASONS: Record<EventSkippedEndpoint["reason"], string> = {
+	not_subscribed: "Not subscribed to this event type",
+	disabled: "Endpoint is disabled",
+	created_after: "Endpoint was created after this event",
+};
 
-/** The object an event happened to, linked where that object has a page. */
-const ObjectRef = ({
-	objectType,
-	objectId,
-}: {
-	objectType: string | null;
-	objectId: string | null;
-}): ReactElement => {
-	if (objectType === null || objectId === null) return <>—</>;
-	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
-	if (intentId === null) {
-		return (
-			<>
-				{objectType} {objectId}
-			</>
-		);
-	}
-	return (
-		<Link
-			to="/payment-intents/$id"
-			params={{ id: intentId }}
-			className="domain-field__link"
-		>
-			{objectType} {objectId}
-		</Link>
-	);
+const SKIPPED_COLUMNS: ReadonlyArray<DomainColumn<EventSkippedEndpoint>> = [
+	{
+		id: "endpoint",
+		header: "Endpoint",
+		kind: "text",
+		priority: 1,
+		title: (endpoint) => endpoint.url,
+		cell: (endpoint) => (
+			<Link
+				to="/webhooks/$id"
+				params={{ id: endpoint.id }}
+				className="domain-row-link"
+			>
+				<span className="domain-cell__clip domain-cell__clip--medium">
+					{endpoint.description ?? hostOf(endpoint.url)}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "reason",
+		header: "Why no delivery",
+		kind: "text",
+		priority: 1,
+		cell: (endpoint) => SKIPPED_REASONS[endpoint.reason],
+	},
+];
+
+const SKELETON: SkeletonLayout = {
+	main: [
+		{ kind: "table", title: "Deliveries", rows: 2 },
+		{ kind: "table", title: "Endpoints without a delivery", rows: 1 },
+		{ kind: "table", title: "Activity", rows: 3 },
+		{ kind: "json", title: "Payload" },
+	],
+};
+
+const failureReason = (deliveries: ReadonlyArray<DeliverySummary>): string => {
+	const failed = deliveries.find((row) => row.status === "FAILED");
+	if (failed === undefined) return "The latest delivery attempt failed.";
+	const endpoint = hostOf(failed.url);
+	return failed.statusCode === null
+		? `${endpoint} did not answer after ${failed.attempts} ${failed.attempts === 1 ? "attempt" : "attempts"}.`
+		: `${endpoint} answered ${failed.statusCode} after ${failed.attempts} ${failed.attempts === 1 ? "attempt" : "attempts"}.`;
 };
 
 export const EventDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = useEvent(client, id);
-	const backToList = useBackToList();
+	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
+	const back = (
+		<DetailBackLink to="/events" search={initialEventsSearch}>
+			Events
+		</DetailBackLink>
+	);
 
+	if (detail.error !== null) {
+		return (
+			<DetailError
+				back={back}
+				section="Events"
+				notFound="unknown_event"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	if (detail.data === undefined) {
+		return <DetailSkeleton back={back} cards={SKELETON} />;
+	}
+
+	const { event, deliveries, skippedEndpoints } = detail.data;
+	const failedDelivery = deliveries.find((row) => row.status === "FAILED");
+	const activity: ActivityRow[] = [
+		{ ...eventActivityRow(event, "event"), title: `${event.type} created` },
+		...deliveries.map((delivery) =>
+			deliveryActivityRow(delivery, {
+				label: deliveryStatusLabel(delivery.status),
+				tone: toneOf(DELIVERY_STATUS_TONES, delivery.status),
+			}),
+		),
+	];
 	return (
-		<div className="domain-detail">
-			<div className="domain-detail__head">
-				<Link
-					to="/events"
-					search={initialEventsSearch}
-					className="domain-detail__back"
-					onClick={backToList}
-				>
-					<ArrowLeft size={14} aria-hidden="true" />
-					Events
-				</Link>
-			</div>
-
-			{detail.error !== null ? (
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
+		<DetailPage
+			title={event.type}
+			section="Events"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Event"
+					title={event.type}
+					status={
+						event.lastDeliveryStatus === null ? null : (
+							<DeliveryStatusBadge status={event.lastDeliveryStatus} />
+						)
+					}
+					createdAt={event.createdAt}
+					id={event.id}
+					idSubject="event ID"
+					actions={
+						<DetailActions
+							menuLabel="More event actions"
+							menu={[openInDatabaseMenuItem({ table: TABLE, id: event.id })]}
+						/>
+					}
 				/>
-			) : detail.isPending ? (
-				<Skeleton className="domain-detail__skeleton" />
-			) : (
-				(() => {
-					const { event, deliveries } = detail.data;
-					return (
-						<>
-							<div className="domain-detail__title">
-								<h1 className="events-detail__type">{event.type}</h1>
-								<IdChip id={event.id} label="Copy event id" />
-							</div>
+			}
+			attention={
+				failedDelivery === undefined ||
+				event.lastDeliveryStatus !== "FAILED" ? null : (
+					<AttentionBanner
+						title="The last delivery failed"
+						action={
+							<Link
+								to="/webhook-deliveries/$id"
+								params={{ id: failedDelivery.id }}
+								className="domain-field__link"
+							>
+								Open the failed delivery
+							</Link>
+						}
+					>
+						{failureReason(deliveries)}
+					</AttentionBanner>
+				)
+			}
+			main={
+				<>
+					<RelatedPagedTable
+						relation="events.deliveries"
+						parentId={event.id}
+						title="Deliveries"
+						noun="deliveries"
+						columns={EVENT_DELIVERY_TABLE_COLUMNS}
+						filterLabels={DELIVERY_FILTER_LABELS}
+					/>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Details</h2>
-								<div className="domain-fields">
-									<Field label="Object">
-										<ObjectRef
-											objectType={event.objectType}
-											objectId={event.objectId}
-										/>
-									</Field>
-									<Field label="API version">{event.apiVersion}</Field>
-									<Field label="Idempotency key">
-										{orDash(event.idempotencyKey)}
-									</Field>
-									<Field label="Request id">{orDash(event.requestId)}</Field>
-									<Field label="Created">
-										{formatDateTime(event.createdAt)}
-									</Field>
-								</div>
-							</Card>
+					<RelatedRecords
+						title="Endpoints without a delivery"
+						columns={SKIPPED_COLUMNS}
+						rows={skippedEndpoints}
+						limit={25}
+						empty="No endpoints without a delivery."
+					/>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Payload</h2>
-								<div className="domain-card__json">
-									<JsonCode value={toJson(event.data)} />
-								</div>
-							</Card>
+					<ActivityCard rows={activity} record="event" />
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">
-									Deliveries
-									<Badge variant="secondary">{event.deliveryCount}</Badge>
-								</h2>
-								<div className="domain-fields">
-									<Field label="Last status">
-										{event.lastDeliveryStatus === null ? (
-											"—"
-										) : (
-											<Badge
-												variant="secondary"
-												className="domain-status"
-												data-tone={statusTone(event.lastDeliveryStatus)}
-											>
-												{event.lastDeliveryStatus}
-											</Badge>
-										)}
-									</Field>
-									<Field label="Succeeded">{event.successfulDeliveries}</Field>
-									<Field label="Failed">{event.failedDeliveries}</Field>
-									<Field label="Last delivered at">
-										{event.lastDeliveredAt === null
-											? "—"
-											: formatDateTime(event.lastDeliveredAt)}
-									</Field>
-								</div>
-								{deliveries.length === 0 ? (
-									<p className="domain-panel__empty">
-										No webhook was subscribed to this event.
-									</p>
-								) : (
-									<Table className="domain-related-table">
-										<TableHeader>
-											<TableRow>
-												<TableHead>Delivery</TableHead>
-												<TableHead>Endpoint</TableHead>
-												<TableHead>Status</TableHead>
-												<TableHead>Attempts</TableHead>
-												<TableHead>Status code</TableHead>
-												<TableHead>Delivered at</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{deliveries.map((delivery) => (
-												<TableRow key={delivery.id}>
-													<TableCell>
-														<Link
-															to="/webhook-deliveries/$id"
-															params={{ id: delivery.id }}
-															className="domain-row-link"
-															title={delivery.id}
-														>
-															<span className="domain-row-link__id">
-																{shortId(delivery.id)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell>
-														<Link
-															to="/webhooks/$id"
-															params={{ id: delivery.endpointId }}
-															className="domain-row-link"
-															title={delivery.endpointId}
-														>
-															<span className="domain-row-link__id">
-																{shortId(delivery.endpointId)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell>
-														<Badge
-															variant="secondary"
-															className="domain-status"
-															data-tone={statusTone(delivery.status)}
-														>
-															{delivery.status}
-														</Badge>
-													</TableCell>
-													<TableCell>{delivery.attempts}</TableCell>
-													<TableCell className="domain-cell--muted">
-														{delivery.statusCode === null
-															? "—"
-															: delivery.statusCode}
-													</TableCell>
-													<TableCell title={delivery.deliveredAt ?? undefined}>
-														{delivery.deliveredAt === null
-															? "—"
-															: formatDateTime(delivery.deliveredAt)}
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								)}
-							</Card>
-						</>
-					);
-				})()
-			)}
-		</div>
+					{event.redactedAt === null ? (
+						<JsonCard
+							title={DETAIL_LABELS.payload}
+							sections={[{ label: DETAIL_LABELS.payload, value: event.data }]}
+						/>
+					) : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">{DETAIL_LABELS.payload}</h2>
+							<p className="domain-panel__empty">
+								{`Data removed on ${formatDate(event.redactedAt)}`}
+							</p>
+						</Card>
+					)}
+
+					<RawDataCard
+						record={{ ...event, data: undefined }}
+						table={TABLE}
+						id={event.id}
+					/>
+				</>
+			}
+		/>
 	);
 };

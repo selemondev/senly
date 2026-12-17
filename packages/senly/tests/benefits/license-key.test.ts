@@ -70,7 +70,6 @@ describe("isValidLicenseKeyFormat", () => {
 		expect(isValidLicenseKeyFormat("SENLY-ABCDEF-GHJKMN")).toBe(false);
 		expect(isValidLicenseKeyFormat("SENLY-ABCDE-GHJKMN-PQRSTU")).toBe(false);
 		expect(isValidLicenseKeyFormat("not-a-key")).toBe(false);
-		// contains an ambiguous character (0) in a segment
 		expect(isValidLicenseKeyFormat("SENLY-ABCDE0-GHJKMN-PQRSTU")).toBe(false);
 	});
 });

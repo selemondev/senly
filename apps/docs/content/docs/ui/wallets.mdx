@@ -1,0 +1,107 @@
+---
+title: "Wallet buttons"
+description: "Add in-browser and mobile wallet payment buttons to Checkout across EVM, Solana, and Tron networks."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Wallet connectors"
+	headline="Add browser and mobile wallet buttons to Checkout"
+	summary="By default, Checkout shows manual transfer instructions for stablecoin networks. Pass chain adapters in `wallets` to add direct transfer buttons for EVM, Solana, and Tron without bundling unused chain libraries."
+/>
+
+## Available wallet adapters
+
+Import each chain adapter from its `/wallets/*` subpath in `@senlys/react`, `@senlys/vue`, or `@senlys/svelte`:
+
+| Entry point                 | Export          | Chain family | Peer dependencies                                                                                                                           |
+| --------------------------- | --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.../wallets/evm`           | `evmWallets`    | EVM          | `viem`                                                                                                                                      |
+| `.../wallets/solana`        | `solanaWallets` | Solana       | `@solana/kit`, `@solana-program/token`, `@wallet-standard/app`, `@solana/wallet-standard-features`, `@solana-mobile/wallet-standard-mobile` |
+| `.../wallets/tron`          | `tronWallets`   | Tron         | None                                                                                                                                        |
+| `.../wallets/walletconnect` | `walletConnect` | EVM, Solana  | `@walletconnect/universal-provider`                                                                                                         |
+
+If the server returns a network whose family has no adapter in `wallets`, `Checkout` falls back to manual transfer instructions for that network.
+
+## Wire multiple wallet families
+
+Install peer packages only for the chains you accept. Pass an array of family adapters to `Checkout`:
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { solanaWallets } from "@senlys/react/wallets/solana";
+import { tronWallets } from "@senlys/react/wallets/tron";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
+
+const wc = walletConnect({
+	app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+});
+
+const wallets = [
+	evmWallets({ walletConnect: wc }),
+	solanaWallets({
+		walletConnect: wc,
+		rpcUrls: {
+			"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp":
+				"https://solana-rpc.acme.example",
+		},
+	}),
+	tronWallets(),
+];
+
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} wallets={wallets} />;
+}
+```
+
+Vue and Svelte expose the same factory functions from `@senlys/vue/wallets/*` and `@senlys/svelte/wallets/*`.
+
+## Discovery and ordering
+
+`Checkout` discovers wallets during a `400` ms window (`WALLET_DISCOVERY_WINDOW_MS`) and sorts the list in this order:
+
+1. Installed browser wallets (`via: "injected"`), sorted alphabetically.
+2. On-device mobile wallets (`via: "mobile_wallet_adapter"`).
+3. WalletConnect (`via: "walletconnect"`), shown only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`).
+
+The WalletConnect library loads lazily on first click instead of at page load.
+
+## Chain-specific notes
+
+| Chain family | Details                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EVM          | Discovers EIP-6963 wallets, falls back to `window.ethereum` as `"Browser wallet"`, or accepts a connected EIP-1193 `provider` such as wagmi. See [Pay from an EVM wallet](/docs/ui/evm-wallet).                                                                                                                                                                                                                                                                        |
+| Solana       | Discovers Wallet Standard wallets and registers Mobile Wallet Adapter on Android. Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) requires a browser-safe RPC URL in `rpcUrls` to fetch a recent blockhash. Without that URL, `send` fails with `wallet_unavailable` before prompting the wallet. Devnet defaults to `https://api.devnet.solana.com`, and Localnet defaults to `http://127.0.0.1:8899`. The adapter provides a Phantom browse deep link on mobile. |
+| Tron         | Discovers TronLink via TIP-6963, `window.tron`, or legacy `window.tronLink` on desktop, and shows `"Open in TronLink"` on phones. WalletConnect is not available on Tron.                                                                                                                                                                                                                                                                                              |
+
+## Transfer-only approval and error codes
+
+Wallet adapters build and send only the token transfer transaction. Senly never requests a message signature. Normalized `WalletConnectorErrorCode` values map directly to inline checkout guidance:
+
+| Code                         | Meaning                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| `user_rejected`              | The buyer rejected the connection or transfer prompt.                   |
+| `network_switch_unavailable` | The wallet cannot switch to the selected chain.                         |
+| `network_not_supported`      | The wallet or session does not support the selected network.            |
+| `insufficient_funds`         | The wallet lacks enough token balance for the transfer.                 |
+| `insufficient_fee_funds`     | The wallet lacks enough native gas or fee currency (ETH, SOL, or TRX).  |
+| `wallet_unavailable`         | The wallet provider, RPC URL, or transaction input is missing.          |
+| `outcome_unknown`            | Broadcast status is uncertain. `Checkout` continues polling the server. |
+| `unknown`                    | Unexpected connector error.                                             |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Pay from an EVM wallet"
+		description="Configure EIP-6963 discovery, wagmi providers, and WalletConnect for EVM chains."
+		href="/docs/ui/evm-wallet"
+	/>
+	<Card
+		title="Content Security Policy"
+		description="Allow RPC and WalletConnect origins safely under strict CSP headers."
+		href="/docs/ui/content-security-policy"
+	/>
+</Cards>

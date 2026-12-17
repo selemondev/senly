@@ -1,0 +1,52 @@
+name: Deploy Telemetry
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel a deploy in flight: a migration applied without the Worker that reads it is worse than a queued run.
+  group: deploy-telemetry
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy telemetry
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HUSKY: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Type-check and test collector
+        run: bunx turbo check-types test --filter=@senly/telemetry-collector
+
+      - name: Check deploy token
+        id: token
+        run: |
+          present="${{ secrets.CLOUDFLARE_TELEMETRY_DEPLOY_TOKEN != '' }}"
+          echo "present=$present" >> "$GITHUB_OUTPUT"
+          if [ "$present" != "true" ]; then
+            echo "::notice title=Telemetry deploy skipped::CLOUDFLARE_TELEMETRY_DEPLOY_TOKEN is not set."
+          fi
+
+      - name: Apply D1 migrations and deploy
+        if: steps.token.outputs.present == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_TELEMETRY_DEPLOY_TOKEN }}
+          workingDirectory: apps/telemetry
+          packageManager: bun
+          command: |
+            d1 migrations apply senly-telemetry --remote
+            deploy

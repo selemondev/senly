@@ -1,371 +1,277 @@
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
+import type { Currency, Money } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 
+import type { EmailWriters } from "../emails/writers";
 import type { SenlyAnyPlugin } from "../plugins/types";
+import type { RetentionOptions } from "../retention";
+import type { SenlyTracingOptions } from "../tracing";
 import type { ApiVersion } from "../utils/version";
+import type { WebhookAutoDisableOptions } from "../webhooks/endpoint-health";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
 import type { SenlyQueueOptions } from "./queues.interface";
-import type { RedisClient } from "./redis";
+import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
-	/**
-	 * The name of the application.
-	 *
-	 * process.env.APP_NAME
-	 *
-	 * @default "Senly"
-	 */
 	appName?: string | undefined;
 
-	/**
-	 * Base URL for Senly. This is the root URL where your application server is hosted.
-	 * If not explicitly set, the system will check the following environment variable: process.env.SENLY_URL
-	 */
 	baseURL?: string | undefined;
 
-	/**
-	 * Base path for Senly endpoints. This is the path where the Senly routes are mounted.
-	 * @default "/api/billing"
-	 */
 	basePath?: string | undefined;
 
 	/**
-	 * Trusted headers for callback source IP resolution.
-	 * Dev default: `["x-senly-client-ip"]`. Prod default: `[]`.
-	 * In production, set the exact header your ingress controls.
-	 *
-	 * @default ["x-senly-client-ip"] in development, [] in production
+	 * Headers trusted for the client IP, used by M-Pesa callback checks and rate limits.
+	 * @default ["cf-connecting-ip"] in development with the tunnel plugin, [] otherwise
 	 */
 	trustedIpHeaders?: string[] | undefined;
 
 	/**
-	 * Trusted browser origins for user-facing HTTP requests.
-	 * The app base origin is always trusted automatically when available.
+	 * Uses the connection's remote address as the client IP when no trusted header carries one. Set only when the server is reached without a proxy.
+	 * @default false
 	 */
+	trustSocketAddress?: boolean | undefined;
+
+	/** Browser origins trusted for user-facing requests; the app's base origin is always trusted. */
 	trustedOrigins?: string[] | undefined;
-	/**
-	 * API version pinning.
-	 *
-	 * @default "2026-08-27"
-	 */
-	version?: ApiVersion;
-	/**
-	 * The secret to use for signing webhooks.
-	 * By default Senly will look for
-	 * the following environment variables:
-	 * process.env.SENLY_WEBHOOK_SECRET,
-	 * process.env.WEBHOOK_SECRET
-	 * If none of these environment variables are set,
-	 * Senly will throw an error.
-	 * You can generate a strong secret
-	 * using the following command:
-	 * @example
-	 * ```bash
-	 * openssl rand -hex 32
-	 * ```
-	 */
-	secret?: string | undefined;
 
 	/**
-	 * Preferred runtime logger configuration.
-	 *
-	 * Use `logger.drain` to send redacted runtime logger records to external
-	 * observability systems such as Axiom, Sentry, OTLP, Better Stack, Datadog,
-	 * HyperDX, PostHog, file drains, or your own custom drain.
-	 *
-	 * Use `logger.sampling` to control which records reach the external drain.
-	 * Internal safety rules still keep important errors and provider/payment
-	 * failures, and the internal devtool stream always receives runtime records.
-	 *
-	 * This is best-effort observability only. It does not create durable domain
-	 * events, audit logs, payment events, provider event records, idempotency
-	 * records, ledger records, or webhook delivery records.
+	 * Sliding-window rate limits per client IP.
+	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100
 	 */
+	rateLimit?: RateLimitOptions | undefined;
+
+	version: ApiVersion;
+
+	/** Logger options, including a `drain` that receives redacted records. */
 	logger?: LoggerOptions | undefined;
 
-	/**
-	 * Optional Senly plugins.
-	 */
 	plugins?: readonly SenlyAnyPlugin[] | undefined;
 
 	/**
-	 * Database configuration
+	 * Milliseconds a plugin lifecycle hook may run before it is logged as timed out and the next hook starts. The unfinished hook is not cancelled.
+	 * @default 30000
 	 */
-	database?:
-		| (
-				| RuntimePostgresPool
-				| RuntimeDatabaseDialect
-				| DBAdapterInstance
-				| {
-						dialect: RuntimeDatabaseDialect;
-						type: KyselyDatabaseType;
-						casing?: "snake" | "camel";
-						transaction?: boolean;
-				  }
-				| {
-						db: RuntimeDatabaseClient;
-						type: KyselyDatabaseType;
-						casing?: "snake" | "camel";
-						transaction?: boolean;
-				  }
-		  )
-		| undefined;
+	pluginHookTimeoutMs?: number | undefined;
+
+	database:
+		| RuntimePostgresPool
+		| RuntimeDatabaseDialect
+		| DBAdapterInstance
+		| {
+				dialect: RuntimeDatabaseDialect;
+				type: KyselyDatabaseType;
+				casing?: "snake" | "camel";
+				transaction?: boolean;
+		  }
+		| {
+				db: RuntimeDatabaseClient;
+				type: KyselyDatabaseType;
+				casing?: "snake" | "camel";
+				transaction?: boolean;
+		  };
 	redis: RedisClient;
-	/**
-	 * Explicit BullMQ-compatible Redis connection for background queues.
-	 *
-	 * The normalized `redis` adapter satisfies rate limiting and coordination,
-	 * but BullMQ requires an ioredis-compatible connection. When the `redis`
-	 * adapter is the ioredis adapter, its connection is reused automatically.
-	 * When it is a REST-only adapter (e.g. Upstash), you must supply this
-	 * connection — otherwise startup fails rather than silently connecting
-	 * BullMQ to a default localhost instance.
-	 */
+	/** BullMQ Redis connection; required with REST-only Redis adapters such as Upstash. */
 	queueConnection?: ConnectionOptions;
-	/**
-	 * Background queue retention policies.
-	 * Controls how long job data stays in Redis per queue.
-	 *
-	 * Retry behavior, concurrency, and rate limits are
-	 * managed internally per service and not configurable.
-	 *
-	 * ```ts
-	 * createSenly({
-	 *   queue: {
-	 *     webhook: {
-	 *       ttl: { completed: 3600, failed: 14 * 86400 },
-	 *       max: { completed: 10_000, failed: 100_000 },
-	 *     },
-	 *     payment: { ttl: { failed: 30 * 86400 } },
-	 *     email:   { ttl: { completed: 3600 } },
-	 *   },
-	 * });
-	 * ```
-	 */
+	/** How long each queue keeps completed and failed job data in Redis. */
 	queues?: SenlyQueueOptions;
 
-	/**
-	 * Email adapter for transactional delivery.
-	 *
-	 * Senly uses this to send invoices, receipts, and subscription lifecycle emails.
-	 *
-	 * Email config now lives inside the provider adapter. Every adapter accepts a
-	 * single config object that includes provider credentials plus shared email
-	 * metadata such as `from` and `brand`.
-	 *
-	 * `brand` replaces the previous flat `companyName`, `logoUrl`, and
-	 * `supportEmail` fields.
-	 *
-	 * Provider adapter factories accept runtime config values and fail fast during
-	 * construction when required fields are missing.
-	 *
-	 * | Adapter | Import |
-	 * |---|---|
-	 * | `resendAdapter` | `@senly/email/resend-adapter` |
-	 * | `inboundAdapter` | `@senly/email/inbound-adapter` |
-	 * | `postMarkAdapter` | `@senly/email/postmark-adapter` |
-	 * | `sendGridAdapter` | `@senly/email/sendgrid-adapter` |
-	 * | `awsSesAdapter` | `@senly/email/aws-ses-adapter` |
-	 * | `mailerSendAdapter` | `@senly/email/mailersend-adapter` |
-	 * | `nodeMailerAdapter` | `@senly/email/nodemailer-adapter` |
-	 *
-	 * @example Resend
-	 * ```ts
-	 * import { resendAdapter } from "@senly/email/resend-adapter";
-	 *
-	 * email: resendAdapter({
-	 *   apiKey: process.env.RESEND_API_KEY,
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example Inbound
-	 * ```ts
-	 * import { inboundAdapter } from "@senly/email/inbound-adapter";
-	 *
-	 * email: inboundAdapter({
-	 *   apiKey: process.env.INBOUND_API_KEY,
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example Postmark
-	 * ```ts
-	 * import { postMarkAdapter } from "@senly/email/postmark-adapter";
-	 *
-	 * email: postMarkAdapter({
-	 *   serverToken: process.env.POSTMARK_SERVER_TOKEN,
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example SendGrid
-	 * ```ts
-	 * import { sendGridAdapter } from "@senly/email/sendgrid-adapter";
-	 *
-	 * email: sendGridAdapter({
-	 *   apiKey: process.env.SENDGRID_API_KEY,
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example AWS SES
-	 * ```ts
-	 * import { awsSesAdapter } from "@senly/email/aws-ses-adapter";
-	 *
-	 * email: awsSesAdapter({
-	 *   region: "us-east-1",
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example MailerSend
-	 * ```ts
-	 * import { mailerSendAdapter } from "@senly/email/mailersend-adapter";
-	 *
-	 * email: mailerSendAdapter({
-	 *   apiKey: process.env.MAILERSEND_API_KEY,
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example Nodemailer SMTP
-	 * ```ts
-	 * import { nodeMailerAdapter } from "@senly/email/nodemailer-adapter";
-	 *
-	 * email: nodeMailerAdapter({
-	 *   host: "smtp.gmail.com",
-	 *   port: 465,
-	 *   auth: {
-	 *     user: "you@gmail.com",
-	 *     pass: "app-password",
-	 *   },
-	 *   from: "Acme <billing@acme.com>",
-	 *   brand: {
-	 *     name: "Acme Inc",
-	 *     logoUrl: "https://acme.com/logo.png",
-	 *     supportEmail: "support@acme.com",
-	 *   },
-	 * })
-	 * ```
-	 *
-	 * @example Custom adapter
-	 * ```ts
-	 * import { defineEmailAdapter } from "@senly/email";
-	 *
-	 * const email = defineEmailAdapter({
-	 *   async send(params) {
-	 *     const accepted = Array.isArray(params.to) ? params.to : [params.to];
-	 *
-	 *     // Call your in-house provider or custom email microservice here.
-	 *     return {
-	 *       id: crypto.randomUUID(),
-	 *       provider: "custom",
-	 *       accepted,
-	 *     };
-	 *   },
-	 * });
-	 *
-	 * createSenly({
-	 *   email,
-	 * });
-	 * ```
-	 *
-	 * @see https://senly.app/docs/email/adapters
-	 */
-	email?: EmailAdapter;
-
-	/**
-	 * Object storage adapter for FILE_DOWNLOADS benefits.
-	 *
-	 * Senly never hosts benefit files itself: inject a StorageAdapter backed by
-	 * your own bucket (S3, Cloudflare R2, MinIO, Backblaze) and Senly stores only
-	 * the object key + metadata, serving bytes to entitled customers through a
-	 * short-lived signed URL. When absent, the file-download endpoints fail loud
-	 * (secure-by-default): a merchant who never configured storage cannot upload
-	 * or issue download URLs, rather than silently succeeding.
-	 *
-	 * @see ./storage.ts (StorageAdapter), core/storage/s3-storage-adapter.ts
-	 */
-	storage?: StorageAdapter | undefined;
-
-	/**
-	 * Telemetry configuration
-	 */
-	telemetry?:
+	webhooks?:
 		| {
-				/**
-				 * Enable telemetry collection
-				 *
-				 * @default false
-				 */
-				enabled?: boolean;
-				/**
-				 * Enable debug mode
-				 *
-				 * @default false
-				 */
-				debug?: boolean;
+				/** Disable after 120 hours and 10 failed attempts by default. Set false to turn off. */
+				autoDisable?: WebhookAutoDisableOptions;
+				/** Maximum time to wait for the HTTP response, in milliseconds (default 10000). */
+				timeoutMs?: number;
+				/** Operations inbox for first failure and automatic disable alerts. Requires email. */
+				alertEmail?: string;
+				/** An imported Ed25519 private CryptoKey for dual v1 and v2a signing. */
+				ed25519?: CryptoKey;
 		  }
 		| undefined;
 
-	/**
-	 * Tax recording configuration.
-	 */
+	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), M-PESA callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
+	retention?: RetentionOptions | undefined;
+
+	email?: EmailAdapter;
+
+	/** Writers that replace the default subject, HTML and text of customer emails, by email type. */
+	emailWriters?: EmailWriters | undefined;
+
+	/** Bucket that stores FILE_DOWNLOADS benefit files. */
+	storage?: StorageAdapter | undefined;
+
+	/** How many discounts one checkout session or subscription carries and how they combine. */
+	discounts?:
+		| {
+				/** Most discounts a checkout session or subscription can carry; a whole number from 1 to 10. @default 1 */
+				maxStacked?: number;
+				/** `"add"` applies every discount in order, each to what the earlier ones left; `"largest"` applies only the discount that takes the most off. @default "add" */
+				stacking?: "add" | "largest";
+		  }
+		| undefined;
+
 	tax?:
 		| {
-				/**
-				 * VAT recognition basis, per the merchant's KRA registration.
-				 * - `"cash"` (default): VAT is recognized at payment and split into
-				 *   VAT_PAYABLE by the capture posting (merchant-ledger.md §3a).
-				 * - `"accrual"`: VAT arises at invoice finalization. This requires the
-				 *   finalization (Option B) model, which is not implemented — init
-				 *   rejects it rather than silently mis-booking.
-				 *
-				 * @default "cash"
-				 */
+				/** VAT basis from the KRA registration; only `"cash"` is supported. @default "cash" */
 				vatBasis?: "cash" | "accrual";
 		  }
 		| undefined;
+
+	metering?:
+		| {
+				/** Lets one customer hold several live subscriptions that bill the same meter, each billing all of the customer's usage. @default false */
+				allowSharedMeterSubscriptions?: boolean;
+				/** Minutes after a period ends during which usage dated in that period is still accepted and the renewal invoice waits; whole minutes from 0 to 4320. @default 60 */
+				finalizationGraceMinutes?: number;
+		  }
+		| undefined;
+
+	invoices?:
+		| {
+				/** Prefix of the sequential number an invoice gets at finalize, such as `INV-000001`; 1 to 12 uppercase letters, digits or hyphens. @default "INV-" */
+				numberPrefix?: string;
+				/** Business details printed at the top of invoice and receipt PDFs. @default { name: appName } */
+				seller?: InvoiceSeller;
+				/** Whether an open invoice accepts payments smaller than its amount due; an invoice's own `partial_payments` wins. @default "allowed" */
+				partialPayments?: "allowed" | "disallowed";
+				/** Smallest partial payment per currency as `{ amount, currency }` entries, one per currency; the final payment of a smaller remainder is always accepted. @default [{ amount: 100, currency: "KES" }] */
+				minimumPartialPayment?: readonly Money<Currency>[];
+				/** Whether issuing a credit note emails the customer its amount, reason and a link to the PDF. @default true */
+				creditNoteEmail?: boolean;
+		  }
+		| undefined;
+
+	/** M-PESA B2C payouts: the charge Senly books per payout, size limits and an authorization check. */
+	payouts?:
+		| {
+				/** M-PESA's charge in minor units for a payout of `amount`, booked to the PROVIDER_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
+				fee?: (amount: Money<Currency>) => number;
+				/** Largest single payout per currency as `{ amount, currency }` entries, one per currency; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
+				maxAmount?: readonly Money<Currency>[];
+				/** Largest total of payouts created in a rolling 24 hours per currency as `{ amount, currency }` entries, one per currency; a request over it fails with PAYOUT_DAILY_LIMIT_EXCEEDED. @default no limit */
+				dailyLimit?: readonly Money<Currency>[];
+				/** Runs before a payout is created, processed or canceled; a falsy result fails the request with PAYOUT_NOT_AUTHORIZED. */
+				authorize?: (request: {
+					action: "create" | "process" | "cancel";
+					customerId: string;
+					amount: Money<Currency>;
+					payoutId?: string;
+					actor: { type: string; id: string | null };
+				}) => boolean | Promise<boolean>;
+		  }
+		| undefined;
+
+	/** Screens a chain address before Senly sends value to it; a `review` verdict, a throw or no answer within 5 s holds the refund for operator approval. @default no screening */
+	screenTransfer?:
+		| ((
+				input: ScreenTransferInput,
+				signal: AbortSignal,
+		  ) => ScreenTransferVerdict | Promise<ScreenTransferVerdict>)
+		| undefined;
+
+	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
+	testClocks?: boolean | undefined;
+
+	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
+	billingTimeZone?: string | undefined;
+
+	/** Lead times for trial-ending and renewal reminders. */
+	subscriptions?:
+		| {
+				/** Days before a trial ends to send `subscription.trial_will_end` and the trial-ending email; 0.5 to 30, fractions of a day count (0.5 is 12 hours); defaults to 3. */
+				trialWillEndDays?: number;
+				/** Days before an automatic renewal to send `invoice.upcoming` and its email; 0.5 to 30, fractions of a day count; `false` turns it off; defaults to 3. */
+				upcomingRenewalDays?: number | false;
+		  }
+		| undefined;
+
+	/** How many M-PESA prompts one payment link and one phone number receive in a window; 1 to 20 per link and 1 to 10 per phone, 10 to 1440 whole minutes; defaults to 5, 3 and 60. */
+	promptLimits?:
+		| {
+				perPaymentLink?: number;
+				perPhone?: number;
+				windowMinutes?: number;
+		  }
+		| undefined;
+
+	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
+	dunning?:
+		| {
+				/** Whole days to wait after each failed attempt, the failed renewal charge being attempt 1 and the last entry the wait before UNPAID; 1 to 8 entries of 1 to 30, defaults to [1, 3, 5, 7]. */
+				retryDelaysDays?: number[];
+				/** Local hours between which retry prompts run, end exclusive; defaults to { start: 8, end: 20 }. */
+				retryHours?: { start: number; end: number };
+				/** Minutes retries spread over at the window opening; defaults to 60. */
+				spreadMinutes?: number;
+				/** Paydays of the month that attract insufficient-funds retries; defaults to { fromDay: 25, toDay: 5 }, false disables the shift. */
+				paydayWindow?: { fromDay: number; toDay: number } | false;
+				/** Dunning emails to send; paymentFailed, retryUpcoming (24-hour lead) and unpaid default to on. */
+				emails?: {
+					paymentFailed?: boolean;
+					retryUpcoming?: boolean | { leadHours: number };
+					unpaid?: boolean;
+				};
+				/** Reminder days around the invoice due date and the uncollectible cutoff; defaults to [-3, 0, 3] and 7. */
+				invoiceReminders?: {
+					offsetsDays?: number[];
+					uncollectibleAfterDays?: number;
+				};
+				/** What happens after the last retry fails: `UNPAID` marks the subscription UNPAID, `CANCEL` cancels it and marks its open invoice uncollectible, `PAST_DUE` leaves it PAST_DUE with no further retries; defaults to `UNPAID`. */
+				endAction?: "UNPAID" | "CANCEL" | "PAST_DUE";
+		  }
+		| undefined;
+
+	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
+
+	/** OpenTelemetry spans around routes, queue jobs and Daraja calls; uses `@opentelemetry/api` when it is installed. */
+	tracing?: SenlyTracingOptions | undefined;
+
+	/** WalletConnect project id exposed on browser-transport payment options; falls back to `SENLY_WALLETCONNECT_PROJECT_ID`. */
+	walletConnectProjectId?: string | undefined;
+};
+
+/** The address Senly asks `screenTransfer` to screen. */
+export type ScreenTransferInput = {
+	kind: "refund_destination";
+	network: string;
+	assetId: string;
+	address: string;
+	paymentIntentId: string;
+};
+
+/** `clear` lets the transfer proceed; `review` holds it for operator approval. */
+export type ScreenTransferVerdict = "clear" | "review";
+
+export type InvoiceSeller = {
+	name: string;
+	/** Address lines, printed one per line. */
+	address?: readonly string[] | undefined;
+	/** KRA PIN, printed as "PIN". */
+	taxPin?: string | undefined;
+	email?: string | undefined;
+	phone?: string | undefined;
+};
+
+export type PromotionCodeFailureLimits = {
+	perClient?: number | undefined;
+	perPaymentLink?: number | undefined;
+};
+
+export type RateLimitOptions = {
+	enabled?: boolean | undefined;
+	limits?: Partial<Record<RateLimitCategory, RateLimitConfig>> | undefined;
+	/** Failed promotion-code attempts allowed in any 10 minutes per client IP (default 15) and per payment link (default 50). */
+	promotionCodeFailures?: PromotionCodeFailureLimits | undefined;
 };
 
 export interface RuntimePostgresPool {
+	// STRUCTURAL: duck-type contract for any pg-compatible pool whose connect() returns a driver-specific client without importing pg types.
 	connect(): unknown;
 }
 
 export interface RuntimeDatabaseDialect {
+	// STRUCTURAL: duck-type contract for any Kysely-compatible dialect whose createDriver() returns a driver-specific instance without importing kysely types.
 	createDriver(): unknown;
 }
 

@@ -1,54 +1,77 @@
-/**
- * Merchant-facing file management for FILE_DOWNLOADS benefits (authenticated,
- * like the rest of the merchant benefit routes).
- *
- * Files are the pre-existing artifact for a FILE_DOWNLOADS benefit: the merchant
- * uploads them here, Senly streams the bytes to the injected StorageAdapter
- * (their own bucket) and records only the object key + metadata in
- * `benefit_files`. The bytes never become downloadable through these endpoints —
- * customer downloads are entitlement-gated and served as short-lived signed URLs
- * from the tokenized portal (`benefits-portal`).
- *
- * Secure-by-default: if no StorageAdapter was configured at `createSenly` time,
- * every endpoint here fails loud with a 501 rather than silently accepting an
- * upload that could never be served.
- */
-
 import { ApiError } from "@senly/errors";
-import { BenefitType } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	BenefitType,
+	EventsEnum,
+} from "@senly/shared";
 import { randomUUID } from "uncrypto";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
-import type { BenefitResponse } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
+import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
+import type { BenefitFileListRequest, BenefitResponse } from "@/core/schemas";
+import {
+	benefitFileListSchema,
+	benefitFileRetrieveRequestSchema,
+	benefitRetrieveRequestSchema,
+} from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	type BenefitRouteContext,
+	auditContext,
+	requestMeta,
+} from "./route-context";
 
-type FileRouteContext = {
-	context: PaymentContext & { requestId?: string };
-	request?: Request;
-};
+const benefitUpdatedEvent = (
+	ctx: BenefitRouteContext,
+	benefit: BenefitResponse,
+): CreateEventInput<EventsEnum.BENEFIT_UPDATED> => ({
+	type: EventsEnum.BENEFIT_UPDATED,
+	data: { benefit },
+	object_type: "benefit",
+	object_id: benefit.id,
+	api_version: ctx.context.version,
+	request_id: ctx.context.requestId,
+	idempotency_key: generateEventIdempotencyKey(
+		EventsEnum.BENEFIT_UPDATED,
+		benefit.id,
+	),
+});
 
-// Upload ceiling. The current multipart path buffers the whole body in memory
-// (`request.formData()`), so this bounds worst-case memory per upload. Multi-GB
-// files would need streaming multipart parsing (follow-up); until then this cap
-// keeps a normally-provisioned process safe.
-const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024; // 500 MB
+const emitBenefitUpdated = (
+	ctx: BenefitRouteContext,
+	benefit: BenefitResponse,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+) =>
+	emitEvent(ctx.context, {
+		type: "benefit.updated",
+		data: buildEventData({
+			domain: "benefit",
+			action: "updated",
+			resource: benefit,
+			request: requestMeta(ctx, route, startedAt, statusCode),
+		}),
+	});
 
-// Reduce an uploaded filename to a safe key segment: strip any directory parts
-// (a client could send `../../evil` or an absolute path), drop control/odd
-// characters, and bound the length — so it can never inject path segments into
-// the storage key (matters for filesystem-backed StorageAdapters).
+const MAX_BENEFIT_FILE_BYTES = 25 * 1024 * 1024;
+
 const sanitizeFilename = (raw: string): string => {
 	const base = (raw || "download").split(/[/\\]/).pop() ?? "download";
 	const cleaned = base
@@ -58,14 +81,11 @@ const sanitizeFilename = (raw: string): string => {
 	return cleaned.length > 0 ? cleaned : "download";
 };
 
-// Fail loud when storage was never configured. A FILE_DOWNLOADS merchant MUST
-// inject `createSenly({ storage })`; without it, accepting an upload (or issuing
-// a download URL) would silently drop the bytes on the floor.
-const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
+const requireStorage = (ctx: BenefitRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
 	if (!storage) {
 		throw new ApiError(
-			"File storage is not configured. Pass a StorageAdapter to createSenly({ storage }) to use FILE_DOWNLOADS benefits.",
+			"File storage is not configured. Set the storage option in createSenly to a StorageAdapter to use FILE_DOWNLOADS benefits.",
 			"STORAGE_NOT_CONFIGURED",
 			501,
 		);
@@ -73,10 +93,8 @@ const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
 	return storage;
 };
 
-// Load the benefit and assert it is FILE_DOWNLOADS. Files may only be attached
-// to a downloadable benefit; any other type is a 400 (or 404 if it is missing).
 const requireFileDownloadsBenefit = async (
-	ctx: FileRouteContext,
+	ctx: BenefitRouteContext,
 	benefitId: string,
 ): Promise<BenefitResponse> => {
 	const benefit = await ctx.context.internalAdapter.findBenefitById(benefitId);
@@ -87,10 +105,7 @@ const requireFileDownloadsBenefit = async (
 			404,
 		);
 	}
-	// The versioned BenefitResponse zod enum still lists only the four original
-	// benefit types, but the DB `benefit_type` enum (and the shared BenefitType)
-	// carry FILE_DOWNLOADS, so the runtime value is real — compare as strings.
-	if ((benefit.type as string) !== BenefitType.FILE_DOWNLOADS) {
+	if (benefit.type !== BenefitType.FILE_DOWNLOADS) {
 		throw new ApiError(
 			`Benefit ${benefitId} is not a FILE_DOWNLOADS benefit; files can only be attached to downloadable benefits`,
 			"BENEFIT_NOT_FILE_DOWNLOADS",
@@ -119,6 +134,8 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "uploadBenefitFile",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: benefitRetrieveRequestSchema,
+			disableBody: true,
 			metadata: {
 				openapi: openapi({
 					summary: "Upload a benefit file",
@@ -137,20 +154,39 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter or upload body, or the benefit is not a file downloads benefit",
+							[
+								"BENEFIT_NOT_FILE_DOWNLOADS",
+								"FILE_FIELD_REQUIRED",
+								"INVALID_MULTIPART_BODY",
+								"UPLOAD_REQUEST_UNREADABLE",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
+						"411": errorResponseOpenApi(411, "Content-Length header missing", [
+							"CONTENT_LENGTH_REQUIRED",
+						]),
+						"413": errorResponseOpenApi(413, "File larger than 25 MB", [
+							"BENEFIT_FILE_TOO_LARGE",
+						]),
+						"415": unsupportedMediaTypeResponse,
+						"501": errorResponseOpenApi(501, "File storage not configured", [
+							"STORAGE_NOT_CONFIGURED",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const storage = requireStorage(ctx);
-			await requireFileDownloadsBenefit(ctx, id);
+			const benefit = await requireFileDownloadsBenefit(ctx, id);
 
-			// better-call surfaces the raw Fetch Request; multipart is not a JSON body
-			// so we parse it here rather than via a body schema.
 			const request = ctx.request;
 			if (!request) {
 				throw new ApiError(
@@ -160,13 +196,20 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Bound memory BEFORE parsing: `request.formData()` materializes the whole
-			// body in memory, so an unbounded upload would OOM the process. The only
-			// pre-parse signal is Content-Length, so we REQUIRE it — a chunked upload
-			// with no length could otherwise slip past this check and OOM at parse
-			// time. Clients uploading a file always know its size.
-			// NOTE: true multi-GB uploads require incremental (streaming) multipart
-			// parsing — a follow-up; today this cap keeps memory bounded.
+			const requestType = request.headers.get("content-type") ?? "";
+			if (
+				requestType.split(";")[0]?.trim().toLowerCase() !==
+				"multipart/form-data"
+			) {
+				throw new ApiError(
+					requestType
+						? `Content-Type "${requestType}" is not allowed. Allowed types: multipart/form-data`
+						: "Content-Type is required. Allowed types: multipart/form-data",
+					"UNSUPPORTED_MEDIA_TYPE",
+					415,
+				);
+			}
+
 			const rawLength = request.headers.get("content-length");
 			const declaredLength =
 				rawLength === null ? Number.NaN : Number(rawLength);
@@ -205,8 +248,6 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Defence-in-depth: a Content-Length header may be absent or understate
-			// the real size; re-check against the parsed file.
 			if (file.size > MAX_BENEFIT_FILE_BYTES) {
 				throw new ApiError(
 					"File exceeds the maximum upload size.",
@@ -215,34 +256,45 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Keep the ORIGINAL filename for what the customer sees (portal listing +
-			// download Content-Disposition); only the storage-KEY segment is sanitized,
-			// so a name like "Q3 Report (final).pdf" is displayed intact but can never
-			// inject path segments into the object key (matters for filesystem-backed
-			// adapters). The download path url-encodes the name into the signed URL, so
-			// storing the raw name is safe.
 			const displayName = (file.name || "download").slice(0, 255);
 			const keySegment = sanitizeFilename(file.name);
 			const contentType = file.type || undefined;
-			const body = new Uint8Array(await file.arrayBuffer());
-			// Namespaced, collision-proof key: the UUID segment guarantees uniqueness
-			// even when the same filename is uploaded twice to one benefit.
 			const storageKey = `benefits/${id}/${randomUUID()}/${keySegment}`;
 
 			await storage.put({
 				key: storageKey,
-				body,
+				body: file.stream(),
 				contentType,
-				contentLength: body.byteLength,
+				contentLength: file.size,
 			});
 
-			const record = await ctx.context.internalAdapter.createBenefitFile({
-				benefit_id: id,
-				storage_key: storageKey,
-				filename: displayName,
-				size: body.byteLength,
-				content_type: contentType ?? null,
-			});
+			const { result: record } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: () =>
+						ctx.context.internalAdapter.createBenefitFile({
+							benefit_id: id,
+							storage_key: storageKey,
+							filename: displayName,
+							size: file.size,
+							content_type: contentType ?? null,
+						}),
+					event: () => benefitUpdatedEvent(ctx, benefit),
+					afterEvent: async ({ result: created, event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.CREATE,
+							actor_type: AuditActor.API,
+							object_type: "benefit_file",
+							object_id: created.id,
+							changes: { after: created },
+							...auditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			emitBenefitUpdated(ctx, benefit, "/benefits/:id/files", startedAt, 201);
 
 			return ctx.json(record, { status: 201 });
 		},
@@ -255,19 +307,29 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listBenefitFiles",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: benefitRetrieveRequestSchema,
+			query: benefitFileListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { query: {} as BenefitFileListRequest },
 				openapi: openapi({
 					summary: "List benefit files",
 					tags: ["Benefits"],
-					description: "List the files attached to a FILE_DOWNLOADS benefit.",
+					description:
+						"List the files attached to a FILE_DOWNLOADS benefit, newest first.",
 					responses: {
 						"200": {
 							description: "Benefit files retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path or query parameter, or the benefit is not a file downloads benefit",
+							["BENEFIT_NOT_FILE_DOWNLOADS"],
+						),
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -275,12 +337,14 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { id } = ctx.params;
 			await requireFileDownloadsBenefit(ctx, id);
-			const files =
-				await ctx.context.internalAdapter.findBenefitFilesByBenefit(id);
-			return ctx.json(
-				{ object: "list", data: files, has_more: false },
-				{ status: 200 },
+			const { limit, starting_after, ending_before } = ctx.query;
+			const files = await ctx.context.internalAdapter.listBenefitFiles(
+				id,
+				limit,
+				starting_after,
+				ending_before,
 			);
+			return ctx.json(files, { status: 200 });
 		},
 	);
 
@@ -291,6 +355,7 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteBenefitFile",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: benefitFileRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a benefit file",
@@ -303,14 +368,18 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 							description: "File deleted",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit file not found", [
+							"BENEFIT_FILE_NOT_FOUND",
+						]),
+						"501": errorResponseOpenApi(501, "File storage not configured", [
+							"STORAGE_NOT_CONFIGURED",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
+			const startedAt = realClock.now().getTime();
 			const { id, fileId } = ctx.params;
 			const storage = requireStorage(ctx);
 
@@ -324,9 +393,7 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Best-effort storage cleanup: a bucket hiccup must not strand the row and
-			// leave a permanently undeletable file. The row is the source of truth for
-			// entitlement, so removing it (below) is what actually revokes access.
+			// Best effort: deleting the row is what revokes access, so a bucket error must not strand it.
 			try {
 				await storage.delete(file.storage_key);
 			} catch (error) {
@@ -343,7 +410,42 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			await ctx.context.internalAdapter.deleteBenefitFile(fileId);
+			const { result } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						const removed =
+							await ctx.context.internalAdapter.deleteBenefitFile(fileId);
+						const benefit = removed
+							? await ctx.context.internalAdapter.findBenefitById(id)
+							: null;
+						return { benefit };
+					},
+					event: ({ benefit }) =>
+						benefit ? benefitUpdatedEvent(ctx, benefit) : null,
+					afterEvent: async ({ event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.DELETE,
+							actor_type: AuditActor.API,
+							object_type: "benefit_file",
+							object_id: file.id,
+							changes: { before: file },
+							...auditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			if (result.benefit) {
+				emitBenefitUpdated(
+					ctx,
+					result.benefit,
+					"/benefits/:id/files/:fileId",
+					startedAt,
+					200,
+				);
+			}
 
 			return ctx.json(
 				{ id: fileId, object: "benefit_file", deleted: true },

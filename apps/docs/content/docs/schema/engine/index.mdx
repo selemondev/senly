@@ -1,0 +1,50 @@
+---
+title: "Overview"
+description: "Compile tables and plugins, emit PostgreSQL and MySQL DDL, inspect live databases, and plan safe migrations with @senlys/schema/engine."
+---
+
+`@senlys/schema/engine` contains the compiler, SQL and trigger generators, database introspector, and migration planner. Authoring code imports builders from `@senlys/schema`. Build scripts, CLIs, and deployment tools import engine functions from `@senlys/schema/engine`.
+
+## Exports
+
+| Export                                                      | Purpose                                                                                       |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [`buildSchema`](/docs/schema/engine/build-schema)           | Compiles tables and plugins into a frozen, immutable `SchemaIR`.                              |
+| [`defineSchema`](/docs/schema/engine/define-schema)         | Typed alias for `buildSchema`.                                                                |
+| [`generateSQL`](/docs/schema/engine/generate-sql)           | Emits ordered DDL statements for PostgreSQL or MySQL.                                         |
+| [`generateTriggers`](/docs/schema/engine/generate-triggers) | Emits mutation-guard trigger DDL for `immutable`, `undeletable`, and `freezeWhen`.            |
+| [`introspect`](/docs/schema/engine/introspect)              | Loads tables, columns, indexes, constraints, triggers, and enums from a live database.        |
+| [`diffSchema`](/docs/schema/engine/diff-schema)             | Compares a compiled schema with a `LiveSchema` and plans ordered DDL statements and refusals. |
+| [`SchemaError`](/docs/schema/engine/errors)                 | Error thrown when schema compilation fails.                                                   |
+| `registrySQL` / `REGISTRY_TABLE`                            | Emits statements that create and update the `senly_tables` ownership registry.                |
+
+## Typical pipeline
+
+Compile once at module load or build time, then pass the resulting `SchemaIR` to generators and migration tools without recompiling on each call.
+
+```ts title="scripts/pipeline.ts"
+import { column, defineTable } from "@senlys/schema";
+import {
+	buildSchema,
+	generateSQL,
+	generateTriggers,
+} from "@senlys/schema/engine";
+
+const projects = defineTable("projects", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	name: column.string("name", { length: 160 }).notNull(),
+});
+
+export const schema = buildSchema({ tables: { projects } });
+
+const ddl = generateSQL({ dialect: "postgres", schema });
+const triggers = generateTriggers({ dialect: "postgres", schema });
+```
+
+`buildSchema` registers its output in an internal weak cache. `generateSQL`, `generateTriggers`, and `diffSchema` skip redundant compilation passes when they receive a compiled `SchemaIR`.
+
+## Next steps
+
+- [`buildSchema`](/docs/schema/engine/build-schema) documents compilation options and plugin ordering.
+- [`generateSQL`](/docs/schema/engine/generate-sql) documents DDL ordering and session settings.
+- [`diffSchema`](/docs/schema/engine/diff-schema) documents migration plans and refusals.

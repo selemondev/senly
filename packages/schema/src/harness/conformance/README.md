@@ -46,7 +46,7 @@ bun run test
 Run only conformance tests:
 
 ```bash
-bunx vitest run \
+bun test \
   packages/schema/src/harness/tests/tenant-payments.test.ts \
   packages/schema/src/harness/tests/tenant-payments.integration.test.ts \
   packages/schema/src/harness/tests/differential-oracle.test.ts \

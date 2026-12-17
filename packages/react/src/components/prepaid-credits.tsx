@@ -1,0 +1,789 @@
+"use client";
+
+import {
+	createPrepaidMoneyFormat,
+	DEFAULT_PREPAID_CREDITS_PRESETS,
+	defaultPrepaidCreditsLabels,
+	fill,
+	initialPrepaidAmountChoice,
+	initialPrepaidCustomAmount,
+	parsePrepaidAmount,
+	PAYMENT_FLOW_STATUS_EVENT,
+	paymentFlowView,
+	PREPAID_CUSTOM_AMOUNT,
+	prepaidApproveText,
+	prepaidBalanceTone,
+	type PrepaidCreditsLabels as CorePrepaidCreditsLabels,
+	prepaidCreditsFlowMachine,
+	type PrepaidCreditsStatus,
+	type PrepaidCreditsTopUp as CorePrepaidCreditsTopUp,
+	type PrepaidCreditsTopUpRequest,
+	type PrepaidCreditsTopUpStatus,
+	prepaidDaysLeft,
+	prepaidDaysLeftText,
+	prepaidLowBalanceThreshold,
+	prepaidSelectedAmount,
+	mobileMoneyPhoneNumber,
+	validateMobileMoneyPhone,
+	validatePrepaidAmount,
+} from "@senly/billing-core";
+import { cn } from "@senly/ui/react";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/react/select";
+import type { FormEvent, ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+
+import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
+import type { CheckoutNetwork } from "./checkout";
+import { useControllable } from "./internal/controllable";
+import { useMachineActor } from "./internal/machine-actor";
+import { DEFAULT_NETWORKS } from "./internal/mobile-money";
+
+export type {
+	PrepaidCreditsStatus,
+	PrepaidCreditsTopUpRequest,
+	PrepaidCreditsTopUpStatus,
+};
+
+export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<ReactNode>;
+export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<ReactNode>;
+
+export type PrepaidCreditsProps = {
+	balance: number;
+	/** Amount the meter measures the balance against, e.g. average monthly spend. Unset hides the meter. */
+	baseline?: number;
+	dailyUsage?: number;
+	/** Balance at or below which the card turns amber. Defaults to 20% of `baseline`. */
+	lowBalanceThreshold?: number;
+	presets?: number[];
+	/** Starting amount; a preset value selects that preset, anything else fills the custom field. */
+	defaultAmount?: number;
+	onAmountChange?: (amount: number | null) => void;
+	minAmount?: number;
+	maxAmount?: number;
+	networks?: CheckoutNetwork[];
+	network?: string;
+	defaultNetwork?: string;
+	onNetworkChange?: (network: string) => void;
+	phoneNumber?: string;
+	defaultPhoneNumber?: string;
+	onPhoneNumberChange?: (phoneNumber: string) => void;
+	status?: PrepaidCreditsStatus;
+	onTopUp?: (request: PrepaidCreditsTopUpRequest) => void;
+	/** Called by the retry link after a failure; without it the last request is sent again. */
+	onRetry?: () => void;
+	/** Called from the success view. */
+	onDone?: () => void;
+	/** Failure message; defaults to `labels.failed`. */
+	error?: ReactNode;
+	reference?: string;
+	/** Recent top-ups, newest first. Omit to hide the list. */
+	history?: PrepaidCreditsTopUp[];
+	/** ISO 4217 currency code; when set, amounts are minor units formatted with `formatMoney`. */
+	currency?: string;
+	format?: AnimatedNumberFormat;
+	locales?: string;
+	labels?: Partial<PrepaidCreditsLabels>;
+	className?: string;
+};
+
+function CheckIcon() {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<path d="M3.75 8.25l2.75 2.75 5.75-6" />
+		</svg>
+	);
+}
+
+function AlertIcon() {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width="16"
+			height="16"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<circle cx="8" cy="8" r="6.25" />
+			<path d="M8 4.75v4M8 10.9v.15" />
+		</svg>
+	);
+}
+
+function SubmitIcon() {
+	return (
+		<>
+			<svg
+				className="senly-prepaid-credits__submit-ring"
+				viewBox="0 0 16 16"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1"
+				strokeLinecap="round"
+				aria-hidden="true"
+				focusable="false"
+			>
+				<circle
+					className="senly-prepaid-credits__submit-arc"
+					cx="8"
+					cy="8"
+					r="7"
+				/>
+			</svg>
+			<svg
+				className="senly-prepaid-credits__submit-tick"
+				viewBox="0 0 16 16"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				aria-hidden="true"
+				focusable="false"
+			>
+				<path
+					className="senly-prepaid-credits__submit-check"
+					d="M5.25 8.25l1.9 1.9 3.6-3.9"
+				/>
+			</svg>
+		</>
+	);
+}
+
+export function PrepaidCredits({
+	balance,
+	baseline,
+	dailyUsage,
+	lowBalanceThreshold,
+	presets = DEFAULT_PREPAID_CREDITS_PRESETS,
+	defaultAmount,
+	onAmountChange,
+	minAmount,
+	maxAmount,
+	networks: networksProp,
+	network,
+	defaultNetwork = "",
+	onNetworkChange,
+	phoneNumber,
+	defaultPhoneNumber = "",
+	onPhoneNumberChange,
+	status = "idle",
+	onTopUp,
+	onRetry,
+	onDone,
+	error,
+	reference,
+	history,
+	currency: currencyProp,
+	format,
+	locales,
+	labels: labelsProp,
+	className,
+}: PrepaidCreditsProps) {
+	const labels = { ...defaultPrepaidCreditsLabels, ...labelsProp };
+	const id = useId();
+	const titleId = `${id}-title`;
+	const formTitleId = `${id}-form-title`;
+	const historyTitleId = `${id}-history-title`;
+	const balanceLabelId = `${id}-balance-label`;
+	const statusId = `${id}-status`;
+	const customId = `${id}-custom`;
+	const customErrorId = `${id}-custom-error`;
+	const phoneId = `${id}-phone`;
+	const phoneErrorId = `${id}-phone-error`;
+	const networkLabelId = `${id}-network-label`;
+	const networkTriggerId = `${id}-network`;
+
+	const { formatMoney, displayAmount, numberFormat, currency } =
+		createPrepaidMoneyFormat(locales, format, currencyProp);
+	const money = (value: number) => (
+		<AnimatedNumber
+			value={displayAmount(value)}
+			format={numberFormat}
+			locales={locales}
+		/>
+	);
+
+	const [choice, setChoice] = useState(() =>
+		initialPrepaidAmountChoice(presets, defaultAmount),
+	);
+	const [customValue, setCustomValue] = useState(
+		initialPrepaidCustomAmount(presets, defaultAmount, currencyProp),
+	);
+	const amount = prepaidSelectedAmount(choice, customValue, currencyProp);
+
+	const networks = networksProp?.length ? networksProp : DEFAULT_NETWORKS;
+	const [networkId, setNetworkId] = useControllable(
+		network,
+		defaultNetwork,
+		onNetworkChange,
+	);
+	const selectedNetwork =
+		networks.find((option) => option.id === networkId) ?? networks[0]!;
+	const [phone, setPhone] = useControllable(
+		phoneNumber,
+		defaultPhoneNumber,
+		onPhoneNumberChange,
+	);
+
+	const [amountError, setAmountError] = useState<string | null>(null);
+	const [phoneError, setPhoneError] = useState<string | null>(null);
+	const [flowSnapshot, sendFlow] = useMachineActor(
+		prepaidCreditsFlowMachine,
+		(previous) => ({ status, request: previous?.context.request }),
+		(event) => {
+			if (event.type === "retry") {
+				onRetry?.();
+				return;
+			}
+			onTopUp?.(event.request.request);
+		},
+	);
+	useLayoutEffect(() => {
+		sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
+	}, [status, sendFlow]);
+	const flow = paymentFlowView(flowSnapshot);
+	const submitted = flowSnapshot.context.request;
+	const processing = flow.status === "processing";
+	const succeeded = flow.status === "succeeded";
+	const failed = flow.status === "failed";
+	const { locked, phase, receipt } = flow;
+	const hostRetries = onRetry !== undefined;
+
+	const submitRef = useRef<HTMLButtonElement>(null);
+	const successRef = useRef<HTMLDivElement>(null);
+	const successTitleRef = useRef<HTMLHeadingElement>(null);
+	const submitFocused = useRef(false);
+	const focusInReceipt = useRef(false);
+	useLayoutEffect(() => {
+		if (receipt && submitFocused.current) {
+			submitFocused.current = false;
+			successTitleRef.current?.focus();
+		}
+		if (!receipt && focusInReceipt.current) {
+			focusInReceipt.current = false;
+			submitRef.current?.focus();
+		}
+	}, [receipt]);
+
+	const threshold = prepaidLowBalanceThreshold(lowBalanceThreshold, baseline);
+	const tone = prepaidBalanceTone(balance, threshold);
+	const showMeter = baseline !== undefined && baseline > 0;
+	const ratio = showMeter ? Math.min(Math.max(balance / baseline, 0), 1) : 0;
+	const baselineText = showMeter
+		? fill(labels.baseline, { baseline: formatMoney(baseline) })
+		: null;
+	const daysText = prepaidDaysLeftText(
+		prepaidDaysLeft(balance, dailyUsage),
+		labels,
+		locales,
+	);
+
+	const approveText = prepaidApproveText(
+		labels,
+		formatMoney(submitted?.request.amount ?? amount ?? 0),
+		phone,
+	);
+	const failureText = error ?? labels.failed;
+
+	function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (locked) return;
+		const nextAmountError = validatePrepaidAmount(
+			amount,
+			{ choice, customValue, minAmount, maxAmount },
+			labels,
+			formatMoney,
+		);
+		const nextPhoneError = validateMobileMoneyPhone(
+			phone,
+			selectedNetwork.id,
+			labels.phoneRequired,
+			labels.phoneInvalid,
+			labels.phoneKenyan,
+		);
+		setAmountError(nextAmountError);
+		setPhoneError(nextPhoneError);
+		if (nextAmountError || nextPhoneError || amount === null) {
+			if (nextAmountError && choice === PREPAID_CUSTOM_AMOUNT)
+				document.getElementById(customId)?.focus();
+			else if (nextPhoneError) document.getElementById(phoneId)?.focus();
+			return;
+		}
+		sendFlow({
+			type: "PAY",
+			request: {
+				request: {
+					amount,
+					network: selectedNetwork.id,
+					phoneNumber: mobileMoneyPhoneNumber(phone, selectedNetwork.id),
+				},
+				networkLabel: selectedNetwork.label,
+			},
+		});
+	}
+
+	function choosePreset(value: number) {
+		setChoice(String(value));
+		setCustomValue("");
+		setAmountError(null);
+		onAmountChange?.(value);
+	}
+
+	function changeCustom(value: string) {
+		setChoice(PREPAID_CUSTOM_AMOUNT);
+		setCustomValue(value);
+		setAmountError(null);
+		onAmountChange?.(parsePrepaidAmount(value, currencyProp));
+	}
+
+	return (
+		<section
+			className={cn("senly-prepaid-credits", className)}
+			data-tone={tone}
+			data-status={status}
+			aria-labelledby={titleId}
+		>
+			<div className="senly-prepaid-credits__layout">
+				<div className="senly-prepaid-credits__balance">
+					<h2 id={titleId} className="senly-prepaid-credits__title">
+						{labels.title}
+					</h2>
+					<div className="senly-prepaid-credits__figure">
+						<p
+							id={balanceLabelId}
+							className="senly-prepaid-credits__balance-label"
+						>
+							{labels.balance}
+						</p>
+						<p className="senly-prepaid-credits__amount">{money(balance)}</p>
+					</div>
+					{showMeter ? (
+						<div className="senly-prepaid-credits__gauge">
+							<div
+								role="meter"
+								aria-labelledby={balanceLabelId}
+								aria-valuemin={0}
+								aria-valuemax={baseline}
+								aria-valuenow={Math.min(Math.max(balance, 0), baseline)}
+								aria-valuetext={`${formatMoney(balance)} ${baselineText}`}
+								className="senly-prepaid-credits__track"
+							>
+								<div
+									className="senly-prepaid-credits__indicator"
+									style={{ width: `${ratio * 100}%` }}
+								/>
+							</div>
+							<p className="senly-prepaid-credits__baseline">{baselineText}</p>
+						</div>
+					) : null}
+					{daysText !== null ? (
+						<p className="senly-prepaid-credits__days">{daysText}</p>
+					) : null}
+					{tone !== "default" ? (
+						<p className="senly-prepaid-credits__note">
+							<AlertIcon />
+							<span>
+								{tone === "critical" ? labels.noBalance : labels.lowBalance}
+							</span>
+						</p>
+					) : null}
+				</div>
+
+				<div className="senly-prepaid-credits__topup">
+					<form
+						className="senly-prepaid-credits__form"
+						aria-labelledby={formTitleId}
+						noValidate
+						onSubmit={handleSubmit}
+						data-hidden={receipt ? "" : undefined}
+						inert={receipt}
+					>
+						<h3 id={formTitleId} className="senly-prepaid-credits__heading">
+							{labels.topUpTitle}
+						</h3>
+
+						<fieldset className="senly-prepaid-credits__amounts">
+							<legend className="senly-prepaid-credits__label">
+								{labels.amount}
+							</legend>
+							{presets.length > 0 ? (
+								<div className="senly-prepaid-credits__presets">
+									{presets.map((value) => (
+										<label
+											key={value}
+											className="senly-prepaid-credits__preset"
+										>
+											<input
+												type="radio"
+												className="senly-prepaid-credits__preset-radio"
+												name={`${id}-amount`}
+												value={value}
+												checked={choice === String(value)}
+												disabled={locked}
+												onChange={() => choosePreset(value)}
+											/>
+											<span className="senly-prepaid-credits__preset-text">
+												{formatMoney(value)}
+											</span>
+										</label>
+									))}
+								</div>
+							) : null}
+							<div className="senly-prepaid-credits__field">
+								<label
+									htmlFor={customId}
+									className="senly-prepaid-credits__label"
+								>
+									{labels.customAmount}
+								</label>
+								<div
+									className="senly-prepaid-credits__input-wrap"
+									data-active={
+										choice === PREPAID_CUSTOM_AMOUNT ? "" : undefined
+									}
+								>
+									{currency ? (
+										<span
+											className="senly-prepaid-credits__affix"
+											aria-hidden="true"
+										>
+											{currency}
+										</span>
+									) : null}
+									<input
+										id={customId}
+										type="text"
+										inputMode="decimal"
+										autoComplete="off"
+										className="senly-prepaid-credits__input"
+										placeholder={labels.customAmountPlaceholder}
+										value={customValue}
+										disabled={locked}
+										aria-invalid={amountError ? true : undefined}
+										aria-describedby={amountError ? customErrorId : undefined}
+										onChange={(event) => changeCustom(event.target.value)}
+									/>
+								</div>
+								{amountError ? (
+									<p
+										id={customErrorId}
+										className="senly-prepaid-credits__field-error"
+									>
+										{amountError}
+									</p>
+								) : null}
+							</div>
+						</fieldset>
+
+						{networks.length > 1 ? (
+							<div className="senly-prepaid-credits__field">
+								<label
+									id={networkLabelId}
+									htmlFor={networkTriggerId}
+									className="senly-prepaid-credits__label"
+								>
+									{labels.network}
+								</label>
+								<Select
+									value={selectedNetwork.id}
+									onValueChange={(next) => {
+										if (next) setNetworkId(next);
+									}}
+									disabled={locked}
+								>
+									<SelectTrigger
+										id={networkTriggerId}
+										aria-labelledby={networkLabelId}
+										className="senly-prepaid-credits__select"
+									>
+										<SelectValue className="senly-prepaid-credits__select-value">
+											{(value: string) => (
+												<span className="senly-prepaid-credits__network-label">
+													{networks.find((item) => item.id === value)?.label}
+												</span>
+											)}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{networks.map((option) => (
+											<SelectItem
+												key={option.id}
+												value={option.id}
+												className="senly-prepaid-credits__select-item"
+											>
+												<span className="senly-prepaid-credits__network-label">
+													{option.label}
+												</span>
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						) : null}
+
+						<div className="senly-prepaid-credits__field">
+							<label htmlFor={phoneId} className="senly-prepaid-credits__label">
+								{labels.phone}
+							</label>
+							<input
+								id={phoneId}
+								type="tel"
+								inputMode="tel"
+								autoComplete="tel"
+								className="senly-prepaid-credits__input senly-prepaid-credits__input--boxed"
+								placeholder={labels.phonePlaceholder}
+								value={phone}
+								disabled={locked}
+								aria-invalid={phoneError ? true : undefined}
+								aria-describedby={phoneError ? phoneErrorId : undefined}
+								onChange={(event) => {
+									setPhone(event.target.value);
+									if (phoneError) setPhoneError(null);
+								}}
+							/>
+							{phoneError ? (
+								<p
+									id={phoneErrorId}
+									className="senly-prepaid-credits__field-error"
+								>
+									{phoneError}
+								</p>
+							) : null}
+						</div>
+
+						<div className="senly-prepaid-credits__actions">
+							<button
+								ref={submitRef}
+								type="submit"
+								className="senly-prepaid-credits__submit"
+								data-phase={phase}
+								aria-disabled={locked ? true : undefined}
+								aria-describedby={statusId}
+								onFocus={() => {
+									submitFocused.current = true;
+								}}
+								onBlur={(event) => {
+									if (event.relatedTarget) submitFocused.current = false;
+								}}
+							>
+								<span
+									className="senly-prepaid-credits__submit-label"
+									data-label="idle"
+									aria-hidden={phase !== "idle"}
+								>
+									{labels.submit}
+									{amount !== null && amount > 0 ? <> {money(amount)}</> : null}
+								</span>
+								<span
+									className="senly-prepaid-credits__submit-label"
+									data-label="pending"
+									aria-hidden={phase !== "pending"}
+								>
+									{labels.processing}
+								</span>
+								<span
+									className="senly-prepaid-credits__sr-only"
+									aria-hidden={phase !== "paid"}
+								>
+									{labels.succeeded}
+								</span>
+								<span
+									className="senly-prepaid-credits__submit-icon"
+									aria-hidden="true"
+								>
+									<span className="senly-prepaid-credits__submit-icon-scale">
+										<SubmitIcon />
+									</span>
+								</span>
+							</button>
+							<p
+								id={statusId}
+								className="senly-prepaid-credits__sr-only"
+								role="status"
+								aria-live="polite"
+							>
+								{processing ? approveText : succeeded ? labels.succeeded : null}
+							</p>
+							<p className="senly-prepaid-credits__sr-only" role="alert">
+								{failed ? failureText : null}
+							</p>
+							{failed ? (
+								<p className="senly-prepaid-credits__failed">
+									<span aria-hidden="true">{failureText}</span>
+									{flowSnapshot.can({ type: "RETRY", hostRetries }) ? (
+										<button
+											type="button"
+											className="senly-prepaid-credits__retry"
+											onClick={() => sendFlow({ type: "RETRY", hostRetries })}
+										>
+											{labels.retry}
+										</button>
+									) : null}
+								</p>
+							) : null}
+							<div
+								className="senly-prepaid-credits__message"
+								data-state={processing ? "approve" : "hint"}
+							>
+								<p
+									className="senly-prepaid-credits__approve"
+									aria-hidden="true"
+								>
+									{approveText}
+								</p>
+								<p
+									className="senly-prepaid-credits__hint"
+									aria-hidden={processing ? true : undefined}
+								>
+									{labels.hint}
+								</p>
+							</div>
+						</div>
+					</form>
+
+					{receipt ? (
+						<div
+							ref={successRef}
+							className="senly-prepaid-credits__success"
+							onFocus={() => {
+								focusInReceipt.current = true;
+							}}
+							onBlur={(event) => {
+								if (
+									event.relatedTarget instanceof Node &&
+									!successRef.current?.contains(event.relatedTarget)
+								)
+									focusInReceipt.current = false;
+							}}
+						>
+							<span className="senly-prepaid-credits__badge" aria-hidden="true">
+								<CheckIcon />
+							</span>
+							<h3
+								ref={successTitleRef}
+								className="senly-prepaid-credits__success-title"
+								tabIndex={-1}
+							>
+								{labels.successTitle}
+							</h3>
+							<dl className="senly-prepaid-credits__details">
+								{submitted ? (
+									<div className="senly-prepaid-credits__detail">
+										<dt>{labels.amountAdded}</dt>
+										<dd>{formatMoney(submitted.request.amount)}</dd>
+									</div>
+								) : null}
+								<div className="senly-prepaid-credits__detail">
+									<dt>{labels.newBalance}</dt>
+									<dd>{money(balance)}</dd>
+								</div>
+								{submitted ? (
+									<div className="senly-prepaid-credits__detail">
+										<dt>{labels.paidWith}</dt>
+										<dd>{submitted.networkLabel}</dd>
+									</div>
+								) : null}
+								{reference ? (
+									<div className="senly-prepaid-credits__detail">
+										<dt>{labels.reference}</dt>
+										<dd className="senly-prepaid-credits__mono" translate="no">
+											{reference}
+										</dd>
+									</div>
+								) : null}
+							</dl>
+							<button
+								type="button"
+								className="senly-prepaid-credits__done"
+								onClick={onDone}
+							>
+								{labels.done}
+							</button>
+						</div>
+					) : null}
+				</div>
+			</div>
+
+			{history ? (
+				<div className="senly-prepaid-credits__history">
+					<h3 id={historyTitleId} className="senly-prepaid-credits__heading">
+						{labels.history}
+					</h3>
+					{history.length === 0 ? (
+						<p className="senly-prepaid-credits__empty">
+							{labels.historyEmpty}
+						</p>
+					) : (
+						<div className="senly-prepaid-credits__scroll">
+							<table
+								className="senly-prepaid-credits__table"
+								aria-labelledby={historyTitleId}
+							>
+								<thead>
+									<tr>
+										<th scope="col">{labels.historyDate}</th>
+										<th scope="col">{labels.historyNetwork}</th>
+										<th scope="col" data-align="end">
+											{labels.historyAmount}
+										</th>
+										<th scope="col" data-align="end">
+											{labels.historyStatus}
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{history.map((entry) => {
+										const option = networks.find(
+											(item) => item.id === entry.network,
+										);
+										return (
+											<tr key={entry.id}>
+												<td className="senly-prepaid-credits__date">
+													{entry.date}
+												</td>
+												<td>{option?.label ?? entry.network}</td>
+												<td
+													data-align="end"
+													className="senly-prepaid-credits__money"
+												>
+													{formatMoney(entry.amount)}
+												</td>
+												<td data-align="end">
+													<span
+														className="senly-prepaid-credits__status"
+														data-status={entry.status}
+													>
+														{labels.topUpStatus[entry.status]}
+													</span>
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
+					)}
+				</div>
+			) : null}
+		</section>
+	);
+}

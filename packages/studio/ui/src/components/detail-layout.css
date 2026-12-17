@@ -1,0 +1,44 @@
+.domain-attention {
+	align-items: center;
+}
+
+.domain-attention__action {
+	grid-column: 2;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-block-start: 4px;
+}
+
+.domain-attention:not(:has(> svg)) .domain-attention__action {
+	grid-column: 1;
+}
+
+.domain-attention .senly-alert__description {
+	color: inherit;
+	text-wrap: pretty;
+}
+
+.domain-view-all {
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.domain-activity {
+	gap: 12px;
+}
+
+.domain-activity__filters {
+	flex-wrap: wrap;
+	align-self: flex-start;
+	max-width: 100%;
+}
+
+.domain-activity__summary {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}

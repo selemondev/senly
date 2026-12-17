@@ -1,0 +1,103 @@
+---
+title: "diffSchema"
+description: "Compare a compiled schema against a LiveSchema to plan ordered DDL statements and safe migration refusals with diffSchema()."
+---
+
+`diffSchema()` compares your compiled `SchemaIR` against a `LiveSchema` returned by [`introspect()`](/docs/schema/engine/introspect). It produces a `MigrationPlan` with ordered statements, session settings, and refusals that block unsafe or ambiguous changes.
+
+## Signature
+
+```ts title="Signature"
+import type {
+	LiveSchema,
+	MigrationPlan,
+	SchemaInput,
+} from "@senlys/schema/engine";
+// ---cut---
+declare function diffSchema(input: {
+	schema: SchemaInput;
+	live: LiveSchema;
+	dialect: "postgres" | "mysql";
+	acceptDataLoss?: boolean;
+	renames?: ReadonlyArray<{ from: string; to: string }>;
+	retiring?: ReadonlyArray<string>;
+	retiringColumns?: ReadonlyArray<{ table: string; column: string }>;
+}): MigrationPlan;
+```
+
+| Field        | Description                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `statements` | Ordered `{ sql, table, kind }` statements (`kind` is `"create"`, `"add-column"`, `"add-index"`, `"alter"`, `"drop"`, or `"registry"`). |
+| `refusals`   | Blocked changes, each with `{ table, column?, reason }`.                                                                               |
+| `session`    | Required session SQL statements to execute before `statements` on the same connection. Empty when the plan has no statements.          |
+| `upToDate`   | `true` when both `statements` and `refusals` are empty.                                                                                |
+
+## Usage
+
+```ts title="scripts/plan-migration.ts"
+import { column, defineTable } from "@senlys/schema";
+import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
+import { Pool } from "pg";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const schema = buildSchema({
+	tables: {
+		projects: defineTable("projects", {
+			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+			name: column.string("name", { length: 160 }).notNull(),
+		}),
+	},
+});
+
+const live = await introspect({
+	dialect: "postgres",
+	query: (sql, params) => pool.query(sql, params),
+});
+
+const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	acceptDataLoss: false,
+});
+
+if (plan.refusals.length > 0) {
+	for (const refusal of plan.refusals) {
+		console.error(refusal.table, refusal.column ?? "", refusal.reason);
+	}
+	process.exit(1);
+}
+
+for (const setting of plan.session) await pool.query(setting);
+for (const statement of plan.statements) await pool.query(statement.sql);
+```
+
+## Refusals and `acceptDataLoss`
+
+| Refusal condition                                                    | Lifted by `acceptDataLoss: true` |
+| -------------------------------------------------------------------- | -------------------------------- |
+| Undeclared column exists in the database (dropping deletes data)     | Yes                              |
+| Column type change that narrows or cannot be proved lossless         | Yes                              |
+| Column changes from nullable to `NOT NULL`                           | Yes                              |
+| Database default cannot be matched to the schema default             | Yes                              |
+| Unique index becomes stricter on existing rows                       | Yes                              |
+| New required (`NOT NULL`) column added without a default or sequence | No                               |
+| Undeclared table looks like a rename of a new table                  | No                               |
+| Name collision with an existing table, index, constraint, or trigger | No                               |
+| Foreign key referencing a table created empty in the same migration  | No                               |
+| PostgreSQL enum labels removed or reordered                          | No                               |
+
+The planner manages columns starting with `senly_` (MySQL emulation columns) and drops them automatically when they are no longer needed.
+
+## Table renames and retiring objects
+
+| Option            | Behavior                                                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renames`         | Pass `{ from, to }` pairs to rename tables explicitly when a rename triggers a refusal. If a pair does not match a refused table rename, `diffSchema()` throws `RenameError`. |
+| `retiring`        | List undeclared live tables scheduled for removal after this plan so `diffSchema()` does not treat them as renames.                                                           |
+| `retiringColumns` | List `{ table, column }` pairs that a multi-step deploy still uses before removal. The planner leaves those columns in place without emitting a drop or refusal.              |
+
+## Next steps
+
+- [Migrations guide](/docs/schema/guides/migrations) walks through zero-downtime migration workflows.
+- [`senly_tables` reference](/docs/schema/reference/senly-tables) explains how table ownership detects renames.

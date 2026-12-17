@@ -1,0 +1,11 @@
+.payment-method__phone {
+	font-family: var(--senly-font-mono);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+	.domain-list__tools:has(.domain-filter) .domain-search.payment-method-search {
+		--domain-field-basis: 11rem;
+	}
+}

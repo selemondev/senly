@@ -1,30 +1,54 @@
 import { ApiError } from "@senly/errors";
-import { transitionBenefitGrant } from "@senly/machines/benefit_grant/benefit_grant.transition.machine";
+import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import { benefitGrantLifecycle } from "@senly/machines/benefit_grant/benefit_grant.transition.machine";
 import {
+	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
 	BenefitType,
 	EventsEnum,
 	LicenseKeyStatus,
+	RefundStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
+import { now } from "@/core/context/clock";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { PaymentContext } from "@/core/types/context";
-import { buildBenefitPortalUrl } from "@/core/utils/checkout-links";
 
-import { signBenefitPortalToken } from "./benefit-portal-token";
+import {
+	REVOCABLE_GRANTED_GRANT_STATUSES,
+	REVOCABLE_PENDING_GRANT_STATUSES,
+} from "./grant-statuses";
 import {
 	DEFAULT_LICENSE_KEY_PREFIX,
 	generateLicenseKey,
 	maskLicenseKey,
 } from "./license-key";
+import {
+	BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
+	issueBenefitPortalLink,
+} from "./portal-session";
+import {
+	planSeatBenefits,
+	type SeatBenefitGrant,
+	type SeatBenefitSeat,
+} from "./seat-benefits";
+import { emitCustomerStateChanged } from "./state-changed";
 
-type GrantContext = PaymentContext & { requestId?: string };
+type GrantContext = PaymentContext & {
+	requestId?: string;
+	strictBenefitWrites?: boolean;
+};
 
 type GrantPurchaseInput = {
 	customerId: string;
@@ -32,43 +56,112 @@ type GrantPurchaseInput = {
 	benefitIds?: string[];
 	subscriptionId?: string | null;
 	paymentIntentId?: string | null;
+	subscriptionSeatId?: string | null;
+	manual?: { expiresAt: Date | null };
 };
 
 type RevokeScopeInput = {
 	customerId: string;
 	subscriptionId: string;
+	meterCredits?: "keep" | "only";
 };
 
-// The only try/catch caller wraps just the `benefit_grants` insert, whose únique
-// constraints are the two grant-scope partial indexes. The shared detector is
-// driver-agnostic (Postgres "duplicate key" / MySQL "duplicate entry"), so no
-// index-name narrowing is needed — and index-name matching alone would miss
-// MySQL, whose message omits the index name.
+const REGRANTABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "REGRANT",
+});
+const RETRYABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "RETRY",
+});
+const GRANTABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "GRANT_SUCCEEDED",
+});
+const FAILABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "GRANT_FAILED",
+});
+const REDELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "REDELIVER",
+});
+
+const MANUAL_REVOCATION_FULFILLMENT_STATUSES =
+	benefitFulfillmentLifecycle.sources({ type: "REQUIRE_MANUAL_REVOCATION" });
+
+const purchaseStillEntitles = async (
+	ctx: GrantContext,
+	input: GrantPurchaseInput,
+	customerId: string,
+): Promise<boolean> => {
+	if (input.subscriptionId) {
+		const status = await ctx.internalAdapter.lockSubscription(
+			input.subscriptionId,
+		);
+		return status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status);
+	}
+	if (!input.paymentIntentId) return true;
+	await ctx.internalAdapter.lockCustomer(customerId);
+	await ctx.internalAdapter.lockPaymentIntent(input.paymentIntentId);
+	const intent = await ctx.internalAdapter.findPaymentIntentById(
+		input.paymentIntentId,
+	);
+	if (!intent) return true;
+	const refunded = await ctx.internalAdapter.sumRefundAmountByPaymentIntent(
+		input.paymentIntentId,
+		[RefundStatus.SUCCEEDED],
+	);
+	return refunded < intent.amount;
+};
+
 const isUniqueViolation = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
-// Runs the per-benefit-type side effect that materializes a granted benefit.
-// MUST be called only by the transaction that won the PENDING -> GRANTED CAS,
-// and inside that same transaction, so the effect commits atomically with the
-// status flip (or rolls back together on failure).
+const creditsGrantPropertiesSchema = z.object({
+	meter_slug: z.string().min(1),
+	units: z.number(),
+});
+
+const fulfillmentProvider = (
+	ctx: GrantContext,
+	type: BenefitResponse["type"],
+) => {
+	switch (type) {
+		case BenefitType.DISCORD:
+			return ctx.plugins?.some((plugin) => plugin.id === "discord")
+				? type
+				: null;
+		case BenefitType.SLACK_CONNECT:
+			return ctx.plugins?.some((plugin) => plugin.id === "slack") ? type : null;
+		case BenefitType.GITHUB_REPOSITORY:
+			return ctx.plugins?.some((plugin) => plugin.id === "github")
+				? type
+				: null;
+		default:
+			return null;
+	}
+};
+
 const runGrantAction = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
 	grant: BenefitGrantResponse,
 ): Promise<void> => {
-	const properties = (grant.properties ?? {}) as Record<string, unknown>;
+	const properties = grant.properties ?? {};
 
 	switch (benefit.type) {
 		case BenefitType.CREDITS: {
-			const meterSlug = properties.meter_slug as string | undefined;
-			const units = properties.units as number | undefined;
-			if (!meterSlug || typeof units !== "number") {
+			if (
+				(await ctx.internalAdapter.restoreMeterCreditsForGrant(grant.id)) !==
+				null
+			) {
+				return;
+			}
+			const parsedCredits = creditsGrantPropertiesSchema.safeParse(properties);
+			if (!parsedCredits.success) {
 				throw new ApiError(
 					`Credits benefit ${benefit.id} is missing meter_slug/units`,
 					"BENEFIT_GRANT_INVALID_PROPERTIES",
 					400,
 				);
 			}
+			const { meter_slug: meterSlug, units } = parsedCredits.data;
 			const meter = await ctx.internalAdapter.findMeterBySlug(meterSlug);
 			if (!meter) {
 				throw new ApiError(
@@ -77,27 +170,65 @@ const runGrantAction = async (
 					404,
 				);
 			}
-			// Credits are denominated in meter units, not KES. We deliberately do
-			// NOT post a ledger entry (creditsGrantedPosting) here: the ledger is a
-			// money ledger and meter units are not currency. Balance lives in the
-			// append-only customer_meter_credits table.
+			const parsedExpiresDays = z.number().safeParse(properties.expires_days);
 			await ctx.internalAdapter.insertCustomerMeterCredit({
 				customer_id: grant.customer_id,
 				meter_id: meter.id,
 				amount: units,
 				benefit_grant_id: grant.id,
 				description: `Credits from benefit ${benefit.slug}`,
+				expires_in_days: parsedExpiresDays.success
+					? parsedExpiresDays.data
+					: null,
 			});
 			return;
 		}
 		case BenefitType.LICENSE_KEYS: {
-			const prefix =
-				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
-			const limitActivations =
-				(properties.limit_activations as number | undefined) ?? null;
-			const expiresDays = properties.expires_days as number | undefined;
+			const parsedExpiresDays = z.number().safeParse(properties.expires_days);
+			const expiresDays = parsedExpiresDays.success
+				? parsedExpiresDays.data
+				: undefined;
 			const expiresAt = expiresDays
-				? new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000)
+				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
+				: null;
+			const issued = await ctx.internalAdapter.findLicenseKeysByGrant(grant.id);
+			const newest = issued.reduce<(typeof issued)[number] | null>(
+				(latest, key) =>
+					latest &&
+					(latest.created_at > key.created_at ||
+						(latest.created_at === key.created_at && latest.id > key.id))
+						? latest
+						: key,
+				null,
+			);
+			if (newest && newest.status !== LicenseKeyStatus.REVOKED) return;
+			if (newest) {
+				const reactivated =
+					await ctx.internalAdapter.reactivateLicenseKeyRevokedByGrant(
+						newest.id,
+					);
+				if (reactivated) {
+					if (expiresAt) {
+						await ctx.internalAdapter.updateLicenseKey(newest.id, {
+							expires_at: Math.floor(expiresAt.getTime() / 1000),
+						});
+					}
+					return;
+				}
+			}
+			const parsedPrefix = z.string().safeParse(properties.prefix);
+			const prefix = parsedPrefix.success
+				? parsedPrefix.data
+				: DEFAULT_LICENSE_KEY_PREFIX;
+			const parsedLimitActivations = z
+				.number()
+				.safeParse(properties.limit_activations);
+			const limitActivations = parsedLimitActivations.success
+				? parsedLimitActivations.data
+				: null;
+			const parsedLimitUsage = z.number().safeParse(properties.limit_usage);
+			const limitUsage = parsedLimitUsage.success
+				? parsedLimitUsage.data
 				: null;
 			const key = generateLicenseKey(prefix);
 			await ctx.internalAdapter.createLicenseKey({
@@ -106,20 +237,16 @@ const runGrantAction = async (
 				key,
 				display_key: maskLicenseKey(key),
 				limit_activations: limitActivations,
+				limit_usage: limitUsage,
 				expires_at: expiresAt,
 			});
 			return;
 		}
-		// CUSTOM and FEATURE_FLAG have no materialization: consumers react to the
-		// grant lifecycle (events/hooks) or read the flag from grant.properties.
 		default:
 			return;
 	}
 };
 
-// Move an existing grant back to PENDING so it can be (re)executed. REVOKED
-// grants use REGRANT; FAILED grants use RETRY. Returns the PENDING grant, or
-// null if it could not be reset (lost race / unexpected status).
 const resetGrantToPending = async (
 	ctx: GrantContext,
 	grant: BenefitGrantResponse,
@@ -127,41 +254,41 @@ const resetGrantToPending = async (
 	if (grant.status === BenefitGrantStatus.PENDING) return grant;
 
 	if (grant.status === BenefitGrantStatus.REVOKED) {
-		transitionBenefitGrant(BenefitGrantStatus.REVOKED, { type: "REGRANT" });
 		return ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 			grant.id,
-			[BenefitGrantStatus.REVOKED],
+			REGRANTABLE_GRANT_STATUSES,
 			{ status: BenefitGrantStatus.PENDING, revoked_at: null, error: null },
 		);
 	}
 
 	if (grant.status === BenefitGrantStatus.FAILED) {
-		transitionBenefitGrant(BenefitGrantStatus.FAILED, { type: "RETRY" });
 		return ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 			grant.id,
-			[BenefitGrantStatus.FAILED],
+			RETRYABLE_GRANT_STATUSES,
 			{ status: BenefitGrantStatus.PENDING, error: null },
 		);
 	}
 
-	// GRANTED: nothing to do — already active.
 	return null;
 };
 
-// Find-or-create the scoped grant for (benefit, customer, subscription|null),
-// respecting the partial unique indexes. A REVOKED/FAILED grant is reset to
-// PENDING; a GRANTED one is returned as-is (caller skips it).
 const findOrCreatePendingGrant = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
 	input: GrantPurchaseInput,
 ): Promise<BenefitGrantResponse | null> => {
 	const subscriptionId = input.subscriptionId ?? null;
-	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
-		benefit.id,
-		input.customerId,
-		subscriptionId,
-	);
+	const seatId = input.subscriptionSeatId ?? null;
+	const findExisting = () =>
+		seatId
+			? ctx.internalAdapter.findSeatBenefitGrant(benefit.id, seatId)
+			: ctx.internalAdapter.findBenefitGrantByScope(
+					benefit.id,
+					input.customerId,
+					subscriptionId,
+					input.paymentIntentId ?? null,
+				);
+	const existing = await findExisting();
 
 	if (existing) {
 		if (existing.status === BenefitGrantStatus.GRANTED) return null;
@@ -174,16 +301,12 @@ const findOrCreatePendingGrant = async (
 			customer_id: input.customerId,
 			subscription_id: subscriptionId,
 			payment_intent_id: input.paymentIntentId ?? null,
-			properties: (benefit.properties ?? {}) as Record<string, unknown>,
+			subscription_seat_id: seatId,
+			properties: benefit.properties ?? {},
 		});
 	} catch (error) {
-		// Concurrent create hit the scoped unique index — re-read and reset.
 		if (isUniqueViolation(error)) {
-			const raced = await ctx.internalAdapter.findBenefitGrantByScope(
-				benefit.id,
-				input.customerId,
-				subscriptionId,
-			);
+			const raced = await findExisting();
 			if (raced) {
 				return raced.status === BenefitGrantStatus.GRANTED
 					? null
@@ -193,6 +316,16 @@ const findOrCreatePendingGrant = async (
 		throw error;
 	}
 };
+
+const revokePendingGrant = (
+	ctx: GrantContext,
+	grant: BenefitGrantResponse,
+): Promise<BenefitGrantResponse | null> =>
+	ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
+		grant.id,
+		REVOCABLE_PENDING_GRANT_STATUSES,
+		{ status: BenefitGrantStatus.REVOKED, revoked_at: now() },
+	);
 
 const fireBenefitGrantedHook = async (
 	ctx: GrantContext,
@@ -215,11 +348,7 @@ const fireBenefitGrantedHook = async (
 	});
 };
 
-// Mint the customer's stateless portal token and enqueue ONE "benefits ready"
-// magic-link email. Called only when at least one grant newly transitioned
-// PENDING -> GRANTED this run, so re-grants (renewals, retries where everything
-// was already GRANTED) never re-send. Best-effort: a missing email adapter/queue
-// or secret is a no-op — email delivery must never fail the grant itself.
+// Best effort: email delivery must never fail the grant.
 const enqueueBenefitsReadyEmail = async (
 	ctx: GrantContext,
 	customerId: string,
@@ -230,8 +359,11 @@ const enqueueBenefitsReadyEmail = async (
 	const customer = await ctx.internalAdapter.findCustomerById(customerId);
 	if (!customer?.email) return;
 
-	const token = signBenefitPortalToken(customerId, ctx.secret);
-	const portalLink = buildBenefitPortalUrl(ctx.baseURL, token);
+	const { url: portalLink } = await issueBenefitPortalLink(
+		ctx,
+		customerId,
+		BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
+	);
 
 	await enqueueEmail(queues, {
 		type: "benefits.ready",
@@ -241,13 +373,16 @@ const enqueueBenefitsReadyEmail = async (
 	});
 };
 
-// Grant every benefit attached to the purchased products. Idempotent: the
-// scoped uniques + find-or-create prevent duplicate grants, and the per-type
-// action runs only for the transaction that wins the PENDING -> GRANTED CAS, so
-// re-running for the same scope never double-issues credits or license keys.
-// Each grant is applied in its own transaction so one failing benefit does not
-// roll back the others.
+// Each grant runs in its own transaction so one failing benefit does not roll back the others.
 export const grantBenefitsForPurchase = async (
+	ctx: GrantContext,
+	input: GrantPurchaseInput,
+): Promise<void> => {
+	await grantBenefits(ctx, input);
+	if (input.subscriptionId) await syncSeatBenefits(ctx, input.subscriptionId);
+};
+
+const grantBenefits = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
 ): Promise<void> => {
@@ -262,37 +397,84 @@ export const grantBenefitsForPurchase = async (
 		: await ctx.internalAdapter.findBenefitsForProducts(input.productIds ?? []);
 	if (benefits.length === 0) return;
 
-	// Track whether any grant newly transitioned to GRANTED this call so the
-	// "benefits ready" email is sent once on first grant, not on every re-grant.
 	let grantedSomethingNew = false;
 
 	for (const benefit of benefits) {
 		const pending = await findOrCreatePendingGrant(ctx, benefit, input);
 		if (!pending) continue;
+		const provider = fulfillmentProvider(ctx, benefit.type);
 
 		try {
-			transitionBenefitGrant(BenefitGrantStatus.PENDING, {
-				type: "GRANT_SUCCEEDED",
-			});
-
 			const { result } = await atomicStateChange<BenefitGrantResponse | null>(
 				ctx.adapter,
 				ctx.internalAdapter,
 				{
+					requireTransaction:
+						benefit.type === BenefitType.CREDITS || provider !== null,
 					execute: async () => {
+						if (
+							!(await purchaseStillEntitles(ctx, input, pending.customer_id))
+						) {
+							await revokePendingGrant(ctx, pending);
+							return null;
+						}
+						await emitCustomerStateChanged(ctx, pending.customer_id);
+						if (!(await ctx.internalAdapter.shareLockLiveBenefit(benefit.id))) {
+							await revokePendingGrant(ctx, pending);
+							return null;
+						}
+						if (
+							input.subscriptionId &&
+							!(await stillCarried(ctx, input.subscriptionId, pending, benefit))
+						) {
+							await revokePendingGrant(ctx, pending);
+							return null;
+						}
 						const granted =
 							await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 								pending.id,
-								[BenefitGrantStatus.PENDING],
+								GRANTABLE_GRANT_STATUSES,
 								{
 									status: BenefitGrantStatus.GRANTED,
-									granted_at: new Date(),
+									granted_at: now(),
+									expires_at: input.manual?.expiresAt ?? null,
 									error: null,
 								},
 							);
-						// Lost the CAS (another run already granted) — no-op, no effect.
 						if (!granted) return null;
 						await runGrantAction(ctx, benefit, granted);
+						// The sweep can recover a lost hook only if this row commits with the grant.
+						if (provider) {
+							const prior =
+								await ctx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
+									granted.id,
+									provider,
+								);
+							if (!prior) {
+								await ctx.internalAdapter.createBenefitFulfillment({
+									benefit_grant_id: granted.id,
+									provider,
+									status: BenefitFulfillmentStatus.PENDING,
+								});
+							} else {
+								await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+									prior.id,
+									[
+										BenefitFulfillmentStatus.PENDING,
+										BenefitFulfillmentStatus.FAILED,
+										BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+										BenefitFulfillmentStatus.DELIVERED,
+									],
+									{
+										status: BenefitFulfillmentStatus.PENDING,
+										attempts: 0,
+										metadata: null,
+										external_ref: null,
+										last_error: null,
+									},
+								);
+							}
+						}
 						return granted;
 					},
 					event: (granted) =>
@@ -315,16 +497,17 @@ export const grantBenefitsForPurchase = async (
 
 			if (result) {
 				grantedSomethingNew = true;
-				await fireBenefitGrantedHook(ctx, benefit, result);
+				await queueAfterTransactionHook(() =>
+					fireBenefitGrantedHook(ctx, benefit, result),
+				);
 			}
 		} catch (error) {
-			// The action (or CAS) failed; the transaction rolled back so the grant is
-			// still PENDING. Record the failure so it can be retried later.
+			if (ctx.strictBenefitWrites) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			const failed =
 				await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 					pending.id,
-					[BenefitGrantStatus.PENDING],
+					FAILABLE_GRANT_STATUSES,
 					{ status: BenefitGrantStatus.FAILED, error: message },
 				);
 			if (failed) {
@@ -348,37 +531,152 @@ export const grantBenefitsForPurchase = async (
 		}
 	}
 
-	// One magic-link email per grant call that produced at least one new grant.
-	// Kept out of the per-benefit loop and out of any DB transaction so email
-	// delivery is decoupled from grant correctness.
-	if (grantedSomethingNew) {
+	if (grantedSomethingNew && !input.manual) {
+		await queueAfterTransactionHook(async () => {
+			try {
+				await enqueueBenefitsReadyEmail(ctx, input.customerId);
+			} catch {
+				// Email is best-effort.
+			}
+		});
+	}
+};
+
+const revokeGrant = async (
+	ctx: GrantContext,
+	grant: BenefitGrantResponse,
+	stillRevocable?: (grant: BenefitGrantResponse) => Promise<boolean>,
+): Promise<BenefitGrantResponse | null> => {
+	const { result } = await atomicStateChange<BenefitGrantResponse | null>(
+		ctx.adapter,
+		ctx.internalAdapter,
+		{
+			execute: async () => {
+				if (stillRevocable && !(await stillRevocable(grant))) return null;
+				await emitCustomerStateChanged(ctx, grant.customer_id);
+				const revoked =
+					await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
+						grant.id,
+						REVOCABLE_GRANTED_GRANT_STATUSES,
+						{
+							status: BenefitGrantStatus.REVOKED,
+							revoked_at: now(),
+						},
+					);
+				if (!revoked) return null;
+				const keys = await ctx.internalAdapter.findLicenseKeysByGrant(
+					revoked.id,
+				);
+				for (const key of keys) {
+					await ctx.internalAdapter.revokeLicenseKeyForGrant(key.id);
+				}
+				const fulfillments =
+					await ctx.internalAdapter.findBenefitFulfillmentsByGrant(revoked.id);
+				for (const fulfillment of fulfillments) {
+					if (
+						fulfillment.status === BenefitFulfillmentStatus.REVOCATION_REQUIRED
+					)
+						continue;
+					const uncertain =
+						fulfillment.status !== BenefitFulfillmentStatus.DELIVERED;
+					if (uncertain || fulfillment.provider === "SLACK_CONNECT") {
+						const flagged =
+							await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+								fulfillment.id,
+								MANUAL_REVOCATION_FULFILLMENT_STATUSES,
+								{
+									status: BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+									last_error: uncertain
+										? "Delivery was not confirmed. Check for outstanding invitations or access."
+										: "Remove Slack Connect access manually.",
+								},
+							);
+						if (flagged) {
+							await emitBenefitFulfillmentEvent(
+								ctx,
+								flagged,
+								"manual_revocation_required",
+								{ benefit_grant: revoked },
+							);
+						}
+						continue;
+					}
+					await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+						fulfillment.id,
+						REDELIVERABLE_FULFILLMENT_STATUSES,
+						{
+							status: BenefitFulfillmentStatus.PENDING,
+							attempts: 0,
+							last_error: null,
+							metadata: { ...fulfillment.metadata, revocation_pending: true },
+						},
+					);
+				}
+				await ctx.internalAdapter.revokeMeterCreditsForGrant(revoked.id);
+				return revoked;
+			},
+			event: (revoked) =>
+				revoked
+					? {
+							type: EventsEnum.BENEFIT_GRANT_REVOKED,
+							data: { benefit_grant: revoked },
+							object_type: "benefit_grant",
+							object_id: revoked.id,
+							api_version: ctx.version,
+							request_id: ctx.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.BENEFIT_GRANT_REVOKED,
+								revoked.id,
+							),
+						}
+					: null,
+		},
+	);
+	return result;
+};
+
+export const announceRevokedGrant = async (
+	ctx: GrantContext,
+	revoked: BenefitGrantResponse,
+): Promise<void> => {
+	emitEvent(ctx, {
+		type: EventsEnum.BENEFIT_GRANT_REVOKED,
+		data: { benefit_grant: revoked },
+	});
+	const benefit = await ctx.internalAdapter.findBenefitById(revoked.benefit_id);
+	await dispatchPluginLifecycleHook(ctx.plugins, "onBenefitRevoked", {
+		benefitGrantId: revoked.id,
+		benefitId: revoked.benefit_id,
+		customerId: revoked.customer_id,
+		benefitType: benefit?.type ?? "",
+		subscriptionId: revoked.subscription_id,
+	});
+};
+
+const revokeGrants = async (
+	ctx: GrantContext,
+	grants: BenefitGrantResponse[],
+	stillRevocable?: (grant: BenefitGrantResponse) => Promise<boolean>,
+): Promise<void> => {
+	for (const grant of grants) {
 		try {
-			await enqueueBenefitsReadyEmail(ctx, input.customerId);
-		} catch {
-			// Email is best-effort; a failure here must not undo successful grants.
+			const revoked = await revokeGrant(ctx, grant, stillRevocable);
+			if (revoked)
+				await queueAfterTransactionHook(() =>
+					announceRevokedGrant(ctx, revoked),
+				);
+		} catch (error) {
+			if (ctx.strictBenefitWrites) throw error;
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: { operation: "benefit_revoke_failed", grantId: grant.id },
+				},
+			);
 		}
 	}
 };
 
-export const retryBenefitsForPayment = async (
-	ctx: GrantContext,
-	input: { customerId: string; paymentIntentId: string },
-): Promise<void> => {
-	const grants = await ctx.internalAdapter.findBenefitGrantsByPaymentIntent(
-		input.paymentIntentId,
-	);
-	if (grants.length === 0) return;
-
-	await grantBenefitsForPurchase(ctx, {
-		customerId: input.customerId,
-		benefitIds: grants.map((grant) => grant.benefit_id),
-		paymentIntentId: input.paymentIntentId,
-	});
-};
-
-// Revoke every GRANTED grant for a (customer, subscription) scope. Credits are
-// NOT clawed back — customer_meter_credits is append-only by design. License
-// keys are CAS-revoked. Each revoke runs in its own transaction.
 export const revokeBenefitsForScope = async (
 	ctx: GrantContext,
 	input: RevokeScopeInput,
@@ -387,78 +685,287 @@ export const revokeBenefitsForScope = async (
 		input.customerId,
 		input.subscriptionId,
 	);
-
-	for (const grant of grants) {
-		try {
-			transitionBenefitGrant(BenefitGrantStatus.GRANTED, { type: "REVOKE" });
-
-			const { result } = await atomicStateChange<BenefitGrantResponse | null>(
-				ctx.adapter,
-				ctx.internalAdapter,
-				{
-					execute: async () => {
-						const revoked =
-							await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
-								grant.id,
-								[BenefitGrantStatus.GRANTED],
-								{
-									status: BenefitGrantStatus.REVOKED,
-									revoked_at: new Date(),
-								},
-							);
-						if (!revoked) return null;
-						// License keys are the only per-type revoke action; credits stay.
-						const keys = await ctx.internalAdapter.findLicenseKeysByGrant(
-							revoked.id,
-						);
-						for (const key of keys) {
-							await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
-								key.id,
-								[LicenseKeyStatus.GRANTED],
-								LicenseKeyStatus.REVOKED,
-							);
-						}
-						return revoked;
-					},
-					event: (revoked) =>
-						revoked
-							? {
-									type: EventsEnum.BENEFIT_GRANT_REVOKED,
-									data: { benefit_grant: revoked },
-									object_type: "benefit_grant",
-									object_id: revoked.id,
-									api_version: ctx.version,
-									request_id: ctx.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.BENEFIT_GRANT_REVOKED,
-										revoked.id,
-									),
-								}
-							: null,
-				},
-			);
-
-			if (result) {
-				emitEvent(ctx, {
-					type: EventsEnum.BENEFIT_GRANT_REVOKED,
-					data: { benefit_grant: result },
-				});
-				// Look up the benefit type so revoke hooks match grant hooks — plugins
-				// (Discord/GitHub/Slack) key their reversal action off benefitType and
-				// must not receive an empty string.
-				const benefit = await ctx.internalAdapter.findBenefitById(
-					result.benefit_id,
-				);
-				await dispatchPluginLifecycleHook(ctx.plugins, "onBenefitRevoked", {
-					benefitGrantId: result.id,
-					benefitId: result.benefit_id,
-					customerId: result.customer_id,
-					benefitType: benefit?.type ?? "",
-					subscriptionId: result.subscription_id,
-				});
-			}
-		} catch {
-			// A single grant failing to revoke should not block the rest.
-		}
+	if (input.meterCredits !== "only") {
+		await syncSeatBenefits(ctx, input.subscriptionId);
 	}
+	if (!input.meterCredits) {
+		await revokeGrants(ctx, grants);
+		return;
+	}
+	const selected: BenefitGrantResponse[] = [];
+	for (const grant of grants) {
+		const benefit = await ctx.internalAdapter.findBenefitById(grant.benefit_id);
+		const meterCredit = benefit?.type === BenefitType.CREDITS;
+		if (meterCredit === (input.meterCredits === "only")) selected.push(grant);
+	}
+	await revokeGrants(ctx, selected);
+};
+
+const toSeatBenefitSeat = (seat: {
+	seat_id: string;
+	customer_id: string;
+	benefits: BenefitResponse[];
+}): SeatBenefitSeat => ({
+	seatId: seat.seat_id,
+	customerId: seat.customer_id,
+	benefits: seat.benefits,
+});
+
+const toSeatBenefitGrant = (grant: BenefitGrantResponse): SeatBenefitGrant => ({
+	id: grant.id,
+	seatId: grant.subscription_seat_id ?? "",
+	customerId: grant.customer_id,
+	benefitId: grant.benefit_id,
+});
+
+const stillCarried = async (
+	ctx: GrantContext,
+	subscriptionId: string,
+	grant: BenefitGrantResponse,
+	benefit: BenefitResponse,
+): Promise<boolean> => {
+	if (!grant.subscription_seat_id) {
+		return (
+			await ctx.internalAdapter.findCarriedBenefitIds(subscriptionId)
+		).includes(benefit.id);
+	}
+	const seats = await ctx.internalAdapter.findSeatBenefits(
+		subscriptionId,
+		grant.subscription_seat_id,
+	);
+	return planSeatBenefits({
+		entitled: true,
+		seats: seats.map(toSeatBenefitSeat),
+		granted: [],
+	}).grant.some(
+		(seat) =>
+			stripPrefix(seat.customerId) === stripPrefix(grant.customer_id) &&
+			seat.benefitIds.some((id) => stripPrefix(id) === stripPrefix(benefit.id)),
+	);
+};
+
+const seatGrantStillRevocable =
+	(ctx: GrantContext, subscriptionId: string) =>
+	async (grant: BenefitGrantResponse): Promise<boolean> => {
+		const status = await ctx.internalAdapter.lockSubscription(subscriptionId);
+		const seats = grant.subscription_seat_id
+			? await ctx.internalAdapter.findSeatBenefits(
+					subscriptionId,
+					grant.subscription_seat_id,
+				)
+			: [];
+		return (
+			planSeatBenefits({
+				entitled: status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status),
+				seats: seats.map(toSeatBenefitSeat),
+				granted: [toSeatBenefitGrant(grant)],
+			}).revoke.length > 0
+		);
+	};
+
+export const syncSeatBenefits = async (
+	ctx: GrantContext,
+	subscriptionId: string,
+): Promise<void> => {
+	const { entitled, seats, granted } = await runWithTransaction(
+		ctx.adapter,
+		async () => {
+			const status = await ctx.internalAdapter.lockSubscription(subscriptionId);
+			return {
+				entitled: status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status),
+				seats: await ctx.internalAdapter.findSeatBenefits(subscriptionId),
+				granted:
+					await ctx.internalAdapter.findGrantedSeatBenefitGrants(
+						subscriptionId,
+					),
+			};
+		},
+	);
+	const plan = planSeatBenefits({
+		entitled,
+		seats: seats.map(toSeatBenefitSeat),
+		granted: granted.map(toSeatBenefitGrant),
+	});
+	for (const seat of plan.grant) {
+		await grantBenefits(ctx, {
+			customerId: seat.customerId,
+			subscriptionId,
+			subscriptionSeatId: seat.seatId,
+			benefitIds: seat.benefitIds,
+		});
+	}
+	const revoking = new Set(plan.revoke);
+	await revokeGrants(
+		ctx,
+		granted.filter((grant) => revoking.has(grant.id)),
+		seatGrantStillRevocable(ctx, subscriptionId),
+	);
+};
+
+export const revokeBenefitsForSubscriptionBenefits = async (
+	ctx: GrantContext,
+	input: { customerId: string; subscriptionId: string; benefitIds: string[] },
+): Promise<void> => {
+	const targets = new Set(input.benefitIds.map(stripPrefix));
+	const grants = (
+		await ctx.internalAdapter.findGrantedBenefitGrantsForScope(
+			input.customerId,
+			input.subscriptionId,
+		)
+	).filter((grant) => targets.has(stripPrefix(grant.benefit_id)));
+	await revokeGrants(ctx, grants, async (grant) => {
+		await ctx.internalAdapter.lockSubscription(input.subscriptionId);
+		const carried = await ctx.internalAdapter.findCarriedBenefitIds(
+			input.subscriptionId,
+		);
+		const benefitId = stripPrefix(grant.benefit_id);
+		return !carried.some((id) => stripPrefix(id) === benefitId);
+	});
+};
+
+export const revokeBenefitsForRefundedPayment = async (
+	ctx: GrantContext,
+	input: { paymentIntentId: string },
+): Promise<BenefitGrantResponse[]> =>
+	runWithTransaction(ctx.adapter, async () => {
+		await ctx.internalAdapter.lockPaymentIntent(input.paymentIntentId);
+		const intent = await ctx.internalAdapter.findPaymentIntentById(
+			input.paymentIntentId,
+		);
+		if (!intent) return [];
+		const refunded = await ctx.internalAdapter.sumRefundAmountByPaymentIntent(
+			input.paymentIntentId,
+			[RefundStatus.SUCCEEDED],
+		);
+		if (refunded < intent.amount) return [];
+
+		const grants = await ctx.internalAdapter.findBenefitGrantsByPaymentIntent(
+			input.paymentIntentId,
+		);
+		const revoked: BenefitGrantResponse[] = [];
+		for (const grant of grants) {
+			if (
+				grant.subscription_id !== null ||
+				grant.status !== BenefitGrantStatus.GRANTED
+			) {
+				continue;
+			}
+			const result = await revokeGrant(ctx, grant);
+			if (result) revoked.push(result);
+		}
+		return revoked;
+	});
+
+export const grantBenefitManually = async (
+	ctx: GrantContext,
+	input: { benefitId: string; customerId: string; expiresAt: Date | null },
+): Promise<BenefitGrantResponse> => {
+	const benefit = await ctx.internalAdapter.findBenefitById(input.benefitId);
+	if (!benefit) {
+		throw new ApiError(
+			`Benefit ${addPrefix("benefits", input.benefitId)} not found`,
+			"BENEFIT_NOT_FOUND",
+			404,
+		);
+	}
+	const customer = await ctx.internalAdapter.findCustomerById(input.customerId);
+	if (!customer) {
+		throw new ApiError(
+			`Customer ${addPrefix("customers", input.customerId)} not found`,
+			"CUSTOMER_NOT_FOUND",
+			404,
+		);
+	}
+	if (input.expiresAt && input.expiresAt.getTime() <= now().getTime()) {
+		throw new ApiError(
+			"expires_at must be in the future",
+			"BENEFIT_GRANT_EXPIRY_IN_PAST",
+			400,
+		);
+	}
+
+	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
+		benefit.id,
+		customer.id,
+		null,
+		null,
+	);
+	if (existing?.status === BenefitGrantStatus.GRANTED) {
+		throw new ApiError(
+			`Customer ${customer.id} already holds benefit ${benefit.id} by hand`,
+			"BENEFIT_GRANT_ALREADY_GRANTED",
+			409,
+		);
+	}
+
+	await grantBenefitsForPurchase(ctx, {
+		customerId: customer.id,
+		benefitIds: [benefit.id],
+		manual: { expiresAt: input.expiresAt },
+	});
+
+	const grant = await ctx.internalAdapter.findBenefitGrantByScope(
+		benefit.id,
+		customer.id,
+		null,
+		null,
+	);
+	if (!grant) {
+		throw new ApiError(
+			`Benefit ${benefit.id} could not be granted to customer ${customer.id}`,
+			"BENEFIT_GRANT_ALREADY_GRANTED",
+			409,
+		);
+	}
+	return grant;
+};
+
+export const revokeBenefitGrantManually = async (
+	ctx: GrantContext,
+	grantId: string,
+): Promise<BenefitGrantResponse> => {
+	const grant = await ctx.internalAdapter.findBenefitGrantById(grantId);
+	if (!grant) {
+		throw new ApiError(
+			`Benefit grant ${grantId} not found`,
+			"BENEFIT_GRANT_NOT_FOUND",
+			404,
+		);
+	}
+	if (grant.status === BenefitGrantStatus.REVOKED) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is already revoked`,
+			"BENEFIT_GRANT_ALREADY_REVOKED",
+			409,
+		);
+	}
+	if (grant.status !== BenefitGrantStatus.GRANTED) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is ${grant.status} and holds no access to revoke`,
+			"BENEFIT_GRANT_NOT_GRANTED",
+			409,
+		);
+	}
+	const revoked = await revokeGrant(ctx, grant);
+	if (!revoked) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is already revoked`,
+			"BENEFIT_GRANT_ALREADY_REVOKED",
+			409,
+		);
+	}
+	await announceRevokedGrant(ctx, revoked);
+	return revoked;
+};
+
+export const expireDueBenefitGrants = async (
+	ctx: GrantContext,
+	limit: number,
+): Promise<number> => {
+	const due = await ctx.internalAdapter.findBenefitGrantsDueForExpiry(
+		now(),
+		limit,
+	);
+	await revokeGrants(ctx, due);
+	return due.length;
 };

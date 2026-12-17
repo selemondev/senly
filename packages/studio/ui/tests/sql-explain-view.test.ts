@@ -20,12 +20,6 @@ import {
 	treeKeyIntent,
 } from "../src/routes/database/console/explain-view";
 
-/**
- * `explain (analyze, format json) select c.region, count(*), sum(o.total_cents)
- *  from orders o join customers c on c.id = o.customer_id
- *  where c.region = 'KE' and o.total_cents > 100000 group by c.region`
- * on postgres 16, as the connector's parser hands it over.
- */
 const HASH_JOIN: ExplainNode[] = [
 	{
 		label: "Aggregate",
@@ -97,11 +91,6 @@ const HASH_JOIN: ExplainNode[] = [
 	},
 ];
 
-/**
- * The same database, joined the other way round so the inner side runs 13
- * times. `actualMs` here is already `Actual Total Time × Actual Loops`, which
- * is what makes the bitmap index scan the real cost of this plan.
- */
 const NESTED_LOOP: ExplainNode[] = [
 	{
 		label: "Nested Loop",
@@ -164,7 +153,6 @@ const NESTED_LOOP: ExplainNode[] = [
 	},
 ];
 
-/** A partitioned scan: 62 nodes, 59 of which cost nothing between them. */
 const PARTITIONED: ExplainNode[] = [
 	{
 		label: "Append",
@@ -212,13 +200,6 @@ const PARTITIONED: ExplainNode[] = [
 	},
 ];
 
-/**
- * A materialized CTE, as postgres 16 reports it: the producing branch hangs
- * off the parent as an `InitPlan` named `CTE big`, and its time is *also*
- * inside the `CTE Scan` that reads it. 18.782 + 21.956 + 2.115 = 42.85
- * against a parent of 26.268 — counting the CTE twice would leave the parent
- * with no self time at all.
- */
 const CTE_PLAN: ExplainNode[] = [
 	{
 		label: "Hash Join",
@@ -267,11 +248,6 @@ const CTE_PLAN: ExplainNode[] = [
 	},
 ];
 
-/**
- * A scalar `InitPlan`, which postgres counts exactly once: 6.163 inclusive
- * against a 6.058 child leaves 0.105 of real self time, and dropping it
- * would invent time the node never spent.
- */
 const INIT_PLAN: ExplainNode[] = [
 	{
 		label: "Seq Scan on orders",
@@ -298,7 +274,6 @@ const INIT_PLAN: ExplainNode[] = [
 	},
 ];
 
-/** The same 62 nodes as a plain `EXPLAIN`: no ANALYZE, nothing measured. */
 const unmeasured = (node: ExplainNode): ExplainNode => ({
 	...node,
 	rowsActual: null,
@@ -341,7 +316,6 @@ describe("planTotalMs", () => {
 
 describe("self time", () => {
 	it("charges each node only the time its children did not spend", () => {
-		// The root holds 17.804ms of inclusive time; 16.349 of it is the join's.
 		expect(rowAt(HASH_JOIN, "0").selfMs).toBeCloseTo(1.455, 3);
 		expect(rowAt(HASH_JOIN, "0.0").selfMs).toBeCloseTo(7.647, 3);
 		expect(rowAt(HASH_JOIN, "0.0.0").selfMs).toBeCloseTo(7.213, 3);
@@ -357,32 +331,24 @@ describe("self time", () => {
 	});
 
 	it("charges a materialized CTE to one parent, not to two", () => {
-		// The CTE's 18.782ms is already inside the 21.956ms CTE Scan that
-		// reads it. Subtracting both leaves the join at 0.0ms and drops the
-		// node that did the joining out of the ranking entirely.
 		const row = rowAt(CTE_PLAN, "0");
 		expect(row.selfMs).toBeCloseTo(2.197, 3);
 		expect(row.selfShare).toBeCloseTo(0.0836, 4);
 	});
 
 	it("still charges a scalar InitPlan, which postgres counts once", () => {
-		// 6.163 inclusive against a 6.058 child: 0.105ms the scan really
-		// spent. Excluding every InitPlan would invent 6.163ms here.
 		expect(rowAt(INIT_PLAN, "0").selfMs).toBeCloseTo(0.105, 3);
 	});
 });
 
 describe("slowestPath", () => {
 	it("names the join, not the root that contains it", () => {
-		// Ranking by inclusive time would always answer "the root".
 		expect(slowestPath(HASH_JOIN)).toBe("0.0");
 		expect(rowAt(HASH_JOIN, "0.0").slowest).toBe(true);
 		expect(rowAt(HASH_JOIN, "0").slowest).toBe(false);
 	});
 
 	it("counts a 13-loop inner scan by the time it really spent", () => {
-		// Per loop the bitmap index scan takes 0.017ms and looks like noise;
-		// thirteen loops make it 0.221ms and the most expensive node here.
 		expect(slowestPath(NESTED_LOOP)).toBe("0.1.0");
 		expect(rowAt(NESTED_LOOP, "0.1.0").selfMs).toBeCloseTo(0.221, 3);
 		expect(rowAt(NESTED_LOOP, "0").selfMs).toBeCloseTo(0.091, 3);
@@ -400,7 +366,6 @@ describe("misestimateOf", () => {
 	});
 
 	it("leaves an estimate that was close enough alone", () => {
-		// 11,689 planned against 11,676 actual is the planner doing its job.
 		expect(rowAt(HASH_JOIN, "0.0").misestimate).toBe("none");
 		expect(misestimateLabel(rowAt(HASH_JOIN, "0.0"))).toBeNull();
 	});
@@ -422,8 +387,6 @@ describe("misestimateOf", () => {
 	});
 
 	it("treats a missing estimate as missing, not as an error", () => {
-		// Postgres never plans fewer than one row, so a zero means the field
-		// was absent.
 		expect(
 			misestimateOf({
 				label: "Result",
@@ -452,7 +415,6 @@ describe("defaultCollapsedPaths", () => {
 		const view = explainView(PARTITIONED, collapsed);
 		expect(view.rows.map((row) => row.path)).toEqual(["0", "0.0", "0.1"]);
 		expect(view.hiddenCount).toBe(59);
-		// The folded row still says what it is hiding and what it cost.
 		expect(rowAt(PARTITIONED, "0.1").subtreeShare).toBeCloseTo(0.006, 4);
 		const folded = view.rows[2];
 		if (folded === undefined) throw new Error("row");
@@ -461,18 +423,12 @@ describe("defaultCollapsedPaths", () => {
 	});
 
 	it("never folds the branch holding the slowest node", () => {
-		// With a 95% threshold the bitmap heap scan (77% of the run) would
-		// fold — but the slowest node is inside it, so it stays open and the
-		// only foldable branch in this plan is left alone.
 		expect(
 			defaultCollapsedPaths(NESTED_LOOP, { maxRows: 2, minShare: 0.95 }),
 		).toEqual({});
 	});
 
 	it("opens a plan taken without ANALYZE, which has nothing to fold by", () => {
-		// Every share is zero when nothing was measured, and the slowest-node
-		// guard has no node to protect: folding by cost would fold the root
-		// and show 62 unmeasured nodes as one "+61 nodes · 0.0%" row.
 		expect(defaultCollapsedPaths(UNANALYZED)).toEqual({});
 		const view = explainView(UNANALYZED, defaultCollapsedPaths(UNANALYZED));
 		expect(view.rows).toHaveLength(62);
@@ -532,7 +488,6 @@ describe("treeKeyIntent", () => {
 			kind: "move",
 			path: "0.0",
 		});
-		// A folded root has nothing left to fold and no parent to climb to.
 		const foldedRoot = explainView(HASH_JOIN, { "0": true }).rows;
 		expect(treeKeyIntent(foldedRoot, "0", "ArrowLeft")).toBeNull();
 	});
@@ -549,7 +504,6 @@ describe("treeKeyIntent", () => {
 
 describe("the display formatters", () => {
 	it("keeps precision where postgres has it", () => {
-		// A 0.017ms index probe is a real number; rounding prints it as 0.
 		expect(formatMs(0.017)).toBe("0.017");
 		expect(formatMs(7.647)).toBe("7.65");
 		expect(formatMs(1025.4)).toBe("1025");
@@ -572,6 +526,7 @@ describe("explainNodes", () => {
 		sql: "explain (analyze, format json) select 1",
 		kind: "explain",
 		columns: ["plan"],
+		columnTypes: [null],
 		rows: [[cell]],
 		rowCount: 1,
 		truncated: false,
@@ -579,8 +534,6 @@ describe("explainNodes", () => {
 	});
 
 	it("reads the node array out of the statement's single cell", () => {
-		// Through json first, because that is what the cell is: a value the
-		// connector serialised and the client parsed, not a typed object.
 		const cell: CellValue = JSON.parse(JSON.stringify(NESTED_LOOP));
 		const parsed = explainNodes(explainStatement(cell));
 		expect(parsed?.[0]?.label).toBe("Nested Loop");
@@ -603,6 +556,7 @@ describe("explainNodes", () => {
 				sql: "select 1",
 				kind: "rows",
 				columns: ["one"],
+				columnTypes: [null],
 				rows: [[1]],
 				rowCount: 1,
 				truncated: false,

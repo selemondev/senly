@@ -1,62 +1,125 @@
-/**
- * GitHub Repository benefit plugin.
- *
- * Invites the customer as a repository collaborator when a `GITHUB_REPOSITORY`
- * benefit is granted. The GitHub API is flaky, so the side-effect runs in its
- * own BullMQ jobs — never inside a DB transaction — where it can be retried
- * without touching billing correctness.
- *
- * Identity goes through the shared OAuth primitives: the customer opens
- * `/github/connect?token=<portal token>`, approves on GitHub with an
- * HMAC-signed `state`, and the callback seals the access token (AES-256-GCM)
- * before storing the `benefit_oauth_link`. We only need the customer's login to
- * invite them, so `read:user` is the only scope. GitHub OAuth apps issue no
- * refresh token by default, so `refresh_token` is stored null.
- *
- * The invitation itself uses the MERCHANT's repo-admin token (`options.token`) —
- * config, never DB-persisted, never logged.
- *
- * SECURITY (owner directive): the customer's access token is sealed before any
- * write; no token or client secret is ever logged.
- */
-
 import { ApiError } from "@senly/errors";
-import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
-import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
+import {
+	benefitFulfillmentLifecycle,
+	transitionBenefitFulfillment,
+} from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
+	BenefitType,
+} from "@senly/shared";
 import * as z from "zod";
 
-import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
-import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
+import {
+	clearOAuthNonceCookie,
+	startOAuthFlow,
+	verifyOAuthState,
+} from "@/core/benefits/oauth-state";
+import { findBenefitPortalCustomerId } from "@/core/benefits/portal-session";
+import {
+	ManualRevocationRequired,
+	revokeProviderAccess,
+} from "@/core/benefits/provider-revocation";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
+import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+import { isSenlyPluginError } from "@/core/plugins/errors";
+import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
+import type { BenefitFulfillmentResponse } from "@/core/schemas";
 import { sealSecret } from "@/core/security/secret-box";
 
 import { createGithubClient } from "./client";
+import type { GithubCredentials, GithubRepository } from "./credentials";
+import { createGithubCredentials } from "./credentials";
 import type { GithubJobPayload, GithubPluginOptions } from "./types";
 
 export { createGithubClient } from "./client";
+export { createGithubCredentials } from "./credentials";
+export type { GithubCredentials, GithubRepository } from "./credentials";
 export { githubErrors } from "./errors";
 export type {
 	GithubClient,
+	GithubInvitation,
 	GithubPluginOptions,
 	GithubTokenResponse,
 	GithubUser,
 } from "./types";
 
-// Least privilege: `read:user` gives us the login to target the invite. No repo
-// scope, no email — the merchant token (not the customer's) performs the write.
 const SCOPES = "read:user";
 const PROVIDER = "GITHUB_REPOSITORY" as const;
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DELIVER_JOB_OPTIONS = {
+	attempts: 5,
+	backoff: { type: "exponential", delay: 5_000 },
+} as const;
+const RESENDABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "RESEND",
+});
+const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "DELIVER_SUCCEEDED",
+});
 
-const redirect = (location: string): Response =>
-	new Response(null, { status: 302, headers: { Location: location } });
+type DeliveryMetadata = {
+	owner: string;
+	repository: string;
+	permission: string | null;
+	login: string;
+	invited: boolean;
+	invitation_id: number | null;
+	invited_at: string | null;
+	preexisting: boolean;
+};
 
-// Assumes the portal shares the API's origin (API at `https://host/api/billing`,
-// portal at `https://host/benefits/:token`). If the portal ever moves to its own
-// origin, thread it through the factory options.
+const deliveryMetadataSchema = z.object({
+	owner: z.string(),
+	repository: z.string(),
+	permission: z.string().nullable().catch(null),
+	login: z.string(),
+	invited: z.boolean().catch(false),
+	invitation_id: z.number().nullable().catch(null),
+	invited_at: z.string().nullable().catch(null),
+	preexisting: z.boolean().catch(false),
+});
+
+const githubBenefitPropertiesSchema = z.object({
+	owner: z.string().optional(),
+	repository: z.string().optional(),
+	permission: z.string().optional(),
+});
+
+const readDeliveryMetadata = (
+	fulfillment: BenefitFulfillmentResponse | null,
+): DeliveryMetadata | null => {
+	const parsed = deliveryMetadataSchema.safeParse(fulfillment?.metadata);
+	return parsed.success ? parsed.data : null;
+};
+
+const invitationExpired = (
+	metadata: DeliveryMetadata | null,
+	nowMs: number,
+): metadata is DeliveryMetadata & { invited_at: string } =>
+	metadata?.invited === true &&
+	metadata.invited_at !== null &&
+	Date.parse(metadata.invited_at) <= nowMs - INVITATION_TTL_MS;
+
+const sameLogin = (a: string | null, b: string): boolean =>
+	a?.toLowerCase() === b.toLowerCase();
+
+// STRUCTURAL: normalizes arbitrary thrown values from catch blocks into an error message string.
+const errorMessage = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error);
+
+const redirect = (location: string, setCookie: string): Response =>
+	new Response(null, {
+		status: 302,
+		headers: { Location: location, "Set-Cookie": setCookie },
+	});
+
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=github`;
 
@@ -64,29 +127,44 @@ const buildRedirectUri = (baseURL: string): string =>
 	`${baseURL}/github/oauth/callback`;
 
 export const github = (options: GithubPluginOptions) => {
-	const client = options.client ?? createGithubClient();
+	const client =
+		options.client ??
+		createGithubClient({
+			apiBase: options.apiBase,
+			fetchImpl: options.fetchImpl,
+		});
+	let credentials: GithubCredentials | undefined;
+	const getCredentials = (): GithubCredentials => {
+		credentials ??= createGithubCredentials({
+			token: options.token,
+			app: options.app,
+			apiBase: options.apiBase,
+			fetchImpl: options.fetchImpl,
+		});
+		return credentials;
+	};
 
-	// Runs from the OAuth callback as soon as the customer's identity lands, so
-	// benefits granted BEFORE they connected (parked at PENDING with no link)
-	// get delivered without waiting for another grant event.
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
 		customerId: string,
 	): Promise<void> => {
 		const fulfillments =
 			await ctx.internalAdapter.findBenefitFulfillmentsByCustomer(customerId);
+		const nowMs = realClock.now().getTime();
 
 		for (const fulfillment of fulfillments) {
 			if (fulfillment.provider !== PROVIDER) continue;
-			// FAILED is included on purpose: this IS the retry path. A hard-failed
-			// delivery would otherwise have no recovery route (the sweep only scans
-			// PENDING, and the exhausted BullMQ job is removed).
-			if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) continue;
+			if (
+				fulfillment.status === BenefitFulfillmentStatus.DELIVERED &&
+				!invitationExpired(readDeliveryMetadata(fulfillment), nowMs)
+			) {
+				continue;
+			}
 
 			const grant = await ctx.internalAdapter.findBenefitGrantById(
 				fulfillment.benefit_grant_id,
 			);
-			if (!grant) continue;
+			if (grant?.status !== BenefitGrantStatus.GRANTED) continue;
 
 			await ctx.jobs.enqueue(
 				"deliver",
@@ -96,9 +174,8 @@ export const github = (options: GithubPluginOptions) => {
 					customerId,
 				} satisfies GithubJobPayload,
 				{
-					jobId: `github-deliver:${grant.id}`,
-					attempts: 5,
-					backoff: { type: "exponential", delay: 5_000 },
+					jobId: benefitDeliveryJobId("github", grant.id),
+					...DELIVER_JOB_OPTIONS,
 				},
 			);
 		}
@@ -109,31 +186,32 @@ export const github = (options: GithubPluginOptions) => {
 		version: "1.0.0",
 
 		endpoints: (ctx) => ({
-			/**
-			 * Portal entry: verify the portal token, then send the browser to
-			 * GitHub's consent screen. The signed `state` binds the flow to this
-			 * customer.
-			 */
+			/** Portal entry: verifies the portal token and redirects to GitHub's consent screen. */
 			connect: createSenlyEndpoint(
 				"/github/connect",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({ token: z.string().min(1) }),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
-					const customerId = verifyBenefitPortalToken(query.token, secret);
+					const secret = ctx.secret ?? "";
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
+						query.token,
+					);
 					if (!customerId) {
 						return new Response("Not found", { status: 404 });
 					}
 
-					const state = signOAuthState(
+					const redirectUri = buildRedirectUri(ctx.baseURL);
+					const { state, nonceCookie } = startOAuthFlow(
 						{
 							portalToken: query.token,
 							provider: PROVIDER,
-							nowSeconds: Math.floor(Date.now() / 1000),
+							nowSeconds: Math.floor(realClock.now().getTime() / 1000),
+							redirectUri,
 						},
 						secret,
 					);
@@ -141,52 +219,60 @@ export const github = (options: GithubPluginOptions) => {
 					const authorizeUrl = new URL(AUTHORIZE_URL);
 					authorizeUrl.searchParams.set("client_id", options.clientId);
 					authorizeUrl.searchParams.set("scope", SCOPES);
-					authorizeUrl.searchParams.set(
-						"redirect_uri",
-						buildRedirectUri(ctx.baseURL),
-					);
+					authorizeUrl.searchParams.set("redirect_uri", redirectUri);
 					authorizeUrl.searchParams.set("state", state);
 
-					return redirect(authorizeUrl.toString());
+					return redirect(authorizeUrl.toString(), nonceCookie);
 				},
 			),
 
-			/**
-			 * OAuth landing: verify the state, exchange the code, seal the access
-			 * token, store the link, re-drive pending deliveries, then send the
-			 * browser back to the portal.
-			 */
 			oauthCallback: createSenlyEndpoint(
 				"/github/oauth/callback",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({
-						code: z.string().min(1),
+						code: z.string().min(1).optional(),
 						state: z.string().min(1),
 					}),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
-				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
-					const nowSeconds = Math.floor(Date.now() / 1000);
+				async ({ query, headers }) => {
+					const secret = ctx.secret ?? "";
+					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
+					const clearNonce = clearOAuthNonceCookie(
+						PROVIDER,
+						buildRedirectUri(ctx.baseURL),
+					);
 
-					const state = verifyOAuthState(query.state, secret, nowSeconds);
+					const state = verifyOAuthState(
+						query.state,
+						secret,
+						nowSeconds,
+						headers?.get("cookie"),
+					);
 					if (!state || state.provider !== PROVIDER) {
 						return new Response("Invalid OAuth state", { status: 400 });
 					}
 
-					const customerId = verifyBenefitPortalToken(
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
 						state.portalToken,
-						secret,
 					);
 					if (!customerId) {
-						return new Response("Invalid portal token", { status: 400 });
+						return new Response("Invalid portal token", {
+							status: 400,
+							headers: { "Set-Cookie": clearNonce },
+						});
 					}
 
-					// The token exchange hits GitHub and can fail (bad/expired code,
-					// GitHub 5xx). Don't give the customer a raw 500 mid-connect —
-					// bounce back to the portal with an error flag so it can retry.
+					if (!query.code) {
+						return redirect(
+							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=github_connect_failed`,
+							clearNonce,
+						);
+					}
+
 					try {
 						const tokens = await client.exchangeCode({
 							code: query.code,
@@ -197,38 +283,104 @@ export const github = (options: GithubPluginOptions) => {
 
 						const user = await client.getCurrentUser(tokens.access_token);
 
-						// Seal the access token before it touches the DB: a dump of
-						// `benefit_oauth_links` must never yield a usable token. GitHub
-						// OAuth apps issue no refresh token by default -> store null.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 
-						await ctx.internalAdapter.upsertBenefitOauthLink({
-							customer_id: customerId,
-							provider: PROVIDER,
-							external_id: String(user.id),
-							external_username: user.login,
-							access_token: sealedAccess,
-							refresh_token: null,
-							scopes: tokens.scope ?? SCOPES,
-							expires_at: null,
+						await runWithTransaction(ctx.adapter, async () => {
+							await emitCustomerStateChanged(ctx, customerId);
+							await ctx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: customerId,
+								provider: PROVIDER,
+								external_id: String(user.id),
+								external_username: user.login,
+								access_token: sealedAccess,
+								refresh_token: null,
+								scopes: tokens.scope ?? SCOPES,
+								expires_at: null,
+							});
 						});
 
 						await enqueuePendingDeliveries(ctx, customerId);
 
 						return redirect(
 							buildPortalReturnUrl(ctx.baseURL, state.portalToken),
+							clearNonce,
 						);
 					} catch (error) {
 						ctx.logger.error("github oauth callback failed", {
-							error: error instanceof Error ? error.message : String(error),
+							error: errorMessage(error),
 						});
 						return redirect(
 							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=github_connect_failed`,
+							clearNonce,
+						);
+					}
+				},
+			),
+
+			/** Server-only: the repositories the merchant's credential administers. */
+			listRepositories: createSenlyEndpoint(
+				"/github/internal/repositories",
+				{
+					method: "GET",
+					metadata: { scope: "server" },
+				},
+				async () => {
+					try {
+						const repositories = await getCredentials().listRepositories();
+						return {
+							object: "list" as const,
+							data: repositories.map((repository) => ({
+								owner: repository.owner,
+								name: repository.name,
+								private: repository.private,
+								owner_type: repository.ownerType,
+								paid_plan: repository.paidPlan,
+							})),
+						};
+					} catch (error) {
+						throw new ApiError(
+							`GitHub repositories could not be listed: ${errorMessage(error)}`,
+							"GITHUB_REPOSITORIES_UNAVAILABLE",
+							502,
 						);
 					}
 				},
 			),
 		}),
+
+		validateBenefit: async (input) => {
+			if (input.type !== BenefitType.GITHUB_REPOSITORY) return;
+			const owner = String(input.properties.owner ?? "");
+			const repository = String(input.properties.repository ?? "");
+
+			let found: GithubRepository;
+			try {
+				found = await getCredentials().checkRepository({
+					owner,
+					repo: repository,
+				});
+			} catch (error) {
+				if (
+					isSenlyPluginError(error) &&
+					error.code === "GITHUB_REPOSITORY_UNAVAILABLE"
+				) {
+					throw new ApiError(
+						`Choose a repository the GitHub credential administers; ${owner}/${repository} is not available to it.`,
+						"BENEFIT_INVALID_PROPERTIES",
+						422,
+					);
+				}
+				throw error;
+			}
+
+			if (found.ownerType === "User") {
+				throw new ApiError(
+					`Choose a repository owned by an organization; ${owner}/${repository} belongs to a personal account.`,
+					"BENEFIT_INVALID_PROPERTIES",
+					422,
+				);
+			}
+		},
 
 		hooks: {
 			onBenefitGranted: async (event, ctx) => {
@@ -255,9 +407,8 @@ export const github = (options: GithubPluginOptions) => {
 						customerId: event.customerId,
 					} satisfies GithubJobPayload,
 					{
-						jobId: `github-deliver:${event.benefitGrantId}`,
-						attempts: 5,
-						backoff: { type: "exponential", delay: 5_000 },
+						jobId: benefitDeliveryJobId("github", event.benefitGrantId),
+						...DELIVER_JOB_OPTIONS,
 					},
 				);
 			},
@@ -265,26 +416,23 @@ export const github = (options: GithubPluginOptions) => {
 			onBenefitRevoked: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.GITHUB_REPOSITORY) return;
 
-				await ctx.jobs.enqueue("revoke", {
-					benefitGrantId: event.benefitGrantId,
-					benefitId: event.benefitId,
-					customerId: event.customerId,
-				} satisfies GithubJobPayload);
+				await ctx.jobs.enqueue(
+					"revoke",
+					{
+						benefitGrantId: event.benefitGrantId,
+						benefitId: event.benefitId,
+						customerId: event.customerId,
+					} satisfies GithubJobPayload,
+					{
+						jobId: `github-revoke-${event.benefitGrantId}`,
+						removeOnComplete: true,
+						removeOnFail: true,
+					},
+				);
 			},
 		},
 
 		jobs: () => ({
-			/**
-			 * Invite the customer as a collaborator. Idempotent + retry-safe:
-			 * DELIVERED is a no-op, a missing OAuth link stays PENDING (the callback
-			 * re-enqueues on connect), and any API failure records FAILED then
-			 * rethrows so BullMQ retries with backoff.
-			 *
-			 * Semantics: for a non-collaborator, GitHub creates a PENDING INVITATION
-			 * (201) the user must accept — we cannot accept for them. DELIVERED
-			 * therefore means the invitation was SENT; an existing collaborator
-			 * (204) is also DELIVERED.
-			 */
 			deliver: defineSenlyJob<GithubJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
@@ -297,14 +445,6 @@ export const github = (options: GithubPluginOptions) => {
 						return;
 					}
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const owner = properties.owner as string | undefined;
-					const repository = properties.repository as string | undefined;
-					const permission = properties.permission as string | undefined;
-
 					const fulfillment =
 						await jobCtx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
 							payload.benefitGrantId,
@@ -316,14 +456,23 @@ export const github = (options: GithubPluginOptions) => {
 						});
 						return;
 					}
-					if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) return;
+
+					const stored = readDeliveryMetadata(fulfillment);
+					const resend =
+						fulfillment.status === BenefitFulfillmentStatus.DELIVERED;
+					if (resend && !invitationExpired(stored, realClock.now().getTime())) {
+						return;
+					}
+
+					const grant = await jobCtx.internalAdapter.findBenefitGrantById(
+						payload.benefitGrantId,
+					);
+					if (grant?.status !== BenefitGrantStatus.GRANTED) return;
 
 					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
 						payload.customerId,
 						PROVIDER,
 					);
-					// Not connected yet: stay PENDING. The callback re-enqueues as
-					// soon as the customer links GitHub.
 					if (!link) {
 						jobCtx.logger.debug(
 							"github deliver: customer not linked, leaving PENDING",
@@ -332,6 +481,21 @@ export const github = (options: GithubPluginOptions) => {
 						return;
 					}
 
+					const parsedProperties = githubBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const properties = parsedProperties.success
+						? parsedProperties.data
+						: {};
+					const owner = resend && stored ? stored.owner : properties.owner;
+					const repository =
+						resend && stored ? stored.repository : properties.repository;
+					const permission =
+						resend && stored
+							? (stored.permission ?? undefined)
+							: properties.permission;
+
+					let delivered: DeliveryMetadata | null = null;
 					try {
 						if (!owner || !repository) {
 							throw new ApiError(
@@ -341,8 +505,6 @@ export const github = (options: GithubPluginOptions) => {
 							);
 						}
 
-						// Invite by the customer's GitHub LOGIN (external_username), not
-						// their numeric id — the collaborators endpoint keys on login.
 						const username = link.external_username;
 						if (!username) {
 							throw new ApiError(
@@ -352,132 +514,221 @@ export const github = (options: GithubPluginOptions) => {
 							);
 						}
 
-						await client.addCollaborator({
+						const token = await getCredentials().tokenFor({
+							owner,
+							repo: repository,
+						});
+
+						const invitations = await client.listInvitations({
+							owner,
+							repo: repository,
+							token,
+						});
+						const expired = invitations.filter(
+							(invitation) =>
+								invitation.expired && sameLogin(invitation.login, username),
+						);
+						for (const invitation of expired) {
+							await client.deleteInvitation({
+								owner,
+								repo: repository,
+								invitationId: invitation.id,
+								token,
+							});
+						}
+						if (
+							resend &&
+							invitations.some(
+								(invitation) =>
+									!invitation.expired && sameLogin(invitation.login, username),
+							)
+						) {
+							return;
+						}
+
+						const result = await client.addCollaborator({
 							owner,
 							repo: repository,
 							username,
 							permission,
-							token: options.token,
+							token,
 						});
 
-						// Guard the transition before the CAS. `status` is a string
-						// union; the values match the enum and DELIVERED is excluded
-						// above.
-						transitionBenefitFulfillment(
-							fulfillment.status as BenefitFulfillmentStatus,
-							{ type: "DELIVER_SUCCEEDED" },
-						);
-						const delivered =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[
-									BenefitFulfillmentStatus.PENDING,
-									BenefitFulfillmentStatus.FAILED,
-								],
-								{
+						const invitedBySenly =
+							stored !== null &&
+							!stored.preexisting &&
+							stored.owner === owner &&
+							stored.repository === repository &&
+							sameLogin(stored.login, username);
+						delivered = {
+							owner,
+							repository,
+							permission: permission ?? null,
+							login: username,
+							invited: result.invited,
+							invitation_id: result.invitationId,
+							invited_at: result.invited ? realClock.now().toISOString() : null,
+							preexisting: !result.invited && !invitedBySenly,
+						};
+						if (resend) {
+							await recordFulfillmentTransition(jobCtx, {
+								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
+								fulfillmentId: fulfillment.id,
+								from: RESENDABLE_FULFILLMENT_STATUSES,
+								patch: {
 									status: BenefitFulfillmentStatus.DELIVERED,
-									external_ref: username,
+									metadata: delivered,
 								},
-							);
-						// Emit only when THIS run won the CAS; a lost race must not
-						// re-emit.
-						if (delivered) {
-							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
+							});
+							return;
 						}
+
+						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+						const currentStatus =
+							fulfillment.status as BenefitFulfillmentStatus;
+						transitionBenefitFulfillment(currentStatus, {
+							type: "DELIVER_SUCCEEDED",
+						});
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
+							fulfillmentId: fulfillment.id,
+							from: DELIVERABLE_FULFILLMENT_STATUSES,
+							patch: {
+								status: BenefitFulfillmentStatus.DELIVERED,
+								external_ref: username,
+								metadata: delivered,
+							},
+							event: { kind: "delivered" },
+						});
 					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						const failed =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
-									status: BenefitFulfillmentStatus.FAILED,
-									last_error: message,
-									attempts: (fulfillment.attempts ?? 0) + 1,
-								},
-							);
-						// Emit only on a winning CAS, best-effort: the emit must never
-						// mask the real delivery error we rethrow below.
-						if (failed) {
-							try {
-								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
-									error: { message },
-								});
-							} catch {
-								// swallow: the original error still propagates.
+						if (resend) throw error;
+						const message = errorMessage(error);
+						const firstFailure =
+							fulfillment.status === BenefitFulfillmentStatus.PENDING;
+						try {
+							type FulfillmentTransitionArg = Parameters<
+								typeof recordFulfillmentTransition
+							>[1];
+							// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+							const currentStatus =
+								fulfillment.status as BenefitFulfillmentStatus;
+							const patch: FulfillmentTransitionArg["patch"] = {
+								status: BenefitFulfillmentStatus.FAILED,
+								last_error: message,
+							};
+							if (firstFailure) {
+								patch.attempts = (fulfillment.attempts ?? 0) + 1;
 							}
+							if (delivered) {
+								patch.metadata = delivered;
+							}
+							const transition: FulfillmentTransitionArg = {
+								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
+								fulfillmentId: fulfillment.id,
+								from: [currentStatus],
+								patch,
+							};
+							if (firstFailure) {
+								transition.event = {
+									kind: "failed",
+									extra: { error: { message } },
+								};
+							}
+							await recordFulfillmentTransition(jobCtx, transition);
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"github deliver: recording FAILED did not commit",
+								{ error: writeError },
+							);
 						}
-						// Rethrow so BullMQ retries with backoff.
 						throw error;
 					}
 				},
 				options: {
-					attempts: 5,
-					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs. The callback and the sweep BOTH re-enqueue
-					// `deliver` with the same stable jobId, and BullMQ dedupes a
-					// re-add against any retained job of that id — a completed
-					// pre-connect run would otherwise swallow every later re-drive.
-					// Double-delivery is prevented by the fulfillment-status CAS, so
-					// dropping is safe.
+					...DELIVER_JOB_OPTIONS,
+					removeOnComplete: true,
+					removeOnFail: true,
 				},
 			}),
 
-			/**
-			 * Revoke: remove the collaborator or cancel the invitation, best-effort.
-			 * Errors are logged, not thrown: an unreachable GitHub must not wedge
-			 * the queue.
-			 */
 			revoke: defineSenlyJob<GithubJobPayload>({
-				handler: async (payload, jobCtx) => {
-					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
-						payload.customerId,
+				handler: async (payload, jobCtx) =>
+					revokeProviderAccess(
+						jobCtx,
+						payload.benefitGrantId,
 						PROVIDER,
-					);
-					if (!link) return;
-
-					const benefit = await jobCtx.internalAdapter.findBenefitById(
-						payload.benefitId,
-					);
-					if (!benefit) return;
-
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const owner = properties.owner as string | undefined;
-					const repository = properties.repository as string | undefined;
-					const username = link.external_username;
-					if (!owner || !repository || !username) return;
-
-					try {
-						await client.removeCollaborator({
-							owner,
-							repo: repository,
-							username,
-							token: options.token,
-						});
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						jobCtx.logger.warn("github revoke: collaborator removal failed", {
-							benefitGrantId: payload.benefitGrantId,
-							error: message,
-						});
-					}
+						async (receipt) => {
+							const stored = readDeliveryMetadata(receipt);
+							if (!stored)
+								throw new ManualRevocationRequired(
+									"No recorded GitHub delivery target. Check repository access manually.",
+								);
+							if (stored.preexisting) return "preexisting";
+							const { owner, repository, login } = stored;
+							const token = await getCredentials().tokenFor({
+								owner,
+								repo: repository,
+							});
+							const invitations = await client.listInvitations({
+								owner,
+								repo: repository,
+								token,
+							});
+							const pending = invitations.find(
+								(invitation) =>
+									invitation.id === stored?.invitation_id ||
+									sameLogin(invitation.login, login),
+							);
+							if (pending) {
+								await client.deleteInvitation({
+									owner,
+									repo: repository,
+									invitationId: pending.id,
+									token,
+								});
+							} else {
+								await client.removeCollaborator({
+									owner,
+									repo: repository,
+									username: login,
+									token,
+								});
+							}
+							return "removed";
+						},
+					),
+				options: {
+					attempts: 5,
+					backoff: { type: "exponential", delay: 5000 },
+					removeOnComplete: true,
+					removeOnFail: true,
 				},
-				options: { attempts: 3 },
 			}),
 		}),
 
 		init: (ctx) => {
-			if (!options.clientId || !options.clientSecret || !options.token) {
+			if (!options.clientId || !options.clientSecret) {
+				throw new Error("github plugin requires clientId and clientSecret.");
+			}
+			if (Boolean(options.token) === Boolean(options.app)) {
 				throw new Error(
-					"github plugin requires clientId, clientSecret and token.",
+					"github plugin requires exactly one of `token` (a personal access token) or `app` ({ id, privateKey } of a GitHub App).",
 				);
 			}
-			if (!ctx.options.secret) {
+			getCredentials();
+			if (!ctx.secret) {
 				ctx.logger.warn(
 					"github plugin: no instance secret configured; OAuth state signing and token sealing will fail.",
 				);

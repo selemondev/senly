@@ -1,26 +1,31 @@
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
-import { Kbd } from "@senly/ui/kbd";
+import { Button } from "@senly/ui/react/button";
+import { Input } from "@senly/ui/react/input";
+import { Kbd } from "@senly/ui/react/kbd";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
-import { Skeleton } from "@senly/ui/skeleton";
-import { useHotkey } from "@tanstack/react-hotkeys";
+} from "@senly/ui/react/select";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+} from "@senly/ui/react/sheet";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Link,
 	Outlet,
 	useLocation,
+	useMatch,
 	useNavigate,
 	useSearch,
 } from "@tanstack/react-router";
@@ -29,19 +34,22 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
+import {
+	TABLE_LIST_COLLAPSED_KEY,
+	usePersistedFlag,
+} from "../../lib/persisted-flag";
 import { useSchemaSnapshot } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useDatabaseClient } from "./client";
 
 import "./database.css";
 import { DatabaseErrorPanel } from "./errors";
 import { LeftPanelContext } from "./panel";
+import { diagramTable, schemaNames } from "./relationships";
 import { initialTableSearch } from "./search";
 
-/**
- * Drizzle's sidebar counts: `2.15K`, `830`, `8`. Two fraction digits are what
- * keeps `2.15K` from collapsing to `2.2K`; the exact estimate stays in the
- * row's `title`, since this number is a planner estimate either way.
- */
 const ROW_COUNT = new Intl.NumberFormat(undefined, {
 	notation: "compact",
 	maximumFractionDigits: 2,
@@ -51,18 +59,10 @@ const EXACT_COUNT = new Intl.NumberFormat();
 
 const DATABASE_PREFIX = "/database/";
 
-/** Below this the grid is unusable, so the page scrolls instead. */
 const MIN_SHELL_HEIGHT = 360;
 
-/**
- * Below this shell width (40rem, the app's two-column breakpoint) a 14rem
- * rail would leave the grid a sliver, so the table list leaves the grid and
- * opens as a sheet instead. It is the shell that is measured, not the
- * window: the app's own nav rail decides how much of the window we get.
- */
-const COMPACT_SHELL_WIDTH = 640;
+const COMPACT_SHELL_WIDTH = 880;
 
-/** Which half of the table list the sidebar shows. */
 type Scope = "all" | "senly" | "host";
 
 const SCOPES: { value: Scope; label: string }[] = [
@@ -71,56 +71,34 @@ const SCOPES: { value: Scope; label: string }[] = [
 	{ value: "host", label: "Application tables" },
 ];
 
-/**
- * `/` is a bare key, so it has to stand down while the user is typing —
- * otherwise the provider's global `preventDefault` would eat the character
- * instead of inserting it. A disabled registration never preventDefaults, so
- * tracking editable focus is enough.
- */
-const useEditableFocus = (): boolean => {
-	const [editable, setEditable] = useState(false);
-
-	useEffect(() => {
-		const sync = (): void => {
-			const active = document.activeElement;
-			const tag = active === null ? "" : active.tagName;
-			setEditable(
-				tag === "INPUT" ||
-					tag === "TEXTAREA" ||
-					tag === "SELECT" ||
-					(active instanceof HTMLElement && active.isContentEditable),
-			);
-		};
-		sync();
-		document.addEventListener("focusin", sync);
-		document.addEventListener("focusout", sync);
-		return () => {
-			document.removeEventListener("focusin", sync);
-			document.removeEventListener("focusout", sync);
-		};
-	}, []);
-
-	return editable;
-};
-
 const TableRow = ({
 	table,
+	diagram,
 	active,
 }: {
 	table: TableMeta;
+	diagram: "/database/schema/canvas" | "/database/schema/map" | null;
 	active: boolean;
 }): ReactElement => (
 	<li>
 		<Link
-			to="/database/$table"
-			params={{ table: table.name }}
-			search={initialTableSearch(table.schema)}
-			replace
+			{...(diagram
+				? {
+						to: diagram,
+						search: { schema: table.schema, focus: table.name },
+					}
+				: {
+						to: "/database/$table" as const,
+						params: { table: table.name },
+						search: initialTableSearch(table.schema),
+						replace: true,
+					})}
 			className="db-tables__item"
 			data-active={active}
+			aria-current={active ? "page" : undefined}
 			title={table.name}
 		>
-			<Table2 size={13} aria-hidden="true" className="db-tables__icon" />
+			<Table2 size={16} aria-hidden="true" className="db-tables__icon" />
 			<span className="db-tables__name" translate="no">
 				{table.name}
 			</span>
@@ -140,14 +118,6 @@ const TableRow = ({
 	</li>
 );
 
-/**
- * The explorer needs a definite height: the grid scrolls inside it and only
- * virtualises rows when its scroller is bounded. A percentage cannot supply
- * one — the shell above sizes itself with `min-height`, so the box we would
- * resolve against is the one our own rows just grew. Measuring the distance
- * from our top edge to the bottom of the viewport does, and it keeps the
- * toolbar's pagination on screen at any window size.
- */
 const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	useEffect(() => {
 		const element = target.current;
@@ -164,16 +134,12 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 				MIN_SHELL_HEIGHT,
 				window.innerHeight - element.getBoundingClientRect().top - gap,
 			);
-			// The observer watches a box this write can resize, so ignoring
-			// sub-pixel deltas is what stops the loop.
 			if (Math.abs(height - applied) < 1) return;
 			applied = height;
 			element.style.setProperty("--db-shell-height", `${height}px`);
 		};
 
 		sync();
-		// Chrome above the explorer can appear at runtime (the environment
-		// banner), which no resize event announces.
 		const observer = new ResizeObserver(sync);
 		observer.observe(document.body);
 		window.addEventListener("resize", sync);
@@ -184,12 +150,9 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	}, [target]);
 };
 
-/** Whether the shell is too narrow to keep the table list beside the body. */
 const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 	const [compact, setCompact] = useState(false);
 
-	// Layout effect: the first paint must already be the right layout, or a
-	// phone would flash the rail before folding it.
 	useLayoutEffect(() => {
 		const element = target.current;
 		if (element === null) return;
@@ -208,58 +171,66 @@ const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 export const DatabaseLayout = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
+	const { refresh, refreshing } = useRefresh(snapshot.refetch);
 	const location = useLocation();
 	const navigate = useNavigate();
-	// Loose read: the layout renders above both the index route (no search
-	// schema at all) and the table route (which owns `schema`).
-	const urlSchema = useSearch({ strict: false }).schema;
+	const { schema: urlSchema, focus } = useSearch({ strict: false });
+	const canvas = useMatch({
+		from: "/database/schema/canvas",
+		shouldThrow: false,
+	});
+	const map = useMatch({ from: "/database/schema/map", shouldThrow: false });
+	const diagram = canvas?.routeId ?? map?.routeId ?? null;
 	const [needle, setNeedle] = useState("");
 	const [scope, setScope] = useState<Scope>("all");
 	const [pickedSchema, setPickedSchema] = useState<string | null>(null);
-	const [collapsed, setCollapsed] = useState(false);
+	const [collapsed, setCollapsed] = usePersistedFlag(
+		TABLE_LIST_COLLAPSED_KEY,
+		false,
+	);
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
-	const editableFocused = useEditableFocus();
 	const compact = useCompact(shellRef);
 
 	useMeasuredHeight(shellRef);
 
-	useHotkey(
-		{ key: "/" },
-		() => {
-			// A folded list has nothing to focus, so `/` unfolds it first. The
-			// sheet moves focus to the search field itself once it has opened.
-			if (compact) {
-				setDrawerOpen(true);
-				return;
-			}
-			setCollapsed(false);
-			searchRef.current?.focus();
-		},
-		{ enabled: !editableFocused },
+	const actions = useMemo<StudioAction[]>(
+		() => [
+			{
+				id: "database.search",
+				label: "Search tables",
+				group: "This page",
+				hotkey: { key: "/" },
+				keywords: ["find", "filter", "table"],
+				run: () => {
+					if (compact) {
+						setDrawerOpen(true);
+						return;
+					}
+					setCollapsed(false);
+					searchRef.current?.focus();
+				},
+			},
+		],
+		[compact],
 	);
+	useRegisterActions(actions);
 
-	// Picking a table is what the sheet was opened for, so arriving anywhere
-	// new puts it away and hands the body back.
 	useEffect(() => {
 		setDrawerOpen(false);
-	}, [location.pathname]);
-
-	const activeTable = location.pathname.startsWith(DATABASE_PREFIX)
-		? decodeURIComponent(location.pathname.slice(DATABASE_PREFIX.length))
-		: null;
+	}, [location.pathname, focus, urlSchema]);
 
 	const tables = snapshot.data?.tables ?? [];
-	const schemas = useMemo(() => {
-		const seen: Record<string, true> = {};
-		for (const table of tables) seen[table.schema] = true;
-		return Object.keys(seen).sort((a, b) => a.localeCompare(b));
-	}, [tables]);
+	const schemas = useMemo(() => schemaNames(tables), [tables]);
+	const schema =
+		urlSchema ?? (diagram ? null : pickedSchema) ?? schemas[0] ?? "public";
 
-	// The URL wins whenever it carries one: a shared link to a table in
-	// another schema selects that schema on arrival.
-	const schema = urlSchema ?? pickedSchema ?? schemas[0] ?? "public";
+	const activeTable = diagram
+		? (diagramTable(tables, schema, focus)?.name ?? null)
+		: location.pathname.startsWith(DATABASE_PREFIX)
+			? decodeURIComponent(location.pathname.slice(DATABASE_PREFIX.length))
+			: null;
 
 	const groups = useMemo(() => {
 		const term = needle.trim().toLowerCase();
@@ -282,10 +253,12 @@ export const DatabaseLayout = (): ReactElement => {
 	const matched = groups.senly.length + groups.host.length;
 
 	const chooseSchema = (next: string): void => {
+		if (diagram) {
+			void navigate({ to: diagram, search: { schema: next } });
+			return;
+		}
 		setPickedSchema(next);
 		if (activeTable === null) return;
-		// The open table only survives the switch if the new schema has a
-		// table by that name; otherwise the index page is the honest landing.
 		const moved = tables.some(
 			(table) => table.schema === next && table.name === activeTable,
 		);
@@ -301,21 +274,21 @@ export const DatabaseLayout = (): ReactElement => {
 		);
 	};
 
-	// The list itself is the same in both homes: the rail beside the body, and
-	// the sheet a narrow shell opens it in.
 	const tableList = (
 		<>
 			<div className="db-tables__schema">
-				<span className="db-tables__schema-label">schema:</span>
+				<span className="db-tables__schema-label">Schema</span>
 				<Select
 					value={schema}
-					onValueChange={(next: unknown) => chooseSchema(String(next))}
+					onValueChange={(next: string | null) => chooseSchema(String(next))}
 				>
 					<SelectTrigger
 						className="db-tables__schema-trigger"
 						aria-label="Schema"
 					>
-						<SelectValue>{(selected: unknown) => String(selected)}</SelectValue>
+						<SelectValue>
+							{(selected: string | null) => String(selected)}
+						</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
 						{(schemas.length === 0 ? [schema] : schemas).map((name) => (
@@ -337,14 +310,14 @@ export const DatabaseLayout = (): ReactElement => {
 					className="db-tables__search"
 					spellCheck={false}
 				/>
-				<Kbd className="db-tables__kbd">/</Kbd>
+				<Kbd className="db-tables__kbd studio-shortcut">/</Kbd>
 				<Popover>
 					<PopoverTrigger
 						render={
 							<Button
-								variant={scope === "all" ? "ghost" : "secondary"}
+								variant="outline"
+								data-selected={scope !== "all"}
 								size="icon-sm"
-								className="db-tables__action"
 								title="Filter tables"
 								aria-label="Filter tables"
 							/>
@@ -357,7 +330,8 @@ export const DatabaseLayout = (): ReactElement => {
 						{SCOPES.map((item) => (
 							<Button
 								key={item.value}
-								variant={scope === item.value ? "secondary" : "ghost"}
+								variant="outline"
+								aria-pressed={scope === item.value}
 								size="sm"
 								className="db-tables__scope"
 								onClick={() => setScope(item.value)}
@@ -370,13 +344,10 @@ export const DatabaseLayout = (): ReactElement => {
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-tables__action"
 					title="Refresh schema"
 					aria-label="Refresh schema"
-					disabled={snapshot.isFetching}
-					onClick={() => {
-						void snapshot.refetch();
-					}}
+					pending={refreshing}
+					onClick={refresh}
 				>
 					<RefreshCw aria-hidden="true" />
 				</Button>
@@ -407,6 +378,7 @@ export const DatabaseLayout = (): ReactElement => {
 										<TableRow
 											key={`${table.schema}.${table.name}`}
 											table={table}
+											diagram={diagram}
 											active={table.name === activeTable}
 										/>
 									))}
@@ -421,6 +393,7 @@ export const DatabaseLayout = (): ReactElement => {
 										<TableRow
 											key={`${table.schema}.${table.name}`}
 											table={table}
+											diagram={diagram}
 											active={table.name === activeTable}
 										/>
 									))}

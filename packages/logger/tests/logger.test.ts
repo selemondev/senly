@@ -29,7 +29,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-describe.sequential("runtime logger", () => {
+describe("runtime logger", () => {
 	it("emits redacted records to the internal stream and external drain", async () => {
 		const collected = collectedEvents();
 		await initRuntimeLogger("logger-tests", {

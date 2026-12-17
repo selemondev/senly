@@ -1,48 +1,63 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { Pool } from "pg";
+import { Pool, type QueryResultRow } from "pg";
 
 import { POSTGRES_URL } from "./containers";
 
-/**
- * The DDL the Senly test suite generates from the compiled schema — the same
- * 49 tables a real deployment gets, enums, checks and foreign keys included.
- */
-const SCHEMA_SQL_PATH = fileURLToPath(
-	new URL(
-		"../../../packages/senly/tests/support/schema.pg.sql",
-		import.meta.url,
-	),
+const CLI_PATH = fileURLToPath(
+	new URL("../../../packages/cli/src/cli.ts", import.meta.url),
 );
+const CONFIG_PATH = fileURLToPath(new URL("./senly.ts", import.meta.url));
+const FIXTURE_DIR = fileURLToPath(new URL("..", import.meta.url));
 
-/**
- * One pool shared by the seed script and the Senly instance. `DATABASE_URL`
- * lets the fixture point at any Postgres; by default it is the container
- * `bun run up` started.
- */
 export const pool = new Pool({
 	connectionString: process.env.DATABASE_URL ?? POSTGRES_URL,
 	max: 10,
 });
 
-/**
- * Apply the Senly DDL unless it is already there.
- *
- * The DDL is not idempotent (`create type` / `create table` without
- * `if not exists`), so the presence of `customers` is the marker for "already
- * applied". Returns whether this call created the schema.
- */
-export const applySchema = async (): Promise<boolean> => {
-	const probe = await pool.query<{ applied: boolean }>(
-		`select exists (
-			select 1 from information_schema.tables
-			where table_schema = 'public' and table_name = 'customers'
-		) as applied`,
+export interface Queryable {
+	query<Row extends QueryResultRow = QueryResultRow>(
+		text: string,
+		values?: unknown[],
+	): Promise<{ rows: Row[] }>;
+}
+
+interface MigrateReport {
+	migration: { applied: number; steps: string[] };
+	outcome: "applied" | "unchanged";
+}
+
+export const migrateDatabase = (): void => {
+	const result = spawnSync(
+		process.execPath,
+		[
+			CLI_PATH,
+			"migrate",
+			"--config",
+			CONFIG_PATH,
+			"--runtime",
+			"bun",
+			"--json",
+		],
+		{
+			cwd: FIXTURE_DIR,
+			env: { ...process.env, NODE_ENV: "development" },
+			encoding: "utf8",
+			maxBuffer: 64 * 1024 * 1024,
+		},
 	);
-	if (probe.rows[0]?.applied === true) {
-		return false;
+	if (result.error !== undefined) throw result.error;
+	process.stderr.write(result.stderr);
+	if (result.status !== 0) {
+		throw new Error(
+			`senly migrate exited with ${result.status ?? result.signal}`,
+		);
 	}
-	await pool.query(readFileSync(SCHEMA_SQL_PATH, "utf8"));
-	return true;
+	const report: MigrateReport = JSON.parse(result.stdout);
+	console.log(
+		report.outcome === "unchanged"
+			? "senly migrate: database is up to date"
+			: `senly migrate: applied ${report.migration.applied} changes, ran ${report.migration.steps.length} steps`,
+	);
 };

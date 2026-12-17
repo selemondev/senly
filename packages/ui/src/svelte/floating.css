@@ -1,0 +1,7 @@
+:where(
+	.senly-popover__positioner > .senly-popover,
+	.senly-tooltip__positioner > .senly-tooltip,
+	.senly-menu__positioner > .senly-menu
+) {
+	z-index: 52;
+}

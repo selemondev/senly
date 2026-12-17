@@ -1,5 +1,5 @@
 import { SenlyError } from "@senly/errors";
-import { env } from "@senly/std-env";
+import { getEnvVar } from "@senly/std-env";
 
 const checkHasPath = (url: string): boolean => {
 	try {
@@ -95,6 +95,23 @@ const validateProxyHeader = (
 	return false;
 };
 
+export const BASE_URL_VARIABLES = [
+	"SENLY_URL",
+	"NEXT_PUBLIC_SENLY_URL",
+	"PUBLIC_SENLY_URL",
+	"NUXT_PUBLIC_SENLY_URL",
+	"BASE_URL",
+] as const;
+
+export const baseURLFromEnvironment = (
+	source: Readonly<Record<string, string | undefined>>,
+): string | undefined =>
+	source.SENLY_URL ||
+	source.NEXT_PUBLIC_SENLY_URL ||
+	source.PUBLIC_SENLY_URL ||
+	source.NUXT_PUBLIC_SENLY_URL ||
+	(source.BASE_URL !== "/" ? source.BASE_URL : undefined);
+
 export const getBaseURL = (
 	url?: string,
 	path?: string,
@@ -107,13 +124,11 @@ export const getBaseURL = (
 	}
 
 	if (loadEnv !== false) {
-		const fromEnv =
-			env.SENLY_URL ||
-			env.NEXT_PUBLIC_SENLY_URL ||
-			env.PUBLIC_SENLY_URL ||
-			env.NUXT_PUBLIC_SENLY_URL ||
-			(env.BASE_URL !== "/" ? env.BASE_URL : undefined);
-
+		const fromEnv = baseURLFromEnvironment(
+			Object.fromEntries(
+				BASE_URL_VARIABLES.map((name) => [name, getEnvVar(name)]),
+			),
+		);
 		if (fromEnv) {
 			return withPath(fromEnv, path);
 		}

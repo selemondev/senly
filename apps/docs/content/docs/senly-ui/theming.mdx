@@ -1,0 +1,112 @@
+---
+title: "Theming"
+description: "Configure light and dark themes, scope themes to part of a page, and override Senly UI design tokens."
+---
+
+Senly UI styles every component with CSS custom properties defined in `@senlys/ui/tokens.css`. Changing a token updates every component that uses it.
+
+## Light and dark mode
+
+`tokens.css` activates light mode by default on `:root` and switches to dark mode when an ancestor has the `.dark` class or `data-senly-theme="dark"`.
+
+| Selector                     | Theme                                |
+| ---------------------------- | ------------------------------------ |
+| `:root`                      | Light (default)                      |
+| `[data-senly-theme="light"]` | Light (explicit override)            |
+| `.dark`                      | Dark (matches Tailwind and Fumadocs) |
+| `[data-senly-theme="dark"]`  | Dark (explicit attribute)            |
+
+Toggle dark mode on `<html>` with either a class or the data attribute:
+
+```html title="index.html"
+<html class="dark"></html>
+```
+
+```html title="index.html"
+<html data-senly-theme="dark"></html>
+```
+
+## Scoped themes
+
+`[data-senly-theme="light"]` and `[data-senly-theme="dark"]` set `color-scheme` and all color and shadow variables on the element itself. You can render a dark section inside a light page, or a light section inside a dark page:
+
+```tsx title="src/preview.tsx"
+import { Button } from "@senlys/ui/react/button";
+import { Card, CardContent } from "@senlys/ui/react/card";
+
+export function DarkCardPreview() {
+	return (
+		<Card data-senly-theme="dark">
+			<CardContent>
+				<Button variant="default">Continue</Button>
+			</CardContent>
+		</Card>
+	);
+}
+```
+
+## Override brand colors, radius, or fonts
+
+Import `@senlys/ui/tokens.css` first, then redefine any `--senly-*` variable in your own stylesheet:
+
+```css title="src/app.css"
+@import "@senlys/ui/tokens.css";
+
+:root {
+	--senly-color-primary: #111827;
+	--senly-color-primary-hover: #1f2937;
+	--senly-color-primary-border: #111827;
+	--senly-color-ring: #111827;
+	--senly-radius-control: 0.5rem;
+	--senly-font-sans: "Geist", system-ui, sans-serif;
+}
+
+.dark,
+[data-senly-theme="dark"] {
+	--senly-color-primary: #f9fafb;
+	--senly-color-primary-foreground: #111827;
+	--senly-color-primary-hover: #e5e7eb;
+	--senly-color-primary-border: #f9fafb;
+	--senly-color-ring: #f9fafb;
+}
+```
+
+## Override individual components
+
+Every component stylesheet wraps its base rules in `:where(...)` for zero CSS specificity. Any class you pass through `className` (React) or `class` (Vue and Svelte) overrides defaults without `!important`.
+
+### With plain CSS
+
+```css title="src/app.css"
+.checkout-submit {
+	min-width: 12rem;
+	border-radius: 9999px;
+}
+```
+
+```tsx title="src/submit.tsx"
+import { Button } from "@senlys/ui/react/button";
+
+export function SubmitButton() {
+	return <Button className="checkout-submit">Pay now</Button>;
+}
+```
+
+### With Tailwind CSS and `cn`
+
+Each framework entry point exports `cn()` (built on `clsx` and `tailwind-merge`) so you can merge conditional classes:
+
+```tsx title="src/submit.tsx"
+import { cn } from "@senlys/ui/react";
+import { Button } from "@senlys/ui/react/button";
+
+export function SubmitButton({ wide }: { wide?: boolean }) {
+	return (
+		<Button className={cn("rounded-full", wide && "w-full")}>Pay now</Button>
+	);
+}
+```
+
+## Next steps
+
+- [Tokens](/docs/senly-ui/tokens): Every color, typography, radius, motion, and shadow token with default light and dark values.

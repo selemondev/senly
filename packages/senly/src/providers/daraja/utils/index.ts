@@ -1,12 +1,29 @@
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 
-import { ENV, isDevelopment } from "@senly/std-env";
+import {
+	ApiError,
+	MPESA_ERROR_SOURCE,
+	paymentErrorDefinitionFor,
+} from "@senly/errors";
 
-import type { SenlyOptions } from "@/core/types/init";
+import { darajaUsesLocalSandbox, envText } from "@/core/providers/catalog";
+import {
+	C2B_CONFIRMATION_PATH,
+	C2B_VALIDATION_PATH,
+	PAYMENT_INTENT_CALLBACK_PATH,
+} from "@/core/providers/daraja/callback-paths";
+import {
+	type DarajaCollectSettings,
+	darajaSettings,
+	requireDarajaSettings,
+} from "@/core/providers/daraja/settings";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
 
-import { DarajaProviderError } from "../client";
-
-const DARAJA_CALLBACK_IPS = new Set([
+export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.214.200",
 	"196.201.214.206",
 	"196.201.213.114",
@@ -21,73 +38,96 @@ const DARAJA_CALLBACK_IPS = new Set([
 	"196.201.212.69",
 ]);
 
-export const generateTimestamp = (): string => {
-	const now = new Date();
-	const year = now.getFullYear();
-	const month = String(now.getMonth() + 1).padStart(2, "0");
-	const day = String(now.getDate()).padStart(2, "0");
-	const hours = String(now.getHours()).padStart(2, "0");
-	const minutes = String(now.getMinutes()).padStart(2, "0");
-	const seconds = String(now.getSeconds()).padStart(2, "0");
-	return `${year}${month}${day}${hours}${minutes}${seconds}`;
-};
-
-export const generatePassword = (timestamp: string): string => {
-	return Buffer.from(
-		`${ENV.DARAJA_BUSINESS_SHORT_CODE}${ENV.DARAJA_PASS_KEY}${timestamp}`,
+export const generatePassword = (
+	collect: Pick<DarajaCollectSettings, "businessShortCode" | "passKey">,
+	timestamp: string,
+): string =>
+	Buffer.from(
+		`${collect.businessShortCode}${collect.passKey}${timestamp}`,
 	).toString("base64");
+
+const NOT_A_MOBILE_NUMBER_MESSAGE =
+	"The phone number is not a Kenyan M-PESA mobile number.";
+
+const KENYAN_MOBILE_DIGITS = /^254(?:7\d|1[0-4])\d{7}$/;
+
+export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
+	const compact = phoneNumber.replace(/[\s\-.()]/g, "");
+	if (!/^\+?\d+$/.test(compact)) return null;
+
+	let digits = compact.startsWith("+") ? compact.slice(1) : compact;
+
+	if (digits.startsWith("0")) {
+		digits = `254${digits.slice(1)}`;
+	} else if (digits.length === 9) {
+		digits = `254${digits}`;
+	}
+
+	return KENYAN_MOBILE_DIGITS.test(digits) ? digits : null;
 };
 
-/**
- * Normalize Kenyan phone numbers to 254XXXXXXXXX.
- * Accepts common mobile forms such as 254..., +254..., 07..., 7..., 01..., and 1...
- */
+const canonicalMaskedMsisdn = (shown: string) => {
+	const compact = shown.replace(/[^0-9*]/g, "");
+	if (/^0[17][0-9*]{8}$/.test(compact)) return `254${compact.slice(1)}`;
+	if (/^[17][0-9*]{8}$/.test(compact)) return `254${compact}`;
+	return compact;
+};
+
+const MSISDN_DIGITS = 12;
+
+export const comparePhones = (
+	shownPhone: string | null | undefined,
+	otherPhone: string | null | undefined,
+): "match" | "mismatch" | "unknown" => {
+	const shown = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
+	const other = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
+	if (shown.length !== MSISDN_DIGITS || other.length !== MSISDN_DIGITS) {
+		return "unknown";
+	}
+	for (let i = 0; i < MSISDN_DIGITS; i += 1) {
+		if (shown[i] !== other[i] && shown[i] !== "*" && other[i] !== "*") {
+			return "mismatch";
+		}
+	}
+	return "match";
+};
+
+export const maskedPhoneMatches = (
+	shownPhone: string | null | undefined,
+	otherPhone: string | null | undefined,
+): boolean => comparePhones(shownPhone, otherPhone) === "match";
+
+export const hashedMsisdnMatches = (
+	hash: string,
+	phone: string,
+): "match" | "mismatch" | "unknown" => {
+	const full = tryNormalizePhoneNumber(phone);
+	if (!full || /[*]/.test(phone)) return "unknown";
+	return createHash("sha256").update(full).digest("hex") === hash.toLowerCase()
+		? "match"
+		: "mismatch";
+};
+
 export const normalizePhoneNumber = (phoneNumber: string): string => {
-	let normalizedPhoneNumber = phoneNumber
-		.replace(/\s+/g, "")
-		.replace(/[^0-9+]/g, "");
+	const normalized = tryNormalizePhoneNumber(phoneNumber);
+	if (normalized) return normalized;
 
-	if (normalizedPhoneNumber.startsWith("+")) {
-		normalizedPhoneNumber = normalizedPhoneNumber.slice(1);
-	}
-
-	if (normalizedPhoneNumber.startsWith("0")) {
-		normalizedPhoneNumber = `254${normalizedPhoneNumber.slice(1)}`;
-	}
-
-	if (
-		normalizedPhoneNumber.length === 9 &&
-		(normalizedPhoneNumber.startsWith("7") ||
-			normalizedPhoneNumber.startsWith("1"))
-	) {
-		normalizedPhoneNumber = `254${normalizedPhoneNumber}`;
-	}
-
-	if (!normalizedPhoneNumber.startsWith("254")) {
-		DarajaProviderError("2001");
-	}
-
-	if (normalizedPhoneNumber.length !== 12) {
-		DarajaProviderError("2001");
-	}
-
-	return normalizedPhoneNumber;
-};
-
-export const resolveCallbackUrl = (tunnelURL?: string) => {
-	const callbackBaseURL = isDevelopment() ? tunnelURL : ENV.SENLY_URL;
-
-	if (!callbackBaseURL) {
-		throw new Error(
-			"Unable to resolve Daraja callback URL. A callback base URL is required.",
-		);
-	}
-
-	const normalizedBaseUrl = callbackBaseURL.endsWith("/")
-		? callbackBaseURL
-		: `${callbackBaseURL}/`;
-
-	return new URL("payment_intents/callback", normalizedBaseUrl).toString();
+	const definition = paymentErrorDefinitionFor(
+		"invalid_phone_number",
+		MPESA_ERROR_SOURCE,
+	);
+	const error = new ApiError(
+		NOT_A_MOBILE_NUMBER_MESSAGE,
+		definition.code,
+		400,
+		{
+			type: definition.type,
+			action: definition.action,
+			url: definition.url,
+		},
+	);
+	error.guidance = { action: definition.action, agent: definition.agent };
+	throw error;
 };
 
 const resolveDarajaPathUrl = (
@@ -99,20 +139,40 @@ const resolveDarajaPathUrl = (
 		return explicitUrl;
 	}
 
-	if (baseUrl) {
-		const normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-		return new URL(path, normalizedBaseUrl).toString();
-	}
-
-	if (ENV.SENLY_URL) {
-		const normalizedBaseUrl = ENV.SENLY_URL.endsWith("/")
-			? ENV.SENLY_URL
-			: `${ENV.SENLY_URL}/`;
-		return new URL(path, normalizedBaseUrl).toString();
+	const base = baseUrl || providerEnvironment().SENLY_URL;
+	if (base) {
+		return new URL(path, base.endsWith("/") ? base : `${base}/`).toString();
 	}
 
 	throw new Error(
-		`Unable to resolve Daraja callback URL for '${path}'. Set createSenly({ baseURL }), the explicit URL, or SENLY_URL.`,
+		`Unable to resolve Daraja callback URL for '${path}'. Set baseURL in createSenly, the explicit URL, or SENLY_URL.`,
+	);
+};
+
+const tunnelCarriesCallbacks = (): boolean => {
+	const env = providerEnvironment();
+	return isDevelopmentEnvironment(env) && !darajaUsesLocalSandbox(env);
+};
+
+export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
+	if (!tunnelCarriesCallbacks() || !tunnelURL) {
+		return baseUrl;
+	}
+
+	const basePath = baseUrl ? new URL(baseUrl).pathname : "/";
+	return new URL(basePath, tunnelURL).toString();
+};
+
+export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
+	if (tunnelCarriesCallbacks() && !tunnelURL) {
+		throw new Error(
+			"Unable to resolve Daraja callback URL: the development tunnel is not connected. Check the tunnel status at GET /tunnel/status.",
+		);
+	}
+
+	return resolveDarajaPathUrl(
+		PAYMENT_INTENT_CALLBACK_PATH,
+		resolvePublicBaseUrl(baseUrl, tunnelURL),
 	);
 };
 
@@ -125,12 +185,12 @@ export const resolveC2BUrls = (
 ) => {
 	return {
 		confirmation_url: resolveDarajaPathUrl(
-			"providers/daraja/c2b/confirmation",
+			C2B_CONFIRMATION_PATH,
 			baseUrl,
 			input?.confirmation_url,
 		),
 		validation_url: resolveDarajaPathUrl(
-			"providers/daraja/c2b/validation",
+			C2B_VALIDATION_PATH,
 			baseUrl,
 			input?.validation_url,
 		),
@@ -146,12 +206,12 @@ export const resolveTransactionStatusUrls = (
 ) => {
 	return {
 		result_url: resolveDarajaPathUrl(
-			"providers/daraja/transaction-status/result",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.result_url,
 		),
 		timeout_url: resolveDarajaPathUrl(
-			"providers/daraja/transaction-status/timeout",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.timeout_url,
 		),
@@ -167,22 +227,20 @@ export const resolveReversalUrls = (
 ) => {
 	return {
 		result_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.result_url,
 		),
 		timeout_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.timeout_url,
 		),
 	};
 };
 
-export const normalizeShortCode = (value?: string | number) => {
-	const shortCode = String(
-		value ?? ENV.DARAJA_BUSINESS_SHORT_CODE ?? "",
-	).trim();
+export const normalizeShortCode = (value: string | number) => {
+	const shortCode = String(value).trim();
 
 	if (!/^\d{5,9}$/.test(shortCode)) {
 		throw new Error(
@@ -193,56 +251,42 @@ export const normalizeShortCode = (value?: string | number) => {
 	return shortCode;
 };
 
-const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = ["x-senly-client-ip"] as const;
-const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
+export const configuredDarajaShortCode = (): string =>
+	normalizeShortCode(requireDarajaSettings().collect.businessShortCode);
 
-/**
- * Resolve the callback source IP from the configured trusted headers.
- */
-export const getTrustedRequestIp = (
-	headers: Headers,
-	options?: Pick<SenlyOptions, "trustedIpHeaders">,
-): string | null => {
-	const trustedIpHeaders = options?.trustedIpHeaders ?? [
-		...(isDevelopment()
-			? DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS
-			: DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS),
-	];
-
-	for (const headerName of trustedIpHeaders) {
-		const normalizedHeaderName = headerName.trim().toLowerCase();
-
-		if (!normalizedHeaderName) {
-			continue;
-		}
-
-		const headerValue = headers.get(normalizedHeaderName)?.trim();
-		if (!headerValue) {
-			continue;
-		}
-
-		if (normalizedHeaderName === "x-forwarded-for") {
-			// Take the RIGHTMOST entry: proxies append the peer address they saw,
-			// so the last entry is the one written by our own edge proxy. The
-			// leftmost entries are client-supplied and spoofable — trusting them
-			// would let anyone forge a Daraja callback source IP.
-			const lastIp = headerValue
-				.split(",")
-				.map((part) => part.trim())
-				.filter(Boolean)
-				.at(-1);
-			if (lastIp) {
-				return lastIp;
-			}
-
-			continue;
-		}
-
-		return headerValue;
-	}
-
-	return null;
+export const darajaPaybillShortCode = (): string | null => {
+	const shortCode = envText(
+		providerEnvironment(),
+		"DARAJA_BUSINESS_SHORT_CODE",
+	);
+	return shortCode !== undefined && /^\d{5,9}$/.test(shortCode)
+		? shortCode
+		: null;
 };
 
-export const isAllowedDarajaCallbackIp = (ip: string): boolean =>
-	DARAJA_CALLBACK_IPS.has(ip);
+export const isDarajaPullConfigured = (): boolean =>
+	darajaSettings()?.pull !== undefined;
+
+export const isDarajaTransactionStatusConfigured = (): boolean =>
+	darajaSettings()?.refund !== undefined;
+
+const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
+
+const unmapIPv4 = (ip: string): string => {
+	const dotted = MAPPED_DOTTED.exec(ip);
+	if (dotted) return dotted[1]!;
+	const hex = MAPPED_HEX.exec(ip);
+	if (!hex) return ip;
+	const high = Number.parseInt(hex[1]!, 16);
+	const low = Number.parseInt(hex[2]!, 16);
+	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+};
+
+export const isAllowedDarajaCallbackIp = (
+	ip: string,
+	extraIps: readonly string[] = [],
+): boolean => {
+	const address = unmapIPv4(ip.trim());
+	return DARAJA_CALLBACK_IPS.has(address) || extraIps.includes(address);
+};

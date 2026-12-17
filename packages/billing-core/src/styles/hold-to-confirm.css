@@ -1,0 +1,168 @@
+:where(.senly-hold) {
+	--senly-hold-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	--senly-hold-ink: var(--senly-color-foreground, #131316);
+	--senly-hold-fill: var(--senly-color-foreground, #131316);
+	--senly-hold-fill-ink: var(--senly-color-background, #ffffff);
+	display: inline-flex;
+	position: relative;
+}
+
+:where(.senly-hold[data-tone="destructive"]) {
+	--senly-hold-ink: var(--senly-color-destructive, #d02334);
+	--senly-hold-fill: var(--senly-color-destructive, #d02334);
+	--senly-hold-fill-ink: var(--senly-color-destructive-foreground, #ffffff);
+}
+
+:where(.senly-hold__button, .senly-hold__undo) {
+	display: inline-grid;
+	position: relative;
+	place-items: center;
+	height: 2rem;
+	padding: 0 0.75rem;
+	overflow: hidden;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: transparent;
+	box-shadow: none;
+	color: var(--senly-hold-ink);
+	font: inherit;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+	-webkit-touch-callout: none;
+	touch-action: manipulation;
+	transition:
+		background-color 150ms var(--senly-hold-ease-out),
+		transform 150ms var(--senly-hold-ease-out);
+}
+
+:where(.senly-hold__button:disabled) {
+	cursor: not-allowed;
+	opacity: 0.5;
+}
+
+:where(.senly-hold__label) {
+	grid-area: 1 / 1;
+}
+
+:where(.senly-hold__sizer) {
+	display: grid;
+	grid-area: 1 / 1;
+	visibility: hidden;
+}
+
+:where(.senly-hold__sizer > *) {
+	grid-area: 1 / 1;
+}
+
+:where(.senly-hold__fill) {
+	display: grid;
+	position: absolute;
+	inset: 0;
+	place-items: center;
+	padding: 0 0.75rem;
+	background-color: var(--senly-hold-fill);
+	color: var(--senly-hold-fill-ink);
+	clip-path: inset(0 100% 0 0);
+	transition: clip-path 200ms var(--senly-hold-ease-out);
+}
+
+:where(.senly-hold[data-state="holding"] .senly-hold__fill) {
+	clip-path: inset(0 0 0 0);
+	transition: clip-path var(--senly-hold-ms, 1200ms) linear;
+}
+
+:where(.senly-hold__undo) {
+	gap: 0;
+	color: var(--senly-color-foreground, #131316);
+	animation: senly-hold-in 180ms var(--senly-hold-ease-out);
+}
+
+:where(.senly-hold__timer) {
+	position: absolute;
+	right: 0.5rem;
+	bottom: 0.25rem;
+	left: 0.5rem;
+	height: 2px;
+	border-radius: 1px;
+	background-color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 0.5;
+	transform-origin: left center;
+	animation: senly-hold-timer var(--senly-hold-undo-ms, 4000ms) linear forwards;
+}
+
+:where(.senly-hold__sr-only) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@keyframes senly-hold-timer {
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes senly-hold-in {
+	from {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-hold__button:hover:not(:disabled), .senly-hold__undo:hover) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
+
+	:where(
+		.senly-hold[data-tone="destructive"]
+			.senly-hold__button:hover:not(:disabled)
+	) {
+		background-color: var(--senly-color-destructive-subtle, #feedec);
+	}
+}
+
+.senly-hold__button:active:not(:disabled),
+.senly-hold__undo:active {
+	transform: scale(0.97);
+}
+
+.senly-hold__button:focus-visible,
+.senly-hold__undo:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.senly-hold__button:active:not(:disabled),
+	.senly-hold__undo:active {
+		transform: none;
+	}
+
+	:where(.senly-hold__undo) {
+		animation-name: senly-hold-fade;
+	}
+
+	:where(.senly-hold__timer) {
+		animation-name: senly-hold-fade-out;
+	}
+}
+
+@keyframes senly-hold-fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes senly-hold-fade-out {
+	to {
+		opacity: 0;
+	}
+}

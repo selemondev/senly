@@ -1,31 +1,27 @@
-/**
- * Invariant spec — shared types (Phase 1 of the correctness hardening program).
- *
- * These are the properties that must hold after ANY sequence of operations. The
- * same predicates run in three places:
- *   1. unit/property/concurrency tests (assert against a crafted or generated snapshot),
- *   2. a periodic reconciliation job (assert against a read-only production snapshot),
- *   3. ad-hoc audits.
- *
- * The module is intentionally pure and dependency-light: it reasons over plain row
- * projections, not the live adapter, so it is trivially testable and cannot itself
- * mutate money. Money is integer minor units — KES cents, Stripe-style
- * (owner-confirmed 2026-07-05); every amount is a non-negative integer and ledger
- * legs are strictly positive. The scale is invisible to these invariants (cents are
- * still non-negative integers); it manifests only at the M-PESA boundary, where
- * core/payments/money-scale converts cents ↔ whole shillings.
- */
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 
 export type InvariantSeverity = "CRITICAL" | "HIGH";
+
+export type ViolationEvidenceValue =
+	| string
+	| number
+	| bigint
+	| boolean
+	| Date
+	| null
+	| undefined
+	| readonly ViolationEvidenceValue[]
+	| { readonly [key: string]: ViolationEvidenceValue };
+
+export type ViolationEvidence = Record<string, ViolationEvidenceValue>;
 
 export interface Violation {
 	readonly invariant: string;
 	readonly severity: InvariantSeverity;
 	readonly detail: string;
-	readonly evidence: Record<string, unknown>;
+	readonly evidence: ViolationEvidence;
 }
 
-/** A single posted ledger leg (double-entry). */
 export interface LedgerLeg {
 	readonly entryGroupId: string;
 	readonly account: string;
@@ -34,6 +30,10 @@ export interface LedgerLeg {
 	readonly currency: string;
 	readonly sourceType: string;
 	readonly sourceId: string;
+	readonly provider?: string | null;
+	readonly invoiceId?: string | null;
+	readonly vatBasis?: "cash" | "accrual" | null;
+	readonly balanceMovementType?: string | null;
 }
 
 export interface InvoiceRow {
@@ -43,28 +43,128 @@ export interface InvoiceRow {
 	readonly discount: number;
 	readonly total: number;
 	readonly amountPaid: number;
+	readonly amountCredited?: number;
+	readonly taxCredited?: number;
 	readonly amountDue: number;
 	readonly status: string;
+	readonly currency?: string;
+	readonly paymentIntentId?: string | null;
+	readonly finalizedAt?: Date | string | number | null;
+	readonly vatBasis?: string | null;
+	readonly vatBadDebtRelief?: number;
+}
+
+export interface InvoiceLineItemRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency?: string;
+}
+
+export interface CreditNoteRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency: string;
+	readonly refundId?: string | null;
+}
+
+export interface RefundRow {
+	readonly id: string;
+	readonly paymentIntentId: string;
+	readonly currency: string;
+	readonly status?: string;
+	readonly reason?: string;
+	readonly amount?: number;
+}
+
+export interface PayoutRow {
+	readonly id: string;
+	readonly currency: string;
+}
+
+export interface SubscriptionRow {
+	readonly id: string;
+	readonly currency: string;
+}
+
+export interface CustomerBalanceTransactionRow {
+	readonly id: string;
+	readonly customerId?: string;
+	readonly currency: string;
+	readonly invoiceId?: string | null;
+	readonly paymentIntentId?: string | null;
+	readonly refundId?: string | null;
+	readonly paymentReceiptId?: string | null;
+	readonly payoutId?: string | null;
+	readonly subscriptionId?: string | null;
+}
+
+export interface PaymentAttemptRow {
+	readonly id: string;
+	readonly paymentIntentId: string;
+	readonly status: string;
+	readonly receiptId: string | null;
+	readonly currency?: string;
+}
+
+export interface PaymentReceiptRow {
+	readonly id: string;
+	readonly paymentIntentId: string | null;
+	readonly status: string;
+	readonly currency?: string;
+	readonly matchedInvoiceId?: string | null;
+	readonly settledAmount?: number | null;
+	readonly settledCurrency?: string | null;
+}
+
+export interface PaymentReceiptAllocationRow {
+	readonly receiptId: string;
+	readonly paymentIntentId: string;
+	readonly attemptId: string | null;
+	readonly amount: number;
+	readonly currency: string;
+}
+
+export interface CorrectionCreditRow {
+	readonly refundId: string;
+	readonly paymentIntentId: string;
+	readonly amount: number;
+	readonly currency: string;
+}
+
+export interface RevenueRecognitionSliceRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency: string;
+}
+
+export interface CustomerBalanceRow {
+	readonly customerId: string;
+	readonly currency: string;
+	readonly balance: number;
+}
+
+export interface CustomerBalancePosting {
+	readonly customerId: string;
+	readonly currency: string;
+	readonly direction: "DEBIT" | "CREDIT";
+	readonly amount: number;
 }
 
 export interface PaymentIntentRow {
 	readonly id: string;
 	readonly status: string;
 	readonly amount: number;
+	readonly currency?: string;
+	readonly invoiceId?: string | null;
+	readonly kind?: string | null;
 }
 
-/**
- * One applied settlement: a distinct provider event applied to exactly one intent,
- * optionally producing one ledger entry group. Projected from provider_event_records
- * joined to the money effect it drove.
- */
 export interface SettlementRow {
 	readonly providerEventId: string;
 	readonly paymentIntentId: string;
 	readonly ledgerEntryGroupId: string | null;
 }
 
-/** One idempotency record with the count of persisted effects attributed to it. */
 export interface IdempotencyRow {
 	readonly scope: string;
 	readonly key: string;
@@ -76,10 +176,10 @@ export type MonotonicObjectType =
 	| "payment_intent"
 	| "invoice"
 	| "refund"
+	| "payout"
 	| "checkout_session"
 	| "subscription";
 
-/** A single observed status transition, ordered by `seq` within an object. */
 export interface StatusTransition {
 	readonly objectType: MonotonicObjectType;
 	readonly objectId: string;
@@ -88,7 +188,6 @@ export interface StatusTransition {
 	readonly seq: number;
 }
 
-/** A GRANTED benefit issuance, keyed by its natural dedupe tuple. */
 export interface BenefitGrantIssue {
 	readonly customerId: string;
 	readonly benefitId: string;
@@ -97,19 +196,29 @@ export interface BenefitGrantIssue {
 	readonly status: string;
 }
 
-/**
- * A read-only projection of the system used to evaluate invariants. Every field is
- * optional so a caller (test or reconciliation job) can check only the slice it has
- * loaded; a missing slice is treated as "nothing to check", never a violation.
- */
 export interface Snapshot {
 	readonly ledgerLegs?: readonly LedgerLeg[];
 	readonly invoices?: readonly InvoiceRow[];
+	readonly invoiceLineItems?: readonly InvoiceLineItemRow[];
+	readonly creditNotes?: readonly CreditNoteRow[];
 	readonly paymentIntents?: readonly PaymentIntentRow[];
+	readonly refunds?: readonly RefundRow[];
+	readonly payouts?: readonly PayoutRow[];
+	readonly subscriptions?: readonly SubscriptionRow[];
 	readonly settlements?: readonly SettlementRow[];
 	readonly idempotency?: readonly IdempotencyRow[];
 	readonly transitions?: readonly StatusTransition[];
 	readonly benefitGrants?: readonly BenefitGrantIssue[];
+	readonly payoutPortProviders?: ReadonlySet<string> | readonly string[];
+	readonly paymentAttempts?: readonly PaymentAttemptRow[];
+	readonly paymentReceipts?: readonly PaymentReceiptRow[];
+	readonly paymentReceiptAllocations?: readonly PaymentReceiptAllocationRow[];
+	readonly correctionCredits?: readonly CorrectionCreditRow[];
+	readonly revenueRecognitionSlices?: readonly RevenueRecognitionSliceRow[];
+	readonly customerBalances?: readonly CustomerBalanceRow[];
+	readonly customerBalancePostings?: readonly CustomerBalancePosting[];
+	readonly customerBalanceHolds?: readonly CustomerBalanceRow[];
+	readonly customerBalanceTransactions?: readonly CustomerBalanceTransactionRow[];
 }
 
 export interface Invariant {
@@ -118,15 +227,18 @@ export interface Invariant {
 	readonly check: (snapshot: Snapshot) => Violation[];
 }
 
-/** Terminal states per object type (from the XState machines in @senly/machines). */
 export const TERMINAL_STATES: Readonly<
 	Record<MonotonicObjectType, ReadonlySet<string>>
 > = {
-	payment_intent: new Set(["SUCCEEDED", "CANCELED"]),
-	invoice: new Set(["PAID", "VOID", "UNCOLLECTIBLE"]),
+	payment_intent: new Set(["SUCCEEDED"]),
+	invoice: new Set(
+		invoiceLifecycle
+			.graph()
+			.states.filter((state) => state.final)
+			.map((state) => state.status),
+	),
 	refund: new Set(["SUCCEEDED", "CANCELED"]),
+	payout: new Set(["SUCCEEDED", "CANCELED"]),
 	checkout_session: new Set(["COMPLETE", "EXPIRED"]),
 	subscription: new Set(["INCOMPLETE_EXPIRED", "CANCELED"]),
-	// benefit_grant intentionally omitted: it has no terminal state by design
-	// (REVOKED -> REGRANT -> PENDING is a legal cycle).
 };

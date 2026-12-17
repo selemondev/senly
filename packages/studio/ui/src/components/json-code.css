@@ -1,13 +1,8 @@
-/*
- * JSON's half of the shared code palette. The colours live in
- * `code-palette.css`, which the SQL editor reads too — nothing downstream
- * hardcodes a code colour, and the two languages cannot drift apart.
- */
 @import "./code-palette.css";
 
 .senly-json {
 	display: block;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -28,7 +23,6 @@
 	color: var(--senly-code-literal);
 }
 
-/* `null` is an absence, not a value: it reads as one when it is italic. */
 .senly-json__null {
 	color: var(--senly-code-literal);
 	font-style: italic;

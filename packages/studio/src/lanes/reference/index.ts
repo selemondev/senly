@@ -1,35 +1,14 @@
-/**
- * The connector's reference lane: one object per connector run that owns the
- * generated OpenAPI documents behind the API Reference surface.
- *
- * Generation is delegated wholesale to `@senly/core/openapi`, which walks the
- * booted instance's endpoint tree and resolves every request/response schema
- * through the version registry. This lane adds exactly three things the wire
- * needs: version validation with a typed error, a per-version cache for the
- * connector run, and degradation — an app whose `$context` never resolves must
- * answer `no_reference` here, never take the connector down with it.
- */
 import { buildOpenApiDocument, listApiVersions } from "@senly/core/openapi";
 import type { OpenApiDocument } from "@senly/core/openapi";
+import { playgroundToken } from "@senly/core/security";
 
-import type { ApiVersionList } from "./contract";
+import type { ApiVersionList, ReferencePlayground } from "./contract";
 import { StudioReferenceError, toReferenceError } from "./errors";
 
-/**
- * What the generator needs from the booted instance. Derived from the
- * generator's own signature so the two cannot drift: studio never re-declares
- * the shape of a `PaymentContext`.
- */
 export type ReferenceContext = Parameters<
 	typeof buildOpenApiDocument
 >[0]["ctx"];
 
-/**
- * The lane's one dependency: document generation and the version registry
- * behind it. Defaults to `@senly/core/openapi`; injectable so the lane's own
- * caching and validation can be exercised against a registry with more than
- * one version in it, which the real registry does not have yet.
- */
 export type ReferenceGenerator = {
 	build(input: {
 		ctx: ReferenceContext;
@@ -44,31 +23,33 @@ const CORE_GENERATOR: ReferenceGenerator = {
 	versions: listApiVersions,
 };
 
+export type ReferenceRequestHandler = (
+	request: Request,
+	connection?: { remoteAddress: string },
+) => Promise<Response> | Response;
+
 export type ReferenceLaneOptions = {
-	/**
-	 * The api version the booted instance pins. Reported as the version list's
-	 * `current`, so the reference opens on the document that matches what this
-	 * instance actually serves rather than on the registry's newest entry.
-	 * Ignored when it is not a registered version.
-	 */
 	pinnedVersion?: string | undefined;
-	/** Playground server url; defaults to the instance's own baseURL. */
 	serverUrl?: string | undefined;
+	readOnly?: boolean | undefined;
 };
 
 export type ReferenceLane = {
-	/** Registered api versions, plus the one the reference opens on. */
 	versions(): ApiVersionList;
-	/**
-	 * The document for `version`, generated once per connector run.
-	 *
-	 * @throws StudioReferenceError `invalid_version` for a version the schema
-	 * registry does not know.
-	 */
 	schema(version?: string): Promise<OpenApiDocument>;
-	/** Drop every cached document; the next read regenerates. */
+	playground(): Promise<ReferencePlayground>;
+	proxy?(request: Request): Promise<Response>;
 	refresh(): void;
 };
+
+const PROXY_MUTATING_METHODS: ReadonlySet<string> = new Set([
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+
+const LOOPBACK_CONNECTION = { remoteAddress: "127.0.0.1" } as const;
 
 type ContextResult =
 	| { ok: true; ctx: ReferenceContext }
@@ -81,26 +62,19 @@ const firstLine = (cause: unknown): string => {
 };
 
 export const createReferenceLane = (input: {
-	/**
-	 * The booted instance's `$context`. Passed as a promise because studio
-	 * resolves the instance module before its context settles, and because a
-	 * context that never boots must degrade to a lane error.
-	 */
 	ctxPromise: Promise<ReferenceContext>;
+	handler?: ReferenceRequestHandler | undefined;
 	options?: ReferenceLaneOptions | undefined;
-	/** Defaults to `@senly/core/openapi`. */
 	generator?: ReferenceGenerator | undefined;
+	now?: (() => Date) | undefined;
 }): ReferenceLane => {
-	// Fold the rejection into a value the moment the lane is built: an app
-	// that cannot boot its context would otherwise leave an unhandled
-	// rejection behind and kill the connector process before any request
-	// arrives.
 	const settled: Promise<ContextResult> = input.ctxPromise.then(
 		(ctx): ContextResult => ({ ok: true, ctx }),
 		(error): ContextResult => ({ ok: false, reason: firstLine(error) }),
 	);
 
 	const generator = input.generator ?? CORE_GENERATOR;
+	const now = input.now ?? (() => new Date());
 
 	const versions = (): ApiVersionList => {
 		const registry = generator.versions();
@@ -149,10 +123,6 @@ export const createReferenceLane = (input: {
 			}
 		})();
 		owner[version] = pending;
-		// A failed generation must not stick: the next request regenerates
-		// instead of replaying the failure for the connector's lifetime. A
-		// refresh() between start and failure swaps the cache, so only the
-		// entry this call created is cleared.
 		pending.catch(() => {
 			if (owner[version] === pending) owner[version] = undefined;
 		});
@@ -165,13 +135,47 @@ export const createReferenceLane = (input: {
 			const wanted = resolveVersion(version);
 			return documents[wanted] ?? generate(wanted);
 		},
+		playground: async () => {
+			const context = await settled;
+			if (!context.ok || !context.ctx.secret || input.options?.readOnly) {
+				return { authorization: null, expiresAt: null };
+			}
+			const issued = playgroundToken(context.ctx.secret, now());
+			return {
+				authorization: `Bearer ${issued.token}`,
+				expiresAt: issued.expiresAt.getTime(),
+			};
+		},
+		proxy: async (request) => {
+			const method = request.method.toUpperCase();
+			if (
+				input.options?.readOnly === true &&
+				PROXY_MUTATING_METHODS.has(method)
+			) {
+				throw new StudioReferenceError(
+					"read_only",
+					`this connector is running read-only, so ${method} playground requests are refused.`,
+				);
+			}
+			if (input.handler === undefined) {
+				throw new StudioReferenceError(
+					"proxy_unavailable",
+					"this connector was started without an in-process instance handler, so playground requests cannot be executed.",
+				);
+			}
+			return await input.handler(request, LOOPBACK_CONNECTION);
+		},
 		refresh: () => {
 			documents = {};
 		},
 	};
 };
 
-export type { ApiVersionList, OpenApiDocument } from "./contract";
+export type {
+	ApiVersionList,
+	OpenApiDocument,
+	ReferencePlayground,
+} from "./contract";
 export { REFERENCE_LANE_BASE } from "./contract";
 export { REFERENCE_ERROR_STATUS, StudioReferenceError } from "./errors";
 export type { ReferenceErrorCode } from "./errors";

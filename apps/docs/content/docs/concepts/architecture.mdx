@@ -1,0 +1,170 @@
+---
+title: Architecture & Best Practices
+description: Production design patterns for Senly covering process boundaries, asynchronous settlement, idempotency, currency rules, caching, and scaling.
+---
+
+<DocsHero
+	eyebrow="Architecture"
+	headline="How to design a production integration with Senly"
+	summary="Senly lives inside your TypeScript application and stores billing state in your database. These contracts prevent duplicate charges, stale entitlements, proxy spoofing, and currency mismatches."
+	pills={[
+		"Single instance per process",
+		"Async settlement",
+		"Idempotent writes",
+		"Per-currency isolation",
+	]}
+/>
+
+## 1. One `billing` instance per server process
+
+Create one shared `billing` instance in `src/billing.ts` with `createSenly()`. Export that instance and reuse it across your application.
+
+| Boundary           | Usage                                                                                                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server SDK calls   | Call `billing.*` directly from server actions, API routes, and background scripts (`billing.checkout.sessions.create()`, `billing.customers.state()`, `billing.subscriptions.update()`). |
+| HTTP handler       | Mount `billing.handler` at `/api/billing/*` so checkout pages, payment links, customer portals, and payment provider callbacks reach your server.                                        |
+| Database and Redis | Connect Senly to PostgreSQL or MySQL and Redis. If you use a REST-only Redis client such as Upstash HTTP, pass `queueConnection` with a TCP Redis connection.                            |
+
+If you omit `queueConnection` with a REST-only Redis client, `createSenly()` throws an error at startup.
+
+```ts title="src/shutdown.ts"
+import { billing } from "./billing";
+
+// Finish in-flight work and close connections cleanly on container shutdown
+for (const signal of ["SIGTERM", "SIGINT"]) {
+	process.on(signal, async () => {
+		await billing.close();
+		process.exit(0);
+	});
+}
+```
+
+## 2. Never fulfill from a browser redirect
+
+Payment creation is synchronous, while settlement is asynchronous. A buyer can close the browser tab after paying, or visit your `success_url` without paying.
+
+Follow two strict rules:
+
+1. Treat `success_url` and the client checkout receipt as display state only.
+2. Fulfill orders, provision accounts, and start workflows only from signed [webhooks](/docs/webhooks) (`checkout_session.completed`, `invoice.paid`, `subscription.created`) or server-side `billing.customers.state()`.
+
+## 3. Pass deterministic idempotency keys on every write
+
+Networks drop responses and browsers submit forms twice. Pass an `idempotencyKey` or `Idempotency-Key` header on every write call. Use it for checkouts, subscriptions, invoices, refunds, credit notes, and meter events:
+
+```ts title="src/orders.ts"
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "PAYMENT",
+		customer_id: customerId,
+		line_items: [{ price_id: priceId, quantity: 1 }],
+		success_url: `/orders/${orderId}/success`,
+		cancel_url: `/orders/${orderId}`,
+	},
+	// Deterministic key derived from your own domain ID, never Date.now() or Math.random()
+	{ idempotencyKey: `checkout-order-${orderId}` },
+);
+```
+
+| Practice          | Rule                                                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key design        | Derive the key from your own business record ID, such as `checkout-order-${orderId}` or `refund-${ticketId}`. Do not generate a random UUID on retries. A new UUID on each retry defeats idempotency. |
+| Matching retries  | Repeat the same key with the same body to receive the original response.                                                                                                                              |
+| Conflict behavior | Reusing a key with a different body returns `422` `IDEMPOTENCY_KEY_REUSE`. Repeating a key while the first request is active returns `409` `IDEMPOTENCY_IN_PROGRESS`.                                 |
+| Webhook receivers | Store `event.id` (`evt_...`) to deduplicate incoming webhooks. If your application already processed that event ID, return a `2xx` status immediately.                                                |
+
+## 4. Respect currency and immutability contracts
+
+| Contract           | Rule                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Minor units only   | Pass integer amounts in minor units with an ISO currency code. For example, `150000` with `KES` is `KES 1,500.00`, and `2500` with `USD` is `$25.00` (`USDC` and `USDT` at 1:1). Do not pass floats or decimals. |
+| No conversion      | Senly records money in the currency it moved in and never converts or sums across currencies. Keep balances, caps, and totals separate by currency in your UI.                                                   |
+| Immutable prices   | Never mutate a price amount or currency. Create a new price and archive the old one.                                                                                                                             |
+| Immutable invoices | After an invoice becomes `OPEN` or `PAID`, adjust it with a [Credit Note](/docs/credit-notes) or [Refund](/docs/payments/refunds). Do not edit invoice lines.                                                    |
+| Strict statuses    | Illegal status transitions return `409` with a documented code in [Errors](/docs/errors). Examples include voiding a `PAID` invoice or canceling a `CANCELED` subscription.                                      |
+
+## 5. Map customers with `external_id`
+
+Pass your application user or organization ID as `external_id` when you create a customer:
+
+```ts title="src/customers.ts"
+const customer = await billing.customers.create({
+	email: user.email,
+	first_name: user.firstName,
+	external_id: user.id,
+});
+```
+
+Store `customer.id` (`cus_...`) on your user or workspace table, or query customer state through `GET /customers/external/:external_id/state`.
+
+Guest checkouts and [Payment Links](/docs/payment-links) create a fresh customer record for each purchase. For signed-in users, create a [Checkout Session](/docs/checkout) on your server with their `customer_id`. That keeps balances, saved payment methods, and customer-restricted promo codes linked to their account.
+
+## 6. Enforce entitlements on the server, render state on the client
+
+Do not trust a client-side flag or browser prop to authorize paid features. Always inspect customer state on your server:
+
+```ts title="src/middleware/require-pro.ts"
+import { checkFlag, toBrowserState } from "@senlys/core";
+
+import { billing } from "../billing";
+
+// Server: authoritative authorization check
+export async function assertCanExport(customerId: string) {
+	const state = await billing.customers.state({ id: customerId });
+	if (!checkFlag(state, "exports").allowed) {
+		throw new Response("Upgrade required", { status: 403 });
+	}
+}
+
+// Client payload: strip internal fields before sending to the browser
+export async function getClientBillingState(customerId: string) {
+	const state = await billing.customers.state({ id: customerId });
+	return toBrowserState(state);
+}
+```
+
+If you cache `billing.customers.state()` in Redis or memory, subscribe to the `customer.state_changed` webhook. Replace your cached copy only when the incoming `version` is higher than your cached `version`.
+
+## 7. Configure origins, proxies, and rate limits explicitly
+
+Senly enforces network boundaries that you set in `createSenly()`:
+
+| Option               | Default                                                                               | When to configure                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `trustedOrigins`     | Origin of `baseURL` only                                                              | Add extra frontend origins, such as a separate marketing site or subdomain, that call public checkout or portal routes.              |
+| `trustedIpHeaders`   | `[]` in production                                                                    | Set the exact header your reverse proxy or CDN overwrites on every request, such as `["x-forwarded-for"]` or `["cf-connecting-ip"]`. |
+| `trustSocketAddress` | `false`                                                                               | If your server receives direct TCP connections with no reverse proxy, set this to `true`.                                            |
+| `rateLimit`          | 60s sliding windows (`read: 500`, `create: 200`, `update: 200`, `delete: 100` per IP) | Adjust limits for high-volume server-to-server traffic or stricter public checkout protection.                                       |
+
+## 8. Scale horizontally and recover from outages
+
+| Topic                     | Guidance                                                                                                                                                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Multiple server replicas  | Deploy multiple application instances behind a load balancer against the same PostgreSQL or MySQL database and Redis cluster. Senly coordinates renewals, callbacks, and idempotency keys across instances. |
+| Transient outages (`503`) | If the database or Redis is unreachable, Senly returns `503` `DATABASE_UNAVAILABLE` with a `Retry-After` header. Honor `Retry-After` and retry with the same `Idempotency-Key`.                             |
+| Testing before release    | Use the local simulator in `development`. Test multi-month renewals and dunning with [Test Clocks](/docs/test-clocks). Gate every production release on `npx @senlys/cli@next doctor`.                      |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Go-Live Checklist"
+		description="Review security, CSP, proxy, and secret-manager settings before launch."
+		href="/docs/go-live"
+	/>
+	<Card
+		title="Core Concepts"
+		description="Products, prices, checkouts, invoices, subscriptions, and webhooks."
+		href="/docs/concepts"
+	/>
+	<Card
+		title="API Reference"
+		description="Every HTTP endpoint, request body, response code, and webhook event."
+		href="/docs/api"
+	/>
+	<Card
+		title="Glossary"
+		description="All 22 object ID prefixes and billing terminology."
+		href="/docs/glossary"
+	/>
+</Cards>

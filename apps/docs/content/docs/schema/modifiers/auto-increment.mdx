@@ -1,0 +1,54 @@
+---
+title: "autoIncrement"
+description: "Configure auto-incrementing integer or bigint columns with MySQL key-leading rules enforced."
+---
+
+`.autoIncrement()` configures an `integer` or `bigint` column to auto-increment on insert and sets `nullable: false`.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, type InferInsert } from "@senlys/schema";
+
+export const auditEvents = defineTable("audit_events", {
+	seq: column.bigint("seq").autoIncrement().primaryKey(),
+	eventType: column.string("event_type", { length: 80 }).notNull(),
+});
+
+export type NewAuditEvent = InferInsert<typeof auditEvents>;
+// { seq?: bigint; eventType: string }
+```
+
+For standard auto-incrementing primary keys, `column.id()` combines `bigint`, `.autoIncrement()`, and `.primaryKey()` in one call.
+
+## Generated SQL
+
+| Column builder                        | PostgreSQL                       | MySQL                                        |
+| ------------------------------------- | -------------------------------- | -------------------------------------------- |
+| `column.integer(...).autoIncrement()` | `serial not null`                | `int auto_increment not null`                |
+| `column.bigint(...).autoIncrement()`  | `bigserial not null`             | `bigint auto_increment not null`             |
+| `column.id()`                         | `bigserial not null primary key` | `bigint auto_increment not null primary key` |
+
+## Portability rules
+
+MySQL InnoDB imposes strict requirements on `AUTO_INCREMENT` columns. `buildSchema` enforces these requirements before any SQL executes (`invalid_auto_increment_column`):
+
+| Rule                  | Requirement                                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| At most one per table | A table cannot declare two `autoIncrement` columns (`invalid_auto_increment_column`).                                              |
+| Must lead a key       | The column must be the first primary-key column, marked `.unique()`, or the first column of a table-level `index()` or `unique()`. |
+| Integer types only    | Calling `autoIncrement` on any type other than `id`, `integer`, or `bigint` fails with `invalid_auto_increment_type`.              |
+
+```ts title="src/schema.ts"
+import { column, defineTable, index } from "@senlys/schema";
+
+export const invoices = defineTable(
+	"invoices",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		sequenceNumber: column.bigint("sequence_number").autoIncrement(),
+	},
+	// Valid on both PostgreSQL and MySQL: sequenceNumber leads an index
+	(table) => [index("invoices_seq_idx").on(table.sequenceNumber)],
+);
+```

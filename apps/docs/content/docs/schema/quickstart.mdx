@@ -1,0 +1,203 @@
+---
+title: "Quickstart"
+description: "Define a portable table in TypeScript, infer its row types, compile the schema, and generate SQL and migration plans."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+Go from an empty TypeScript file to compiled PostgreSQL and MySQL DDL in four steps.
+
+<Steps>
+<Step>
+
+### Define tables and row types
+
+Import `column`, `defineTable`, and constraints from `@senlys/schema`. Each object key is the TypeScript property name, and the string passed to each column builder is the physical SQL column name.
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	positive,
+	unique,
+	type InferInsert,
+	type InferSelect,
+} from "@senlys/schema";
+
+export const customers = defineTable(
+	"customers",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		email: column.string("email", { length: 320 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [unique("customers_email_key").on(table.email)],
+);
+
+export const ledgerEntries = defineTable(
+	"ledger_entries",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		foreignKey("ledger_entries_customer_fk")
+			.columns(table.customerId)
+			.references((schema) => schema.customers!.id!)
+			.onDelete("restrict"),
+		positive("ledger_entries_amount_positive", table.amount),
+		index("ledger_entries_customer_idx").on(table.customerId),
+	],
+);
+
+export type Customer = InferSelect<typeof customers>;
+export type NewCustomer = InferInsert<typeof customers>;
+export type LedgerEntry = InferSelect<typeof ledgerEntries>;
+export type NewLedgerEntry = InferInsert<typeof ledgerEntries>;
+```
+
+</Step>
+<Step>
+
+### Compile the schema once
+
+Pass your tables to `buildSchema` from `@senlys/schema/engine`. Compilation resolves foreign keys, inspects identifier limits, and enforces cross-dialect rules.
+
+```ts title="src/compiled.ts"
+// @filename: src/schema.ts
+import { column, defineTable } from "@senlys/schema";
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+});
+export const ledgerEntries = defineTable("ledger_entries", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+});
+// @filename: src/compiled.ts
+// ---cut---
+import { buildSchema } from "@senlys/schema/engine";
+
+import { customers, ledgerEntries } from "./schema";
+
+export const schema = buildSchema({
+	tables: { customers, ledgerEntries },
+});
+```
+
+Export the compiled `schema` and reuse it across generators so compilation happens only once.
+
+</Step>
+<Step>
+
+### Generate SQL and mutation guards
+
+Pass the compiled schema to `generateSQL` and `generateTriggers`. Both are pure functions and never connect to a database.
+
+```ts title="scripts/generate-ddl.ts"
+// @filename: src/compiled.ts
+import { buildSchema } from "@senlys/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+export const schema = buildSchema({
+	tables: {
+		customers: defineTable("customers", {
+			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		}),
+	},
+});
+// @filename: scripts/generate-ddl.ts
+// ---cut---
+import { generateSQL, generateTriggers } from "@senlys/schema/engine";
+
+import { schema } from "../src/compiled";
+
+const ddl = generateSQL({ dialect: "postgres", schema });
+const guards = generateTriggers({ dialect: "postgres", schema });
+
+for (const statement of [...ddl.sql, ...guards.sql]) {
+	console.log(statement);
+}
+```
+
+Always apply every statement from `generateSQL` before applying statements from `generateTriggers`.
+
+</Step>
+<Step>
+
+### Plan a migration against a live database
+
+Use `introspect` to inspect your live database and `diffSchema` to compute an ordered migration plan.
+
+```ts title="scripts/migrate.ts"
+// @filename: src/compiled.ts
+import { buildSchema } from "@senlys/schema/engine";
+import { column, defineTable } from "@senlys/schema";
+export const schema = buildSchema({
+	tables: {
+		customers: defineTable("customers", {
+			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		}),
+	},
+});
+// @filename: scripts/migrate.ts
+// ---cut---
+import { diffSchema, introspect } from "@senlys/schema/engine";
+import { Pool } from "pg";
+
+import { schema } from "../src/compiled";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+const live = await introspect({
+	dialect: "postgres",
+	query: (sql, params) => pool.query(sql, params),
+});
+
+const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	acceptDataLoss: false,
+});
+
+if (plan.refusals.length > 0) {
+	for (const refusal of plan.refusals) {
+		console.error(refusal.table, refusal.column, refusal.reason);
+	}
+	process.exit(1);
+}
+
+for (const setting of plan.session) {
+	await pool.query(setting);
+}
+for (const statement of plan.statements) {
+	await pool.query(statement.sql);
+}
+```
+
+</Step>
+</Steps>
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Project structure"
+		description="Separate authoring modules from compiler and migration scripts."
+		href="/docs/schema/project-structure"
+	/>
+	<Card
+		title="Columns overview"
+		description="Explore every portable column type and its database mappings."
+		href="/docs/schema/columns"
+	/>
+	<Card
+		title="defineTable"
+		description="Learn table options, constraint builders, and mutation guards."
+		href="/docs/schema/tables/define-table"
+	/>
+</Cards>

@@ -1,0 +1,13 @@
+.benefit-grant__error {
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+.grant-chain__value {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}

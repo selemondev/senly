@@ -1,9 +1,10 @@
-import { Button } from "@senly/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Input } from "@senly/ui/input";
-import { Label } from "@senly/ui/label";
+import { Button } from "@senly/ui/react/button";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
+import { Input } from "@senly/ui/react/input";
+import { Label } from "@senly/ui/react/label";
+import { toast } from "@senly/ui/react/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -36,43 +37,21 @@ import type { SavedQuery, SaveRefusal } from "./saved";
 
 import "./pickers.css";
 
-/**
- * The console's two pickers and the three palette entries that reach them.
- *
- * They are dialogs rather than palette actions because a run trail is data,
- * not commands: fifty history rows contributed to the ⌘K palette would drown
- * the commands it exists to list. They borrow the palette's own markup and
- * classes so the two surfaces drive identically — same filter box, same
- * roving listbox, same Enter.
- */
+const HISTORY_HOTKEY: RawHotkeyChord = { key: "H", mod: true, shift: true };
+const SAVED_HOTKEY: RawHotkeyChord = { key: "O", mod: true, shift: true };
+const SAVE_HOTKEY: RawHotkeyChord = { key: "S", mod: true };
+const REMOVE_HOTKEY: RawHotkeyChord = { key: "Backspace", mod: true };
 
-const HISTORY_HOTKEY: RawHotkey = { key: "H", mod: true, shift: true };
-const SAVED_HOTKEY: RawHotkey = { key: "O", mod: true, shift: true };
-const SAVE_HOTKEY: RawHotkey = { key: "S", mod: true };
-const REMOVE_HOTKEY: RawHotkey = { key: "Backspace", mod: true };
-
-/**
- * Every refusal the store can answer with has a sentence, so a save that did
- * not happen can never close the dialog as though it had.
- */
 const REFUSAL_NOTES: Record<SaveRefusal, string> = {
 	unnamed: "Give the query a name.",
 	overlong: `A name is at most ${SAVED_NAME_MAX_CHARS} characters.`,
 	full: "Saved queries are full. Delete one before saving another.",
-	// The refused entry lives in this component's store and nowhere else, so
-	// the deadline is the page's lifetime, not the tab's: a reload or one
-	// navigation away from the console loses it.
 	unwritable:
 		"This browser refused to store it. It is listed until you leave the console — copy it out now.",
 };
 
 type PickerRow = { id: string; label: string; meta: string; sql: string };
 
-/**
- * One list surface for both pickers. `Mod+Backspace` on the highlighted row
- * removes it: the whole console is keyboard-first, and a trash icon inside a
- * row button is not markup that exists.
- */
 const PickerDialog = ({
 	open,
 	title,
@@ -98,8 +77,6 @@ const PickerDialog = ({
 	const [activeIndex, setActiveIndex] = useState(0);
 	const listId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
-	// The dialog owns the filter box, so it owns the filtering: the parent
-	// hands over every row and never re-renders on a keystroke.
 	const visible = rows.filter((row) =>
 		matchesNeedle(`${row.label}\n${row.sql}`, needle),
 	);
@@ -109,7 +86,6 @@ const PickerDialog = ({
 		if (!open) return;
 		setNeedle("");
 		setActiveIndex(0);
-		// The dialog mounts its content on open, so the ref is live here.
 		inputRef.current?.focus();
 	}, [open]);
 
@@ -171,6 +147,7 @@ const PickerDialog = ({
 								aria-selected={row.id === active?.id}
 								data-active={row.id === active?.id ? "true" : undefined}
 								className="studio-palette__item studio-picker__row"
+								title={row.sql}
 								onMouseMove={() => setActiveIndex(visible.indexOf(row))}
 								onClick={() => {
 									onOpenChange(false);
@@ -210,26 +187,12 @@ const SaveDialog = ({
 	onSave: (name: string) => void;
 }) => {
 	const [name, setName] = useState(suggestion);
-	// The node is state, not a ref, because `@senly/ui/dialog` is Base UI and
-	// its `Dialog.Popup` mounts the portal child in a *later* commit than the
-	// one where `open` flips: a ref still reads null when an effect keyed on
-	// `open` runs, and nothing re-fires once the input finally attaches.
-	// `setInput` is also what keeps the identity stable — an inline ref
-	// callback re-attaches on every render, so selecting inside one re-selects
-	// after every keystroke and eats what the reader types (measured: typing
-	// "Nine hundred rows" into that version leaves the field holding "s").
 	const [input, setInput] = useState<HTMLInputElement | null>(null);
 	const fieldId = useId();
 	const hintId = useId();
 
-	// The seed is read through a ref so only *opening* the dialog can set the
-	// field. `suggestion` is derived from the editor's document, which the
-	// parent recomputes on every keystroke; as an effect dependency it would
-	// be one non-modal surface away from overwriting a name mid-typing.
 	const suggestionRef = useRef(suggestion);
 	suggestionRef.current = suggestion;
-	// What *this* open must select, captured so the check below compares the
-	// DOM against the seed rather than against whatever `name` currently is.
 	const seedRef = useRef("");
 	const pendingRef = useRef(false);
 	useEffect(() => {
@@ -239,34 +202,20 @@ const SaveDialog = ({
 		setName(seedRef.current);
 	}, [open]);
 
-	/*
-	 * Selecting the suggestion needs two things that arrive in an order this
-	 * component does not control: the input attached, and the seed written to
-	 * it. The popup attaches a commit late, so a selection keyed on the open
-	 * alone finds no node; and writing a controlled input's value collapses
-	 * any selection already in it, so selecting before the seed lands is
-	 * undone a commit later. Waiting until the DOM actually holds the seed is
-	 * what makes both orders converge — today's order is attach-last, and the
-	 * check is what stops the other order becoming a silent regression.
-	 *
-	 * `pendingRef` is the guarantee from 9db861b, kept: armed only by an open
-	 * and disarmed by the first selection, so this can never reach in and eat
-	 * what the reader is typing.
-	 */
 	useEffect(() => {
 		if (!pendingRef.current || input === null) return;
 		if (input.value !== seedRef.current) return;
 		pendingRef.current = false;
 		input.focus();
-		// Without this the caret sits after the suggestion and the documented
-		// flow — ⌘S, type a name, Enter — appends to it instead of replacing.
 		input.select();
 	}, [input, name]);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="studio-palette" showClose={false}>
-				<DialogTitle>Save this query</DialogTitle>
+				<DialogTitle className="studio-picker__title">
+					Save this query
+				</DialogTitle>
 				<Label htmlFor={fieldId}>Name</Label>
 				<Input
 					ref={setInput}
@@ -282,7 +231,10 @@ const SaveDialog = ({
 						onSave(name);
 					}}
 				/>
-				<p className="studio-picker__hint" id={hintId}>
+				<p
+					className="studio-picker__hint studio-picker__hint--field"
+					id={hintId}
+				>
 					{note ?? "A name already in use updates that query."}
 				</p>
 				<div className="studio-picker__actions">
@@ -293,9 +245,6 @@ const SaveDialog = ({
 					>
 						Cancel
 					</Button>
-					{/* Never disabled for an empty name: the store refuses it
-					    and the hint above says why, which a greyed button
-					    cannot. */}
 					<Button size="sm" onClick={() => onSave(name)}>
 						Save query
 					</Button>
@@ -338,8 +287,6 @@ export const ConsolePickers = ({
 		setQueries(savedStore.list());
 	}, [historyStore, savedStore]);
 
-	// Record once per run. `variables.runId` is new for every submission, so a
-	// re-render after the mutation settled cannot record the same run twice.
 	const recordedRef = useRef("");
 	const { data, error, status, submittedAt, variables } = runner;
 	useEffect(() => {
@@ -376,8 +323,49 @@ export const ConsolePickers = ({
 			}
 			setSaveNote(null);
 			setOpen(null);
+			const saved = result.saved;
+			if (saved === null) return;
+			const existed = queries.some((query) => query.id === saved.id);
+			toast.success({
+				title: existed ? "Saved query updated" : "Query saved",
+				description: saved.name,
+			});
 		},
-		[savedStore, sql],
+		[savedStore, sql, queries],
+	);
+
+	const removeEntry = useCallback(
+		(id: string) => {
+			const removed = entries.find((entry) => entry.id === id);
+			if (removed === undefined) return;
+			setEntries(historyStore.remove(id));
+			toast.success({
+				title: "Query removed from history",
+				description: queryLabel(removed.sql),
+				action: {
+					label: "Undo",
+					onClick: () => setEntries(historyStore.restore(removed)),
+				},
+			});
+		},
+		[entries, historyStore],
+	);
+
+	const removeQuery = useCallback(
+		(id: string) => {
+			const removed = queries.find((query) => query.id === id);
+			if (removed === undefined) return;
+			setQueries(savedStore.remove(id));
+			toast.success({
+				title: "Saved query removed",
+				description: removed.name,
+				action: {
+					label: "Undo",
+					onClick: () => setQueries(savedStore.restore(removed)),
+				},
+			});
+		},
+		[queries, savedStore],
 	);
 
 	const actions = useMemo<StudioAction[]>(
@@ -414,8 +402,6 @@ export const ConsolePickers = ({
 	);
 	useRegisterActions(actions);
 
-	// The editor hands down a new `sql` on every keystroke; the rows only
-	// change when a run lands or a query is saved, so they are built there.
 	const history = useMemo<PickerRow[]>(
 		() =>
 			entries.map((entry) => ({
@@ -448,7 +434,7 @@ export const ConsolePickers = ({
 			<PickerDialog
 				open={open === "history"}
 				title="Query history"
-				placeholder="Search this connector's runs…"
+				placeholder="Search query history…"
 				empty="Nothing has run here yet."
 				rows={history}
 				note={
@@ -458,7 +444,7 @@ export const ConsolePickers = ({
 				}
 				onOpenChange={(next) => setOpen(next ? "history" : null)}
 				onChoose={(row) => onLoad(row.sql)}
-				onRemove={(row) => setEntries(historyStore.remove(row.id))}
+				onRemove={(row) => removeEntry(row.id)}
 			/>
 			<PickerDialog
 				open={open === "saved"}
@@ -469,7 +455,7 @@ export const ConsolePickers = ({
 				note={null}
 				onOpenChange={(next) => setOpen(next ? "saved" : null)}
 				onChoose={(row) => onLoad(row.sql)}
-				onRemove={(row) => setQueries(savedStore.remove(row.id))}
+				onRemove={(row) => removeQuery(row.id)}
 			/>
 			<SaveDialog
 				open={open === "save"}

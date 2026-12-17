@@ -18,18 +18,25 @@ import {
 	getRecentLogs,
 	subscribeToLogs,
 } from "@senly/logger/stream";
-import { EventsEnum, PaymentProviders } from "@senly/shared";
+import { Currency, EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import type { SenlyPluginLogger } from "@/core/plugins";
 import { initRuntimeLogging } from "@/core/runtime/logging";
+import type { PaymentIntentResponse } from "@/core/schemas";
+import type {
+	InternalAdapter,
+	PaymentRequestContext,
+} from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import {
 	getDrainDropTotalForTests,
 	getLoggingConfigForTests,
 } from "@/test-support/logger-testing";
+import { partialFake } from "@/test-support/partial-fake";
 
 const _loggerOptions = {
 	drain: () => {},
@@ -92,7 +99,7 @@ describe("runtime logging", () => {
 		expect(events).toHaveLength(1);
 		expect(events[0].request.requestId).toBe("req_1");
 		expect(events[0].payment.paymentIntentId).toBe("pi_1");
-		expect(typeof events[0].id).toBe("string");
+		expect(events[0].id).toEqual(expect.any(String));
 		expect(getRecentLogs()).toHaveLength(1);
 	});
 
@@ -116,6 +123,7 @@ describe("runtime logging", () => {
 	});
 
 	test("redacts sensitive fields and raw payloads by default", () => {
+		// SAFETY: redactLogValue preserves the top-level object shape for plain records.
 		const redacted = redactLogValue(
 			{
 				authorization: "Bearer token",
@@ -156,6 +164,7 @@ describe("runtime logging", () => {
 	test("class instances survive redaction intact", () => {
 		const settledAt = new Date("2026-07-01T12:00:00Z");
 		const attempts = new Map([["daraja", 2]]);
+		// SAFETY: redactLogValue preserves nested object shape and non-plain class instances.
 		const redacted = redactLogValue(
 			{ payment: { settledAt, attempts } },
 			{ redactPhoneNumbers: true },
@@ -170,6 +179,7 @@ describe("runtime logging", () => {
 			provider = "daraja";
 			password = "super-secret";
 		}
+		// SAFETY: redactLogValue preserves the object shape while redacting sensitive enumerable properties.
 		const redacted = redactLogValue(
 			{ credentials: new ProviderCredentials() },
 			{},
@@ -187,8 +197,11 @@ describe("runtime logging", () => {
 
 	test("errors are flattened to plain fields with patterns applied", () => {
 		const cause = new Error("upstream timeout");
-		const error = new Error("callback from +254711222333 failed", { cause });
-		(error as Error & { code?: string }).code = "CALLBACK_FAILED";
+		const error = Object.assign(
+			new Error("callback from +254711222333 failed", { cause }),
+			{ code: "CALLBACK_FAILED" },
+		);
+		// SAFETY: redactLogValue flattens Error instances into plain objects with name, message, stack, code, and cause.
 		const redacted = redactLogValue(
 			{ error },
 			{ redactPhoneNumbers: true },
@@ -204,7 +217,7 @@ describe("runtime logging", () => {
 
 		expect(redacted.error.name).toBe("Error");
 		expect(redacted.error.message).toBe("callback from ****333 failed");
-		expect(typeof redacted.error.stack).toBe("string");
+		expect(redacted.error.stack).toEqual(expect.any(String));
 		expect(redacted.error.code).toBe("CALLBACK_FAILED");
 		expect(redacted.error.cause.message).toBe("upstream timeout");
 	});
@@ -233,6 +246,7 @@ describe("runtime logging", () => {
 	});
 
 	test("value patterns apply to nested log fields", () => {
+		// SAFETY: redactLogValue preserves the plain object shape while applying string redaction patterns.
 		const redacted = redactLogValue(
 			{
 				note: "callback from +254711222333 confirmed",
@@ -281,7 +295,7 @@ describe("runtime logging", () => {
 		await logger.flush();
 
 		expect(external).toHaveLength(1);
-		expect(typeof external[0].id).toBe("string");
+		expect(external[0].id).toEqual(expect.any(String));
 	});
 
 	test("batched records reach the drain as one array call", async () => {
@@ -596,7 +610,7 @@ describe("runtime logging", () => {
 
 		const logger = createProviderLog({
 			provider: {
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				providerEventId: "fingerprint_1",
 				providerTransactionId: "C2B_TX_001",
 				callbackType: "c2b.confirmation",
@@ -612,7 +626,7 @@ describe("runtime logging", () => {
 		await flushRuntimeLogs();
 
 		expect(events).toHaveLength(1);
-		expect(events[0].provider.provider).toBe(PaymentProviders.DARAJA);
+		expect(events[0].provider.provider).toBe("DARAJA");
 		expect(events[0].provider.callbackType).toBe("c2b.confirmation");
 		expect(events[0].payment.invoiceId).toBe("inv_1");
 		expect(events[0].outcome).toBe("duplicate");
@@ -630,13 +644,13 @@ describe("runtime logging", () => {
 				},
 			],
 		});
-		const context = {
+		const context = partialFake<PaymentRequestContext>({
 			appName: "Billing",
 			baseURL: "",
 			tunnelURL: "",
-			version: "2026-08-27",
+			version: "2026-11-26",
 			runtimeEvents: {
-				emit(event: any) {
+				emit(event) {
 					runtimeEvents.push(event);
 					return {
 						id: event.id ?? "runtime_1",
@@ -646,11 +660,12 @@ describe("runtime logging", () => {
 				},
 			},
 			internalAdapter: {
-				createEvent() {
+				createEvent: async () => {
 					durableEventCreated = true;
+					return {};
 				},
 			},
-		} as any;
+		});
 
 		emitEvent(context, {
 			type: "runtime.test",
@@ -671,38 +686,61 @@ describe("runtime logging", () => {
 	});
 
 	test("atomicStateChange still creates durable domain events", async () => {
-		const durableEvents: any[] = [];
-		const adapter = {
-			async transaction(fn: (trx: unknown) => Promise<unknown>) {
-				return fn(this);
-			},
-		};
-		const internalAdapter = {
-			async createEvent(event: any) {
+		const durableEvents: Parameters<InternalAdapter["createEvent"]>[0][] = [];
+		const adapter: DBAdapter<SenlyOptions> = partialFake<
+			DBAdapter<SenlyOptions>
+		>({
+			transaction: async (fn) => fn(adapter),
+		});
+		const internalAdapter = partialFake<InternalAdapter>({
+			createEvent: async (event) => {
 				durableEvents.push(event);
 				return {
 					id: "evt_1",
+					type: event.type,
 					object_type: event.object_type,
 					object_id: event.object_id,
-					...event,
 				};
 			},
-		};
+			createAuditLog: async () => ({}),
+		});
 
-		await atomicStateChange(adapter as any, internalAdapter as any, {
-			execute: async () => ({ id: "pi_1" }),
+		await atomicStateChange(adapter, internalAdapter, {
+			execute: async (): Promise<PaymentIntentResponse> => ({
+				id: "pi_0194f0a0-0000-7000-8000-000000000001",
+				object: "payment_intent",
+				amount: 100_000,
+				amount_received: 0,
+				currency: Currency.KES,
+				customer_id: "cus_0194f0a0-0000-7000-8000-000000000002",
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				latest_attempt: null,
+				next_action: null,
+				idempotency_key: null,
+				description: null,
+				subscription_id: null,
+				invoice_id: null,
+				mode: "test",
+				test_clock_id: null,
+				reporting: null,
+				metadata: {},
+				created_at: 1_700_000_000,
+				updated_at: null,
+				completed_at: null,
+				canceled_at: null,
+			}),
 			event: (paymentIntent) => ({
 				type: EventsEnum.PAYMENT_INTENT_CREATED,
 				data: { payment_intent: paymentIntent },
 				object_type: "payment_intent",
 				object_id: paymentIntent.id,
-				api_version: "2026-08-27",
+				api_version: "2026-11-26",
 				request_id: "req_atomic",
 				idempotency_key: "ik_atomic",
 			}),
 		});
 
 		expect(durableEvents).toHaveLength(1);
-		expect(durableEvents[0].idempotency_key).toBe("ik_atomic");
+		expect(durableEvents[0]?.idempotency_key).toBe("ik_atomic");
 	});
 });

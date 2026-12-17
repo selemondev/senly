@@ -1,0 +1,81 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Title (Receipt INV-000042) /Producer (Senly) >>
+endobj
+6 0 obj
+<< /Length 2370 >>
+stream
+BT /F2 16 Tf 1 0 0 1 50 789.89 Tm (Acme Cloud Ltd) Tj ET
+BT /F2 20 Tf 1 0 0 1 473.04 789.89 Tm (Receipt) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 50 769.89 Tm (Riverside Drive 14) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 50 757.89 Tm (Nairobi) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 50 745.89 Tm (PIN P051234567X) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 50 733.89 Tm (billing@acme.test) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 340 757.89 Tm (Invoice number) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 499.92 757.89 Tm (INV-000042) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 340 745.89 Tm (Date of issue) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 500.87 745.89 Tm (1 Nov 2026) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 340 733.89 Tm (Date paid) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 500.87 733.89 Tm (2 Nov 2026) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 50 703.89 Tm (Bill to) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 50 690.89 Tm (Amina Wanjiru) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 50 677.89 Tm (07••••5678) Tj ET
+BT /F2 13 Tf 1 0 0 1 50 650.89 Tm (KES 1,350.00 paid on 2 Nov 2026) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 50 622.89 Tm (Description) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 355.83 622.89 Tm (Qty) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 415.8 622.89 Tm (Unit price) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 513.18 622.89 Tm (Amount) Tj ET
+0.75 G 0.5 w 50 616.89 m 545.28 616.89 l S 0 G
+BT /F1 9.5 Tf 1 0 0 1 364.72 602.89 Tm (1) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 396.38 602.89 Tm (KES 1,500.00) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 486.66 602.89 Tm (KES 1,500.00) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 50 602.89 Tm (Pro plan) Tj ET
+BT /F1 7.5 Tf 1 0 0 1 50 590.89 Tm (1 Nov 2026 – 1 Dec 2026) Tj ET
+0.75 G 0.5 w 50 586.89 m 545.28 586.89 l S 0 G
+BT /F1 9.5 Tf 1 0 0 1 320 570.89 Tm (Subtotal) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 486.66 570.89 Tm (KES 1,500.00) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 320 554.89 Tm (Discount) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 491.42 554.89 Tm (-KES 150.00) Tj ET
+BT /F2 9.5 Tf 1 0 0 1 320 538.89 Tm (Total) Tj ET
+BT /F2 9.5 Tf 1 0 0 1 486.13 538.89 Tm (KES 1,350.00) Tj ET
+BT /F2 9.5 Tf 1 0 0 1 320 522.89 Tm (Amount paid) Tj ET
+BT /F2 9.5 Tf 1 0 0 1 486.13 522.89 Tm (KES 1,350.00) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 50 494.89 Tm (Payments) Tj ET
+0.75 G 0.5 w 50 488.89 m 545.28 488.89 l S 0 G
+BT /F1 9.5 Tf 1 0 0 1 50 474.89 Tm (M-PESA SGH7X2K9QZ) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 320 474.89 Tm (2 Nov 2026) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 486.66 474.89 Tm (KES 1,350.00) Tj ET
+BT /F2 8.5 Tf 1 0 0 1 50 448.89 Tm (Memo) Tj ET
+BT /F1 9.5 Tf 1 0 0 1 50 434.89 Tm (Discount code SAVE10 applied.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000381 00000 n 
+0000002803 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 5 0 R >>
+startxref
+2945
+%%EOF

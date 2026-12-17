@@ -1,0 +1,89 @@
+---
+title: "Input OTP"
+description: "Segmented one-time verification code input with automatic focus advance and paste support."
+---
+
+Input OTP renders a row of character slots for verification codes and PIN prompts. Typing advances focus to the next slot, backspace moves back, and pasting fills all slots at once.
+
+<ComponentPreview name="input-otp" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/otp-form.tsx"
+import { useState } from "react";
+import { InputOTP } from "@senlys/ui/react/input-otp";
+
+export function VerificationCode() {
+	const [code, setCode] = useState("");
+	return <InputOTP length={6} value={code} onChange={setCode} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/VerificationCode.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { InputOTP } from "@senlys/ui/vue/input-otp";
+
+const code = ref("");
+</script>
+
+<template>
+	<InputOTP v-model="code" :length="6" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/VerificationCode.svelte"
+<script lang="ts">
+	import { InputOTP } from "@senlys/ui/svelte/input-otp";
+
+	let code = $state("");
+</script>
+
+<InputOTP bind:value={code} length={6} />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="input-otp"
+		label="6-digit code"
+		hint="Two-factor verification code"
+	/>
+	<PreviewTile
+		name="input-otp-four"
+		label="4-digit PIN"
+		hint="Short confirmation PIN"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop        | Type                      | Default          | Description                                                     |
+| ----------- | ------------------------- | ---------------- | --------------------------------------------------------------- |
+| `value`     | `string`                  | Required         | Current code string (`v-model` in Vue, `bind:value` in Svelte). |
+| `onChange`  | `(value: string) => void` | Required (React) | Called whenever the code changes.                               |
+| `length`    | `number`                  | `6`              | Number of character slots.                                      |
+| `inputMode` | `"numeric" \| "text"`     | `"numeric"`      | Mobile keyboard hint and character filtering.                   |
+| `disabled`  | `boolean`                 | `false`          | Disables input.                                                 |
+
+## Exports
+
+- `InputOTP`: Segmented verification code input.

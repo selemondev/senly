@@ -1,0 +1,158 @@
+{
+  "name": "@senly/vue",
+  "version": "0.0.0",
+  "description": "Billing components for Senly in Vue: checkout, pricing table, customer portal, invoices and usage.",
+  "keywords": [
+    "billing",
+    "components",
+    "senly",
+    "vue"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/*.css",
+    "./src/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./wallets/evm": {
+      "dev-source": {
+        "types": "./src/wallets/evm.ts",
+        "default": "./src/wallets/evm.ts"
+      },
+      "types": "./dist/wallets/evm.d.ts",
+      "import": "./dist/wallets/evm.js",
+      "default": "./dist/wallets/evm.js"
+    },
+    "./wallets/walletconnect": {
+      "dev-source": {
+        "types": "./src/wallets/walletconnect.ts",
+        "default": "./src/wallets/walletconnect.ts"
+      },
+      "types": "./dist/wallets/walletconnect.d.ts",
+      "import": "./dist/wallets/walletconnect.js",
+      "default": "./dist/wallets/walletconnect.js"
+    },
+    "./wallets/solana": {
+      "dev-source": {
+        "types": "./src/wallets/solana.ts",
+        "default": "./src/wallets/solana.ts"
+      },
+      "types": "./dist/wallets/solana.d.ts",
+      "import": "./dist/wallets/solana.js",
+      "default": "./dist/wallets/solana.js"
+    },
+    "./wallets/tron": {
+      "dev-source": {
+        "types": "./src/wallets/tron.ts",
+        "default": "./src/wallets/tron.ts"
+      },
+      "types": "./dist/wallets/tron.d.ts",
+      "import": "./dist/wallets/tron.js",
+      "default": "./dist/wallets/tron.js"
+    },
+    "./styles.css": {
+      "dev-source": "./src/styles.css",
+      "default": "./dist/styles.css"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:assets && bun run build:css && bun run build:types",
+    "build:assets": "vite build",
+    "build:css": "bun --conditions=dev-source scripts/build-css.ts",
+    "build:types": "vue-tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
+    "lint": "oxlint .",
+    "check-types": "vue-tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun test --parallel --timeout=30000 --conditions=dev-source ./tests"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@senly/billing-core": "workspace:*",
+    "@senly/ui": "workspace:*",
+    "reka-ui": "^2.12.0",
+    "xstate": "^5.33.3"
+  },
+  "devDependencies": {
+    "@senly/react": "workspace:*",
+    "@types/bun": "^1.4.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "@vue/test-utils": "^2.6.0",
+    "axe-core": "^4.14.0",
+    "happy-dom": "^21.0.3",
+    "jsqr": "1.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "6.0.3",
+    "vite": "^8.3.8",
+    "vue": "^3.5.45",
+    "vue-tsc": "^3.3.14"
+  },
+  "peerDependencies": {
+    "@solana-mobile/wallet-standard-mobile": "^0.7.1",
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
+    "@solana/wallet-standard-features": "^1.5.0",
+    "@wallet-standard/app": "^1.1.1",
+    "@walletconnect/universal-provider": "^2.26.0",
+    "viem": "^2.58.0",
+    "vue": ">=3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@solana-mobile/wallet-standard-mobile": {
+      "optional": true
+    },
+    "@solana-program/token": {
+      "optional": true
+    },
+    "@solana/kit": {
+      "optional": true
+    },
+    "@solana/wallet-standard-features": {
+      "optional": true
+    },
+    "@wallet-standard/app": {
+      "optional": true
+    },
+    "@walletconnect/universal-provider": {
+      "optional": true
+    },
+    "viem": {
+      "optional": true
+    }
+  }
+}

@@ -49,13 +49,18 @@ rule off for whole modules and hides the real cases that appear in them later.
 Both rules' messages are unchanged, so a reader who hits one still gets the
 original instruction.
 
+## Not vendored
+
+- `effect/` (`no-service-constructor-imports`) is left out. It polices Effect
+  service constructors, and no Senly package depends on `effect`.
+
 ## Tests
 
-The vendored `*.test.ts` files run under the repo's vitest:
+The vendored `*.test.ts` files run under the repo's `bun test`:
 
 ```bash
-bunx vitest run tools/oxlint/anti-slop/rules/no-unknown-parameters.test.ts
-bunx vitest run tools/oxlint/anti-slop/rules/no-unknown-returns.test.ts
+bun test tools/oxlint/anti-slop/rules/no-unknown-parameters.test.ts
+bun test tools/oxlint/anti-slop/rules/no-unknown-returns.test.ts
 ```
 
 Each patch added valid cases for the shape it exempts and invalid cases pinning

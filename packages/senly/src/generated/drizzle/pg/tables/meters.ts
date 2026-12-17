@@ -40,11 +40,18 @@ export const meterSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		rollupsReadyAt: timestamp("rollups_ready_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		updatedAt: timestamp("updated_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("meters_event_name_idx").on(table.eventName),

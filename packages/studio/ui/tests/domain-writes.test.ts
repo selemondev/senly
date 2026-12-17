@@ -26,13 +26,30 @@ const CUSTOMER = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps the one request the call made. */
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
+
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -42,10 +59,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -60,8 +73,6 @@ afterEach(() => {
 
 describe("domain client writes", () => {
 	it("posts a create to the customers route and parses its 201", async () => {
-		// 201, not 200 — the client branches on `response.ok`, and this is the
-		// case that proves it, because keying on 200 would break create alone.
 		const calls = stubFetch(answer(CUSTOMER, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -83,8 +94,6 @@ describe("domain client writes", () => {
 	});
 
 	it("sends an update as PUT to the customer's own path", async () => {
-		// PUT, not PATCH: the lane mirrors the verb of the callable it delegates
-		// to (`PUT /customers/:id`), so studio and the API cannot disagree.
 		const calls = stubFetch(answer({ ...CUSTOMER, firstName: "Ruthie" }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -122,23 +131,19 @@ describe("domain client writes", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.createCustomer({ first_name: "Ruth", email: "ruth@mailbox.test" })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.createCustomer({ first_name: "Ruth", email: "ruth@mailbox.test" }),
+		);
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "read_only", status: 403 });
 	});
 
 	it("keeps a refused origin a connector error, not a lane error", async () => {
-		// The origin guard answers `{ error }`, the lane answers `{ code,
-		// message }`. The envelope is what tells them apart — both are 403.
 		stubFetch(answer({ error: "origin not allowed" }, 403));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.deleteCustomer(ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.deleteCustomer(ID));
 
 		expect(error).toBeInstanceOf(ConnectorError);
 		expect(error).toMatchObject({ kind: "forbidden" });
@@ -147,18 +152,21 @@ describe("domain client writes", () => {
 	it("keeps a rejected body distinct from a read-only connector", async () => {
 		stubFetch(
 			answer(
-				{ code: "invalid_input", message: "email: Must be valid email" },
+				{
+					code: "invalid_input",
+					message: "email: Enter a valid email address",
+				},
 				400,
 			),
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.createCustomer({ first_name: "Ruth", email: "nope" })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.createCustomer({ first_name: "Ruth", email: "nope" }),
+		);
 
 		expect(error).toMatchObject({ code: "invalid_input", status: 400 });
-		expect(explainDomainError(error as Error).title).not.toBe(
+		expect(explainDomainError(error).title).not.toBe(
 			explainDomainError(new DomainLaneError("read_only", "read-only.", 403))
 				.title,
 		);
@@ -167,36 +175,35 @@ describe("domain client writes", () => {
 
 describe("explainDomainError", () => {
 	it("shows whatever actionable sentence the lane sent with invalid_input", () => {
-		// Two sources, one code: the lane's own "<field>: <zod message>" when
-		// the payload never reached the instance, and the API's own 4xx
-		// sentence when it did — which is how a duplicate email arrives.
-		expect(
-			explainDomainError(
-				new DomainLaneError("invalid_input", "email: Must be valid email", 400),
-			).body,
-		).toBe("email: Must be valid email");
 		expect(
 			explainDomainError(
 				new DomainLaneError(
 					"invalid_input",
-					"Customer with this email already exists",
+					"email: Enter a valid email address",
 					400,
 				),
 			).body,
-		).toBe("Customer with this email already exists");
+		).toBe("email: Enter a valid email address");
+		expect(
+			explainDomainError(
+				new DomainLaneError(
+					"invalid_input",
+					"Customer with this phone number already exists",
+					400,
+				),
+			).body,
+		).toBe("Customer with this phone number already exists");
 	});
 
 	it("never repeats a failed write's own message back to the reader", () => {
-		// Same discipline the lane's reads already keep: the driver's sentence
-		// goes to the connector's output, not to the screen.
 		expect(
 			explainDomainError(
 				new DomainLaneError(
 					"write_failed",
-					'duplicate key value violates unique constraint "customer_email_idx"',
+					'duplicate key value violates unique constraint "customer_phone_number_idx"',
 					500,
 				),
 			).body,
-		).not.toContain("customer_email_idx");
+		).not.toContain("customer_phone_number_idx");
 	});
 });

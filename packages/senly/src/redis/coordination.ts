@@ -7,8 +7,7 @@ import type { RedisClient } from "../types/redis";
 export interface DuplicateWorkGuard {
 	key: string;
 	token: string;
-	acquired: boolean;
-	degraded: boolean;
+	state: "acquired" | "contended" | "degraded";
 }
 
 export interface DuplicateWorkGuardOptions {
@@ -20,30 +19,64 @@ export interface DuplicateWorkGuardOptions {
 	skipReason?: string;
 }
 
+type LogFieldValue = LogFieldInput["details"];
+
+type LogFieldRecord = { readonly [key: string]: LogFieldValue };
+
+type CoordinationLogDetails = {
+	coordinationKey: string;
+	ttlMs: number;
+	duplicate?: boolean;
+	lockContention?: boolean;
+	error?: string;
+};
+
+const isLogFieldRecord = (
+	value: LogFieldInput["details"],
+): value is LogFieldRecord =>
+	value !== null &&
+	value !== undefined &&
+	value instanceof Object &&
+	!Array.isArray(value) &&
+	!(value instanceof Date) &&
+	!(value instanceof Error) &&
+	!(value instanceof RegExp) &&
+	!(value instanceof URL);
+
 const logFields = (
 	fields: LogFieldInput | undefined,
 	options: {
 		outcome?: LogFieldInput["outcome"];
 		reason?: string;
 		degraded?: boolean;
-		details?: Record<string, unknown>;
+		details?: CoordinationLogDetails;
 	},
-): LogFieldInput => ({
-	...fields,
-	...(options.outcome ? { outcome: options.outcome } : {}),
-	coordination: {
-		...fields?.coordination,
-		mechanism: "redis",
-		leaseKey: (options.details?.coordinationKey as string | undefined) ?? null,
-		reason: options.reason ?? null,
-		ttlMs: (options.details?.ttlMs as number | undefined) ?? null,
-		degraded: options.degraded ?? null,
-	},
-	details: {
-		...(fields?.details as Record<string, unknown> | undefined),
+): LogFieldInput => {
+	const fieldDetails = fields?.details;
+	const existingDetails = isLogFieldRecord(fieldDetails)
+		? fieldDetails
+		: undefined;
+	const details = {
+		...existingDetails,
 		...options.details,
-	},
-});
+	} satisfies LogFieldRecord;
+	const result: LogFieldInput = {
+		...fields,
+		coordination: {
+			...fields?.coordination,
+			mechanism: "redis",
+			leaseKey: options.details?.coordinationKey ?? null,
+			reason: options.reason ?? null,
+			ttlMs: options.details?.ttlMs ?? null,
+			degraded: options.degraded ?? null,
+		},
+		details,
+	};
+	if (options.outcome) {
+		result.outcome = options.outcome;
+	}
+	return result;
+};
 
 export const acquireDuplicateWorkGuard = async (
 	options: DuplicateWorkGuardOptions,
@@ -68,8 +101,7 @@ export const acquireDuplicateWorkGuard = async (
 			return {
 				key: options.key,
 				token,
-				acquired: true,
-				degraded: true,
+				state: "degraded",
 			};
 		}
 
@@ -98,8 +130,7 @@ export const acquireDuplicateWorkGuard = async (
 		return {
 			key: options.key,
 			token,
-			acquired,
-			degraded: false,
+			state: acquired ? "acquired" : "contended",
 		};
 	} catch (error) {
 		options.logger?.warn(
@@ -119,8 +150,7 @@ export const acquireDuplicateWorkGuard = async (
 		return {
 			key: options.key,
 			token,
-			acquired: true,
-			degraded: true,
+			state: "degraded",
 		};
 	}
 };
@@ -129,7 +159,7 @@ export const releaseDuplicateWorkGuard = async (
 	options: DuplicateWorkGuardOptions,
 	guard: DuplicateWorkGuard,
 ): Promise<void> => {
-	if (!guard.acquired || guard.degraded) return;
+	if (guard.state !== "acquired") return;
 
 	try {
 		if (!options.redis.delIfValue) {
@@ -168,15 +198,13 @@ export const releaseDuplicateWorkGuard = async (
 
 export const withDuplicateWorkGuard = async <T>(
 	options: DuplicateWorkGuardOptions & {
-		// Correctness-critical flows should set this so Redis contention never
-		// bypasses durable database replay or state-transition guards.
 		runWhenContended?: boolean;
 	},
 	task: (guard: DuplicateWorkGuard) => Promise<T>,
 ): Promise<T | undefined> => {
 	const guard = await acquireDuplicateWorkGuard(options);
 
-	if (!guard.acquired && !options.runWhenContended) {
+	if (guard.state === "contended" && !options.runWhenContended) {
 		options.logger?.warn(
 			"Duplicate work skipped",
 			logFields(options.fields, {

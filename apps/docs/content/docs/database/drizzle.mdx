@@ -1,0 +1,100 @@
+---
+title: "Drizzle"
+description: "Use Senly alongside Drizzle ORM by sharing a PostgreSQL or MySQL connection pool."
+---
+
+An application that uses Drizzle ORM can share its PostgreSQL or MySQL pool with Senly. Your application queries its own tables through Drizzle, and Senly queries its billing tables through the same pool.
+
+`createSenly()` does not accept a Drizzle `db` instance. Pass the `pg` or `mysql2` pool that Drizzle wraps.
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install drizzle-orm pg
+```
+
+```bash tab="pnpm"
+pnpm add drizzle-orm pg
+```
+
+```bash tab="yarn"
+yarn add drizzle-orm pg
+```
+
+```bash tab="bun"
+bun add drizzle-orm pg
+```
+
+On MySQL, install `mysql2` instead of `pg`.
+
+## Share the pool
+
+Create the connection pool once, then pass it to both Drizzle and `createSenly()`:
+
+```ts title="src/db.ts" tab="PostgreSQL"
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+
+export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const db = drizzle({ client: pool });
+```
+
+```ts title="src/db.ts" tab="MySQL"
+import { drizzle } from "drizzle-orm/mysql2";
+import { createPool } from "mysql2/promise";
+
+export const pool = createPool({ uri: process.env.DATABASE_URL });
+export const db = drizzle({ client: pool });
+```
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+
+import { pool } from "./db";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: pool,
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+## Tables and migrations
+
+`senly migrate` manages Senly's tables, not `drizzle-kit`. Keep Senly's tables out of your Drizzle schema files.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next migrate
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next migrate
+```
+
+If you use a single migration pipeline, run `senly generate` to export Senly's SQL changes. See [Migrations](/docs/database/migrations).
+
+## Startup checks
+
+Sharing the pool keeps every startup inspection active: the schema version test, the decimal test, and the MySQL session test. See [PostgreSQL](/docs/database/postgresql#startup-checks) and [MySQL](/docs/database/mysql#session-settings).
+
+On MySQL, pools configured with `resetOnRelease` or `decimalNumbers` stop Senly at startup, even if Drizzle itself works without errors.
+
+## Next steps
+
+- [PostgreSQL](/docs/database/postgresql): Configure PostgreSQL pool options and startup tests.
+- [MySQL](/docs/database/mysql): Review MySQL session settings and limits.
+- [Migrations](/docs/database/migrations): Keep Senly's schema aligned across releases.

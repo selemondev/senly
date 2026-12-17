@@ -1,0 +1,168 @@
+---
+title: LLM Tokens
+description: Meter token usage from Vercel AI SDK, OpenAI SDK, Anthropic SDK, and TanStack AI calls with LLMStrategy.
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="AI metering"
+	headline="Meter every LLM call across AI SDK, OpenAI, Anthropic, and TanStack AI"
+	summary="`LLMStrategy` wraps your model or SDK client and emits input, output, cached, and reasoning token counts after every completion or stream."
+/>
+
+## Supported clients
+
+| SDK / Client                                        | Calls metered                                                            | Streaming support                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [AI SDK](https://ai-sdk.dev) 5, 6, and 7 models     | `generateText`, `streamText`, and helpers built on them                  | Emits when the stream finishes                                            |
+| OpenAI SDK client (`openai`)                        | Chat Completions and Responses API                                       | Injects `stream_options.include_usage: true` on streamed chat completions |
+| Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                             | Emits at `message_stop`                                                   |
+| [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` calls and structured output. Failed calls with usage also emit. | Emits when the call finishes                                              |
+
+## AI SDK
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ingestion@next ai @ai-sdk/openai
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/ingestion@next ai @ai-sdk/openai
+```
+
+```bash tab="yarn"
+yarn add @senlys/ingestion@next ai @ai-sdk/openai
+```
+
+```bash tab="bun"
+bun add @senlys/ingestion@next ai @ai-sdk/openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm.ts
+</include>
+
+- The wrapped model preserves all properties of the original model (`provider`, `modelId`, and custom fields).
+- `streamText` emits its meter event once the stream finishes and reports final usage.
+
+## OpenAI SDK
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ingestion@next openai
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/ingestion@next openai
+```
+
+```bash tab="yarn"
+yarn add @senlys/ingestion@next openai
+```
+
+```bash tab="bun"
+bun add @senlys/ingestion@next openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-openai.ts
+</include>
+
+- `LLMStrategy` clones the client via `withOptions()` and leaves your original `openai` client untracked.
+- Streamed chat completions set `stream_options.include_usage: true` so OpenAI returns final token counts on the closing chunk.
+- The event sets `vendor` to `"openai"` and sets `model` to the model name from the API response.
+
+## Anthropic SDK
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ingestion@next @anthropic-ai/sdk
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/ingestion@next @anthropic-ai/sdk
+```
+
+```bash tab="yarn"
+yarn add @senlys/ingestion@next @anthropic-ai/sdk
+```
+
+```bash tab="bun"
+bun add @senlys/ingestion@next @anthropic-ai/sdk
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-anthropic.ts
+</include>
+
+- `LLMStrategy` clones the client via `withOptions()` and leaves your original `anthropic` client untracked.
+- `input_tokens` includes uncached input tokens, cache-read tokens, and cache-creation tokens. `cached_input_tokens` reports cache-read tokens separately so you can discount cached reads.
+- Streamed messages emit their meter event on `message_stop`.
+
+## TanStack AI
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ingestion@next @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/ingestion@next @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="yarn"
+yarn add @senlys/ingestion@next @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="bun"
+bun add @senlys/ingestion@next @tanstack/ai @tanstack/ai-openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-tanstack.ts
+</include>
+
+- Each `chat()` call emits its event when it completes or fails with reported token usage.
+- `vendor` comes from the adapter provider, or falls back to the adapter name.
+
+## Event payload
+
+Every model call emits one meter event with normalized token fields:
+
+```json title="Emitted LLM event"
+{
+	"external_customer_id": "user_123",
+	"event_name": "ai.usage",
+	"properties": {
+		"input_tokens": 58,
+		"output_tokens": 19,
+		"total_tokens": 77,
+		"cached_input_tokens": 8,
+		"reasoning_tokens": 4,
+		"vendor": "openai",
+		"model": "gpt-4.1-nano",
+		"device": "default",
+		"strategy": "llm"
+	}
+}
+```
+
+## Recommended meter setups
+
+| Setup                             | Meter configuration                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Single blended token rate         | Create one meter with `event_name: "ai.usage"`, `aggregation: "SUM"`, and `aggregation_property: "total_tokens"`.                                      |
+| Separate input and output pricing | Create two meters on `event_name: "ai.usage"`, one summing `input_tokens` and one summing `output_tokens`. Attach separate metered prices to the plan. |
+| Per-model pricing                 | Add a meter `filter` such as `{ "model": "gpt-4.1-nano" }` or `{ "vendor": "anthropic" }` to bill models at different rates.                           |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Usage-Based Billing"
+		description="Attach metered prices, tiered rates, and prepaid credit packs to your token meters."
+		href="/docs/metering"
+	/>
+	<Card
+		title="OpenTelemetry"
+		description="Meter full multi-step agent traces alongside individual LLM calls."
+		href="/docs/ingestion/opentelemetry"
+	/>
+</Cards>

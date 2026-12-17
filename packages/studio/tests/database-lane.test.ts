@@ -1,13 +1,3 @@
-/**
- * The database lane against real PostgreSQL.
- *
- * Every assertion here needs a real server: `pg_class.reltuples`, the
- * `read only` transaction's refusal to write, and `statement_timeout`
- * cancelling a statement are all server behaviours, and they are exactly the
- * behaviours the lane's safety fence rests on. The harness spins a throwaway
- * `postgres:16-alpine`, applies the generated Senly schema, and hands back the
- * `pg` Pool the lane detects the same way it would in a real app.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -37,10 +27,10 @@ import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { resolveSqlExecutor } from "../src/lanes/database/executor";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import { classifyStatement, runQuery } from "../src/lanes/database/run";
+import { verifyConsoleReadOnly } from "./support/console-read-only";
 
 const skip = integrationUnavailableReason();
 
-/** `senly.$schema` reduced to what the lane reads: the declared table names. */
 const SENLY_SCHEMA = {
 	tables: [
 		{ name: "customers" },
@@ -88,9 +78,8 @@ const notesQuery = (overrides: Partial<RowsQuery> = {}): RowsQuery => ({
 	...overrides,
 });
 
-/** Assert the lane rejected, and hand back the error for code assertions. */
-const rejection = async (
-	run: () => Promise<unknown>,
+const rejection = async <T>(
+	run: () => Promise<T>,
 ): Promise<StudioDatabaseError> => {
 	try {
 		await run();
@@ -105,14 +94,11 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let lane: DatabaseLane;
 	let snapshot: SchemaSnapshot;
-	/** Captured before any ANALYZE, while reltuples is still unknown. */
 	let unanalyzed: SchemaSnapshot;
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
 
-		// An app-owned table alongside the Senly schema: identity primary key,
-		// nullable text, numeric, jsonb and bytea all in one place.
 		await kit.pool.query(`create table app_notes (
 			id bigint generated always as identity primary key,
 			title text not null,
@@ -127,7 +113,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		);
 
 		lane = createDatabaseLane({
-			database: kit.pool,
+			database: kit.stockPool(),
 			schemaIR: SENLY_SCHEMA,
 			readOnly: true,
 		});
@@ -161,6 +147,10 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		await kit?.teardown();
 	});
 
+	it("protects billing and application tables on a writable Studio connector", async () => {
+		await verifyConsoleReadOnly(kit.stockPool(), "app_notes");
+	});
+
 	it("introspects the senly schema: keys, indexes, enums and ownership", () => {
 		const customers = tableOf(snapshot, "customers");
 		expect(customers.senlyOwned).toBe(true);
@@ -173,9 +163,8 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		expect(emailIndex).toEqual({
 			name: "customer_email_idx",
 			columns: ["email"],
-			unique: true,
+			unique: false,
 		});
-		// A primary key is reported as the key, not duplicated as an index.
 		expect(customers.indexes.map((index) => index.name)).not.toContain(
 			"customers_pkey",
 		);
@@ -184,7 +173,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			dataType: "character varying",
 			nullable: false,
 			maxLength: 255,
-			isUnique: true,
+			isUnique: false,
 		});
 		expect(columnOf(customers, "metadata")).toMatchObject({
 			dataType: "jsonb",
@@ -196,7 +185,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			hasDefault: true,
 		});
 
-		// Enum members come from pg_enum, in declaration order.
 		expect(columnOf(tableOf(snapshot, "products"), "type")).toMatchObject({
 			dataType: "product_type",
 			enumValues: ["good", "service"],
@@ -220,7 +208,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			referencedTable: "customers",
 			referencedColumns: ["id"],
 			onDelete: "CASCADE",
-			// `no action` is the default; the lane reports nothing configured.
 			onUpdate: null,
 		});
 	});
@@ -260,8 +247,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 
 		expect(cells(first, "title")).toEqual(["alpha", "bravo"]);
 		expect(cells(second, "title")).toEqual(["charlie", "delta"]);
-		// A partial final page, then nothing: the primary key keeps the order
-		// stable across requests.
 		expect(cells(last, "title")).toEqual(["echo"]);
 		expect(past.rows).toEqual([]);
 		expect(first.offset).toBe(0);
@@ -287,7 +272,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			await titles([{ column: "body", operator: "contains", value: "plain" }]),
 		).toEqual(["charlie"]);
 
-		// Numeric comparisons bind the value and let postgres coerce it.
 		expect(
 			await titles([{ column: "score", operator: "gt", value: "40" }]),
 		).toEqual(["echo"]);
@@ -315,8 +299,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 				filters: [{ column: "body", operator: "contains", value: "50%" }],
 			}),
 		);
-		// "another 50 percent" also contains "50" — an unescaped `%` would
-		// match it, and an unescaped `_`-style wildcard would match more still.
 		expect(cells(page, "title")).toEqual(["alpha"]);
 	});
 
@@ -348,7 +330,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			}),
 		);
 
-		// Column order follows the snapshot's ordinal positions.
 		expect(page.columns).toEqual([
 			"id",
 			"title",
@@ -358,10 +339,8 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			"payload",
 			"created_at",
 		]);
-		// bigint and numeric keep their precision as decimal strings.
 		expect(cells(page, "id")[0]).toBe("1");
 		expect(cells(page, "score")[0]).toBe("10.50");
-		// jsonb round-trips through the wire unchanged.
 		expect(cells(page, "tags")[0]).toEqual({
 			tier: "gold",
 			labels: [1, 2],
@@ -378,9 +357,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	});
 
 	it("never reads more rows than its maximum, whatever the limit", async () => {
-		// The wire schema rejects an over-max `limit` with `invalid_query`
-		// (see `tests/database-routes.test.ts`); this clamp is the lane's own
-		// bound, so an in-process caller cannot widen the read either.
 		const page = await lane.rows(notesQuery({ limit: ROWS_LIMIT_MAX + 1 }));
 		expect(page.limit).toBe(ROWS_LIMIT_MAX);
 
@@ -428,7 +404,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	});
 
 	it("cannot write: the transaction is read only at the server", async () => {
-		const executor = resolveSqlExecutor(kit.pool);
+		const executor = resolveSqlExecutor(kit.stockPool());
 		const error = await rejection(() =>
 			executor.query(
 				"insert into app_notes (title, score) values ('injected', 1)",
@@ -438,7 +414,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 
 		expect(error.code).toBe("query_failed");
 		expect(error.message).toContain("read-only transaction");
-		// The rejected write left nothing behind, and no stack leaked.
 		expect(error.message).not.toContain("\n");
 		const after = await lane.count({
 			table: "app_notes",
@@ -449,9 +424,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	});
 
 	it("maps a cancelled statement to the timeout code", async () => {
-		// A 50ms budget against a one-second sleep: postgres cancels the
-		// statement with SQLSTATE 57014, which the lane reports as `timeout`.
-		const executor = resolveSqlExecutor(kit.pool, 50);
+		const executor = resolveSqlExecutor(kit.stockPool(), 50);
 		const error = await rejection(() =>
 			executor.query("select pg_sleep(1)", []),
 		);
@@ -467,7 +440,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 describe("studio database lane without a readable driver", () => {
 	it("reports no_sql_access for an adapter factory", async () => {
 		const lane = createDatabaseLane({
-			// What `createSenly({ database: drizzleAdapter(db) })` leaves behind.
 			database: () => ({ id: "adapter" }),
 			schemaIR: SENLY_SCHEMA,
 			readOnly: true,
@@ -481,29 +453,42 @@ describe("studio database lane without a readable driver", () => {
 		);
 	});
 
-	it("reports unsupported_dialect for a mysql2 pool and for junk", () => {
-		expect(() => resolveSqlExecutor({ getConnection: () => ({}) })).toThrow(
-			/mysql2/,
-		);
+	it("recognises a mysql2 pool and reports unsupported_dialect for junk", () => {
+		expect(
+			resolveSqlExecutor({ getConnection: async () => ({}) }).dialect,
+		).toBe("mysql");
 		expect(() => resolveSqlExecutor({ nothing: true })).toThrow(
 			/could not recognize/,
 		);
 	});
 });
 
-/** What a `pg` client answers: rows keyed by column, plus the column list. */
+type PlanNode = {
+	"Node Type": string;
+	Plans?: PlanNode[];
+};
+
+type ExplainDocument = { Plan: PlanNode }[];
+
+type DriverRow =
+	| { pid: number; own: boolean }
+	| { n: number }
+	| { "QUERY PLAN": ExplainDocument };
+
 type DriverRows = {
-	rows: Record<string, unknown>[];
+	rows: DriverRow[];
 	fields: { name: string }[];
 };
 
-/**
- * What the console's own statements answer. The probe carries both facts the
- * run reads back before it opens anything — its backend, and proof that no
- * transaction was already open on this connection — so a fake that answers it
- * with `own: true` is stating that the connection arrived clean.
- */
+type PgQuery = { text: string; values: readonly unknown[]; rowMode?: "array" };
+
 const answer = (text: string): DriverRows => {
+	if (text === "select 1; select 2") {
+		throw Object.assign(
+			new Error("cannot insert multiple commands into a prepared statement"),
+			{ code: "42601" },
+		);
+	}
 	if (text.startsWith("select pg_backend_pid")) {
 		return {
 			rows: [{ pid: 4242, own: true }],
@@ -515,9 +500,7 @@ const answer = (text: string): DriverRows => {
 	return { rows: [], fields: [] };
 };
 
-/** A statement a connection stops at until the test lets it through. */
 type Gate = {
-	/** Resolves once the connection has reached the held statement. */
 	atHold: Promise<void>;
 	release: () => void;
 	held: Promise<void>;
@@ -541,14 +524,6 @@ const gate = (): Gate => {
 	};
 };
 
-/**
- * The instant a run stops being cancellable — between its last statement and
- * its commit — cannot be aimed at from outside: a cancel would have to land
- * inside a round trip whose duration is a guess. So the driver holds still
- * instead. This is a pg-pool-shaped fake that blocks on the statement the
- * test names and answers the console's own statements otherwise; the lane,
- * the run and the cancel path above it are the real ones.
- */
 const consolePool = (hold: string) => {
 	const only = gate();
 	return {
@@ -556,7 +531,7 @@ const consolePool = (hold: string) => {
 		release: only.release,
 		pool: {
 			connect: async () => ({
-				query: async (text: string): Promise<DriverRows> => {
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
 					if (text.startsWith(hold)) {
 						only.reached();
 						await only.held;
@@ -569,18 +544,11 @@ const consolePool = (hold: string) => {
 	};
 };
 
-/**
- * The same fake with one gate per connection: the Nth checkout blocks at the
- * Nth named statement and is released on its own. Two runs can then be held at
- * different instants of their lives, which is what it takes to aim at a window
- * that opens between one run's statements and another's.
- */
 const stagedPool = (holds: readonly string[]) => {
 	const gates = holds.map(() => gate());
 	let taken = 0;
 	return {
 		gates,
-		/** How many connections the lane has taken from this pool. */
 		checkouts: (): number => taken,
 		pool: {
 			connect: async () => {
@@ -588,7 +556,7 @@ const stagedPool = (holds: readonly string[]) => {
 				const hold = holds[taken];
 				taken += 1;
 				return {
-					query: async (text: string): Promise<DriverRows> => {
+					query: async ({ text }: PgQuery): Promise<DriverRows> => {
 						if (mine !== undefined && hold !== undefined) {
 							if (text.startsWith(hold)) {
 								mine.reached();
@@ -604,12 +572,6 @@ const stagedPool = (holds: readonly string[]) => {
 	};
 };
 
-/**
- * A pool of exactly ONE connection — the smallest an app can own, and the
- * shape that makes the cancel path's hazard deterministic: anything else the
- * console asks for waits behind the run, and gets the run's own physical
- * connection the moment it is released.
- */
 const soloPool = (hold: string) => {
 	const only = gate();
 	const sent: string[] = [];
@@ -617,7 +579,6 @@ const soloPool = (hold: string) => {
 	const waiting: Array<() => void> = [];
 	let releases = 0;
 	let handedBack = (): void => {};
-	/** Resolves once a SECOND checkout has come and gone. */
 	const settled = new Promise<void>((done) => {
 		handedBack = done;
 	});
@@ -631,7 +592,7 @@ const soloPool = (hold: string) => {
 				if (busy) await new Promise<void>((go) => waiting.push(go));
 				busy = true;
 				return {
-					query: async (text: string): Promise<DriverRows> => {
+					query: async ({ text }: PgQuery): Promise<DriverRows> => {
 						sent.push(text);
 						if (text.startsWith(hold)) {
 							only.reached();
@@ -662,9 +623,6 @@ describe("studio sql console cancel window", () => {
 			});
 			await driver.atHold;
 
-			// The commit is already in flight, and a commit is not a thing to
-			// cancel: the lane must not answer for a cancellation it cannot
-			// deliver, whatever the transaction it would have stopped.
 			expect(await lane.cancel("run-commit01")).toEqual({ cancelled: false });
 
 			driver.release();
@@ -691,8 +649,6 @@ describe("studio sql console cancel window", () => {
 			expect(await lane.cancel("run-lastone1")).toEqual({ cancelled: true });
 			driver.release();
 
-			// The statement answers anyway — a fake backend takes no signal —
-			// so `true` is only honest because the run refuses to commit.
 			expect((await rejection(() => pending)).code).toBe("cancelled");
 		} finally {
 			await lane.close();
@@ -716,13 +672,6 @@ describe("studio sql console cancel window", () => {
 });
 
 describe("studio sql console run ownership", () => {
-	/**
-	 * A run leaves the cancel map before its commit, so a second run may
-	 * legitimately hold the same id while the first is still settling. The
-	 * first run's `finally` must then delete nothing: the entry under that id
-	 * is no longer its own, and taking it would leave a live run that
-	 * `/cancel` answers `false` for and nothing can stop.
-	 */
 	it("does not take a second run's cancel entry when the first settles", async () => {
 		const driver = stagedPool(["commit", "fetch forward"]);
 		const lane = createDatabaseLane({ database: driver.pool, readOnly: true });
@@ -765,26 +714,17 @@ describe("studio sql console run ownership", () => {
 			);
 			expect(refused.code).toBe("invalid_query");
 			expect(refused.message).toContain(`${QUERY_RUNS_MAX}`);
-			// Refused before it reached the driver: the point of the cap is the
-			// connection it does not take from the app.
 			expect(driver.checkouts()).toBe(QUERY_RUNS_MAX);
 
 			for (const open of driver.gates) open.release();
 			await Promise.all(held);
 
-			// The cap is a ceiling on runs in flight, not a quota for the day.
 			await lane.query({ sql: "select 1 as n", runId: "run-afterall" });
 		} finally {
 			await lane.close();
 		}
 	});
 
-	/**
-	 * `pid` names a physical connection, not a run. A cancel that has to wait
-	 * for a connection of its own can therefore be handed the very backend the
-	 * run has meanwhile released — the app's again by then, or on a pool of one
-	 * the cancel's own. Either way the signal must not be sent.
-	 */
 	it("never signals a backend the run has already handed back", async () => {
 		const driver = soloPool("fetch forward");
 		const lane = createDatabaseLane({ database: driver.pool, readOnly: true });
@@ -795,16 +735,11 @@ describe("studio sql console run ownership", () => {
 			});
 			await driver.atHold;
 
-			// Cancel while the run is genuinely cancellable: the answer is
-			// honest, and the run does reject. What must not happen is the
-			// signal landing after the connection is gone.
 			expect(await lane.cancel("run-solo0001")).toEqual({ cancelled: true });
 
 			driver.release();
 			expect((await rejection(() => pending)).code).toBe("cancelled");
 
-			// The cancel was queued behind the run for the only connection the
-			// pool has; this is it arriving, one checkout later.
 			await driver.settled;
 			expect(driver.sent).not.toContain("select pg_cancel_backend($1)");
 		} finally {
@@ -816,11 +751,8 @@ describe("studio sql console run ownership", () => {
 		const sent: string[] = [];
 		const leaked = {
 			connect: async () => ({
-				query: async (text: string): Promise<DriverRows> => {
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
 					sent.push(text);
-					// What postgres answers on a connection whose transaction was
-					// open before this statement: the statement did not start
-					// it, so the two timestamps differ.
 					return text.startsWith("select pg_backend_pid")
 						? {
 								rows: [{ pid: 4242, own: false }],
@@ -841,10 +773,6 @@ describe("studio sql console run ownership", () => {
 			expect(error.message).toContain(
 				"inside a transaction the lane did not open",
 			);
-			// The probe and nothing else. Not the caller's statements, not a
-			// `begin` whose read-only option would land on the app's own
-			// transaction, and neither of the two ways to end one: the work in
-			// there is not the lane's to commit or to discard.
 			expect(sent).toEqual([
 				"select pg_backend_pid() as pid, (transaction_timestamp() = statement_timestamp()) as own",
 			]);
@@ -854,24 +782,64 @@ describe("studio sql console run ownership", () => {
 	});
 });
 
-/** A plan chain `depth` nodes long, as `FORMAT JSON` would write it. */
-const nestedPlan = (depth: number): Record<string, unknown> => {
-	let node: Record<string, unknown> = { "Node Type": "Seq Scan" };
+const nestedPlan = (depth: number): PlanNode => {
+	let node: PlanNode = { "Node Type": "Seq Scan" };
 	for (let level = 1; level < depth; level += 1) {
 		node = { "Node Type": "Nested Loop", Plans: [node] };
 	}
 	return node;
 };
 
-/** A driver that answers every EXPLAIN with the plan cell it was given. */
-const explainPool = (plan: unknown) => ({
+const explainPool = (plan: ExplainDocument) => ({
 	connect: async () => ({
-		query: async (text: string): Promise<DriverRows> =>
+		query: async ({ text }: PgQuery): Promise<DriverRows> =>
 			text.startsWith("explain")
 				? { rows: [{ "QUERY PLAN": plan }], fields: [{ name: "QUERY PLAN" }] }
 				: answer(text),
 		release: (): void => {},
 	}),
+});
+
+describe("studio sql console single-command probe", () => {
+	it("remembers nothing when the probe dies on a connection error, and runs once the next probe answers", async () => {
+		let probes = 0;
+		const pool = {
+			connect: async () => ({
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
+					if (text === "select 1; select 2") {
+						probes += 1;
+						if (probes === 1) {
+							throw Object.assign(
+								new Error(
+									"terminating connection due to administrator command",
+								),
+								{ code: "57P01" },
+							);
+						}
+					}
+					return answer(text);
+				},
+				release: (): void => {},
+			}),
+		};
+		const lane = createDatabaseLane({ database: pool, readOnly: true });
+		try {
+			const first = await rejection(() =>
+				lane.query({ sql: "select 1 as n", runId: "run-probe0001" }),
+			);
+			expect(first.code).toBe("query_failed");
+			expect(first.message).toContain("terminating connection");
+
+			const second = await lane.query({
+				sql: "select 1 as n",
+				runId: "run-probe0002",
+			});
+			expect(second.statements).toHaveLength(1);
+			expect(probes).toBe(2);
+		} finally {
+			await lane.close();
+		}
+	});
 });
 
 describe("studio sql console explain depth cap", () => {
@@ -888,8 +856,6 @@ describe("studio sql console explain depth cap", () => {
 				}),
 			);
 
-			// The refusal itself, not the plan it refuses: a downgrade here
-			// would answer with the whole unreadable plan in one grid cell.
 			expect(error.code).toBe("query_failed");
 			expect(error.message).toContain("nests deeper than the console reads");
 			expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
@@ -912,7 +878,7 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		await kit.pool.query(
 			"insert into console_notes (title) select 'n' || g from generate_series(1, 20) g",
 		);
-		executor = resolveSqlExecutor(kit.pool);
+		executor = resolveSqlExecutor(kit.stockPool());
 	}, 180_000);
 
 	afterAll(async () => {
@@ -927,11 +893,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			signal: signal ?? new AbortController().signal,
 		});
 
-	/**
-	 * Block until the run's own backend is executing the cursor fetch. Each
-	 * round trip to `pg_stat_activity` is the pacing, so nothing here guesses
-	 * at a duration: the condition the cancel needs is the thing awaited.
-	 */
 	const fetchInFlight = async (): Promise<void> => {
 		for (let attempt = 0; attempt < 500; attempt++) {
 			const active = await kit.pool.query<{ n: number }>(
@@ -963,9 +924,32 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		});
 		expect(result.totalMs).toBeGreaterThanOrEqual(0);
 
-		// The budget left with the transaction: the next checkout is clean.
 		const after = await kit.pool.query("show statement_timeout");
 		expect(after.rows[0]?.statement_timeout).toBe("0");
+	});
+
+	it("keeps both values of two output columns that share a name", async () => {
+		const result = await run({ sql: "select 1 as id, 2 as id, 'a' as name" });
+
+		expect(result.statements[0]).toMatchObject({
+			columns: ["id", "id", "name"],
+			rows: [[1, 2, "a"]],
+		});
+	});
+
+	it("returns dates as calendar text typed date, not as shifted instants", async () => {
+		const result = await run({
+			sql: "select date '2025-12-25' as day, array[date '2025-12-25', null] as days, timestamp '2025-12-25 07:00' as naive, now() as instant",
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			columns: ["day", "days", "naive", "instant"],
+			columnTypes: ["date", null, "timestamp", "timestamptz"],
+		});
+		expect(result.statements[0]?.rows[0]?.slice(0, 2)).toEqual([
+			"2025-12-25",
+			["2025-12-25", null],
+		]);
 	});
 
 	it("caps rows at the requested limit and marks the page truncated", async () => {
@@ -977,8 +961,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		expect(result.statements[0]).toMatchObject({
 			rowCount: 5,
 			truncated: true,
-			// Which cap bit, because the reader's next move differs: a smaller
-			// limit answers this one, a narrower projection answers `bytes`.
 			truncatedBy: "rows",
 		});
 		expect(result.statements[0]?.rows).toHaveLength(5);
@@ -1000,8 +982,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		]);
 		expect(refused.preview?.token).toMatch(/^[0-9a-f]{32}$/);
 
-		// The fence the refusal is only a message for: bypass the classifier
-		// entirely and postgres still refuses, with 25006.
 		const fenced = await rejection(() =>
 			executor.session(async (statement) => {
 				await statement("begin read only", []);
@@ -1011,7 +991,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		expect(fenced.code).toBe("query_failed");
 		expect(fenced.message).toContain("read-only transaction");
 
-		// And nothing changed.
 		const rows = await kit.pool.query(
 			"select count(*)::int as n from console_notes where title = 'x'",
 		);
@@ -1029,21 +1008,16 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 	it("cancels a running statement through pg_cancel_backend", async () => {
 		const controller = new AbortController();
-		// Long enough that only the cancel can end it inside the budget.
 		const pending = run(
 			{ sql: "select pg_sleep(20)", timeoutMs: 30_000 },
 			controller.signal,
 		);
-		// The awaited condition itself, not a guessed delay: the cancel only
-		// means anything once the server is executing the run's fetch.
 		await fetchInFlight();
 		controller.abort();
 
 		const error = await rejection(() => pending);
 		expect(error.code).toBe("cancelled");
 
-		// The connection went back to the pool usable, which is the whole
-		// reason the cancel is a signal and not a destroyed client.
 		const after = await executor.query<{ ok: number }>("select 1 as ok", []);
 		expect(after.rows[0]?.ok).toBe(1);
 	});
@@ -1062,8 +1036,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 		const nodes = z.array(explainNodeSchema).parse(statement?.rows[0]?.[0]);
 		expect(nodes).toHaveLength(1);
-		// ANALYZE ran, so the measured fields are populated, and the tree
-		// reaches the scan under the aggregate.
 		expect(nodes[0]?.label).toContain("Aggregate");
 		expect(nodes[0]?.actualMs).not.toBeNull();
 		expect(nodes[0]?.rowsActual).toBe(1);
@@ -1074,19 +1046,10 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	it("falls back to the text plan when EXPLAIN is not asked for json", async () => {
 		const result = await run({ sql: "explain select 1" });
 
-		// No json plan to normalize, so the statement reports the driver's own
-		// rows and the UI renders them as an ordinary grid.
 		expect(result.statements[0]?.kind).toBe("rows");
 		expect(result.statements[0]?.columns).toEqual(["QUERY PLAN"]);
 	});
 
-	/**
-	 * A plan past the cap is reachable from a document the wire accepts: 300
-	 * nested scalar subqueries are ~15.5k characters against a 100k limit, and
-	 * postgres answers them with a 601-level plan — two nodes per level, an
-	 * InitPlan and the subquery scan that reads it. `offset 0` on each level is
-	 * what stops the planner flattening them back into one `Result`.
-	 */
 	it("refuses a real plan nested past the depth it reads", async () => {
 		let nested = "select 1 as c";
 		for (let level = 0; level < 300; level += 1) {
@@ -1097,25 +1060,16 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			run({ sql: `explain (format json) ${nested}`, timeoutMs: 30_000 }),
 		);
 
-		// The message, not just the code: a depth refusal is wire-identical to
-		// any other statement failure — `query_failed` with a location — so a
-		// test that pinned the code alone would pass for a lane that had
-		// started refusing every EXPLAIN. The tree test above is the control
-		// for that. What this rules out is the old answer: HTTP 200 carrying
-		// the raw plan object as a single grid cell.
 		expect(error.code).toBe("query_failed");
 		expect(error.message).toContain("nests deeper than the console reads");
 		expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
 	});
 
-	/**
-	 * The `runId` -> run map is what makes `/cancel` addressable, and its whole
-	 * safety property is that an entry never outlives its run: postgres reuses
-	 * backend pids, so a late click against a stale entry would signal whatever
-	 * query holds that pid now — in the developer's own database.
-	 */
 	it("routes a cancel to the run that owns the id, and to nothing else", async () => {
-		const lane = createDatabaseLane({ database: kit.pool, readOnly: true });
+		const lane = createDatabaseLane({
+			database: kit.stockPool(),
+			readOnly: true,
+		});
 		try {
 			expect(await lane.cancel("run-nobody01")).toEqual({ cancelled: false });
 
@@ -1126,8 +1080,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			});
 			await fetchInFlight();
 
-			// A second run under a live id is refused before it reaches postgres,
-			// so one id never names two backends.
 			const clash = await rejection(() =>
 				lane.query({ sql: "select 1", runId: "run-live0001" }),
 			);
@@ -1136,20 +1088,12 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			expect(await lane.cancel("run-live0001")).toEqual({ cancelled: true });
 			expect((await rejection(() => pending)).code).toBe("cancelled");
 
-			// The run took itself out of the map as it ended: the same click one
-			// moment later cancels nothing at all.
 			expect(await lane.cancel("run-live0001")).toEqual({ cancelled: false });
 		} finally {
 			await lane.close();
 		}
 	});
 
-	/**
-	 * The per-statement budget is not a bound on the run: ten statements at
-	 * the ceiling is five minutes of one of the app's connections. The run's
-	 * own budget is expressed through the same `statement_timeout`, so the
-	 * server is still the thing that enforces it.
-	 */
 	it("ends a run at the run budget, whatever its statements asked for", async () => {
 		const error = await rejection(() =>
 			runQuery({
@@ -1165,22 +1109,13 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		);
 
 		expect(error.code).toBe("timeout");
-		// Named as the run's, not the statement's: the reader's `timeoutMs` is
-		// not the number that stopped this.
 		expect(error.message).toContain("passed its 400 ms budget");
 		expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
 
-		// And the connection came back usable, like any other rollback.
 		const after = await executor.query<{ ok: number }>("select 1 as ok", []);
 		expect(after.rows[0]?.ok).toBe(1);
 	});
 
-	/**
-	 * The row cap counts rows. A postgres value may be 1 GB, so 500 of them is
-	 * not a bound on anything: `encodeCell` base64s each one, and the connector
-	 * then serializes the lot. This is that page, from a real driver with real
-	 * `bytea` buffers.
-	 */
 	it("stops a page at the run's byte budget, not just at the row cap", async () => {
 		const result = await run({
 			sql: "select decode(repeat('00', 1000000), 'hex') as doc from generate_series(1, 20) g",
@@ -1188,14 +1123,9 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 		const statement = result.statements[0];
 		expect(statement).toMatchObject({ truncated: true, truncatedBy: "bytes" });
-		// Well inside the row cap, so nothing but the budget can have stopped
-		// it — and something came back, so the budget is a cap and not a
-		// refusal.
 		expect(statement?.rowCount).toBeGreaterThan(0);
 		expect(statement?.rowCount).toBeLessThan(20);
 
-		// Each cell is a megabyte of bytes, base64'd: the page as a whole fits
-		// the budget, which is the property the cap exists for.
 		const encoded = JSON.stringify(statement?.rows).length;
 		expect(encoded).toBeLessThanOrEqual(QUERY_BYTES_MAX);
 	});
@@ -1208,27 +1138,10 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		const first = result.statements[0];
 		const second = result.statements[1];
 		expect(first?.rowCount).toBeGreaterThan(0);
-		// The budget is the run's, not the statement's: the first statement
-		// spent it, so the second finds it spent. A per-statement cap would
-		// have multiplied by the statement count instead of bounding anything.
 		expect(second?.rowCount).toBeLessThan(first?.rowCount ?? 0);
 		expect(second).toMatchObject({ truncated: true, truncatedBy: "bytes" });
 	});
 
-	/**
-	 * node-postgres does not reset a connection on release, so an app that
-	 * returns one without committing hands the lane its open transaction. What
-	 * the lane must not do there is end it: the console would roll the app's
-	 * work back, and the explorer's read path — which finishes with `commit` —
-	 * would commit it.
-	 *
-	 * The two checks that look like they would catch this are both measured
-	 * here rather than assumed, because both of them fail:
-	 * `begin read only` applies its read-only option to the transaction that is
-	 * already open (so asserting the fence passes in exactly the case it is
-	 * meant to catch), and a backend xid only exists once that transaction has
-	 * written.
-	 */
 	it("refuses on a leaked transaction, and leaves the app's work alone", async () => {
 		const client = await kit.pool.connect();
 		try {
@@ -1236,24 +1149,18 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			await client.query("create temp table leaked_probe (n int)");
 			await client.query("insert into leaked_probe values (1)");
 
-			// The prescribed fence assertion, and why it is not the one shipped:
-			// postgres warns about the nested `begin` and then applies its
-			// options anyway, so the session reads as read-only while the
-			// transaction is still the app's.
 			await client.query("begin read only");
 			const fence = await client.query<{ fence: string; own: boolean }>(
 				`select current_setting('transaction_read_only') as fence,
 				        (transaction_timestamp() = statement_timestamp()) as own`,
 			);
 			expect(fence.rows[0]?.fence).toBe("on");
-			// The discriminator that does hold: this statement did not start the
-			// transaction it is running in.
 			expect(fence.rows[0]?.own).toBe(false);
 
 			const leaked = resolveSqlExecutor({
 				connect: async () => ({
-					query: (text: string, params?: readonly unknown[]) =>
-						client.query(text, params === undefined ? [] : [...params]),
+					query: (query: PgQuery) =>
+						client.query({ ...query, values: [...query.values] }),
 					release: (): void => {},
 				}),
 			});
@@ -1270,9 +1177,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 				"inside a transaction the lane did not open",
 			);
 
-			// The explorer's read path is the worse of the two: it ends in
-			// `commit`, so on an inherited transaction it would commit the app's
-			// uncommitted work rather than merely read inside it.
 			const explorerRead = await rejection(() =>
 				leaked.query("select 1 as ok", []),
 			);
@@ -1281,9 +1185,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 				"inside a transaction the lane did not open",
 			);
 
-			// Neither committed nor rolled back: the temp table and its row are
-			// still here, inside the transaction the app left open. A `commit`
-			// would have ended it; a `rollback` would have taken the row.
 			const survived = await client.query<{ n: number }>(
 				"select count(*)::int as n from leaked_probe",
 			);
@@ -1298,19 +1199,12 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		}
 	});
 
-	/**
-	 * The other half of the discriminator, and the case an xid probe cannot
-	 * see: a transaction that is open but has never written. The explorer's
-	 * `commit` would end it just the same.
-	 */
 	it("refuses on an open transaction that has not written", async () => {
 		const client = await kit.pool.connect();
 		try {
 			await client.query("begin");
 			await client.query("select 1");
 
-			// No write, so no xid: the cheaper probe would have called this
-			// connection clean.
 			const xid = await client.query<{ assigned: boolean }>(
 				`select (select backend_xid is not null from pg_stat_activity
 				         where pid = pg_backend_pid()) as assigned`,
@@ -1319,8 +1213,8 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 			const leaked = resolveSqlExecutor({
 				connect: async () => ({
-					query: (text: string, params?: readonly unknown[]) =>
-						client.query(text, params === undefined ? [] : [...params]),
+					query: (query: PgQuery) =>
+						client.query({ ...query, values: [...query.values] }),
 					release: (): void => {},
 				}),
 			});
@@ -1333,8 +1227,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 				"inside a transaction the lane did not open",
 			);
 
-			// Still inside it: the app's next statement belongs to the same
-			// transaction it thinks it is in.
 			const still = await client.query<{ own: boolean }>(
 				"select (transaction_timestamp() = statement_timestamp()) as own",
 			);
@@ -1345,14 +1237,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		}
 	});
 
-	/**
-	 * Postgres' grammar is `with_clause select_clause`, and a `select_clause`
-	 * may be `select_with_parens`: the statement a WITH list is attached to can
-	 * BE a parenthesized group. The classifier walked past one as if it were a
-	 * SEARCH/CYCLE clause and then ran out of statement, refusing a read the
-	 * server runs — a false refusal, which is the failure mode this classifier
-	 * exists to avoid.
-	 */
 	it("runs a WITH whose main statement is parenthesized", async () => {
 		const parenthesized = [
 			"with a as (select 1) (select 2 as n)",
@@ -1366,9 +1250,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			expect(result.statements[0]?.rowCount).toBeGreaterThan(0);
 		}
 
-		// The conservative direction is unchanged: what follows the group is
-		// still the statement's, so a locking read is refused exactly as it was
-		// before, and a group whose interior writes stays a write.
 		expect(
 			classifyStatement("with a as (select 1) (select 2) for update"),
 		).toBe("write");
@@ -1377,14 +1258,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		).toBe("write");
 	});
 });
-/**
- * The confirmed-write protocol against real PostgreSQL: what a token
- * spends, what a document keeps when it dies between two autocommitted
- * writes, and what a moved schema refuses. The fake-driver tests pin what
- * the lane SENDS; only a server can pin the command tag's count, a unique
- * constraint's refusal, a row lock to cancel against, and a hash that
- * moved between preview and confirm.
- */
 describe.skipIf(skip !== null)(
 	"studio sql console confirmed writes (real PostgreSQL)",
 	() => {
@@ -1398,12 +1271,10 @@ describe.skipIf(skip !== null)(
 				title text not null,
 				body text
 			)`);
-			// What a document's second write can trip over honestly: a rename
-			// onto a title another row already holds.
 			await kit.pool.query(
 				"create unique index dml_notes_title_idx on dml_notes (title)",
 			);
-			executor = resolveSqlExecutor(kit.pool);
+			executor = resolveSqlExecutor(kit.stockPool());
 		}, 180_000);
 
 		afterAll(async () => {
@@ -1411,7 +1282,6 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		/** The three rows every test names, so each one stands alone. */
 		const seed = async (): Promise<void> => {
 			await kit.pool.query("truncate table dml_notes restart identity");
 			await kit.pool.query(
@@ -1426,12 +1296,6 @@ describe.skipIf(skip !== null)(
 				signal: signal ?? new AbortController().signal,
 			});
 
-		/**
-		 * Block until the run's backend holds the second write waiting on the
-		 * gate's row lock. The round trips to `pg_stat_activity` are the
-		 * pacing, like the reads' `fetchInFlight`: the condition the cancel
-		 * needs is the thing awaited, never a guessed delay.
-		 */
 		const writeWaiting = async (): Promise<void> => {
 			for (let attempt = 0; attempt < 500; attempt++) {
 				const waiting = await kit.pool.query<{ n: number }>(
@@ -1454,8 +1318,6 @@ describe.skipIf(skip !== null)(
 
 			const result = await run({ sql, confirmationToken: token });
 
-			// The command tag is the write's fact; the RETURNING row is an
-			// ordinary row, encoded exactly like a read's.
 			expect(result.statements).toHaveLength(1);
 			expect(result.statements[0]).toMatchObject({
 				index: 0,
@@ -1471,7 +1333,6 @@ describe.skipIf(skip !== null)(
 				"first",
 			]);
 
-			// Alone means alone: no other row moved.
 			const titles = await kit.pool.query<{ title: string }>(
 				"select title from dml_notes order by id",
 			);
@@ -1481,8 +1342,6 @@ describe.skipIf(skip !== null)(
 				"charlie",
 			]);
 
-			// A write has no transaction to revert its budget with, so the
-			// reset must have run before the connection went back.
 			const after = await kit.pool.query("show statement_timeout");
 			expect(after.rows[0]?.statement_timeout).toBe("0");
 		});
@@ -1491,7 +1350,6 @@ describe.skipIf(skip !== null)(
 			await seed();
 			const sql = [
 				"update dml_notes set title = 'bravo-renamed' where id = 2",
-				// Row 1 holds 'alpha', so this rename cannot apply.
 				"update dml_notes set title = 'alpha' where id = 3",
 			].join(";\n");
 			const preview = await rejection(() => run({ sql }));
@@ -1501,9 +1359,6 @@ describe.skipIf(skip !== null)(
 				run({ sql, confirmationToken: preview.preview?.token ?? "" }),
 			);
 
-			// Per-statement autocommit: the failure names the second write,
-			// and the error carries the first's result — nothing rolled it
-			// back, because it never shared a transaction with the failure.
 			expect(error.code).toBe("query_failed");
 			expect(error.message).toContain("statement 2 of 2 failed");
 			expect(error.message).toContain("duplicate key");
@@ -1527,9 +1382,6 @@ describe.skipIf(skip !== null)(
 
 		it("cancels between two writes, keeping what already applied", async () => {
 			await seed();
-			// The gate a cancel can be aimed at: this transaction holds row
-			// 3's lock, so the second write parks on it instead of finishing.
-			// Both writes are fast on their own — no pg_sleep anywhere.
 			const gate = await kit.pool.connect();
 			try {
 				await gate.query("begin");
@@ -1564,8 +1416,6 @@ describe.skipIf(skip !== null)(
 					startLine: 2,
 					endLine: 2,
 				});
-				// The partial array names where it stopped: after write 1,
-				// inside write 2.
 				expect(error.statements).toHaveLength(1);
 				expect(error.statements?.[0]).toMatchObject({
 					index: 0,
@@ -1577,9 +1427,6 @@ describe.skipIf(skip !== null)(
 				gate.release();
 			}
 
-			// The first write stayed applied and the parked one applied
-			// nothing: a cancel stops the document at a boundary instead of
-			// unwinding it.
 			const titles = await kit.pool.query<{ title: string }>(
 				"select title from dml_notes order by id",
 			);
@@ -1589,18 +1436,17 @@ describe.skipIf(skip !== null)(
 				"charlie",
 			]);
 
-			// The run's connection went back to the pool usable, which is
-			// the whole reason a cancel is a signal and not a broken client.
 			const after = await executor.query<{ ok: number }>("select 1 as ok", []);
 			expect(after.rows[0]?.ok).toBe(1);
 		});
 
 		it("refuses a confirmation after the served schema moved, and spends the token", async () => {
 			await seed();
-			const lane = createDatabaseLane({ database: kit.pool, readOnly: false });
+			const lane = createDatabaseLane({
+				database: kit.stockPool(),
+				readOnly: false,
+			});
 			try {
-				// The hash a token binds to is the lane's SERVED one, so a
-				// schema must have been captured before the preview.
 				await lane.schema();
 				const sql = "update dml_notes set title = 'alpha-drifted' where id = 1";
 				const preview = await rejection(() =>
@@ -1609,9 +1455,6 @@ describe.skipIf(skip !== null)(
 				expect(preview.code).toBe("confirmation_required");
 				const token = preview.preview?.token ?? "";
 
-				// A schema change only: the rows the tests write never move
-				// this hash, which is what keeps the refusal below a schema
-				// fact rather than a data one.
 				await kit.pool.query("create table drift_canary (n int)");
 				await lane.refresh();
 
@@ -1632,7 +1475,6 @@ describe.skipIf(skip !== null)(
 					endLine: 1,
 				});
 
-				// Refused before anything executed, not rolled back after.
 				const titles = await kit.pool.query<{ title: string }>(
 					"select title from dml_notes order by id",
 				);
@@ -1642,10 +1484,6 @@ describe.skipIf(skip !== null)(
 					"charlie",
 				]);
 
-				// The token died with the refusal. A second attempt with it is
-				// an unknown token, and the lane answers that with the
-				// document's next preview — never by repeating a verdict it
-				// already gave.
 				const again = await rejection(() =>
 					lane.query({
 						sql,
@@ -1657,8 +1495,6 @@ describe.skipIf(skip !== null)(
 				expect(again.preview?.token).toMatch(/^[0-9a-f]{32}$/);
 				expect(again.preview?.token).not.toBe(token);
 			} finally {
-				// The canary must not outlive the test: a later lane would
-				// otherwise capture a schema that already moved.
 				await kit.pool.query("drop table if exists drift_canary");
 				await lane.close();
 			}

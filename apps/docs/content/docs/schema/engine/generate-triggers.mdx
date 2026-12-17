@@ -1,0 +1,73 @@
+---
+title: "generateTriggers"
+description: "Emit mutation-guard triggers for immutable, undeletable, and freezeWhen tables with generateTriggers()."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`generateTriggers()` emits the database triggers and guard functions required by tables declared with `immutable()`, `undeletable()`, or `freezeWhen()`. Execute these statements after applying all DDL from [`generateSQL()`](/docs/schema/engine/generate-sql).
+
+## Signature
+
+```ts title="Signature"
+import type { PrintResult, SchemaInput } from "@senlys/schema/engine";
+// ---cut---
+declare function generateTriggers(input: {
+	dialect: "postgres" | "mysql";
+	schema: SchemaInput;
+}): PrintResult;
+```
+
+## Violation contract
+
+Every guard violation raises the same stable SQLSTATE and message prefix on both PostgreSQL and MySQL:
+
+| Constant                        | Value                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `MUTATION_GUARD_SQLSTATE`       | `ST001`                                                                                                            |
+| `MUTATION_GUARD_MESSAGE_PREFIX` | `senly_immutability_violation`                                                                                     |
+| Message format                  | `senly_immutability_violation: table=<table> op=<UPDATE\|DELETE\|TRUNCATE> guard=<immutable\|undeletable\|freeze>` |
+
+## PostgreSQL vs. MySQL output
+
+| Dialect    | Generated output                                                                                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Emits one `CREATE OR REPLACE FUNCTION senly_guard_<table>()`, `DROP TRIGGER IF EXISTS`, and `CREATE TRIGGER` for `UPDATE`, `DELETE`, and guarded `TRUNCATE`. Emits `ALTER TABLE ... ENABLE ALWAYS TRIGGER` so triggers fire under replica session roles. Each string in `sql` is one driver-executable statement. |
+| MySQL      | Emits sentinel truncate-guard tables (`senly_truncate_<hash>`) with a foreign key to the guarded table so `TRUNCATE` fails. Wraps `CREATE TRIGGER` bodies between `delimiter $$` and `delimiter ;` script directives.                                                                                             |
+
+<Callout type="warn">
+	Do not pass `delimiter $$` or `delimiter ;` lines from MySQL
+	`generateTriggers()` output to a `mysql2` `.query()` call. Those lines are
+	directives for the `mysql` CLI client and fail in driver queries. Use
+	`diffSchema()` when applying triggers from application code, which emits
+	driver-executable statements without `DELIMITER`.
+</Callout>
+
+## Usage
+
+```ts title="scripts/emit-triggers.ts"
+import { column, defineTable, immutable } from "@senlys/schema";
+import { buildSchema, generateTriggers } from "@senlys/schema/engine";
+
+const ledgerEntries = defineTable(
+	"ledger_entries",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+	},
+	() => [immutable()],
+);
+
+const schema = buildSchema({ tables: { ledgerEntries } });
+
+const pgTriggers = generateTriggers({ dialect: "postgres", schema });
+const mysqlScript = generateTriggers({ dialect: "mysql", schema }).sql.join(
+	"\n\n",
+);
+```
+
+## Next steps
+
+- [Mutation guards](/docs/schema/tables/mutation-guards) documents `immutable()`, `undeletable()`, and `freezeWhen()`.
+- [`diffSchema`](/docs/schema/engine/diff-schema) explains how migrations install and update guard triggers through drivers.

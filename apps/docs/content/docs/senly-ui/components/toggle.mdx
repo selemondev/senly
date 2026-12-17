@@ -1,0 +1,90 @@
+---
+title: "Toggle"
+description: "Two-state pressed button for toolbar controls and inline filters."
+---
+
+Toggle is a button that switches between pressed (`aria-pressed="true"`) and unpressed states.
+
+<ComponentPlayground name="toggle" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/live-filter-toggle.tsx"
+import { Toggle } from "@senlys/ui/react/toggle";
+
+export function LiveFilterToggle() {
+	return (
+		<Toggle variant="outline" size="sm">
+			Live mode only
+		</Toggle>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/LiveFilterToggle.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Toggle } from "@senlys/ui/vue/toggle";
+
+const pressed = ref(false);
+</script>
+
+<template>
+	<Toggle v-model="pressed" variant="outline" size="sm">
+		Live mode only
+	</Toggle>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/LiveFilterToggle.svelte"
+<script lang="ts">
+	import { Toggle } from "@senlys/ui/svelte/toggle";
+
+	let pressed = $state(false);
+</script>
+
+<Toggle bind:pressed variant="outline" size="sm">Live mode only</Toggle>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile name="toggle" label="Icon only" hint="Compact toolbar toggle" />
+	<PreviewTile
+		name="toggle-variants"
+		label="Variants and states"
+		hint="Default, outline, pressed, disabled"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop             | Type                        | Default     | Description                      |
+| ---------------- | --------------------------- | ----------- | -------------------------------- |
+| `variant`        | `"default" \| "outline"`    | `"default"` | Visual border and surface style. |
+| `size`           | `"sm" \| "default" \| "lg"` | `"default"` | Control height and padding.      |
+| `pressed`        | `boolean`                   | `undefined` | Controlled pressed state.        |
+| `defaultPressed` | `boolean`                   | `false`     | Initial state when uncontrolled. |
+| `disabled`       | `boolean`                   | `false`     | Disables interaction.            |
+
+## Exports
+
+- `Toggle`: Two-state toggle button.
+- `toggleVariants`: Class variance helper for toggle styles.

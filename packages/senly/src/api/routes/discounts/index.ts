@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContext } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -7,20 +7,16 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
-import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import type {
 	DiscountCreateRequest,
 	DiscountUpdateRequest,
@@ -28,7 +24,9 @@ import type {
 import {
 	discountCreateRequestSchema,
 	discountListRequestSchema,
+	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -75,33 +73,6 @@ const getDiscountApiEventMeta = (
 			}
 		: null;
 
-const getDiscountErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitDiscountFailure = (
 	ctx: {
 		context: PaymentContext & { requestId?: string };
@@ -113,10 +84,10 @@ const emitDiscountFailure = (
 		startedAt: number;
 		error: unknown;
 		discountId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
-	const errorMeta = getDiscountErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -148,6 +119,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: discountCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as DiscountCreateRequest,
 				},
@@ -156,147 +128,6 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Create a new discount. A discount defines a reusable set of rules that can be scoped to specific products, prices, or customers.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										code: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description:
-												"Unique code customers can enter to apply this discount.",
-										},
-										name: {
-											type: "string",
-											maxLength: 255,
-											description: "Human-readable name for the discount.",
-										},
-										description: {
-											type: "string",
-											description: "Optional description of the discount.",
-										},
-										type: {
-											type: "string",
-											enum: ["FIXED_AMOUNT", "PERCENTAGE"],
-											default: "FIXED_AMOUNT",
-											description:
-												"The type of discount. FIXED_AMOUNT subtracts a fixed value, PERCENTAGE subtracts a percentage.",
-										},
-										value: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"The discount value. For FIXED_AMOUNT, this is in the smallest currency unit. For PERCENTAGE, this is 1-100.",
-										},
-										minimum_amount: {
-											type: "integer",
-											minimum: 0,
-											description:
-												"Minimum order amount (in smallest currency unit) required to apply this discount.",
-										},
-										maximum_discount_amount: {
-											type: "integer",
-											minimum: 0,
-											description:
-												"Maximum discount amount (in smallest currency unit). Useful for capping percentage discounts.",
-										},
-										max_uses: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Maximum total number of times this discount can be redeemed across all customers.",
-										},
-										max_uses_per_customer: {
-											type: "integer",
-											minimum: 1,
-											default: 1,
-											description:
-												"Maximum number of times a single customer can redeem this discount.",
-										},
-										duration: {
-											type: "string",
-											enum: ["ONCE", "REPEATING", "FOREVER"],
-											default: "ONCE",
-											description:
-												"How long the discount applies. ONCE for a single invoice, REPEATING for a set number of months, FOREVER for all future invoices.",
-										},
-										duration_in_months: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Number of months the discount applies. Required when duration is REPEATING.",
-										},
-										starts_at: {
-											type: "integer",
-											description:
-												"Unix timestamp when the discount becomes valid.",
-										},
-										expires_at: {
-											type: "integer",
-											description:
-												"Unix timestamp when the discount expires. Must be after starts_at.",
-										},
-										applies_to_all_products: {
-											type: "boolean",
-											default: false,
-											description:
-												"If true, the discount applies to all products.",
-										},
-										applies_to_all_prices: {
-											type: "boolean",
-											default: false,
-											description:
-												"If true, the discount applies to all prices.",
-										},
-										applies_to_all_customers: {
-											type: "boolean",
-											default: true,
-											description:
-												"If true, any customer can use the discount.",
-										},
-										first_time_customer_only: {
-											type: "boolean",
-											default: false,
-											description:
-												"If true, only customers with no prior purchases can use this discount.",
-										},
-										product_ids: {
-											type: "array",
-											items: { type: "string", format: "uuid" },
-											description:
-												"List of product IDs this discount applies to. Ignored if applies_to_all_products is true.",
-										},
-										price_ids: {
-											type: "array",
-											items: { type: "string", format: "uuid" },
-											description:
-												"List of price IDs this discount applies to. Ignored if applies_to_all_prices is true.",
-										},
-										customer_ids: {
-											type: "array",
-											items: { type: "string", format: "uuid" },
-											description:
-												"List of customer IDs allowed to use this discount. Ignored if applies_to_all_customers is true.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description: "Arbitrary key-value pairs.",
-										},
-									},
-									required: [
-										"code",
-										"value",
-										"minimum_amount",
-										"maximum_discount_amount",
-									],
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Discount created successfully",
@@ -306,7 +137,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -315,9 +146,31 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "integer" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -352,9 +205,12 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -369,126 +225,33 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_JSON",
-															"INVALID_FIELD_TYPE",
-															"PERCENTAGE_VALUE_OUT_OF_RANGE",
-															"DURATION_IN_MONTHS_REQUIRED",
-															"STARTS_AT_MUST_BE_BEFORE_EXPIRES_AT",
-														],
-													},
-													message: { type: "string" },
-													param: {
-														type: "string",
-														description: "The field that caused the error",
-													},
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"409": {
-							description: "A discount with this code already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_CODE_TAKEN"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_CODE",
-															"INVALID_VALUE",
-															"INVALID_DURATION",
-															"INVALID_UUID",
-														],
-													},
-													message: { type: "string" },
-													param: {
-														type: "string",
-														description: "The field that failed validation",
-													},
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Customer, price or product not found",
+							["CUSTOMER_NOT_FOUND", "PRICE_NOT_FOUND", "PRODUCT_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A discount with this code already exists",
+							["DISCOUNT_ALREADY_EXISTS", "DISCOUNT_CODE_TAKEN"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				code,
 				name,
 				description,
 				type,
-				value,
+				percent_off,
+				amount_off,
+				currency,
 				minimum_amount,
 				maximum_discount_amount,
+				currency_options,
 				max_uses,
 				max_uses_per_customer,
 				duration,
@@ -599,9 +362,12 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 								name,
 								description,
 								type,
-								value,
+								percent_off,
+								amount_off,
+								currency,
 								minimum_amount,
 								maximum_discount_amount,
+								currency_options,
 								max_uses,
 								max_uses_per_customer,
 								duration,
@@ -686,10 +452,13 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 					input: {
 						code,
 						name: name ?? null,
-						type,
-						value,
+						type: type ?? null,
+						percent_off: percent_off ?? null,
+						amount_off: amount_off ?? null,
+						currency: currency ?? null,
 						minimum_amount,
 						maximum_discount_amount,
+						currency_options: currency_options ?? null,
 						product_ids: product_ids ?? [],
 						price_ids: price_ids ?? [],
 						customer_ids: customer_ids ?? [],
@@ -706,6 +475,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -715,14 +485,6 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Retrieve a discount by its ID, including its product, price, and customer associations.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount retrieved successfully",
@@ -732,7 +494,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -741,9 +503,31 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "integer" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -761,15 +545,15 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											times_redeemed: { type: "integer" },
 											product_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("prod"),
 											},
 											price_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("price"),
 											},
 											customer_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("cus"),
 											},
 											metadata: {
 												type: "object",
@@ -790,9 +574,12 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -807,44 +594,15 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Discount not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -906,8 +664,10 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "updateDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: discountRetrieveRequestSchema,
 			body: discountUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as DiscountUpdateRequest,
 				},
@@ -916,46 +676,6 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Update an existing discount. Only name, description, active status, and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										name: {
-											type: "string",
-											maxLength: 255,
-											description: "Human-readable name for the discount.",
-										},
-										description: {
-											type: "string",
-											nullable: true,
-											description: "Optional description. Pass null to clear.",
-										},
-										active: {
-											type: "boolean",
-											description:
-												"Whether the discount is currently active and can be redeemed.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description:
-												"Arbitrary key-value pairs. Replaces existing metadata entirely.",
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Discount updated successfully",
@@ -965,7 +685,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -974,9 +694,31 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "integer" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -1011,9 +753,12 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -1028,73 +773,18 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Discount not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["validation_error"],
-													},
-													code: { type: "string" },
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { name, description, active, metadata } = ctx.body;
+			const { name, description, active, currency_options, metadata } =
+				ctx.body;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findDiscountById(id);
@@ -1107,13 +797,20 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const previous_attributes: Record<string, unknown> = {};
+				const previous_attributes: Partial<
+					Pick<
+						typeof existing,
+						"name" | "description" | "active" | "currency_options" | "metadata"
+					>
+				> = {};
 				if (name !== undefined && name !== existing.name)
 					previous_attributes.name = existing.name;
 				if (description !== undefined && description !== existing.description)
 					previous_attributes.description = existing.description;
 				if (active !== undefined && active !== existing.active)
 					previous_attributes.active = existing.active;
+				if (currency_options !== undefined)
+					previous_attributes.currency_options = existing.currency_options;
 				if (metadata !== undefined)
 					previous_attributes.metadata = existing.metadata;
 
@@ -1126,6 +823,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 								name,
 								description,
 								active,
+								currency_options,
 								metadata,
 							});
 						},
@@ -1214,6 +912,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1223,14 +922,6 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Delete a discount. Existing redemptions are preserved for audit purposes but the discount can no longer be applied.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount deleted successfully",
@@ -1240,7 +931,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											deleted: { type: "boolean", enum: [true] },
 										},
@@ -1249,44 +940,15 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Discount not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1423,49 +1085,6 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"List all discounts, with optional filtering and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "code",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description: "Filter by exact discount code.",
-							},
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: {
-								type: "boolean",
-								description: "Filter by active status.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of discounts",
@@ -1481,7 +1100,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 												items: {
 													type: "object",
 													properties: {
-														id: { type: "string", format: "uuid" },
+														id: publicIdOpenApi("di"),
 														object: {
 															type: "string",
 															enum: ["discount"],
@@ -1493,9 +1112,34 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 															type: "string",
 															enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 														},
-														value: { type: "integer" },
+														percent_off: { type: "number", nullable: true },
+														amount_off: { type: "integer", nullable: true },
+														currency: {
+															type: "string",
+															enum: [...PUBLISHED_CURRENCIES],
+															nullable: true,
+														},
 														minimum_amount: { type: "integer" },
 														maximum_discount_amount: { type: "integer" },
+														currency_options: {
+															type: "object",
+															additionalProperties: {
+																type: "object",
+																properties: {
+																	amount_off: {
+																		type: "integer",
+																		nullable: true,
+																	},
+																	minimum_amount: { type: "integer" },
+																	maximum_discount_amount: { type: "integer" },
+																},
+																required: [
+																	"amount_off",
+																	"minimum_amount",
+																	"maximum_discount_amount",
+																],
+															},
+														},
 														max_uses: { type: "integer", nullable: true },
 														max_uses_per_customer: { type: "integer" },
 														duration: {
@@ -1533,9 +1177,12 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 														"object",
 														"code",
 														"type",
-														"value",
+														"percent_off",
+														"amount_off",
+														"currency",
 														"minimum_amount",
 														"maximum_discount_amount",
+														"currency_options",
 														"max_uses_per_customer",
 														"duration",
 														"applies_to_all_products",
@@ -1556,55 +1203,15 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["MUTUALLY_EXCLUSIVE_PARAMS"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { limit, starting_after, ending_before, code, active } = ctx.query;
 
 			try {
-				if (starting_after && ending_before) {
-					throw new ApiError(
-						"starting_after and ending_before are mutually exclusive. Use one or the other.",
-						"MUTUALLY_EXCLUSIVE_PARAMS",
-						400,
-					);
-				}
-
 				const discounts = await ctx.context.internalAdapter.listDiscounts(
 					limit,
 					starting_after,

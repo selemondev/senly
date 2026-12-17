@@ -1,22 +1,7 @@
-/**
- * Dunning cadence for SEND_INVOICE arrears invoices.
- *
- * Cash-basis: reminders and the terminal UNCOLLECTIBLE transition post NOTHING
- * to the ledger. The cadence's only job is to guarantee that no finalized
- * SEND_INVOICE invoice hangs OPEN forever — it is nudged a few times relative to
- * its due date, then abandoned at a fixed grace deadline.
- *
- * This module is deliberately Postgres-free so the stage-selection logic is
- * unit-testable in isolation. The scheduled sweep (worker) supplies the DB.
- */
-
 const SECONDS_PER_DAY = 86_400;
 
-/**
- * Reminder nudges, ordered, in days relative to `due_date`. The array INDEX is
- * the attempt number persisted to `invoices.attempt_count`: index 0 is the
- * first reminder, index 1 the second, and so on. Adjust here to retune cadence.
- */
+const LAST_REMINDER_LEAD_SECONDS = 60 * 60;
+
 export const REMINDER_STAGES = [
 	{ offsetDays: -3, stage: "upcoming" },
 	{ offsetDays: 0, stage: "due" },
@@ -25,98 +10,87 @@ export const REMINDER_STAGES = [
 
 export type DunningStage = (typeof REMINDER_STAGES)[number]["stage"];
 
-/**
- * Days after `due_date` at which an unpaid invoice is given up on and marked
- * UNCOLLECTIBLE. Must sit at/after the last reminder offset so every stage gets
- * a chance to fire before the invoice is abandoned.
- */
 export const UNCOLLECTIBLE_GRACE_DAYS = 7;
 
-/**
- * How far BEFORE `due_date` the sweep must look to catch invoices entering their
- * earliest ("upcoming") reminder window. Derived from the first stage offset so
- * the scan window and the cadence can never drift apart.
- */
-export const DUNNING_SCAN_LEAD_DAYS = Math.max(
-	0,
-	-REMINDER_STAGES[0].offsetDays,
-);
+export const dunningScanLeadDays = (offsetsDays: readonly number[]): number =>
+	Math.max(0, -(offsetsDays[0] ?? 0));
 
 export type DunningAction =
 	| { kind: "uncollectible" }
 	| {
 			kind: "remind";
 			stage: DunningStage;
-			/**
-			 * Reminder count after this send — equal to the index of the next unsent
-			 * stage. Persisted to `invoices.attempt_count` so a re-run knows this
-			 * stage is already done (idempotency).
-			 */
 			attemptCount: number;
-			/**
-			 * Unix SECONDS of the next unsent reminder, or the grace deadline once all
-			 * reminders are exhausted. Persisted to `invoices.next_payment_attempt`
-			 * for observability (the scan itself keys off `due_date`, not this).
-			 */
 			nextAttemptAt: number;
 	  }
 	| { kind: "wait"; nextAttemptAt: number };
 
-const scheduledAtFor = (
-	dueDate: number,
-	graceAt: number,
-	index: number,
-): number =>
-	index < REMINDER_STAGES.length
-		? dueDate + REMINDER_STAGES[index]!.offsetDays * SECONDS_PER_DAY
-		: graceAt;
-
-/**
- * Decide what the sweep should do for one OPEN SEND_INVOICE invoice, given its
- * due date, the number of reminders already sent (`attemptCount`), and the
- * current time — all in unix SECONDS.
- *
- * Idempotency: a stage is (re-)sent only when its scheduled time has passed AND
- * its index is >= `attemptCount`. On catch-up after one or more missed runs we
- * emit just the single most-recent due stage (never a burst of back-to-back
- * emails) and advance `attemptCount` past every stage that should have fired.
- */
-export const planDunningAction = (input: {
+type ReminderSchedule = {
 	dueDate: number;
-	attemptCount: number;
-	now: number;
-}): DunningAction => {
-	const { dueDate, attemptCount, now } = input;
+	offsetsDays?: readonly number[];
+	uncollectibleAfterDays?: number;
+	snapStage?: (at: number) => number;
+};
 
-	const graceAt = dueDate + UNCOLLECTIBLE_GRACE_DAYS * SECONDS_PER_DAY;
+const reminderTimes = (input: ReminderSchedule) => {
+	const offsetsDays =
+		input.offsetsDays ?? REMINDER_STAGES.map((stage) => stage.offsetDays);
+	const stageAt = (index: number): number => {
+		const at = input.dueDate + offsetsDays[index]! * SECONDS_PER_DAY;
+		return input.snapStage ? input.snapStage(at) : at;
+	};
+	const lastStage = offsetsDays.length - 1;
+	const graceAt = Math.max(
+		input.dueDate +
+			(input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS) *
+				SECONDS_PER_DAY,
+		lastStage < 0 ? 0 : stageAt(lastStage) + LAST_REMINDER_LEAD_SECONDS,
+	);
+	const scheduledAt = (index: number): number =>
+		index < offsetsDays.length ? stageAt(index) : graceAt;
+	return { offsetsDays, graceAt, stageAt, scheduledAt };
+};
+
+export const nextReminderCheckAt = (
+	input: ReminderSchedule & { attemptCount: number },
+): number => reminderTimes(input).scheduledAt(Math.max(0, input.attemptCount));
+
+const stageForOffset = (offsetDays: number): DunningStage => {
+	if (offsetDays < 0) {
+		return "upcoming";
+	}
+	return offsetDays === 0 ? "due" : "overdue";
+};
+
+// After missed runs it sends only the latest due stage and skips the rest, never a burst.
+export const planDunningAction = (
+	input: ReminderSchedule & { attemptCount: number; now: number },
+): DunningAction => {
+	const { attemptCount, now } = input;
+	const { offsetsDays, graceAt, stageAt, scheduledAt } = reminderTimes(input);
+
 	if (now >= graceAt) {
 		return { kind: "uncollectible" };
 	}
 
-	// Highest reminder stage whose scheduled time has already arrived.
 	let dueIndex = -1;
-	for (let i = 0; i < REMINDER_STAGES.length; i++) {
-		if (now >= dueDate + REMINDER_STAGES[i]!.offsetDays * SECONDS_PER_DAY) {
+	for (let i = 0; i < offsetsDays.length; i++) {
+		if (now >= stageAt(i)) {
 			dueIndex = i;
 		}
 	}
 
 	const safeAttemptCount = Math.max(0, attemptCount);
 
-	// No stage due yet, or everything due so far is already sent: just wait for
-	// the next scheduled moment.
 	if (dueIndex < 0 || safeAttemptCount > dueIndex) {
-		return {
-			kind: "wait",
-			nextAttemptAt: scheduledAtFor(dueDate, graceAt, safeAttemptCount),
-		};
+		return { kind: "wait", nextAttemptAt: scheduledAt(safeAttemptCount) };
 	}
 
 	const attemptCountAfter = dueIndex + 1;
 	return {
 		kind: "remind",
-		stage: REMINDER_STAGES[dueIndex]!.stage,
+		stage: stageForOffset(offsetsDays[dueIndex]!),
 		attemptCount: attemptCountAfter,
-		nextAttemptAt: scheduledAtFor(dueDate, graceAt, attemptCountAfter),
+		nextAttemptAt: scheduledAt(attemptCountAfter),
 	};
 };

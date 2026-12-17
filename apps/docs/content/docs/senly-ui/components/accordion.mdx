@@ -1,0 +1,123 @@
+---
+title: "Accordion"
+description: "Vertically stacked sections that expand and collapse to show or hide content."
+---
+
+Accordion groups collapsible sections under clickable headings. Use it for FAQs, invoice breakdowns, or grouped settings.
+
+<ComponentPlayground name="accordion" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/billing-faq.tsx"
+import {
+	Accordion,
+	AccordionContent,
+	AccordionItem,
+	AccordionTrigger,
+} from "@senlys/ui/react/accordion";
+
+export function BillingFaq() {
+	return (
+		<Accordion defaultValue={["refunds"]}>
+			<AccordionItem value="refunds">
+				<AccordionTrigger>How do refunds work?</AccordionTrigger>
+				<AccordionContent>
+					Full and partial refunds return directly to the original payment rail.
+				</AccordionContent>
+			</AccordionItem>
+			<AccordionItem value="currencies">
+				<AccordionTrigger>Which currencies are supported?</AccordionTrigger>
+				<AccordionContent>
+					Every currency stays isolated with no automatic exchange-rate
+					conversion.
+				</AccordionContent>
+			</AccordionItem>
+		</Accordion>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/BillingFaq.vue"
+<script setup lang="ts">
+import {
+	Accordion,
+	AccordionContent,
+	AccordionItem,
+	AccordionTrigger,
+} from "@senlys/ui/vue/accordion";
+</script>
+
+<template>
+	<Accordion type="single" collapsible default-value="refunds">
+		<AccordionItem value="refunds">
+			<AccordionTrigger>How do refunds work?</AccordionTrigger>
+			<AccordionContent>
+				Full and partial refunds return directly to the original payment rail.
+			</AccordionContent>
+		</AccordionItem>
+		<AccordionItem value="currencies">
+			<AccordionTrigger>Which currencies are supported?</AccordionTrigger>
+			<AccordionContent>
+				Every currency stays isolated with no automatic exchange-rate
+				conversion.
+			</AccordionContent>
+		</AccordionItem>
+	</Accordion>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/BillingFaq.svelte"
+<script lang="ts">
+	import {
+		Accordion,
+		AccordionContent,
+		AccordionItem,
+		AccordionTrigger,
+	} from "@senlys/ui/svelte/accordion";
+</script>
+
+<Accordion type="single" value="refunds">
+	<AccordionItem value="refunds">
+		<AccordionTrigger>How do refunds work?</AccordionTrigger>
+		<AccordionContent>
+			Full and partial refunds return directly to the original payment rail.
+		</AccordionContent>
+	</AccordionItem>
+	<AccordionItem value="currencies">
+		<AccordionTrigger>Which currencies are supported?</AccordionTrigger>
+		<AccordionContent>
+			Every currency stays isolated with no automatic exchange-rate conversion.
+		</AccordionContent>
+	</AccordionItem>
+</Accordion>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="accordion-multiple"
+	title="Multiple open items"
+	description="Keep more than one section expanded at a time."
+/>
+
+## Exports
+
+- `Accordion`, `AccordionItem`, `AccordionTrigger`, `AccordionContent`.

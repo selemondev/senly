@@ -1,0 +1,102 @@
+name: Billing fuzz
+
+on:
+  workflow_call:
+    inputs:
+      package-artifact:
+        required: true
+        type: string
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Replay a signed 32-bit seed or leave blank to run eight seeds
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  billing:
+    name: Billing fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUSKY: "0"
+      SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_PASSWORD: senly
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: ${{ inputs.package-artifact && 'false' || 'true' }}
+
+      - name: Download package builds
+        if: inputs.package-artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.package-artifact }}
+          path: packages
+
+      - name: Build core packages
+        if: ${{ !inputs.package-artifact }}
+        run: bunx turbo build --filter=@senly/core...
+
+      - name: Run billing fuzz tests
+        shell: python
+        env:
+          REPLAY_SEED: ${{ inputs.seed }}
+          RUNS: ${{ inputs.package-artifact && 1 || 8 }}
+        run: |
+          import os
+          import random
+          import re
+          import subprocess
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          replay = os.environ["REPLAY_SEED"]
+          valid_seeds = range(-(2**31), 2**31)
+          if replay:
+              if not re.fullmatch(r"-?[0-9]{1,10}", replay) or int(replay) not in valid_seeds:
+                  raise SystemExit("Enter a signed 32-bit integer.")
+              seeds = [int(replay)]
+          else:
+              rng = random.Random(int(os.environ["GITHUB_RUN_ID"]))
+              seeds = rng.sample(valid_seeds, int(os.environ["RUNS"]))
+
+          command = ["bun", "--cwd=packages/senly", "run", "test:fuzz:billing"]
+          for seed in seeds:
+              replay_command = f"SENLY_FUZZ_SEED={seed} {' '.join(command)}"
+              print(replay_command, flush=True)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print(f"- `{replay_command}`", file=summary)
+              report = Path(os.environ["RUNNER_TEMP"]) / f"billing-{seed}.xml"
+              subprocess.run(
+                  [*command, "--reporter=junit", f"--reporter-outfile={report}"],
+                  env={**os.environ, "SENLY_FUZZ_SEED": str(seed)},
+                  check=True,
+              )
+              results = ET.parse(report).getroot()
+              files = {test.attrib["file"] for test in results.iter("testcase")}
+              if results.get("skipped") != "0" or len(files) < 6:
+                  raise SystemExit(f"Skipped or missing billing tests for seed {seed}: {sorted(files)}")

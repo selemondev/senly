@@ -122,11 +122,11 @@
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun -e 'const transpiler = new Bun.Transpiler({ loader: \"ts\", target: \"node\" }); const source = await Bun.file(\"./src/index.ts\").text(); await Bun.write(\"./dist/index.js\", transpiler.transformSync(source));'",
-    "build:types": "tsc --project tsconfig.build.json",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
-    "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
-    "check": "bun run lint && bun run typecheck && bun run test",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/logger/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
@@ -134,12 +134,11 @@
   },
   "dependencies": {
     "@senly/std-env": "workspace:*",
-    "evlog": "^2.27.1"
+    "evlog": "^2.35.1"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
-    "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "@types/bun": "^1.4.4",
+    "typescript": "7.0.2"
   },
   "engines": {
     "node": ">=24"
