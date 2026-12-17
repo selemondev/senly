@@ -1,15 +1,15 @@
 ---
 title: "createSenly Options"
-description: "Reference every createSenly configuration option, type, default value, and related guide."
+description: "Configure Senly with createSenly: defaults, security, billing, dunning, payments, webhooks, retention, and observability."
 ---
 
-`createSenly` requires `version`, `database`, and `redis`. Set `version` to `"2026-11-26"` in every instance. A missing or unsupported API version stops startup. Load secrets from environment variables as shown in [Secrets](/docs/secrets). Senly rejects unknown options and secrets in the options object.
+Only three options are required to start Senly: `version`, `database`, and `redis`. Every other option ships with a default configuration that is safe for production.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
-import { Pool } from "pg";
 import Redis from "ioredis";
+import { Pool } from "pg";
 
 export const billing = createSenly({
 	version: "2026-11-26",
@@ -19,102 +19,663 @@ export const billing = createSenly({
 });
 ```
 
-All amounts below are integers in a currency's minor unit, paired with their ISO currency code.
+Senly enforces three rules at startup:
+
+- Set `version` to `"2026-11-26"`. A missing or unsupported version stops startup.
+- Keep secrets out of the options object. Unknown keys, secret-like key names (`secret`, `*Key`, `*Token`, `*Password`), and URLs with `user:password@` fail startup with `SecretInOptionsError`. Load secrets from environment variables as shown in [Secrets](/docs/secrets).
+- Pass every money amount as an integer in [minor units](/docs/glossary#minor-unit) paired with its three-letter ISO code. For example, `{ amount: 150000, currency: "KES" }` is KES 1,500.00. `USD` covers `USDC` and `USDT` at 1:1.
+
+## Default configuration
+
+With only `version`, `database`, and `redis`, Senly starts with these defaults:
+
+| Area        | Built-in default                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| App         | `appName: "Senly"`, `basePath: "/api/billing"`, `baseURL` from `SENLY_URL`                                                                 |
+| Security    | No proxy headers trusted, `trustSocketAddress: false`, `baseURL` origin trusted                                                            |
+| Rate limits | On (`read` 500, `create` 200, `update` 200, `delete` 100, `validate` 1,000 per 60s, promo failures 15 per IP per 10m)                      |
+| Invoices    | `INV-` prefix, `Africa/Nairobi` time zone, partial payments allowed, credit note emails on                                                 |
+| Billing     | 1 discount maximum (`"add"`), 60-minute metering grace window, shared meters off                                                           |
+| Dunning     | 3-day trial and renewal notices, reminders on days `[1, 3, 5, 7]` in `08:00-20:00`, payday shift `25-5`, ends `UNPAID`                     |
+| Payments    | STK prompts limited to `5` per link and `3` per phone per hour, no payout caps, no refund address screening                                |
+| Webhooks    | 10-second timeout, HMAC-SHA256 (`v1`), auto-disable after 120 hours and 10 consecutive failures                                            |
+| Retention   | Queue jobs kept 24 hours completed and 7 days failed. Payloads redact at 30 days, rows delete at 90 days, wallet payers delete at 180 days |
+| Runtime     | 30-second plugin hook warning, redacting logger, OpenTelemetry on when installed, `testClocks: false`                                      |
+
+### Before production
+
+Set these four items explicitly before you deploy to production because they depend on your infrastructure:
+
+1. If your server sits behind a proxy, set `trustedIpHeaders`. If your server accepts direct connections without a proxy, set `trustSocketAddress: true`.
+2. Pass `email` to send payment links, receipts, dunning reminders, and webhook failure alerts.
+3. Set `tax.vatBasis` and `invoices.seller` to match your tax registration.
+4. If `redis` uses `upstashAdapter`, pass a TCP Redis connection in `queueConnection`.
 
 ## App
 
-| Option     | Type           | Default              | Meaning                                                                                                                                      |
-| ---------- | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appName`  | `string`       | `"Senly"`            | Name shown in emails and invoice PDFs.                                                                                                       |
-| `baseURL`  | `string`       | From the environment | Application origin. Loaded from `SENLY_URL`, `NEXT_PUBLIC_SENLY_URL`, `PUBLIC_SENLY_URL`, `NUXT_PUBLIC_SENLY_URL`, or `BASE_URL` when unset. |
-| `basePath` | `string`       | `"/api/billing"`     | Path where the HTTP handler is mounted.                                                                                                      |
-| `version`  | `"2026-11-26"` | Required             | API version for request and response shapes. See [API reference](/docs/api).                                                                 |
+Set your app name, public URL, API version, and route prefix.
+
+| Option     | Default              | Meaning                                                                                                                      |
+| ---------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `version`  | Required             | API contract version (`"2026-11-26"`). See [API reference](/docs/api).                                                       |
+| `appName`  | `"Senly"`            | Name printed in emails, logs, and as the default invoice seller name.                                                        |
+| `baseURL`  | From the environment | Public origin (`SENLY_URL`, `NEXT_PUBLIC_SENLY_URL`, `PUBLIC_SENLY_URL`, `NUXT_PUBLIC_SENLY_URL`, or `BASE_URL` when unset). |
+| `basePath` | `"/api/billing"`     | Route prefix where the HTTP handler mounts.                                                                                  |
+
+### Mount on a custom path
+
+Pass `baseURL` and `basePath` when you mount Senly under a custom prefix:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme Cloud",
+	baseURL: "https://billing.acme.example",
+	basePath: "/api/v2/billing",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+});
+```
+
+With this configuration, callback URLs resolve to `https://billing.acme.example/api/v2/billing/providers/...`. Checkout links use `https://billing.acme.example`. Every log record sets `runtime.service` to `"Acme Cloud"`.
 
 ## Database and services
 
-| Option            | Type               | Default  | Meaning                                                                                                                                                                         |
-| ----------------- | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database`        | pool or Kysely     | Required | A `pg` pool, a `mysql2` pool, or a Kysely dialect or instance. See [PostgreSQL](/docs/database/postgresql), [MySQL](/docs/database/mysql), and [Kysely](/docs/database/kysely). |
-| `redis`           | Redis adapter      | Required | `ioRedisAdapter` or `upstashAdapter` from `@senlys/redis`. See [Redis](/docs/redis).                                                                                            |
-| `queueConnection` | connection options | None     | TCP Redis connection. Required with REST-only adapters such as Upstash.                                                                                                         |
-| `email`           | email adapter      | None     | Sends customer emails. See [Email](/docs/email).                                                                                                                                |
-| `emailWriters`    | object             | None     | Overrides the subject, HTML, and plain text of customer emails by email type.                                                                                                   |
-| `storage`         | storage adapter    | None     | Object bucket for file download benefits. See [Storage](/docs/file-storage).                                                                                                    |
+Connect SQL, Redis, BullMQ queue retention, email, and object storage.
+
+| Option            | Default             | Meaning                                                                                                                                                                                   |
+| ----------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database`        | Required            | `pg` pool, `mysql2` pool, Kysely dialect or instance, or `{ dialect \| db, type, casing?, transaction? }`. See [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql). |
+| `redis`           | Required            | `ioRedisAdapter` or `upstashAdapter` from `@senlys/redis`. See [Redis](/docs/redis).                                                                                                      |
+| `queueConnection` | None                | TCP Redis connection for BullMQ workers. Required with `upstashAdapter`.                                                                                                                  |
+| `queues`          | 24h / 7d, 10k / 50k | Per-queue Redis retention for `webhook`, `payment`, `invoice`, `subscription`, `email`, `testClock`, and `callbackIntake`.                                                                |
+| `email`           | None                | Sends customer emails. Required to finalize mobile money renewals with a balance due. See [Email](/docs/email).                                                                           |
+| `emailWriters`    | None                | Replaces `subject`, `html`, and `text` for individual email types.                                                                                                                        |
+| `storage`         | None                | Object bucket for `FILE_DOWNLOADS` benefits. See [Storage](/docs/file-storage).                                                                                                           |
+
+### Upstash REST Redis with TCP queues
+
+`upstashAdapter` sends Redis commands over the Upstash REST API. BullMQ workers require a direct TCP connection to Redis. If you use `upstashAdapter`, pass both `redis` and `queueConnection`:
+
+```ts title="src/billing.ts"
+import { upstashAdapter } from "@senlys/redis/upstash-adapter";
+import { Redis as UpstashRedis } from "@upstash/redis";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: upstashAdapter({
+		client: new UpstashRedis({
+			url: process.env.UPSTASH_REDIS_REST_URL!,
+			token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+		}),
+	}),
+	queueConnection: { url: process.env.REDIS_URL! },
+});
+```
+
+With this configuration, API requests use Upstash REST for rate limits and locks, while background workers run BullMQ queues over `REDIS_URL`.
+
+### Queue retention in Redis
+
+By default, BullMQ keeps completed jobs for `86400` seconds (24 hours, maximum `10,000`) and failed jobs for `604800` seconds (7 days, maximum `50,000`). Lower `ttl.completed` and `max.completed` on high-volume queues to limit Redis memory use:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	queues: {
+		webhook: {
+			ttl: { completed: 3600, failed: 14 * 86400 },
+			max: { completed: 2000, failed: 20000 },
+		},
+	},
+});
+```
+
+Completed webhook jobs expire after 1 hour and never exceed 2,000 entries. Failed webhook jobs stay in Redis for 14 days so operators can inspect them.
+
+### Custom email copy and file storage
+
+Pass `emailWriters` to replace the copy for specific email types. Every other email type keeps the default Senly template. Pass `storage` when products include `FILE_DOWNLOADS` benefits:
+
+```ts title="src/billing.ts"
+import { shared } from "@senlys/core";
+import { s3StorageAdapter } from "@senlys/core/storage";
+import { resendAdapter } from "@senlys/email/resend-adapter";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email: resendAdapter({
+		apiKey: process.env.RESEND_API_KEY!,
+		from: "billing@acme.example",
+	}),
+	emailWriters: {
+		"invoice.paid": (data, { defaults }) => {
+			const paid = data.currency
+				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
+				: String(data.amount_paid);
+			return {
+				subject: `Receipt for ${data.invoice_number}`,
+				html: `<p>Thanks for paying ${paid}.</p>${defaults.html}`,
+				text: `Thanks for paying ${paid}.\n\n${defaults.text}`,
+			};
+		},
+	},
+	storage: s3StorageAdapter({
+		bucket: "acme-benefit-files",
+		region: "eu-west-1",
+	}),
+});
+```
+
+When invoice `INV-000042` is paid for KES 2,500.00, Senly sends an email with subject `"Receipt for INV-000042"`. Because the HTML starts with `<p>` instead of `<!DOCTYPE html>`, Senly adds your email brand header above it.
 
 ## Requests and security
 
-| Option               | Type       | Default                                                                 | Meaning                                                                                     |
-| -------------------- | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `trustedIpHeaders`   | `string[]` | `["cf-connecting-ip"]` in development with the tunnel plugin, else `[]` | Headers carrying the client IP for provider callback rules and rate limits.                 |
-| `trustSocketAddress` | `boolean`  | `false`                                                                 | Uses the socket address when no trusted header has one. Set only when no proxy sits ahead.  |
-| `trustedOrigins`     | `string[]` | `[]`                                                                    | Browser origins allowed to call user-facing routes. The `baseURL` origin is always allowed. |
-| `rateLimit`          | object     | On                                                                      | Per-IP limits. See below and [Rate limits](/docs/concepts/rate-limits).                     |
+Control [trusted IP headers](/docs/glossary#trusted-origin-and-trusted-ip-header), [trusted origins](/docs/glossary#trusted-origin-and-trusted-ip-header), and [rate limits](/docs/glossary#rate-limit). See [Rate limits](/docs/concepts/rate-limits).
 
-`rateLimit.limits` accepts `{ maxRequests, windowSeconds }` per category. Defaults per 60 seconds are `read` 500, `create` 200, `update` 200, `delete` 100, and `validate` 1,000. `rateLimit.promotionCodeFailures` allows 15 failed promotion codes per IP and 50 per payment link in any 10-minute window. Set `rateLimit.enabled: false` to disable rate limits.
+| Option               | Default                                          | Meaning                                                                             |
+| -------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `trustedIpHeaders`   | `[]` (`["cf-connecting-ip"]` with tunnel in dev) | Headers overwritten by your proxy that carry the real client IP.                    |
+| `trustSocketAddress` | `false`                                          | Reads the socket remote IP. Enable only when no proxy sits in front of your server. |
+| `trustedOrigins`     | `[]` (`baseURL` is always trusted)               | Extra browser origins allowed to call public checkout and portal routes.            |
+| `rateLimit`          | Enabled                                          | Per-IP 60-second limits and 10-minute failed promotion-code limits.                 |
+
+### Client IP source
+
+If you leave both `trustedIpHeaders` and `trustSocketAddress` unset, Senly logs a warning and places every caller in one shared rate-limit bucket. Pick the setup that matches your hosting:
+
+```ts title="src/billing.ts" tab="Behind a proxy (Cloudflare)"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	trustedIpHeaders: ["cf-connecting-ip"],
+	trustSocketAddress: false,
+});
+```
+
+```ts title="src/billing.ts" tab="Direct server (no proxy)"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	trustedIpHeaders: [],
+	trustSocketAddress: true,
+});
+```
+
+Behind Cloudflare, Senly reads only `cf-connecting-ip` and ignores spoofed `x-forwarded-for` headers. On a direct server with no proxy, Senly reads the TCP socket address instead.
+
+### Allowed browser origins
+
+Pass `trustedOrigins` when your frontend runs on a different origin from `baseURL`:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	trustedOrigins: ["https://app.acme.example", "*.acme.example"],
+});
+```
+
+Browser requests from `app.acme.example` or any `*.acme.example` subdomain pass origin checks. Browser requests from other domains fail. Provider callbacks under `/providers/` bypass origin checks.
+
+### Rate limits and promotion-code guesses
+
+Default 60-second limits per IP are `read` 500, `create` 200, `update` 200, `delete` 100, and `validate` 1,000. Default 10-minute limits for invalid promotion codes are 15 per IP and 50 per payment link.
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	rateLimit: {
+		limits: {
+			create: { maxRequests: 60, windowSeconds: 60 },
+		},
+		promotionCodeFailures: {
+			perClient: 10,
+			perPaymentLink: 30,
+		},
+	},
+});
+```
+
+If a client submits 10 invalid coupon codes in 10 minutes, Senly returns `429`. Valid redemptions do not count toward the limit. Set `rateLimit: { enabled: false }` only when an upstream proxy or API gateway already enforces rate limits.
 
 ## Billing
 
-| Option            | Type     | Default            | Meaning                                                                                                 |
-| ----------------- | -------- | ------------------ | ------------------------------------------------------------------------------------------------------- |
-| `billingTimeZone` | `string` | `"Africa/Nairobi"` | Default IANA time zone for billing periods. See [Billing periods](/docs/subscriptions/billing-periods). |
-| `discounts`       | object   | See below          | How many discounts stack and how they combine. See [Discounts](/docs/catalog/promotion-codes).          |
-| `tax`             | object   | See below          | VAT basis. See [Tax & VAT](/docs/tax).                                                                  |
-| `metering`        | object   | See below          | Usage billing rules. See [Metering](/docs/metering).                                                    |
-| `invoices`        | object   | See below          | Numbering, seller details, and partial payments. See [Invoices](/docs/invoices).                        |
-| `subscriptions`   | object   | See below          | Reminder lead times. See [Trial reminders](/docs/subscriptions/trials).                                 |
-| `dunning`         | object   | See below          | Reminder and retry schedule for unpaid renewals. See [Dunning](/docs/subscriptions/dunning).            |
+Configure [billing cycle anchors](/docs/glossary#billing-cycle-anchor), [discount stacking](/docs/glossary#discount-stacking), [VAT basis](/docs/glossary#vat-basis), [finalization grace](/docs/glossary#finalization-grace), [partial payments](/docs/glossary#partial-payment), and [dunning](/docs/glossary#dunning).
 
-| Field                                    | Default                                                  | Allowed values                                                                                                                          |
-| ---------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `discounts.maxStacked`                   | `1`                                                      | Whole number from 1 to 10                                                                                                               |
-| `discounts.stacking`                     | `"add"`                                                  | `"add"` or `"largest"`                                                                                                                  |
-| `tax.vatBasis`                           | Set by existing invoices                                 | `"cash"` or `"accrual"`                                                                                                                 |
-| `metering.allowSharedMeterSubscriptions` | `false`                                                  | `boolean`                                                                                                                               |
-| `metering.finalizationGraceMinutes`      | `60`                                                     | Whole minutes from 0 to 4,320                                                                                                           |
-| `invoices.numberPrefix`                  | `"INV-"`                                                 | 1 to 12 uppercase letters, digits, or hyphens                                                                                           |
-| `invoices.seller`                        | `{ name: appName }`                                      | `{ name, address?, taxPin?, email?, phone? }`                                                                                           |
-| `invoices.partialPayments`               | `"allowed"`                                              | `"allowed"` or `"disallowed"`                                                                                                           |
-| `invoices.minimumPartialPayment`         | Currency step (`100` for `KES`, `1` for `USD`)           | One entry per currency, such as `[{ amount: 100, currency: "KES" }, { amount: 100, currency: "USD" }]` (`USD` covers `USDC`/`USDT` 1:1) |
-| `invoices.creditNoteEmail`               | `true`                                                   | `boolean`                                                                                                                               |
-| `subscriptions.trialWillEndDays`         | `3`                                                      | 0.5 to 30 days                                                                                                                          |
-| `subscriptions.upcomingRenewalDays`      | `3`                                                      | 0.5 to 30 days, or `false`                                                                                                              |
-| `dunning.retryDelaysDays`                | `[1, 3, 5, 7]`                                           | 1 to 8 entries of 1 to 30 days                                                                                                          |
-| `dunning.retryHours`                     | `{ start: 8, end: 20 }`                                  | Local hours for reminder email and retry scheduling, end exclusive                                                                      |
-| `dunning.spreadMinutes`                  | `60`                                                     | Minutes                                                                                                                                 |
-| `dunning.paydayWindow`                   | `{ fromDay: 25, toDay: 5 }`                              | Days of the month for insufficient-funds reminders and retries, or `false`                                                              |
-| `dunning.emails`                         | All on, 24-hour advance notice                           | `{ paymentFailed?, retryUpcoming?, unpaid? }`                                                                                           |
-| `dunning.invoiceReminders`               | `{ offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 7 }` | Days around the due date                                                                                                                |
-| `dunning.endAction`                      | `"UNPAID"`                                               | `"UNPAID"`, `"CANCEL"`, or `"PAST_DUE"`                                                                                                 |
+| Option            | Default                                                                | Related guide                                          |
+| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------ |
+| `billingTimeZone` | `"Africa/Nairobi"`                                                     | [Billing periods](/docs/subscriptions/billing-periods) |
+| `discounts`       | `maxStacked: 1`, `"add"`                                               | [Discounts](/docs/catalog/promotion-codes)             |
+| `tax`             | Existing DB basis (`"accrual"` on fresh DB)                            | [Tax & VAT](/docs/tax)                                 |
+| `metering`        | `allowSharedMeterSubscriptions: false`, `finalizationGraceMinutes: 60` | [Metering](/docs/metering)                             |
+| `invoices`        | `INV-`, partial payments allowed, credit note email on                 | [Invoices](/docs/invoices)                             |
+| `subscriptions`   | `trialWillEndDays: 3`, `upcomingRenewalDays: 3`                        | [Trial reminders](/docs/subscriptions/trials)          |
+| `dunning`         | `[1, 3, 5, 7]`, `8-20`, payday `25-5`, `endAction: "UNPAID"`           | [Dunning](/docs/subscriptions/dunning)                 |
+
+### Billing time zone
+
+Set `billingTimeZone` to the default IANA time zone for monthly and yearly renewal dates:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	billingTimeZone: "Africa/Nairobi",
+});
+```
+
+Monthly and yearly billing cycles anchor to `Africa/Nairobi` unless a customer sets a different `time_zone`.
+
+### Stacking discounts
+
+Suppose a buyer checks out a KES 10,000.00 plan with two coupons: 20% off and KES 1,000.00 off. `maxStacked` accepts a whole number from `1` to `10`.
+
+```ts title="src/billing.ts" tab="Add (KES 7,000.00)"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	discounts: {
+		maxStacked: 2,
+		stacking: "add",
+	},
+});
+```
+
+```ts title="src/billing.ts" tab="Largest only (KES 8,000.00)"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	discounts: {
+		maxStacked: 2,
+		stacking: "largest",
+	},
+});
+```
+
+With `"add"`, 20% leaves KES 8,000.00, and KES 1,000.00 off brings the total to KES 7,000.00. With `"largest"`, only the bigger reduction (20%, or KES 2,000.00) applies, so the total is KES 8,000.00.
+
+### VAT basis
+
+Set `tax.vatBasis` to `"cash"` or `"accrual"` to match your tax registration:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	tax: { vatBasis: "cash" },
+});
+```
+
+On an invoice finalized November 28 and paid December 3, `"cash"` records VAT in December when payment settles. `"accrual"` records VAT in November when the invoice finalizes. Each invoice keeps the basis that was active at finalization.
+
+### Late usage events
+
+Set `metering.finalizationGraceMinutes` (a whole number from `0` to `4,320`) to wait for late metered events before finalizing a renewal invoice:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	metering: {
+		allowSharedMeterSubscriptions: false,
+		finalizationGraceMinutes: 120,
+	},
+});
+```
+
+When a billing cycle ends at `00:00`, Senly waits 2 hours before finalizing the metered renewal invoice. A batch job that sends `23:55` usage at `00:40` still bills on the ended cycle. Leaving `allowSharedMeterSubscriptions: false` stops one customer from holding two live subscriptions on the same meter.
+
+### Invoice numbering, seller details, and partial payments
+
+Configure sequential invoice prefixes, the legal header on generated PDFs, [partial payment](/docs/glossary#partial-payment) minimums, and [credit note](/docs/glossary#credit-note) emails:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	invoices: {
+		numberPrefix: "ACME-",
+		seller: {
+			name: "Acme Ltd",
+			address: ["410 Market Street", "Nairobi"],
+			taxPin: "P051234567X",
+			email: "billing@acme.example",
+			phone: "+254700000000",
+		},
+		partialPayments: "allowed",
+		minimumPartialPayment: [
+			{ amount: 50_000, currency: "KES" },
+			{ amount: 500, currency: "USD" },
+		],
+		creditNoteEmail: true,
+	},
+});
+```
+
+Finalized invoices number `ACME-000001` and `ACME-000002`, and print your seller details on every PDF. On a KES 5,000.00 invoice, Senly rejects a KES 200.00 payment because it is below the KES 500.00 minimum. A KES 4,700.00 payment succeeds, and a final KES 300.00 payment is always accepted because it clears the remaining balance.
+
+### Subscription notices and dunning
+
+Senly invoices always use the `SEND_INVOICE` [collection method](/docs/glossary#collection-method). Mobile money renewals never send automatic [STK prompts](/docs/glossary#stk-prompt) to a customer phone. Instead, Senly emails `/pay/:token` links on your schedule:
+
+```ts title="src/billing.ts" tab="Consumer mobile money"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	subscriptions: {
+		trialWillEndDays: 3,
+		upcomingRenewalDays: 5,
+	},
+	dunning: {
+		retryDelaysDays: [1, 3, 5, 7],
+		retryHours: { start: 8, end: 20 },
+		spreadMinutes: 60,
+		paydayWindow: { fromDay: 25, toDay: 5 },
+		emails: {
+			paymentFailed: true,
+			retryUpcoming: { leadHours: 24 },
+			unpaid: true,
+		},
+		endAction: "UNPAID",
+	},
+});
+```
+
+```ts title="src/billing.ts" tab="B2B Net-14 invoices"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	subscriptions: {
+		trialWillEndDays: 7,
+		upcomingRenewalDays: false,
+	},
+	dunning: {
+		paydayWindow: false,
+		invoiceReminders: {
+			offsetsDays: [-3, 0, 5],
+			uncollectibleAfterDays: 14,
+		},
+		endAction: "PAST_DUE",
+	},
+});
+```
+
+In the consumer setup, trial notices send 3 days early (`0.5` to `30` days allowed). Unpaid renewals send `/pay/:token` reminders across 16 days (`[1, 3, 5, 7]`) between `08:00` and `20:00`, shift toward days `25` to `5` after insufficient-funds failures, and revoke benefits (`"UNPAID"`) at day 16.
+
+In the B2B setup, dated invoices send reminders at `-3`, `0`, and `+5` days around the due date, mark uncollectible after 14 days, and keep the subscription `"PAST_DUE"` instead of revoking access (`"CANCEL"` cancels the subscription instead).
 
 ## Payments
 
-| Option                   | Type     | Default                          | Meaning                                                                                                                                                   |
-| ------------------------ | -------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `promptLimits`           | object   | 5, 3, and 60                     | Payment prompts per payment link (`perPaymentLink`, 1 to 20) and per customer contact (`perPhone`, 1 to 10) in `windowMinutes` (10 to 1,440).             |
-| `payouts`                | object   | No limits                        | Payout `fee`, per-currency `maxAmount` and `dailyLimit`, and an `authorize` hook. See [Payouts](/docs/payments/payouts).                                  |
-| `screenTransfer`         | function | No screening                     | Screens an address before a refund. Returning `review`, throwing, or timing out after 5 seconds pauses the refund. See [Refunds](/docs/payments/refunds). |
-| `walletConnectProjectId` | `string` | `SENLY_WALLETCONNECT_PROJECT_ID` | WalletConnect project ID for browser wallet payments. See [EVM](/docs/payments/evm).                                                                      |
+Limit [STK prompts](/docs/glossary#stk-prompt), set [payout](/docs/glossary#payout) caps and approval checks, screen [recorded refund](/docs/glossary#recorded-refund) destinations, and set a WalletConnect project ID.
+
+| Option                   | Default                          | Meaning                                                                                                                                |
+| ------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `promptLimits`           | `5` / link, `3` / phone, `60`m   | Limits M-PESA STK pushes (`perPaymentLink` 1 to 20, `perPhone` 1 to 10, `windowMinutes` 10 to 1,440).                                  |
+| `payouts`                | No limits                        | M-PESA B2C `fee`, per-currency `maxAmount`, rolling 24-hour `dailyLimit`, and `authorize` hook. See [Payouts](/docs/payments/payouts). |
+| `screenTransfer`         | No screening                     | Screens refund addresses before value moves (5-second timeout, fails closed to `"review"`). See [Refunds](/docs/payments/refunds).     |
+| `walletConnectProjectId` | `SENLY_WALLETCONNECT_PROJECT_ID` | WalletConnect Cloud project ID for browser EVM wallets. See [EVM](/docs/payments/evm).                                                 |
+
+### Limit repeated M-PESA prompts
+
+Set `promptLimits` to stop repeated STK prompts on one link or phone number:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	promptLimits: {
+		perPaymentLink: 5,
+		perPhone: 3,
+		windowMinutes: 60,
+	},
+});
+```
+
+If a buyer taps Pay four times in 60 minutes with the same phone number, Senly blocks the fourth attempt before sending another STK prompt to that phone.
+
+### Set payout fees, limits, and approvals
+
+Use `payouts` to book provider fees, cap payout amounts, and require approval above a threshold:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	payouts: {
+		fee: (amount) => (amount.amount <= 150_000 ? 1_500 : 2_200),
+		maxAmount: [{ amount: 5_000_000, currency: "KES" }],
+		dailyLimit: [{ amount: 20_000_000, currency: "KES" }],
+		authorize: ({ action, amount, actor }) =>
+			action !== "create" ||
+			amount.amount <= 1_000_000 ||
+			actor.type === "admin",
+	},
+});
+```
+
+With this configuration, a KES 12,000.00 payout books KES 22.00 to `PROVIDER_FEES` on settlement. Non-admin creation above KES 10,000.00 fails with `403` `PAYOUT_NOT_AUTHORIZED`. Any payout above KES 50,000.00 fails with `400` `PAYOUT_AMOUNT_ABOVE_LIMIT`, and crossing KES 200,000.00 in 24 hours fails with `409` `PAYOUT_DAILY_LIMIT_EXCEEDED`.
+
+### Screen refund addresses and set WalletConnect
+
+Pass `screenTransfer` to check refund destination addresses against an external compliance service, and pass `walletConnectProjectId` for browser EVM wallets:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	screenTransfer: async (input, signal) => {
+		const res = await fetch("https://compliance.acme.example/screen", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ network: input.network, address: input.address }),
+			signal,
+		});
+		if (!res.ok) return "review";
+		const { flagged } = (await res.json()) as { flagged: boolean };
+		return flagged ? "review" : "clear";
+	},
+	walletConnectProjectId: process.env.SENLY_WALLETCONNECT_PROJECT_ID,
+});
+```
+
+If `screenTransfer` returns `"clear"`, the [recorded refund](/docs/glossary#recorded-refund) proceeds. If it returns `"review"`, throws an error, or takes longer than 5 seconds, Senly holds the refund in `awaiting_approval` for [operator approval](/docs/glossary#operator-approval).
 
 ## Webhooks and data
 
-| Option                 | Type              | Default                                | Meaning                                                                                                |
-| ---------------------- | ----------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `webhooks.autoDisable` | object or `false` | `{ afterHours: 120, minFailures: 10 }` | Thresholds for disabling failing webhook endpoints. See [Webhooks](/docs/webhooks).                    |
-| `retention`            | object            | 30, 90, 90, 90, and 180 days           | Retention windows for payloads, logs, and payer addresses. See [Data retention](/docs/data-retention). |
+Configure outbound [webhook](/docs/glossary#webhook) delivery, [Ed25519 signing](/docs/glossary#ed25519-signing), and automated [retention and redaction](/docs/glossary#retention-and-redaction).
+
+| Option                            | Default                                | Meaning                                                                                          |
+| --------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `webhooks.autoDisable`            | `{ afterHours: 120, minFailures: 10 }` | Auto-disable thresholds for failing endpoints, or `false`. See [Webhooks](/docs/webhooks).       |
+| `webhooks.timeoutMs`              | `10000`                                | Per-attempt HTTP timeout in milliseconds (`1` to `30000`).                                       |
+| `webhooks.alertEmail`             | None                                   | Ops email notified on failure streak start and auto-disable. Requires `email`.                   |
+| `webhooks.ed25519`                | None                                   | Imported Ed25519 private key for dual `v1` and `v2a` signatures.                                 |
+| `retention.webhookPayloadDays`    | `30`                                   | Days before delivery payloads and event data redact. See [Data retention](/docs/data-retention). |
+| `retention.webhookDeliveryDays`   | `90`                                   | Days finished webhook delivery rows stay before deletion.                                        |
+| `retention.callbackLogDays`       | `90`                                   | Days M-PESA callback log rows stay (minimum `1`).                                                |
+| `retention.pluginHookFailureDays` | `90`                                   | Days failed plugin hook rows stay (minimum `1`).                                                 |
+| `retention.payerAddressDays`      | `180`                                  | Days after final status before wallet payer addresses are removed (`30` to `3650`, or `false`).  |
+
+### Asymmetric webhook signing and failure alerts
+
+Sign deliveries with Ed25519 on the billing server so downstream services verify webhooks with only a public key:
+
+```ts title="src/billing.ts" tab="Sender (billing server)"
+import { resendAdapter } from "@senlys/email/resend-adapter";
+import * as webhooks from "@senlys/webhooks";
+
+const ed25519 = await webhooks.importSigningKey(
+	process.env.WEBHOOK_SIGNING_KEY!,
+);
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email: resendAdapter({
+		apiKey: process.env.RESEND_API_KEY!,
+		from: "billing@acme.example",
+	}),
+	webhooks: {
+		timeoutMs: 15_000,
+		autoDisable: { afterHours: 72, minFailures: 10 },
+		alertEmail: "ops@acme.example",
+		ed25519,
+	},
+});
+```
+
+```ts title="app/webhooks/senly/route.ts" tab="Receiver (orders service)"
+import { verifyWebhookFromRequest } from "@senlys/webhooks";
+
+export async function POST(request: Request) {
+	const result = await verifyWebhookFromRequest(request, {
+		endpointId: process.env.SENLY_ENDPOINT_ID!,
+		publicKeys: [process.env.WEBHOOK_PUBLIC_KEY!],
+	});
+	if (!result.ok) {
+		return new Response(result.error.code, { status: 400 });
+	}
+	return new Response(null, { status: 204 });
+}
+```
+
+If the receiver fails for 72 hours and 10 consecutive attempts, Senly emails `ops@acme.example` and disables the endpoint automatically.
+
+### Data retention windows
+
+Override `retention` to adjust replay windows and wallet-address deletion timelines:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	retention: {
+		webhookPayloadDays: 60,
+		webhookDeliveryDays: 180,
+		callbackLogDays: 90,
+		pluginHookFailureDays: 90,
+		payerAddressDays: 30,
+	},
+});
+```
+
+Deliveries stay replayable for 60 days. Replaying a redacted delivery returns `409` `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`. Delivery metadata stays for 180 days, and wallet payer addresses are removed 30 days after final settlement.
 
 ## Plugins and observability
 
-| Option                | Type      | Default                                   | Meaning                                                                                                                                  |
-| --------------------- | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`             | array     | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                         |
-| `pluginHookTimeoutMs` | `number`  | `30000`                                   | Milliseconds a plugin hook executes before logging a timeout warning. Senly does not cancel the hook itself.                             |
-| `logger`              | object    | Built-in logger                           | Redaction, sampling, drains, and output format. See [Logging and errors](/docs/logging-and-errors).                                      |
-| `tracing`             | object    | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for OpenTelemetry spans.                                                                                         |
-| `telemetry`           | object    | On, off in tests                          | `{ enabled?, debug? }` for anonymous usage data. `SENLY_TELEMETRY` and `DO_NOT_TRACK` also control it. See [Telemetry](/docs/telemetry). |
-| `testClocks`          | `boolean` | `false`                                   | Turns on test clocks and the local payment simulator. Refused when `NODE_ENV` is `production`. See [Test clocks](/docs/test-clocks).     |
+Register plugins, customize logging and tracing, control telemetry, and enable local [test clocks](/docs/glossary#test-clock).
+
+| Option                | Default                                   | Meaning                                                                                                                             |
+| --------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`             | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                    |
+| `pluginHookTimeoutMs` | `30000`                                   | Milliseconds before a slow plugin hook logs a warning and the next hook starts (does not cancel it).                                |
+| `logger`              | Built-in redacting logger                 | Drains, redaction, sampling, and enrichers. See [Logging and errors](/docs/logging-and-errors).                                     |
+| `tracing`             | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for OpenTelemetry spans.                                                                                    |
+| `telemetry`           | On, off in tests                          | `{ enabled?, debug? }` for anonymous telemetry (`SENLY_TELEMETRY` and `DO_NOT_TRACK` also apply). See [Telemetry](/docs/telemetry). |
+| `testClocks`          | `false`                                   | Enables test clocks and the payment simulator. Refused in `NODE_ENV=production`. See [Test clocks](/docs/test-clocks).              |
+
+### Plugins and hook timeout warnings
+
+Pass `plugins` to extend Senly and `pluginHookTimeoutMs` to warn early on slow lifecycle hooks:
+
+```ts title="src/billing.ts"
+import { cloudflare } from "@senlys/core/plugins";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [cloudflare()],
+	pluginHookTimeoutMs: 15_000,
+});
+```
+
+`cloudflare()` exposes a local HTTPS callback URL in development only. If a plugin hook runs past 15 seconds, Senly logs a warning and starts the next hook without cancelling the unfinished one.
+
+### Redacting, sampling, and enriching logs
+
+Configure `logger` to mask sensitive fields, sample high-volume info logs, and attach environment metadata:
+
+```ts title="src/billing.ts"
+import { createConsoleDrain, createEnricher } from "@senlys/core/logger";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	logger: {
+		drain: createConsoleDrain(),
+		redact: { keys: ["national_id"], redactEmails: true },
+		sampling: {
+			rates: { debug: 0, info: 20 },
+			keep: [{ domain: "payment" }],
+		},
+		enrichers: [
+			createEnricher((event) => ({
+				...event,
+				region: process.env.REGION ?? "local",
+			})),
+		],
+	},
+});
+```
+
+Every log record passes through `enrichers`, then `redact`, then `sampling`, then `drain`. Senly keeps 100% of `payment` logs, samples `info` logs at 20%, and masks `national_id` and emails even if an enricher added them.
+
+### OpenTelemetry tracing, telemetry, and test clocks
+
+Pass a named tracer, control anonymous telemetry, and enable test clocks only in development:
+
+```ts title="src/billing.ts"
+import { trace } from "@opentelemetry/api";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	tracing: {
+		enabled: true,
+		tracer: trace.getTracer("acme-billing"),
+	},
+	telemetry: {
+		enabled: true,
+		debug: false,
+	},
+	testClocks: process.env.NODE_ENV === "development",
+});
+```
+
+HTTP routes, queue workers, and Daraja calls emit spans under `"acme-billing"`. Guarding `testClocks` with `NODE_ENV === "development"` prevents production startup from failing with `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`.
 
 ## Next steps
 
+- [Glossary](/docs/glossary)
 - [Manual setup](/docs/manual-setup)
+- [Secrets](/docs/secrets)
 - [Environment file rules](/docs/env-checks)
 - [Go-live checklist](/docs/go-live)

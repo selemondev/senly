@@ -159,7 +159,7 @@ Every checkout session exposes `currency` and `alternate_currencies`. `alternate
 
 ## Late payments
 
-If a payment settles after its `PAYMENT` session expires, after the session switches to a new payment intent (including same-currency replacements), or after another payment intent already moved the session to `COMPLETE`, Senly returns the superseded payment once automatically:
+Sometimes a payment settles after its `PAYMENT` session expires, switches to a new payment intent (including same-currency replacements), or moves to `COMPLETE` from another intent. In every case, Senly returns the superseded payment once automatically:
 
 - With provider refunds configured, Senly issues an automatic refund of the remaining refundable amount.
 - Without provider refunds configured, Senly credits the remaining refundable amount and its VAT to the [customer balance](/docs/customer-balance). That credit reduces the payment's refundable balance.
