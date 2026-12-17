@@ -56,7 +56,6 @@ import { useConnection } from "../../shell/connection";
 import "../domain.css";
 import { useDomainClient } from "../customers/client";
 import { INVOICE_TABLE_COLUMNS } from "../customers/related-columns";
-import { attemptOf, nextAttempt } from "../invoices/format";
 import {
 	INVOICE_FILTER_LABELS,
 	PAYMENT_INTENT_FILTER_LABELS,
@@ -290,48 +289,31 @@ const SEAT_TABLE_COLUMNS = withIdColumn(
 	(seat) => seat.id,
 );
 
-const pastDueState = (
-	collection: SubscriptionPastDue["collection"],
-): string => {
-	if (collection.promptsStopped) return "Prompts stopped";
-	if (collection.attemptCount >= collection.maxAttempts) {
-		return "No prompts left";
-	}
-	return "No prompt scheduled";
-};
-
 const PastDueSummary = ({
-	pastDue,
+	pastDue: { collection },
 }: {
 	pastDue: SubscriptionPastDue;
-}): ReactElement => {
-	const { collection } = pastDue;
-	const { nextPromptAt } = collection;
-	return nextPromptAt !== null ? (
-		<>
-			{"Next payment prompt "}
-			<ZonedTime iso={nextPromptAt} zone={collection.timeZone} />
-			{` · attempt ${attemptOf(
-				nextAttempt(collection),
-				collection.maxAttempts,
-			)}`}
-		</>
-	) : (
-		<>
-			{pastDueState(collection)}
-			{collection.endsUnpaidBy === null ? null : (
-				<>
-					{" · stops collecting on "}
-					<ZonedTime iso={collection.endsUnpaidBy} zone={collection.timeZone} />
-				</>
-			)}
-			{` · attempt ${attemptOf(
-				collection.attemptCount,
-				collection.maxAttempts,
-			)}`}
-		</>
-	);
-};
+}): ReactElement => (
+	<>
+		{collection.nextReminderAt ? (
+			<>
+				{"Next email reminder "}
+				<ZonedTime iso={collection.nextReminderAt} zone={collection.timeZone} />
+			</>
+		) : collection.remindersStopped ? (
+			"Email reminders stopped"
+		) : (
+			"No email reminder scheduled"
+		)}
+		{collection.endsUnpaidBy === null ? null : (
+			<>
+				{" · reminder period ends "}
+				<ZonedTime iso={collection.endsUnpaidBy} zone={collection.timeZone} />
+			</>
+		)}
+		{` · ${collection.attemptCount} payment ${collection.attemptCount === 1 ? "attempt" : "attempts"}`}
+	</>
+);
 
 export const SubscriptionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();

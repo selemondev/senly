@@ -40,7 +40,6 @@ import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
-	InvoiceCollectionMethod,
 	InvoiceFull,
 	InvoiceLine,
 } from "../../../../src/lanes/domain/contract";
@@ -71,7 +70,6 @@ import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import { invoiceNumberLabel } from "./format";
 import {
-	COLLECTION_METHOD_LABELS,
 	emptyInvoiceForm,
 	emptyLineForm,
 	invoiceCreateDirty,
@@ -211,43 +209,18 @@ const MethodFields = ({
 	disabled: boolean;
 	onChange: (patch: Partial<InvoiceEditValues>) => void;
 }): ReactElement => (
-	<>
-		<Field name="collectionMethod">
-			<FieldLabel>Collection method</FieldLabel>
-			<Select
-				items={COLLECTION_METHOD_LABELS}
-				value={values.collectionMethod}
-				disabled={disabled}
-				onValueChange={(next: InvoiceCollectionMethod | null) => {
-					if (next !== null) onChange({ collectionMethod: next });
-				}}
-			>
-				<SelectTrigger aria-label="Collection method">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value="CHARGE_AUTOMATICALLY">
-						{COLLECTION_METHOD_LABELS.CHARGE_AUTOMATICALLY}
-					</SelectItem>
-					<SelectItem value="SEND_INVOICE">
-						{COLLECTION_METHOD_LABELS.SEND_INVOICE}
-					</SelectItem>
-				</SelectContent>
-			</Select>
-		</Field>
-		{values.collectionMethod === "SEND_INVOICE" ? (
-			<StepperField
-				name="daysUntilDue"
-				label="Days until due"
-				required
-				min={1}
-				value={values.daysUntilDue}
-				error={errors.daysUntilDue}
-				disabled={disabled}
-				onChange={(daysUntilDue) => onChange({ daysUntilDue })}
-			/>
-		) : null}
-	</>
+	<StepperField
+		name="daysUntilDue"
+		label="Days until due"
+		description="Leave blank for due on receipt"
+		min={1}
+		max={3650}
+		placeholder="Due on receipt"
+		value={values.daysUntilDue}
+		error={errors.daysUntilDue}
+		disabled={disabled}
+		onChange={(daysUntilDue) => onChange({ daysUntilDue })}
+	/>
 );
 
 const closeIfStale =

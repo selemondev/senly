@@ -156,7 +156,7 @@ describe("subscription cancel answer", () => {
 			interval: "MONTH",
 			intervalCount: 1,
 		},
-		collectionMethod: "CHARGE_AUTOMATICALLY",
+		collectionMethod: "SEND_INVOICE",
 		cancelAtPeriodEnd: false,
 		canceledAt: "2026-09-27T10:00:00.000Z",
 		currentPeriodStart: "2026-09-01T00:00:00.000Z",

@@ -26,7 +26,7 @@ import {
 	paymentIntentStatusLabel,
 } from "../payment-intents/format";
 import { ReceiptMatchBadge } from "../receipts/list";
-import { attemptOf, formatZonedTime, INVOICE_STATUS_LABELS } from "./format";
+import { formatZonedTime, INVOICE_STATUS_LABELS } from "./format";
 
 export const INVOICE_FILTER_LABELS = { status: INVOICE_STATUS_LABELS };
 export const PAYMENT_INTENT_FILTER_LABELS = {
@@ -46,15 +46,12 @@ export const ZonedTime = ({
 	</time>
 );
 
-const nextPromptValue = (
+const nextReminderValue = (
 	collection: InvoiceCollection,
 ): ReactElement | string | null => {
-	if (collection.promptsStopped) return "Prompts stopped";
-	if (collection.attemptCount >= collection.maxAttempts) {
-		return "No prompts left";
-	}
-	return collection.nextPromptAt === null ? null : (
-		<ZonedTime iso={collection.nextPromptAt} zone={collection.timeZone} />
+	if (collection.remindersStopped) return "Reminders stopped";
+	return collection.nextReminderAt === null ? null : (
+		<ZonedTime iso={collection.nextReminderAt} zone={collection.timeZone} />
 	);
 };
 
@@ -74,16 +71,13 @@ const scheduleRows = (
 		.map((intent) => ({
 			id: intent.id,
 			at: intent.createdAt,
-			step: "Payment prompt sent",
+			step: "Payment intent created",
 			intent,
 		})),
-	...collection.plannedPrompts.map((iso, index) => ({
+	...collection.plannedReminders.map((iso) => ({
 		id: `planned-${iso}`,
 		at: iso,
-		step: `Attempt ${attemptOf(
-			collection.attemptCount + index + 1,
-			collection.maxAttempts,
-		)}`,
+		step: "Email reminder",
 		intent: null,
 	})),
 ];
@@ -151,15 +145,15 @@ export const InvoiceCollectionCard = ({
 			<h2 className="domain-card__title">Collection</h2>
 			<FieldGrid>
 				<Field
-					label="Attempts"
-					value={attemptOf(collection.attemptCount, collection.maxAttempts)}
+					label="Payment attempts"
+					value={String(collection.attemptCount)}
 				/>
 				<Field
-					label="Next payment prompt"
-					value={nextPromptValue(collection)}
+					label="Next email reminder"
+					value={nextReminderValue(collection)}
 				/>
 				<Field
-					label="Stops collecting on"
+					label="Reminder period ends"
 					hideWhenNull
 					value={
 						collection.endsUnpaidBy === null ? null : (
@@ -180,7 +174,7 @@ export const InvoiceCollectionCard = ({
 			</FieldGrid>
 			{rows.length === 0 ? (
 				<p className="domain-related__empty">
-					No payment prompts sent or scheduled yet.
+					No payments or scheduled email reminders.
 				</p>
 			) : (
 				<RelatedTable
