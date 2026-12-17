@@ -111,7 +111,6 @@ import {
 	PUBLISHED_CURRENCY,
 	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
-import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -409,7 +408,6 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 							400,
 							"Invalid request body, a line price that cannot be used, or a line in another currency",
 							[
-								"COLLECTION_METHOD_NOT_AVAILABLE",
 								"CURRENCY_MISMATCH",
 								"SUBSCRIPTION_CUSTOMER_MISMATCH",
 								"IDEMPOTENCY_KEY_REQUIRED",
@@ -476,8 +474,6 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			};
 
 			try {
-				assertCollectionMethodAvailable(collection_method, currency);
-
 				const idempotencyRequest =
 					oneCall || readIdempotencyKey(ctx)
 						? { scope: "invoice.create", request: ctx.body }
@@ -790,7 +786,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 						"400": errorResponseOpenApi(
 							400,
 							"Invalid path parameter or request body",
-							["COLLECTION_METHOD_NOT_AVAILABLE"],
+							["VALIDATION_ERROR"],
 						),
 						"404": errorResponseOpenApi(404, "Invoice not found", [
 							"INVOICE_NOT_FOUND",
@@ -838,13 +834,6 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								"INVOICE_NOT_DRAFT",
 								409,
 								{ status: existing.status },
-							);
-						}
-
-						if (collection_method !== undefined) {
-							assertCollectionMethodAvailable(
-								collection_method,
-								existing.currency,
 							);
 						}
 

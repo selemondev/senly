@@ -293,7 +293,7 @@ describe.skipIf(skip !== null)(
 				"prioritized",
 			]);
 			expect(email?.data).toMatchObject({
-				data: { charges_automatically: false, currency: "KES" },
+				data: { currency: "KES" },
 			});
 		});
 

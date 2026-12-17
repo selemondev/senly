@@ -170,6 +170,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment receipt already belongs to this customer",
 	PAYMENT_RECEIPT_ALREADY_APPLIED:
 		"Payment receipt is already applied to an invoice or a customer balance",
+	PAYMENT_RECEIPT_ALREADY_CLAIMED:
+		"Payment receipt is already claimed by another payment intent",
 	PAYMENT_RECEIPT_UNVERIFIED:
 		"Payment receipt is not yet confirmed with Safaricom",
 	PAYMENT_RECEIPT_CONFLICTING:
@@ -475,12 +477,9 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SUBSCRIPTION_ALREADY_CANCELED: "Cannot update a canceled subscription",
 	PAYMENT_INITIATION_FAILED: "The payment prompt could not be queued.",
 	TRIAL_END_IN_PAST: "trial_end must be in the future",
-	PAYMENT_METHOD_REQUIRED: "payment_method_id is required",
 	DISCOUNT_NOT_ACTIVE: "Discount is not active",
 	SUBSCRIPTION_NOT_TRIALING:
 		"trial_end changes only while the subscription is TRIALING",
-	DAYS_UNTIL_DUE_REQUIRED:
-		"days_until_due is required when collection_method is SEND_INVOICE",
 	RESUMES_AT_IN_PAST: "resumes_at must be in the future",
 	WEBHOOK_DELIVERY_NOT_FOUND: "Webhook delivery not found",
 	PAYMENT_LINK_PRICE_MIX:
