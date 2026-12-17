@@ -65,7 +65,7 @@ The policy must include `EVM` in `allowed_providers` and a `USD` limit that fits
 
 If Senly does not detect the transfer in time, the route answers `503` `X402_SETTLEMENT_UNCONFIRMED`. The agent retries the same request with the same payment, and Senly never charges a payment twice.
 
-Retries for a recorded payment still check rate limits, `identify()`, active agent identity and authorization policy, payment-identifier binding, and an exact signature fingerprint match (`409` `X402_PAYMENT_ALREADY_USED` on a different signature or caller). Retries after `/settle` skip the expiry window check even after `validBefore`; Senly inspects the transaction first and keeps answering `503` until the transfer lands. The handler never executes again for a payment that already reached settlement. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
+Retries for a recorded payment still check rate limits, `identify()`, active agent identity and authorization policy, payment-identifier binding, and an exact signature fingerprint match (`409` `X402_PAYMENT_ALREADY_USED` on a different signature or caller). Retries after `/settle` skip the expiry window check even after `validBefore`. Senly inspects the transaction first and keeps answering `503` until the transfer lands. The handler never executes again for a payment that already reached settlement. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
 
 ## Payment identifier
 
