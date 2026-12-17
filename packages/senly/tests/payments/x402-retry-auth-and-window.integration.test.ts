@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { Currency, Price, Product } from "@senly/shared";
+import { Currency, Price, Product, TaxBehavior } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -77,26 +77,22 @@ describe.skipIf(skip !== null)(
 			const receivingAccount = baseTwin.describe().networks[0]!.accounts[0]!;
 			const activeNonces = new Set<string>();
 			const authorization = createX402Authorization({
-				family: partialFake({
+				family: partialFake<
+					Parameters<typeof createX402Authorization>[0]["family"]
+				>({
 					canonicalAddress: (_n: string, value: string) => value.toLowerCase(),
-					authorizationState: async () => ({
-						ok: true as const,
-						value: {
-							name: "USD Coin",
-							version: "2",
-							paused: false,
-							nonceUsed: false,
-						},
-					}),
+					authorizationState: async () => false,
 				}),
 				networks: [
 					{ network: baseNet, assets: [usdc], receivingAccount, sources: 1 },
 				],
-				pool: partialFake({
-					run: async <T>(
-						_key: string,
-						fn: (source: number) => Promise<T> | T,
-					) => fn(0),
+				pool: partialFake<
+					Parameters<typeof createX402Authorization>[0]["pool"]
+				>({
+					runAcrossSources: async (_network, fn, signal) => ({
+						source: 0,
+						value: await fn(0, signal),
+					}),
 				}),
 			})!;
 			const twin = {
@@ -110,23 +106,32 @@ describe.skipIf(skip !== null)(
 						signal: AbortSignal,
 					) => {
 						const result = await baseTwin.collect!.lookup(input, signal);
-						if (result.status === "final" || result.status === "pending") {
+						const addNonceKeys = <T extends { matchKeys: readonly string[] }>(
+							transfersList: readonly T[],
+						): T[] =>
+							transfersList.map((transfer) => ({
+								...transfer,
+								matchKeys: [
+									...transfer.matchKeys,
+									...[...activeNonces].map((nonce) =>
+										authorizationMatchKey({
+											assetId: usdc.id,
+											payer: PAYER,
+											nonce,
+										}),
+									),
+								],
+							}));
+						if (result.status === "final") {
 							return {
 								...result,
-								transfers: result.transfers.map((transfer) => ({
-									...transfer,
-									matchKeys: [
-										...transfer.matchKeys,
-										...[...activeNonces].map((nonce) =>
-											authorizationMatchKey({
-												recipient: receivingAccount,
-												assetId: usdc.id,
-												payer: PAYER,
-												nonce,
-											}),
-										),
-									],
-								})),
+								transfers: addNonceKeys(result.transfers),
+							};
+						}
+						if (result.status === "pending") {
+							return {
+								...result,
+								transfers: addNonceKeys(result.transfers),
 							};
 						}
 						return result;
@@ -154,9 +159,8 @@ describe.skipIf(skip !== null)(
 					phone_number: phoneNumber,
 				});
 				const identity = await kit.internalAdapter.createAgentIdentity({
-					customer_id: customer.id,
 					name: email,
-					status: "ACTIVE",
+					external_id: customer.id,
 				});
 				const policy = await kit.internalAdapter.createAgentAuthorizationPolicy(
 					{
@@ -164,6 +168,8 @@ describe.skipIf(skip !== null)(
 						name: "Default policy",
 						active: true,
 						allowed_providers: [EVM_PROVIDER_ID],
+						required_approvals: 1,
+						approval_window_minutes: 60,
 						limits: [
 							{
 								currency: Currency.USD,
@@ -196,6 +202,8 @@ describe.skipIf(skip !== null)(
 				currency: Currency.USD,
 				type: Price.ONE_TIME,
 				pricing_model: "FLAT",
+				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 			});
 
 			let verifyCalls = 0;

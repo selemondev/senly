@@ -65,7 +65,7 @@ describe("IEEE 754 fractional carry stability across idle intervals", () => {
 				new CounterStrategy({
 					property: "wh",
 					scale: 1e-6,
-					emitEveryMs: 0,
+					interval: 0,
 				}),
 			)
 			.ingest("solar.energy")

@@ -33,6 +33,7 @@ type InvoiceActionBody = {
 	auto_advance?: boolean;
 	collection_method?: CollectionMethod;
 	payment_method_id?: string;
+	days_until_due?: number | null;
 };
 
 describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {

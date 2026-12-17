@@ -93,12 +93,17 @@ describe("Daraja comparePhones hardening, C2B timestamp units, and schema bounds
 			LastName: "Wanjiru",
 		};
 		const raw = JSON.stringify(body);
-		const result = await c2bEndpoint!.handle({
-			body: new TextEncoder().encode(raw),
-			headers: new Headers({ "content-type": "application/json" }),
-			sourceIp: "196.201.214.200",
-			trusted: true,
-		});
+		const result = await c2bEndpoint!.handle(
+			{
+				route: c2bEndpoint!.path,
+				method: "POST",
+				query: {},
+				body: new TextEncoder().encode(raw),
+				headers: { "content-type": "application/json" },
+				sourceIp: "196.201.214.200",
+			},
+			new AbortController().signal,
+		);
 
 		expect(result.kind).toBe("accepted");
 		if (result.kind !== "accepted") return;
