@@ -3044,10 +3044,7 @@ export const buildEmailContent = (
 					return "The first payment is due that day.";
 				if (amountDue <= 0) return "No payment is due that day.";
 				const amount = formatMinorUnits(amountDue, payload.currency);
-				return payload.charges_automatically &&
-					!currencySupportsPushPrompt(payload.currency ?? PUBLISHED_CURRENCY)
-					? `A payment request for ${amount} arrives that day.`
-					: `The first payment of ${amount} is due that day.`;
+				return `The first payment of ${amount} is due that day.`;
 			})();
 			const line = payload.cancels_at_end
 				? `The trial ends on ${endsOn}. The subscription ends that day.`

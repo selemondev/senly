@@ -122,8 +122,6 @@ import {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
-import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
-import { promptOverdueInvoiceOnNewPaymentMethod } from "@/core/subscriptions/dunning";
 import { SCHEDULED_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -849,7 +847,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or an amount above the M-PESA limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
-								"COLLECTION_METHOD_NOT_AVAILABLE",
 								"CURRENCY_MISMATCH",
 								"INVALID_DUNNING_OVERRIDE",
 								"DISCOUNT_CUSTOMER_LIMIT_REACHED",
@@ -1037,13 +1034,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							}
 
 							prices.push(price);
-						}
-
-						if (subscriptionCurrency) {
-							assertCollectionMethodAvailable(
-								collection_method,
-								subscriptionCurrency,
-							);
 						}
 
 						const effectivePaymentMethodId =
@@ -1558,7 +1548,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
-								"COLLECTION_METHOD_NOT_AVAILABLE",
 								"CURRENCY_MISMATCH",
 								"INVALID_DUNNING_OVERRIDE",
 								"DISCOUNT_CUSTOMER_LIMIT_REACHED",
@@ -1644,10 +1633,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 
 				ensureSubscriptionModifiable(existing);
-
-				if (collection_method !== undefined) {
-					assertCollectionMethodAvailable(collection_method, existing.currency);
-				}
 
 				if (
 					trial_end !== undefined &&
@@ -2232,29 +2217,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										period_end: usageDue.period_end.toISOString(),
 									},
 									usageDue.due_at,
-								);
-							}
-						}
-
-						if (
-							idKey(subscription.payment_method_id) !==
-							idKey(existing.payment_method_id)
-						) {
-							try {
-								await promptOverdueInvoiceOnNewPaymentMethod(
-									ctx.context,
-									subscription,
-								);
-							} catch (error) {
-								ctx.context.logger.error(
-									error instanceof Error ? error : new Error(String(error)),
-									{
-										details: {
-											operation:
-												"overdue_prompt_after_payment_method_change_failed",
-											subscriptionId: subscription.id,
-										},
-									},
 								);
 							}
 						}

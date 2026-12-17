@@ -51,7 +51,6 @@ import {
 	addBillingPeriods,
 	firstBillingPeriod,
 } from "@/core/subscriptions/billing-period";
-import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	addZonedDays,
@@ -229,11 +228,6 @@ export const createSubscriptionsMethods = (
 							{ limit: productIds.length },
 						)
 					).map((product) => [product.id, product]),
-				);
-
-				assertCollectionMethodAvailable(
-					subscription.collection_method,
-					subscriptionCurrency!,
 				);
 
 				const customer = await findOne("customers", [
@@ -698,13 +692,6 @@ export const createSubscriptionsMethods = (
 					data.collection_method ?? current.collection_method;
 				const effectivePaymentMethodId =
 					data.payment_method_id ?? current.payment_method_id;
-
-				if (data.collection_method !== undefined) {
-					assertCollectionMethodAvailable(
-						effectiveCollectionMethod,
-						current.currency,
-					);
-				}
 
 				let nextItems = existingItems;
 				let nextPrices: DbPrice[] = [];
