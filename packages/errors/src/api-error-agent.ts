@@ -928,8 +928,8 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Do not retry as is; use a payment method of this customer from GET /payment_methods.",
 	),
 	PAYMENT_METHOD_REQUIRED: refusal(
-		"Send payment_method_id, or give the customer a default payment method, when collection_method is CHARGE_AUTOMATICALLY.",
-		"Send the request again with payment_method_id, or with collection_method SEND_INVOICE.",
+		"Send payment_method_id, or give the customer a default payment method.",
+		"Send the request again with payment_method_id.",
 	),
 	NO_PAYMENT_METHOD: refusal(
 		"Add a payment method for the customer with POST /payment_methods, or send payment_method_id with the pay request.",
@@ -1687,8 +1687,8 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Do not retry; this policy does not allow the provider named in the message.",
 	),
 	COLLECTION_METHOD_NOT_AVAILABLE: refusal(
-		"Use collection_method SEND_INVOICE with days_until_due for this currency.",
-		"Do not retry with CHARGE_AUTOMATICALLY; use SEND_INVOICE for context.currency.",
+		"Use collection_method SEND_INVOICE for this currency.",
+		"Do not retry with an unsupported collection method; use SEND_INVOICE for context.currency.",
 	),
 	AGENT_COMMERCE_TRIAL_NOT_SUPPORTED: refusal(
 		"Quote recurring prices without a trial period; a trial starts a subscription with POST /subscriptions.",

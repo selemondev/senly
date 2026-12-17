@@ -186,7 +186,7 @@ describe.skipIf(skip !== null)(
 				"status = 'PAST_DUE'",
 			);
 			await kit.pool.query(
-				"update invoices set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY', amount_due = 100 where subscription_id = any($1)",
+				"update invoices set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null, amount_due = 100 where subscription_id = any($1)",
 				[[pair.real.id, pair.clocked.id].map(stripPrefix)],
 			);
 			const due = await kit.internalAdapter.findSubscriptionsDueForDunning(100);

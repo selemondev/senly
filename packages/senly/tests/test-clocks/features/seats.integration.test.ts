@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -128,6 +129,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(updated.status, JSON.stringify(updated.json)).toBe(200);
 			expect(updated.json.quantity).toBe(5);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 
 			const prorated = Math.round((3 * SEAT_PRICE * 16) / 31);
 			const afterChange = await app.waitFor(
@@ -164,6 +166,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			const invoices = await app.waitFor(
 				() => invoicesFor(subscription.id),
 				(rows) =>

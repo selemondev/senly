@@ -135,6 +135,7 @@ export const CheckoutSessionCreateRequestSchema = z
 			.number()
 			.int()
 			.positive()
+			.max(3650)
 			.optional()
 			.describe(
 				"Days until invoice due date for a SEND_INVOICE subscription started from a SUBSCRIPTION checkout session. Defaults to 7.",
@@ -414,6 +415,14 @@ export const buyerPaymentLineItemSchema = z.object({
 
 export const buyerPaymentOptionsResponseSchema = z.object({
 	object: z.literal("payment_options"),
+	prefill: z
+		.object({
+			contact: z.string(),
+			saved_method: z
+				.object({ id: z.string(), label: z.string(), detail: z.string() })
+				.optional(),
+		})
+		.optional(),
 	currency: z.string(),
 	amount_subtotal: z.number().int(),
 	amount_discount: z.number().int(),

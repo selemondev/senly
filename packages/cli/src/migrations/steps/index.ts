@@ -56,6 +56,7 @@ import { callbackReceiptLookupIndexes } from "./2026-11-30-10-callback-receipt-l
 import { callbackReceiptNumbers } from "./2026-11-30-11-callback-receipt-numbers";
 import { foreignKeyLookupIndexes } from "./2026-11-30-12-foreign-key-lookup-indexes";
 import { unscopedEventsIndex } from "./2026-11-30-13-unscoped-events-index";
+import { sendInvoiceCollectionMethod } from "./2026-12-17-01-send-invoice-collection-method";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -113,4 +114,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	callbackReceiptNumbers,
 	foreignKeyLookupIndexes,
 	unscopedEventsIndex,
+	sendInvoiceCollectionMethod,
 ];

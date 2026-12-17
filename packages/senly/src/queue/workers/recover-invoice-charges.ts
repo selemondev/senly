@@ -3,6 +3,7 @@ import {
 	canRecoverFirstCharge,
 	COLLECTION_HOOK,
 	HELD_CHARGE_HOOK,
+	REMINDER_HOOK,
 } from "@/core/invoices/collection-recovery";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import { enqueueHeldCharge } from "@/core/subscriptions/resume";
@@ -13,6 +14,7 @@ import type {
 } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
+import { queueRenewalReminder } from "./renewal-reminders";
 import { sweepDueRows } from "./shared";
 
 const LEASE_MS = 120_000;
@@ -61,6 +63,12 @@ export const recoverInvoiceCharges = async (
 			}),
 		async (delivery) => {
 			try {
+				if (delivery.hook === REMINDER_HOOK) {
+					if (delivery.claimed_at && delivery.claimed_at >= staleBefore) return;
+					if (await store.claimPluginHookDelivery(delivery))
+						await queueRenewalReminder(context, store, queues, delivery);
+					return;
+				}
 				await recoverInvoiceCharge(store, queues, delivery, staleBefore);
 			} catch (error) {
 				context.logger.error(

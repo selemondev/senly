@@ -13,6 +13,7 @@ import { stripPrefix } from "@/core/db/utils";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
 
@@ -47,7 +48,7 @@ describe.skipIf(skip !== null)(
 			const invoice = await internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await app.database.pool.query(
 				`update invoices
@@ -133,7 +134,7 @@ describe.skipIf(skip !== null)(
 			expect(app.safaricomCalls()).toEqual([]);
 		}, 90_000);
 
-		test("a subscription on a test clock is auto-charged at trial end through the simulator without a Safaricom call", async () => {
+		test("a customer can pay the subscription invoice at trial end through the simulator without a Safaricom call", async () => {
 			const clock = await app.clock(
 				"inactive mpesa renewal",
 				new Date("2030-01-01T00:00:00Z"),
@@ -171,6 +172,11 @@ describe.skipIf(skip !== null)(
 			);
 
 			await app.advance(clock.id, new Date("2030-01-15T01:00:00Z"));
+			await payOpenSubscriptionInvoice(
+				app,
+				subscription.json.id,
+				method.json.id,
+			);
 
 			const invoices = await app.request<{
 				data: { status: string; amount_paid: number }[];

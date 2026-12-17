@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { sendEmailOnce } from "@/core/queue/workers/email-send-guard";
+import {
+	sendEmailOnce,
+	UnconfirmedEmailDelivery,
+} from "@/core/queue/workers/email-send-guard";
 import type { RedisClient } from "@/core/types/redis";
 
 class FakeRedis implements RedisClient {
@@ -98,6 +101,20 @@ describe("email job claim", () => {
 		expect(redis.ttls.get(claimKey("job-1"))).toBe(24 * 60 * 60_000);
 	});
 
+	it("does not repeat a send when the provider acknowledgement is lost", async () => {
+		const options = { redis: new FakeRedis(), logger, jobId: "lost-ack" };
+		const mail = outbox();
+		await expect(
+			sendEmailOnce(options, async () => {
+				await mail.send("renewal");
+				throw new UnconfirmedEmailDelivery("unknown");
+			}),
+		).rejects.toThrow("unknown");
+		await expect(
+			sendEmailOnce(options, () => mail.send("renewal")),
+		).rejects.toThrow();
+		expect(mail.sent).toEqual(["renewal"]);
+	});
 	it("fails and sends nothing when another worker holds an unfinished claim", async () => {
 		const redis = new FakeRedis();
 		const mail = outbox();

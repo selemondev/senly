@@ -120,6 +120,7 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
+				email: true,
 				connection: redis.connection,
 				prefix: `test-state-events-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
@@ -258,7 +259,7 @@ describe.skipIf(skip !== null)(
 			const seeded = await seedSubscription();
 			await kit.pool.query(
 				`update subscriptions
-				   set status = $2, collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = $2, collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[seeded.key, status],
 			);
@@ -270,7 +271,7 @@ describe.skipIf(skip !== null)(
 			if (!invoiceId) throw new Error("the subscription has no invoice");
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'INV-T' || substr(md5(id::text), 1, 8)

@@ -6,7 +6,7 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { DelayedError, type Job } from "bullmq";
+import type { Job } from "bullmq";
 import {
 	afterAll,
 	afterEach,
@@ -30,7 +30,6 @@ import {
 	MAX_DUNNING_PROMPTS_PER_DAY,
 	maxDunningAttempts,
 } from "@/core/subscriptions/retry-policy";
-import { zonedParts } from "@/core/subscriptions/zoned-time";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -54,29 +53,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 40_000;
-const ZONE = "Africa/Nairobi";
 const FIRST_FAILURE = new Date("2030-03-02T05:00:00.000Z");
 const PROVIDER_FAILURE_RESULT_CODE = 1001;
-const EPISODE_DAYS = 16;
-
-const localDay = (at: Date): string => {
-	const parts = zonedParts(at, ZONE);
-	return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-};
-
 type SeededInvoice = {
 	customer: { id: string };
 	subscriptionId: string;
 	invoiceId: string;
-};
-
-const perDay = (instants: Date[]) => {
-	const counts: Record<string, number> = {};
-	for (const at of instants) {
-		const day = localDay(at);
-		counts[day] = (counts[day] ?? 0) + 1;
-	}
-	return counts;
 };
 
 describe.skipIf(skip !== null)(
@@ -176,7 +158,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = 'ACTIVE', collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = 'ACTIVE', collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId],
 			);
@@ -187,7 +169,7 @@ describe.skipIf(skip !== null)(
 			const invoiceId = rows[0]!.id;
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'T-' || right(replace(id::text, '-', ''), 16)
@@ -366,7 +348,7 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		test("a 16-day episode of provider-side failures sends at most 3 prompts, events and emails per local day", async () => {
+		test("a provider failure starts a reminder schedule without further prompts or failure notices", async () => {
 			const seeded = await seedPastDueInvoice();
 			await failProviderSide(await seedFirstPrompt(seeded));
 
@@ -392,10 +374,7 @@ describe.skipIf(skip !== null)(
 					break;
 				}
 				await runQueuedAutoCharges(seeded.invoiceId);
-				const after = await invoiceRow(seeded.invoiceId);
-				if (after.payment_intent_id) {
-					await failProviderSide(stripPrefix(after.payment_intent_id));
-				}
+				expect(await autoChargeJobCount(seeded.invoiceId)).toBe(0);
 			}
 
 			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
@@ -426,60 +405,24 @@ describe.skipIf(skip !== null)(
 				[]
 			).filter((job) => job.data.type === "invoice.payment_failed");
 
-			const expectedPerDay = Object.fromEntries(
-				Array.from({ length: EPISODE_DAYS }, (_, index) => [
-					localDay(new Date(FIRST_FAILURE.getTime() + index * 86_400_000)),
-					MAX_DUNNING_PROMPTS_PER_DAY,
-				]),
-			);
 			expect(intents).toHaveLength(1);
 			expect(intents[0]?.status).toBe(PaymentIntentStatus.FAILED);
-			expect(perDay(attempts.map((row) => row.created_at))).toEqual(
-				expectedPerDay,
-			);
-			expect(perDay(events.map((row) => row.created_at))).toEqual(
-				expectedPerDay,
-			);
-			expect(attempts).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
-			expect(events).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
-			expect(emails).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
+			expect(attempts).toHaveLength(1);
+			expect(events).toHaveLength(1);
+			expect(emails).toHaveLength(1);
 		});
 
-		test("a dunning retry is deferred to the next day's first prompt hour once manual and automatic prompts used up the day", async () => {
+		test.each([
+			0,
+			MAX_DUNNING_PROMPTS_PER_DAY - 1,
+			MAX_DUNNING_PROMPTS_PER_DAY,
+		])("a retry sends no STK push after %i customer prompts", async (count) => {
 			const seeded = await seedPastDueInvoice();
 			await markPastDue(seeded);
-			await seedFinishedIntents(seeded, MAX_DUNNING_PROMPTS_PER_DAY, true);
-
-			await expect(
-				runDunning(seeded.subscriptionId, seeded.invoiceId, 2),
-			).rejects.toBeInstanceOf(DelayedError);
-
+			if (count) await seedFinishedIntents(seeded, count, true);
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
 			expect(await autoChargeJobCount(seeded.invoiceId)).toBe(0);
-			const invoice = await invoiceRow(seeded.invoiceId);
-			expect(invoice.attempt_count).toBe(1);
-			expect(invoice.next_payment_attempt?.toISOString()).toMatch(
-				/^2030-03-03T05:/,
-			);
-		});
-
-		test("a dunning retry still prompts while the day has one prompt left", async () => {
-			const seeded = await seedPastDueInvoice();
-			await markPastDue(seeded);
-			await seedFinishedIntents(seeded, MAX_DUNNING_PROMPTS_PER_DAY - 1, true);
-
-			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
-
-			expect(await autoChargeJobCount(seeded.invoiceId)).toBe(1);
-		});
-
-		test("prompts that failed at enqueue with no provider reference do not use up the day", async () => {
-			const seeded = await seedPastDueInvoice();
-			await markPastDue(seeded);
-			await seedFinishedIntents(seeded, MAX_DUNNING_PROMPTS_PER_DAY, false);
-
-			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
-
-			expect(await autoChargeJobCount(seeded.invoiceId)).toBe(1);
+			expect((await invoiceRow(seeded.invoiceId)).attempt_count).toBe(2);
 		});
 	},
 );

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -163,6 +164,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, new Date("2030-02-01T01:00:01Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			expect(
 				(
 					await app.request<Subscription>(

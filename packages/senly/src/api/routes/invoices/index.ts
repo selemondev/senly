@@ -341,7 +341,7 @@ const invoiceExample = {
 		end: 1758968400,
 	},
 	due_date: null,
-	collection_method: "CHARGE_AUTOMATICALLY",
+	collection_method: "SEND_INVOICE",
 	auto_advance: true,
 	attempt_count: 0,
 	next_payment_attempt: null,
@@ -493,7 +493,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 				if (send)
 					requireInvoiceEmailDelivery(ctx.context, requireInvoiceQueues(ctx));
 				const autoChargeQueues =
-					finalize && collection_method === "CHARGE_AUTOMATICALLY"
+					finalize && days_until_due === undefined
 						? requireInvoiceQueues(ctx)
 						: null;
 
@@ -1085,7 +1085,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 
 						const autoChargeQueues =
 							(auto_advance ?? existing.auto_advance) &&
-							existing.collection_method === "CHARGE_AUTOMATICALLY"
+							existing.due_date === null
 								? requireInvoiceQueues(ctx)
 								: null;
 

@@ -5,6 +5,7 @@ import {
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type { SenlyOptions } from "@/core/types/init";
 
 import type { ZonedParts } from "./zoned-time";
@@ -147,14 +148,29 @@ export const snapToWindow = (
 		timeOfDayMs(parts) < config.retryHours.start * MS_PER_HOUR
 			? parts
 			: zonedParts(addZonedDays(at, 1, zone), zone);
-	const base = atWindowHour(dayParts, config.retryHours.start, zone);
-	if (config.spreadMinutes < 1) {
-		return base;
+	const spread = config.spreadMinutes
+		? fnv1a32(invoiceId) % config.spreadMinutes
+		: 0;
+	const minutes = config.retryHours.start * 60 + spread;
+	let day = dayParts;
+	for (;;) {
+		const candidate = fromZonedParts(
+			{
+				...day,
+				hour: Math.floor(minutes / 60),
+				minute: minutes % 60,
+				second: 0,
+				millisecond: 0,
+			},
+			zone,
+		);
+		if (candidate >= at && insideWindow(zonedParts(candidate, zone), config))
+			return candidate;
+		const opening = atWindowHour(day, config.retryHours.start, zone);
+		if (opening >= at && insideWindow(zonedParts(opening, zone), config))
+			return opening;
+		day = zonedParts(addZonedDays(opening, 1, zone), zone);
 	}
-	const spreadMinutes = fnv1a32(invoiceId) % config.spreadMinutes;
-	return spreadMinutes === 0
-		? base
-		: new Date(base.getTime() + spreadMinutes * MS_PER_MINUTE);
 };
 
 const LAST_PROMPT_MARGIN_MS = 15 * MS_PER_MINUTE;
@@ -196,18 +212,25 @@ const nextLocalMidnight = (at: Date, zone: string): Date =>
 
 const latestWindowInstantAtOrBefore = (
 	bound: Date,
+	after: Date,
 	zone: string,
 	config: ResolvedDunningConfig,
-): Date => {
-	const parts = zonedParts(bound, zone);
-	const dayParts =
-		timeOfDayMs(parts) < config.retryHours.start * MS_PER_HOUR
-			? zonedParts(addZonedDays(bound, -1, zone), zone)
-			: parts;
-	const lastPromptAt =
-		atWindowHour(dayParts, config.retryHours.end, zone).getTime() -
-		LAST_PROMPT_MARGIN_MS;
-	return new Date(Math.min(bound.getTime(), lastPromptAt));
+): Date | null => {
+	let limit = bound.getTime();
+	while (limit > after.getTime()) {
+		const parts = zonedParts(new Date(limit), zone);
+		if (parts.hour >= config.retryHours.start) {
+			const lastPromptAt =
+				atWindowHour(parts, config.retryHours.end, zone).getTime() -
+				LAST_PROMPT_MARGIN_MS;
+			const candidate = new Date(Math.min(limit, lastPromptAt));
+			if (insideWindow(zonedParts(candidate, zone), config)) return candidate;
+		}
+		const previous = atWindowHour(parts, 0, zone).getTime() - 1;
+		if (previous >= limit) return null;
+		limit = previous;
+	}
+	return null;
 };
 
 const daysInMonth = (year: number, month: number): number =>
@@ -227,26 +250,21 @@ const nextPaydayWindowStart = (
 	paydayWindow: { fromDay: number; toDay: number },
 ): Date => {
 	const parts = zonedParts(at, zone);
-	const midnightOnFromDay = (year: number, month: number): Date =>
-		fromZonedParts(
-			{
-				year,
-				month,
-				day: Math.min(paydayWindow.fromDay, daysInMonth(year, month)),
-				hour: 0,
-				minute: 0,
-				second: 0,
-				millisecond: 0,
-			},
-			zone,
-		);
-	const thisMonth = midnightOnFromDay(parts.year, parts.month);
-	if (thisMonth.getTime() > at.getTime()) {
-		return thisMonth;
+	let day = paydayWindow.fromDay;
+	const candidate = new Date(
+		Date.UTC(parts.year, parts.month - 1 + (parts.day >= day ? 1 : 0), 1),
+	);
+	if (
+		day > daysInMonth(candidate.getUTCFullYear(), candidate.getUTCMonth() + 1)
+	) {
+		candidate.setUTCMonth(candidate.getUTCMonth() + 1);
+		if (paydayWindow.fromDay > paydayWindow.toDay) day = 1;
 	}
-	return midnightOnFromDay(
-		parts.month === 12 ? parts.year + 1 : parts.year,
-		parts.month === 12 ? 1 : parts.month + 1,
+	const year = candidate.getUTCFullYear();
+	const month = candidate.getUTCMonth() + 1;
+	return fromZonedParts(
+		{ year, month, day, hour: 0, minute: 0, second: 0, millisecond: 0 },
+		zone,
 	);
 };
 
@@ -307,34 +325,38 @@ export const planNextRetry = (input: {
 			config.retryDelaysDays[
 				Math.min(Math.max(attempt, 1), config.retryDelaysDays.length) - 1
 			]!;
-		const dayOffsetAt = addZonedDays(failedAt, delayDays, zone);
-		nextAttemptAt = snap(dayOffsetAt);
-		if (
-			retryClass === "funds" &&
-			config.paydayWindow &&
-			!inPaydayWindow(zonedParts(dayOffsetAt, zone).day, config.paydayWindow)
-		) {
-			const paydayAt = snap(
-				nextPaydayWindowStart(dayOffsetAt, zone, config.paydayWindow),
-			);
-			if (paydayAt.getTime() < lastPromptBound.getTime()) {
-				nextAttemptAt = paydayAt;
-			}
-		}
+		nextAttemptAt = snap(addZonedDays(failedAt, delayDays, zone));
 	}
 
-	nextAttemptAt = deferPastFullPromptDay(nextAttemptAt, {
-		zone,
-		invoiceId,
-		config,
-		sentPrompts,
-	});
+	const window = { zone, invoiceId, config, sentPrompts };
+	nextAttemptAt = deferPastFullPromptDay(nextAttemptAt, window);
+	if (retryClass === "funds" && config.paydayWindow) {
+		let candidate = nextAttemptAt;
+		while (candidate <= lastPromptBound) {
+			const eligible = inPaydayWindow(
+				zonedParts(candidate, zone).day,
+				config.paydayWindow,
+			);
+			if (eligible && !promptDayIsFull(candidate, zone, sentPrompts)) {
+				nextAttemptAt = candidate;
+				break;
+			}
+			const opening = eligible
+				? nextLocalMidnight(candidate, zone)
+				: nextPaydayWindowStart(candidate, zone, config.paydayWindow);
+			if (opening <= candidate) break;
+			candidate = snap(opening);
+		}
+	}
 	if (nextAttemptAt.getTime() > lastPromptBound.getTime()) {
-		nextAttemptAt = latestWindowInstantAtOrBefore(
+		const latest = latestWindowInstantAtOrBefore(
 			lastPromptBound,
+			failedAt,
 			zone,
 			config,
 		);
+		if (!latest) return { retryClass, nextAttemptAt: null, episodeEnd };
+		nextAttemptAt = latest;
 	}
 	if (
 		nextAttemptAt.getTime() <= failedAt.getTime() ||
@@ -355,6 +377,42 @@ export const dunningEndAt = (episodeEnd: Date, at: Date): Date =>
 export const dunningReminderLeadMs = (config: ResolvedDunningConfig): number =>
 	(config.emails.retryUpcoming ? config.emails.retryUpcoming.leadHours : 24) *
 	MS_PER_HOUR;
+
+export const dunningReminderAt = (input: {
+	at: Date;
+	startedAt: Date | null;
+	lastFailureCode: string | null;
+	zone: string;
+	currency: string;
+	invoiceId: string;
+	config: ResolvedDunningConfig;
+}): Date | null => {
+	const { at, startedAt, lastFailureCode, zone, config } = input;
+	const lead = new Date(at.getTime() - dunningReminderLeadMs(config));
+	if (!currencySupportsPushPrompt(input.currency)) return lead;
+	if (
+		startedAt &&
+		(lead <= startedAt ||
+			at.getTime() >=
+				Math.floor(dunningEpisodeEnd(startedAt, config).getTime() / 1000) *
+					1000)
+	)
+		return null;
+	const reminder = snapToWindow(lead, {
+		zone,
+		invoiceId: stripPrefix(input.invoiceId),
+		config,
+	});
+	if (reminder >= at) return null;
+	if (
+		classifyRetryCode(lastFailureCode) === "funds" &&
+		config.paydayWindow &&
+		inPaydayWindow(zonedParts(at, zone).day, config.paydayWindow) &&
+		!inPaydayWindow(zonedParts(reminder, zone).day, config.paydayWindow)
+	)
+		return null;
+	return reminder;
+};
 
 export const plannedDunningRetries = (input: {
 	attemptCount: number;

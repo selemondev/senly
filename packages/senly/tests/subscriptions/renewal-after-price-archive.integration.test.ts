@@ -13,6 +13,7 @@ import { stripPrefix } from "@/core/db/utils";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -237,6 +238,7 @@ describe.skipIf(unavailable !== null)(
 			await archive(pro.id);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({
@@ -290,6 +292,7 @@ describe.skipIf(unavailable !== null)(
 			).toEqual([5]);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({ total: 750_000 });
 		}, 240_000);
@@ -311,6 +314,7 @@ describe.skipIf(unavailable !== null)(
 			expect(changed.status, JSON.stringify(changed.json)).toBe(200);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({ total: 750_000 });
 		}, 240_000);
@@ -327,6 +331,7 @@ describe.skipIf(unavailable !== null)(
 			const pending = await scheduleChange(subscription.id, pro.id, 5);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({ total: 750_000 });
 			expect((await schedule(pending.id)).status).toBe("COMPLETED");
@@ -488,6 +493,7 @@ describe.skipIf(unavailable !== null)(
 			await archive(calls.id);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]!.lines).toContainEqual(
@@ -511,6 +517,7 @@ describe.skipIf(unavailable !== null)(
 			expect(scheduled.status).toBe("PENDING");
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({
@@ -542,6 +549,7 @@ describe.skipIf(unavailable !== null)(
 			await archive(basic.id);
 
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({ total: PRO, amount_paid: PRO });
@@ -595,6 +603,7 @@ describe.skipIf(unavailable !== null)(
 				{},
 			);
 			expect(resumed.status, JSON.stringify(resumed.json)).toBe(200);
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
@@ -652,7 +661,7 @@ describe.skipIf(unavailable !== null)(
 			});
 		}, 240_000);
 
-		it("prompts for exactly KES 1,000 on a free to Pro upgrade on 11 Apr with 20 of 30 days left", async () => {
+		it("lets the customer pay exactly KES 1,000 for a free to Pro upgrade on 11 Apr with 20 of 30 days left", async () => {
 			const free = await price(0);
 			const pro = await price(PRO);
 			const setup = await customerOnClock("2030-04-01T00:00:00Z");
@@ -671,6 +680,7 @@ describe.skipIf(unavailable !== null)(
 				},
 			);
 			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
+			await payOpenSubscriptionInvoice(app, subscription.id, setup.method.id);
 
 			const invoices = await app.waitFor(
 				() => invoicesFor(subscription.id),

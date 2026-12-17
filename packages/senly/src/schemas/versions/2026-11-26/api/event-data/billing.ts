@@ -73,12 +73,20 @@ export const billingEventDataSchemas = {
 		next_payment_attempt: z.number(),
 		final_attempt: z.boolean(),
 	}),
-	[EventsEnum.INVOICE_PAYMENT_REMINDER]: z.object({
-		invoice: invoiceResponseSchema,
-		stage: z.string(),
-		attempt: z.number(),
-		due_date: z.number(),
-	}),
+	[EventsEnum.INVOICE_PAYMENT_REMINDER]: z
+		.object({
+			invoice: invoiceResponseSchema,
+			stage: z.string(),
+			attempt: z.number(),
+			due_date: z.number(),
+		})
+		.or(
+			z.object({
+				invoice: invoiceResponseSchema,
+				reminder_number: z.number().int().positive(),
+				final_reminder: z.boolean(),
+			}),
+		),
 	[EventsEnum.INVOICE_VOIDED]: invoiceData,
 	[EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE]: invoiceData,
 	[EventsEnum.INVOICE_VAT_RELIEF_RECORDED]: z.object({

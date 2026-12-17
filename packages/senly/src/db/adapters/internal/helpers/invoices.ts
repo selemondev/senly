@@ -1,13 +1,21 @@
 import { ApiError } from "@senly/errors";
 import {
-	CollectionMethod,
+	AuditActor,
+	type CollectionMethod,
+	CreditNoteOutcome,
+	CreditNoteReason,
+	CreditNoteStatus,
+	type Currency,
+	InvoiceBillingReason,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	RefundStatus,
 	TaxBehavior,
 } from "@senly/shared";
 
+import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
 import { now, realClock } from "@/core/context/clock";
+import { createCreditNote } from "@/core/credit-notes/credit-notes";
 import {
 	applyBalanceToOpenInvoices,
 	creditBalance,
@@ -35,21 +43,25 @@ import {
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
+import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
 import { resolvedIntentProvider } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { discountAvailability } from "@/core/discounts/availability";
 import {
 	applyResolvedDiscountAmounts,
 	requireDiscountAmountsIn,
 } from "@/core/discounts/currency-options";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
+import { countDiscountTrialHolders } from "@/core/discounts/trial-holds";
 import { inclusiveLineTax } from "@/core/ledger/tax-allocation";
 import { defaultAmountStep } from "@/core/payments/money-scale";
-import type { SubscriptionProrationRefund } from "@/core/schemas";
-import {
-	computeRefundableAmount,
-	REFUND_CONSUMING_STATUSES,
+import { holdsRefundableAmount } from "@/core/payments/refund-reversal-claim";
+import type {
+	EventResponse,
+	SubscriptionProrationRefund,
 } from "@/core/schemas";
+import { computeRefundableAmount } from "@/core/schemas";
 import {
 	prorationRefundNotAvailable,
 	splitCancelCredit,
@@ -59,6 +71,7 @@ import type {
 	DbInvoice,
 	DbInvoiceInsert,
 	DbInvoiceLineItem,
+	DbPaymentIntent,
 	DbPrice,
 	DbRefund,
 	DbSubscription,
@@ -68,6 +81,7 @@ import {
 	percentToBasisPoints,
 	productTaxPercent,
 } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
@@ -77,12 +91,14 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		adapter,
 		amountRules,
 		amountRulesForProvider,
+		count,
 		create,
 		findAll,
 		findMany,
 		findOne,
 		internalAdapter,
 		options,
+		removeMany,
 		update,
 	} = ctx;
 
@@ -150,7 +166,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		data: {
 			description?: string;
 			collection_method?: string;
-			days_until_due?: number;
+			days_until_due?: number | null;
 			auto_advance?: boolean;
 			metadata?: Metadata;
 			payment_method_id?: string;
@@ -159,23 +175,18 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		guards: Where[],
 	): Promise<DbInvoice | null> => {
 		const { days_until_due, collection_method, metadata, ...rest } = data;
-		let dueDate: Date | null | undefined =
-			collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
-				? null
-				: undefined;
-		if (days_until_due !== undefined) {
+		let dueDate: Date | null | undefined;
+		if (days_until_due === null) {
+			dueDate = null;
+		} else if (days_until_due !== undefined) {
 			const existing = await findOne("invoices", [
 				{ field: "id", value: invoiceId },
 			]);
 			if (!existing) return null;
-			const resolvedCollectionMethod =
-				collection_method ?? existing.collection_method;
-			if (resolvedCollectionMethod === CollectionMethod.SEND_INVOICE) {
-				dueDate = addDaysToDate(
-					invoiceIssuedAt(existing) ?? now(),
-					days_until_due,
-				);
-			}
+			dueDate = addDaysToDate(
+				invoiceIssuedAt(existing) ?? now(),
+				days_until_due,
+			);
 		}
 		const patch: Partial<DbInvoiceInsert> = {
 			...rest,
@@ -255,22 +266,48 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		discountId: string,
 		amount: number,
 		currency: string,
+		context: {
+			invoiceId: string;
+			customerId: string;
+			priceId?: string | null;
+			subscriptionId?: string | null;
+		},
 	): Promise<{ id: string; amount: number }> => {
+		const strippedId = stripPrefix(discountId);
+		const at = now();
+		await update("discounts", [{ field: "id", value: strippedId }], {
+			updated_at: realClock.now(),
+		});
 		const discount = await findOne("discounts", [
-			{ field: "id", value: stripPrefix(discountId) },
+			{ field: "id", value: strippedId },
 			{ field: "deleted", value: false },
 		]);
 		if (!discount) {
 			throw new ApiError(
-				`Discount '${addPrefix("discounts", stripPrefix(discountId))}' not found`,
+				`Discount '${addPrefix("discounts", strippedId)}' not found`,
 				"DISCOUNT_NOT_FOUND",
 				404,
 			);
 		}
-		if (discountAvailability(discount, now()) !== "available") {
+		const availability = discountAvailability(discount, at);
+		if (availability === "inactive") {
 			throw new ApiError(
 				`Discount '${addPrefix("discounts", discount.id)}' is not active`,
 				"DISCOUNT_NOT_ACTIVE",
+				400,
+			);
+		}
+		if (availability === "not_started") {
+			throw new ApiError(
+				`Discount '${addPrefix("discounts", discount.id)}' has not started yet`,
+				"DISCOUNT_NOT_STARTED",
+				400,
+			);
+		}
+		if (availability === "expired") {
+			throw new ApiError(
+				`Discount '${addPrefix("discounts", discount.id)}' has expired`,
+				"DISCOUNT_EXPIRED",
 				400,
 			);
 		}
@@ -280,10 +317,146 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			currency,
 		);
 		const priced = applyResolvedDiscountAmounts(discount, resolved);
+		if (priced.minimum_amount !== null && amount < priced.minimum_amount) {
+			throw new ApiError(
+				`Line amount ${amount} is below discount minimum of ${priced.minimum_amount}`,
+				"DISCOUNT_NOT_APPLICABLE",
+				400,
+			);
+		}
+		const price = context.priceId
+			? await findOne("prices", [
+					{ field: "id", value: stripPrefix(context.priceId) },
+				])
+			: null;
+		const applicability = await resolveDiscountApplicability(adapter, {
+			discount_id: discount.id,
+			customer_id: context.customerId,
+			items: price
+				? [{ price_id: price.id, product_id: price.product_id }]
+				: [{ price_id: "", product_id: "" }],
+		});
+		if (!applicability.applicable) {
+			throw new ApiError(
+				applicability.message,
+				applicability.code,
+				applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+			);
+		}
+		const ownedRedemption = await findOne("discount_redemptions", [
+			{ field: "discount_id", value: discount.id },
+			{ field: "customer_id", value: context.customerId },
+			{ field: "invoice_id", value: context.invoiceId },
+		]);
+		const ownedBySub =
+			!ownedRedemption && context.subscriptionId
+				? await findOne("discount_redemptions", [
+						{ field: "discount_id", value: discount.id },
+						{ field: "customer_id", value: context.customerId },
+						{ field: "subscription_id", value: context.subscriptionId },
+					])
+				: null;
+		if (!ownedRedemption && !ownedBySub) {
+			const heldInTrial = await countDiscountTrialHolders(
+				adapter,
+				discount.id,
+				{ exceptSubscriptionId: context.subscriptionId ?? undefined },
+			);
+			const totalRedemptions = await count("discount_redemptions", [
+				{ field: "discount_id", value: discount.id },
+			]);
+			if (
+				discount.max_uses !== null &&
+				totalRedemptions + heldInTrial >= discount.max_uses
+			) {
+				throw new ApiError(
+					`Discount '${addPrefix("discounts", discount.id)}' has reached its maximum of ${discount.max_uses} redemptions`,
+					"DISCOUNT_MAX_USES_REACHED",
+					400,
+					{ max_uses: discount.max_uses },
+				);
+			}
+			const customerTrialHolds = await countDiscountTrialHolders(
+				adapter,
+				discount.id,
+				{
+					customerId: context.customerId,
+					exceptSubscriptionId: context.subscriptionId ?? undefined,
+				},
+			);
+			const customerRedemptions = await count("discount_redemptions", [
+				{ field: "discount_id", value: discount.id },
+				{ field: "customer_id", value: context.customerId },
+			]);
+			if (
+				discount.max_uses_per_customer !== null &&
+				customerRedemptions + customerTrialHolds >=
+					discount.max_uses_per_customer
+			) {
+				throw new ApiError(
+					`Customer '${addPrefix("customers", context.customerId)}' has reached the maximum of ${discount.max_uses_per_customer} redemptions of discount '${addPrefix("discounts", discount.id)}'`,
+					"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+					400,
+					{ max_uses_per_customer: discount.max_uses_per_customer },
+				);
+			}
+		}
 		return {
 			id: discount.id,
 			amount: calculateDiscountAmount(priced, amount),
 		};
+	};
+
+	const syncStandaloneInvoiceDiscountRedemptions = async (
+		invoice: DbInvoice,
+	): Promise<void> => {
+		if (invoice.subscription_id) return;
+		const lines = await findAll("invoice_line_items", [
+			{ field: "invoice_id", value: invoice.id },
+		]);
+		const totalsByDiscount = new Map<string, number>();
+		for (const line of lines) {
+			if (!line.discount_id || line.discount_amount <= 0) continue;
+			totalsByDiscount.set(
+				line.discount_id,
+				(totalsByDiscount.get(line.discount_id) ?? 0) + line.discount_amount,
+			);
+		}
+		const existingRedemptions = await findAll("discount_redemptions", [
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "customer_id", value: invoice.customer_id },
+		]);
+		const existingByDiscount = new Map(
+			existingRedemptions.map((row) => [row.discount_id, row]),
+		);
+		for (const [discountId, discountAmount] of totalsByDiscount) {
+			const existing = existingByDiscount.get(discountId);
+			if (existing) {
+				if (existing.discount_amount !== discountAmount) {
+					await update(
+						"discount_redemptions",
+						[{ field: "id", value: existing.id }],
+						{ discount_amount: discountAmount },
+					);
+				}
+			} else {
+				await create("discount_redemptions", {
+					discount_id: discountId,
+					customer_id: invoice.customer_id,
+					invoice_id: invoice.id,
+					subscription_id: null,
+					discount_amount: discountAmount,
+					currency: invoice.currency,
+				});
+			}
+		}
+		for (const existing of existingRedemptions) {
+			if (!totalsByDiscount.has(existing.discount_id)) {
+				await removeMany("discount_redemptions", [
+					{ field: "id", value: existing.id },
+				]);
+			}
+		}
 	};
 
 	const retaxPricedLines = async (invoiceId: string): Promise<void> => {
@@ -542,36 +715,27 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		return { base, prorations };
 	};
 
-	const netPaidOnInvoice = async (invoice: DbInvoice) => {
-		if (invoice.amount_paid <= 0) return 0;
-		const fromBalance = Math.min(
-			invoice.amount_paid,
-			Number(invoice.balance_applied),
-		);
-		if (!invoice.payment_intent_id) return fromBalance;
-		const intent = await findOne("payment_intents", [
-			{ field: "id", value: invoice.payment_intent_id },
+	const succeededIntentsForInvoice = async (
+		invoice: DbInvoice,
+	): Promise<DbPaymentIntent[]> => {
+		const byInvoice = await findAll("payment_intents", [
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
 		]);
-		if (intent?.status !== PaymentIntentStatus.SUCCEEDED) return fromBalance;
-		const refunds = await findAll("refunds", [
-			{ field: "payment_intent_id", value: intent.id },
-			{
-				field: "status",
-				value: [
-					RefundStatus.PENDING,
-					RefundStatus.PROCESSING,
-					RefundStatus.SUCCEEDED,
-				],
-				operator: "in",
-			},
-		]);
-		return Math.min(
-			invoice.amount_paid,
-			fromBalance +
-				intent.amount -
-				refunds.reduce((sum, refund) => sum + refund.amount, 0),
-		);
+		const byId = new Map(byInvoice.map((intent) => [intent.id, intent]));
+		if (invoice.payment_intent_id && !byId.has(invoice.payment_intent_id)) {
+			const linked = await findOne("payment_intents", [
+				{ field: "id", value: invoice.payment_intent_id },
+			]);
+			if (linked?.status === PaymentIntentStatus.SUCCEEDED) {
+				byId.set(linked.id, linked);
+			}
+		}
+		return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 	};
+
+	const netPaidOnInvoice = async (invoice: DbInvoice) =>
+		netPaidBackingOnInvoice(invoice);
 
 	const prorationCreditOnInvoice = async (invoice: DbInvoice) => {
 		if (invoice.status !== InvoiceStatus.PAID) return 0;
@@ -593,14 +757,17 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		owed: number,
 	): Promise<SubscriptionProrationRefund> => {
 		const invoices = paidInvoices
-			.filter(
-				(invoice) =>
-					invoice.status === InvoiceStatus.PAID && invoice.payment_intent_id,
-			)
+			.filter((invoice) => invoice.status === InvoiceStatus.PAID)
 			.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
-		const intentIds = [
-			...new Set(invoices.map((invoice) => invoice.payment_intent_id!)),
-		].sort();
+		const invoiceIntentIds = new Map<string, string[]>();
+		const allIntentIds = new Set<string>();
+		for (const invoice of invoices) {
+			const matched = await succeededIntentsForInvoice(invoice);
+			const ids = matched.map((intent) => intent.id);
+			invoiceIntentIds.set(invoice.id, ids);
+			for (const id of ids) allIntentIds.add(id);
+		}
+		const intentIds = [...allIntentIds].sort();
 		const intents = intentIds.length
 			? await findMany(
 					"payment_intents",
@@ -618,48 +785,68 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		const sources = [];
 		const used = new Map<string, number>();
 		for (const invoice of invoices) {
-			const intent = intentById.get(invoice.payment_intent_id!);
-			if (
-				!intent ||
-				intent.status !== PaymentIntentStatus.SUCCEEDED ||
-				isBalanceFundingIntent(intent)
-			) {
-				continue;
-			}
-			const prior = await findAll("refunds", [
-				{ field: "payment_intent_id", value: intent.id },
-				{ field: "status", value: REFUND_CONSUMING_STATUSES, operator: "in" },
-			]);
-			if (
-				prior.some(
-					(refund) =>
-						refund.status === RefundStatus.PENDING ||
-						refund.status === RefundStatus.PROCESSING,
-				)
-			) {
-				continue;
-			}
+			const netPaid = await netPaidBackingOnInvoice(invoice);
 			const cash =
 				invoice.amount_paid -
 				Math.min(invoice.amount_paid, Number(invoice.balance_applied));
-			const intentRemaining = computeRefundableAmount(
-				intent.amount,
-				prior.reduce((sum, refund) => sum + refund.amount, 0) +
-					(used.get(intent.id) ?? 0),
-			);
-			const refundable = Math.min(cash, intentRemaining);
-			if (refundable <= 0) continue;
-			used.set(intent.id, (used.get(intent.id) ?? 0) + refundable);
-			const provider = providerOfIntent(intent);
-			sources.push({
-				paymentIntentId: intent.id,
-				provider,
-				refundable,
-				intentRemaining,
-				step:
-					amountRulesForProvider(provider, intent.currency)?.step ??
-					defaultAmountStep(intent.currency),
-			});
+			let invoiceCashRemaining = Math.min(cash, netPaid);
+			if (invoiceCashRemaining <= 0) continue;
+			const invoiceIntents = (invoiceIntentIds.get(invoice.id) ?? [])
+				.map((id) => intentById.get(id))
+				.filter((intent): intent is DbPaymentIntent => intent !== undefined)
+				.sort(
+					(a, b) =>
+						b.created_at.getTime() - a.created_at.getTime() ||
+						a.id.localeCompare(b.id),
+				);
+			for (const intent of invoiceIntents) {
+				if (invoiceCashRemaining <= 0) break;
+				if (
+					intent.status !== PaymentIntentStatus.SUCCEEDED ||
+					isBalanceFundingIntent(intent)
+				) {
+					continue;
+				}
+				const prior = await findAll("refunds", [
+					{ field: "payment_intent_id", value: intent.id },
+				]);
+				if (
+					prior.some(
+						(refund) =>
+							refund.status === RefundStatus.PENDING ||
+							refund.status === RefundStatus.PROCESSING,
+					)
+				) {
+					continue;
+				}
+				const heldRefunds = prior
+					.filter((refund) => holdsRefundableAmount(refundResponse(refund)))
+					.reduce((sum, refund) => sum + exactInteger(refund.amount), 0);
+				const lateCredit = await lateCheckoutCreditTotal(adapter, {
+					id: intent.id,
+					customer_id: intent.customer_id,
+					// SAFETY: payment_intents.currency is constrained to Currency codes.
+					currency: intent.currency as Currency,
+				});
+				const intentRemaining = computeRefundableAmount(
+					intent.amount,
+					heldRefunds + lateCredit + (used.get(intent.id) ?? 0),
+				);
+				const refundable = Math.min(invoiceCashRemaining, intentRemaining);
+				if (refundable <= 0) continue;
+				invoiceCashRemaining -= refundable;
+				used.set(intent.id, (used.get(intent.id) ?? 0) + refundable);
+				const provider = providerOfIntent(intent);
+				sources.push({
+					paymentIntentId: intent.id,
+					provider,
+					refundable,
+					intentRemaining,
+					step:
+						amountRulesForProvider(provider, intent.currency)?.step ??
+						defaultAmountStep(intent.currency),
+				});
+			}
 		}
 
 		const split = splitCancelCredit(owed, sources);
@@ -710,44 +897,430 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		};
 	};
 
+	const isBasePeriodInvoice = (invoice: DbInvoice): boolean =>
+		!invoice.proration_purpose &&
+		invoice.billing_reason !== InvoiceBillingReason.THRESHOLD &&
+		invoice.period_start !== null;
+
+	const sortPeriodInvoices = (invoices: readonly DbInvoice[]): DbInvoice[] =>
+		[...invoices].sort((left, right) => {
+			const leftStart = left.period_start?.getTime() ?? 0;
+			const rightStart = right.period_start?.getTime() ?? 0;
+			if (leftStart !== rightStart) return rightStart - leftStart;
+			const leftLive = left.status === InvoiceStatus.VOID ? 1 : 0;
+			const rightLive = right.status === InvoiceStatus.VOID ? 1 : 0;
+			if (leftLive !== rightLive) return leftLive - rightLive;
+			return right.created_at.getTime() - left.created_at.getTime();
+		});
+
+	const findCurrentPeriodBaseInvoices = (
+		invoices: readonly DbInvoice[],
+		subscription: DbSubscription,
+	) => {
+		const bases = sortPeriodInvoices(invoices.filter(isBasePeriodInvoice));
+		const startMs = subscription.current_period_start.getTime();
+		const endMs = subscription.current_period_end.getTime();
+		const exact = bases.filter(
+			(invoice) => invoice.period_start?.getTime() === startMs,
+		);
+		const matched =
+			exact.length > 0
+				? exact
+				: bases.filter(
+						(invoice) =>
+							invoice.period_start !== null &&
+							invoice.period_end !== null &&
+							invoice.period_start.getTime() < endMs &&
+							invoice.period_end.getTime() > startMs,
+					);
+		return {
+			any: matched[0] ?? null,
+			live:
+				matched.find((invoice) => invoice.status !== InvoiceStatus.VOID) ??
+				null,
+		};
+	};
+
+	const findLiveProrationsForPeriod = (
+		invoices: readonly DbInvoice[],
+		periodStart: Date | null,
+		periodEnd: Date | null,
+	): DbInvoice[] => {
+		if (!periodEnd) return [];
+		const endMs = periodEnd.getTime();
+		const startMs = periodStart?.getTime() ?? null;
+		return invoices.filter(
+			(invoice) =>
+				invoice.status !== InvoiceStatus.VOID &&
+				invoice.proration_purpose !== null &&
+				invoice.period_end?.getTime() === endMs &&
+				(startMs === null ||
+					invoice.period_start === null ||
+					invoice.period_start.getTime() >= startMs),
+		);
+	};
+
+	const hasCarryoverCreditLine = async (
+		invoice: DbInvoice,
+	): Promise<boolean> => {
+		const lines = await findAll("invoice_line_items", [
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "price_id", value: null },
+			{ field: "subscription_item_id", value: null },
+			{ field: "description", value: "Proration credit" },
+		]);
+		return lines.some((line) => line.amount + line.tax_amount < 0);
+	};
+
+	const netPaidBackingOnInvoice = async (
+		invoice: DbInvoice,
+	): Promise<number> => {
+		if (invoice.status === InvoiceStatus.VOID || invoice.amount_paid <= 0) {
+			return 0;
+		}
+		const succeededIntents = await succeededIntentsForInvoice(invoice);
+		const issuedNotes = await findAll("credit_notes", [
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "status", value: CreditNoteStatus.ISSUED },
+		]);
+		const noteRefundIds = new Set(
+			issuedNotes.flatMap((note) => (note.refund_id ? [note.refund_id] : [])),
+		);
+		const postPaymentNotes = issuedNotes.reduce(
+			(sum, note) =>
+				note.outcome === CreditNoteOutcome.REFUND ||
+				note.outcome === CreditNoteOutcome.CUSTOMER_BALANCE
+					? sum + exactInteger(note.amount)
+					: sum,
+			0,
+		);
+		const allIntentIds = succeededIntents.map((intent) => intent.id);
+		const refunds = allIntentIds.length
+			? await findAll("refunds", [
+					{ field: "payment_intent_id", value: allIntentIds, operator: "in" },
+				])
+			: [];
+		const refundedOutsideNotes = refunds.reduce(
+			(sum, refund) =>
+				!holdsRefundableAmount(refundResponse(refund)) ||
+				noteRefundIds.has(refund.id) ||
+				refund.idempotency_key === `auto_refund_${refund.payment_intent_id}`
+					? sum
+					: sum + exactInteger(refund.amount),
+			0,
+		);
+		let lateCredits = 0;
+		for (const intent of succeededIntents) {
+			lateCredits += await lateCheckoutCreditTotal(adapter, {
+				id: intent.id,
+				customer_id: intent.customer_id,
+				// SAFETY: payment_intents.currency is constrained to Currency codes.
+				currency: intent.currency as Currency,
+			});
+		}
+		return Math.max(
+			0,
+			exactInteger(invoice.amount_paid) -
+				refundedOutsideNotes -
+				postPaymentNotes -
+				lateCredits,
+		);
+	};
+
+	const findSubscriptionCreditProvenance = async (
+		subscription: DbSubscription,
+	): Promise<{
+		currentLiveBase: DbInvoice | null;
+		currentAnyBase: DbInvoice | null;
+		currentLiveProrations: DbInvoice[];
+		hasPriorCarryover: boolean;
+		sourceInvoices: DbInvoice[];
+		openSourceInvoices: DbInvoice[];
+		paidSources: { invoice: DbInvoice; amount: number }[];
+		paidBacking: number;
+		priorPaidBacking: number;
+	}> => {
+		const allInvoices = await findAll("invoices", [
+			{ field: "subscription_id", value: subscription.id },
+			{ field: "currency", value: subscription.currency },
+		]);
+		const { live: currentLiveBase, any: currentAnyBase } =
+			findCurrentPeriodBaseInvoices(allInvoices, subscription);
+		const currentLiveProrations = findLiveProrationsForPeriod(
+			allInvoices,
+			subscription.current_period_start,
+			subscription.current_period_end,
+		);
+
+		const sourceById = new Map<string, DbInvoice>();
+		if (currentLiveBase) sourceById.set(currentLiveBase.id, currentLiveBase);
+		for (const invoice of currentLiveProrations) {
+			sourceById.set(invoice.id, invoice);
+		}
+
+		const priorById = new Map<string, DbInvoice>();
+		let hasPriorCarryover = false;
+		const sortedBases = sortPeriodInvoices(
+			allInvoices.filter(isBasePeriodInvoice),
+		);
+		let cursor = currentAnyBase;
+		const partialCarryover =
+			currentLiveBase && currentLiveBase.total > 0
+				? await prorationCreditOnInvoice(currentLiveBase)
+				: 0;
+		while (
+			cursor &&
+			(cursor.total === 0 ||
+				(cursor === currentLiveBase && partialCarryover > 0)) &&
+			(await hasCarryoverCreditLine(cursor))
+		) {
+			const cursorStart = cursor.period_start?.getTime();
+			if (cursorStart === undefined) break;
+			const previous = sortedBases.find(
+				(candidate) =>
+					candidate.period_start !== null &&
+					candidate.period_start.getTime() < cursorStart,
+			);
+			if (!previous) break;
+			hasPriorCarryover = true;
+			const prevPeriodBases = sortedBases.filter(
+				(candidate) =>
+					candidate.period_start?.getTime() ===
+					previous.period_start?.getTime(),
+			);
+			const prevLiveBase =
+				prevPeriodBases.find(
+					(candidate) => candidate.status !== InvoiceStatus.VOID,
+				) ?? null;
+			if (prevLiveBase) {
+				sourceById.set(prevLiveBase.id, prevLiveBase);
+				priorById.set(prevLiveBase.id, prevLiveBase);
+			}
+			for (const proration of findLiveProrationsForPeriod(
+				allInvoices,
+				previous.period_start,
+				previous.period_end,
+			)) {
+				sourceById.set(proration.id, proration);
+				priorById.set(proration.id, proration);
+			}
+			cursor = prevLiveBase ?? previous;
+		}
+
+		const sourceInvoices = [...sourceById.values()];
+		let paidBacking = 0;
+		let priorPaidBacking = 0;
+		const openSourceInvoices: DbInvoice[] = [];
+		const paidSources: { invoice: DbInvoice; amount: number }[] = [];
+		for (const invoice of sourceInvoices) {
+			const paid = await netPaidBackingOnInvoice(invoice);
+			if (paid > 0) paidSources.push({ invoice, amount: paid });
+			paidBacking += paid;
+			if (priorById.has(invoice.id)) {
+				priorPaidBacking += paid;
+			}
+			if (
+				!priorById.has(invoice.id) &&
+				invoice.status === InvoiceStatus.OPEN &&
+				invoice.amount_due > 0
+			) {
+				openSourceInvoices.push(invoice);
+			}
+		}
+		if (partialCarryover > 0) {
+			paidBacking -= Math.max(0, priorPaidBacking - partialCarryover);
+			priorPaidBacking = Math.min(priorPaidBacking, partialCarryover);
+		}
+
+		return {
+			currentLiveBase,
+			currentAnyBase,
+			currentLiveProrations,
+			hasPriorCarryover,
+			sourceInvoices,
+			openSourceInvoices,
+			paidSources,
+			paidBacking,
+			priorPaidBacking,
+		};
+	};
+
+	const applyProrationCreditToOpenInvoices = async (
+		subscription: DbSubscription,
+		wantedGross: number,
+		openSourceInvoices: readonly DbInvoice[],
+		effectiveWriter: { apiVersion: string; requestId?: string | null },
+	): Promise<{ remainingGross: number; events: EventResponse[] }> => {
+		const events: EventResponse[] = [];
+		let remainingGross = wantedGross;
+		const openCandidates = [...openSourceInvoices].sort((a, b) =>
+			a.id.localeCompare(b.id),
+		);
+		for (const candidate of openCandidates) {
+			if (remainingGross <= 0) break;
+			const inFlight = await findOne("payment_intents", [
+				{ field: "invoice_id", value: candidate.id },
+				{
+					field: "status",
+					value: [
+						PaymentIntentStatus.PROCESSING,
+						PaymentIntentStatus.REQUIRES_ACTION,
+					],
+					operator: "in",
+				},
+			]);
+			if (inFlight) continue;
+			const fresh = await findOne("invoices", [
+				{ field: "id", value: candidate.id },
+			]);
+			if (
+				!fresh ||
+				fresh.status !== InvoiceStatus.OPEN ||
+				fresh.amount_due <= 0
+			) {
+				continue;
+			}
+			const priorNotes = await findAll("credit_notes", [
+				{ field: "invoice_id", value: fresh.id },
+				{ field: "status", value: CreditNoteStatus.ISSUED },
+			]);
+			const priorAmount = priorNotes.reduce(
+				(sum, note) => sum + exactInteger(note.amount),
+				0,
+			);
+			const room = Math.min(
+				exactInteger(fresh.amount_due),
+				Math.max(0, exactInteger(fresh.total) - priorAmount),
+			);
+			const applyAmount = Math.min(remainingGross, room);
+			if (applyAmount <= 0) continue;
+			const created = await createCreditNote(
+				internalAdapter,
+				adapter,
+				{
+					invoice_id: addPrefix("invoices", fresh.id),
+					outcome: CreditNoteOutcome.REDUCE_AMOUNT_DUE,
+					reason: CreditNoteReason.ORDER_CHANGE,
+					amount: applyAmount,
+					memo: `Proration credit from subscription ${addPrefix("subscriptions", subscription.id)}`,
+				},
+				{
+					apiVersion: effectiveWriter.apiVersion,
+					requestId: effectiveWriter.requestId ?? undefined,
+					audit: {
+						actor_type: AuditActor.SYSTEM,
+						...(effectiveWriter.requestId && {
+							metadata: { request_id: effectiveWriter.requestId },
+						}),
+					},
+				},
+			);
+			events.push(...created.events);
+			remainingGross -= applyAmount;
+		}
+		return { remainingGross, events };
+	};
+
+	const settleEndingPeriodProrationCredits = async (
+		subscription: DbSubscription,
+		writer?: { apiVersion: string; requestId?: string | null },
+	): Promise<EventResponse[]> => {
+		const pendingNet = exactInteger(subscription.pending_proration_adjustment);
+		const pendingTax = exactInteger(subscription.pending_proration_tax);
+		const wantedGross = -(pendingNet + pendingTax);
+		if (wantedGross <= 0) return [];
+		const effectiveWriter = writer ?? { apiVersion: DEFAULT_VERSION };
+		const provenance = await findSubscriptionCreditProvenance(subscription);
+		const { remainingGross, events } = await applyProrationCreditToOpenInvoices(
+			subscription,
+			wantedGross,
+			provenance.openSourceInvoices,
+			effectiveWriter,
+		);
+		const keptGross = Math.min(remainingGross, provenance.paidBacking);
+		if (keptGross !== wantedGross) {
+			const keptTax =
+				keptGross === 0
+					? 0
+					: roundHalfAwayFromZero((-pendingTax * keptGross) / wantedGross);
+			const keptNet = keptGross - keptTax;
+			await adjustPendingProration(
+				subscription.id,
+				-keptNet - pendingNet,
+				-keptTax - pendingTax,
+			);
+		}
+		return events;
+	};
+
 	const creditClosingProrationToBalance = async (
 		subscription: DbSubscription,
 		pendingNet: number,
 		pendingTax: number,
 		writer: { apiVersion: string; requestId?: string | null } | undefined,
 	): Promise<CustomerBalanceEffectsInput | null> => {
-		if (pendingNet + pendingTax >= 0) return null;
+		const wantedGross = -(pendingNet + pendingTax);
+		if (wantedGross <= 0) return null;
 		const effectiveWriter = writer ?? { apiVersion: DEFAULT_VERSION };
-		const target = {
-			customerId: subscription.customer_id,
-			subscriptionId: subscription.id,
-		};
-		await lockOpenInvoicesForBalance(internalAdapter, adapter, target);
-		const credited = await creditBalance(
-			internalAdapter,
-			adapter,
-			{
+		const provenance = await findSubscriptionCreditProvenance(subscription);
+		const { remainingGross, events } = await applyProrationCreditToOpenInvoices(
+			subscription,
+			wantedGross,
+			provenance.openSourceInvoices,
+			effectiveWriter,
+		);
+
+		const paidCredit = Math.min(remainingGross, provenance.paidBacking);
+		if (paidCredit > 0) {
+			const paidTax =
+				paidCredit === wantedGross
+					? -pendingTax
+					: roundHalfAwayFromZero((-pendingTax * paidCredit) / wantedGross);
+			const taxSource =
+				paidTax === 0
+					? undefined
+					: provenance.paidSources.find(
+							({ invoice, amount }) =>
+								amount >= paidCredit &&
+								invoice.tax - invoice.tax_credited >= paidTax,
+						);
+			const target = {
 				customerId: subscription.customer_id,
-				type: "PRORATION_CREDIT",
-				currency: subscription.currency,
 				subscriptionId: subscription.id,
-				amount: -(pendingNet + pendingTax),
-				tax: -pendingTax,
-				description: `Proration credit from subscription ${addPrefix("subscriptions", subscription.id)}`,
-			},
-			effectiveWriter,
-		);
-		if (!credited.created) return null;
+			};
+			await lockOpenInvoicesForBalance(internalAdapter, adapter, target);
+			const credited = await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: subscription.customer_id,
+					type: "PRORATION_CREDIT",
+					currency: subscription.currency,
+					subscriptionId: subscription.id,
+					invoiceId: taxSource?.invoice.id,
+					amount: paidCredit,
+					tax: paidTax,
+					description: `Proration credit from subscription ${addPrefix("subscriptions", subscription.id)}`,
+				},
+				effectiveWriter,
+			);
+			if (!credited.created) {
+				await adjustPendingProration(subscription.id, -pendingNet, -pendingTax);
+				return events.length > 0 ? { events } : null;
+			}
+			await adjustPendingProration(subscription.id, -pendingNet, -pendingTax);
+			const applications = await applyBalanceToOpenInvoices(
+				internalAdapter,
+				adapter,
+				target,
+				effectiveWriter,
+			);
+			if (credited.event) events.push(credited.event);
+			events.push(...applications.events);
+			return events.length > 0 ? { events } : null;
+		}
+
 		await adjustPendingProration(subscription.id, -pendingNet, -pendingTax);
-		const applications = await applyBalanceToOpenInvoices(
-			internalAdapter,
-			adapter,
-			target,
-			effectiveWriter,
-		);
-		const events = credited.event
-			? [credited.event, ...applications.events]
-			: applications.events;
 		return events.length > 0 ? { events } : null;
 	};
 
@@ -757,9 +1330,11 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		creditDraftInvoice,
 		creditPendingInvoice,
 		findCurrentPeriodInvoices,
+		findSubscriptionCreditProvenance,
 		invoiceLineTax,
 		lineItemDiscount,
 		lineTaxAmount,
+		netPaidBackingOnInvoice,
 		netPaidOnInvoice,
 		productTaxRates,
 		prorationCreditOnInvoice,
@@ -767,6 +1342,8 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		refundUnusedPeriod,
 		retaxPricedLines,
 		roundInvoiceToWholeShilling,
+		settleEndingPeriodProrationCredits,
+		syncStandaloneInvoiceDiscountRedemptions,
 		writeInvoiceFields,
 	};
 };

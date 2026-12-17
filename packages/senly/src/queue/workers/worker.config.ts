@@ -103,7 +103,10 @@ import {
 	handlePayoutStatusCheck,
 	sweepStalePayouts,
 } from "@/core/payouts/status";
-import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
+import {
+	currencySupportsPushPrompt,
+	DARAJA_CATALOG_NETWORK,
+} from "@/core/providers/catalog";
 import type { DarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -193,7 +196,7 @@ import {
 } from "../queues/jobs";
 import { handleBenefitFulfillmentSweep } from "./benefit-fulfillment";
 import { replayCallbackIntake } from "./callback-intake";
-import { sendEmailOnce } from "./email-send-guard";
+import { sendEmailOnce, UnconfirmedEmailDelivery } from "./email-send-guard";
 import {
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
@@ -241,6 +244,7 @@ import {
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
 } from "./refunds";
+import { dispatchRenewalReminder } from "./renewal-reminders";
 import {
 	ATTEMPT_FAILED_SOURCES as ATTEMPT_FAILED_INTENT_SOURCES,
 	runOnRowClock,
@@ -1048,6 +1052,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							queues,
 							adapter,
 							apiVersion,
+							token,
 						);
 					case "cancel":
 						return handleSubscriptionCancel(
@@ -2428,6 +2433,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							default:
 								return failUnknownJob(job, token, job.data);
 						}
+						const reminder =
+							job.data.type === "invoice.payment_retry_upcoming" &&
+							currencySupportsPushPrompt(
+								job.data.data.currency ?? PUBLISHED_CURRENCY,
+							)
+								? job.data
+								: null;
+						const receiptId = reminder?.delivery_id;
 						try {
 							const timeZone = await dueDateTimeZone(job.data);
 							const resolvedJob = await resolveEmailJobPaymentLines(
@@ -2448,23 +2461,65 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								),
 								emailAdapter.brand,
 							);
-							return await sendEmailOnce(
+							const result = await sendEmailOnce(
 								{
 									redis: deps.context.options.redis,
 									logger: deps.context.logger,
-									jobId: job.id,
+									jobId: receiptId ? undefined : job.id,
 								},
-								() =>
-									emailAdapter.send({ to: job.data.to, subject, html, text }),
+								async () => {
+									const message = { to: job.data.to, subject, html, text };
+									if (!reminder) return emailAdapter.send(message);
+									const idempotencyKey = receiptId ?? job.id;
+									return dispatchRenewalReminder(
+										deps.context,
+										internalAdapter,
+										reminder,
+										async () => {
+											try {
+												return await emailAdapter.send({
+													...message,
+													idempotencyKey,
+												});
+											} catch (error) {
+												if (
+													(emailAdapter.supportsIdempotency &&
+														idempotencyKey) ||
+													(error instanceof EmailDeliveryError &&
+														!error.deliveryUnknown)
+												)
+													throw error;
+												throw new UnconfirmedEmailDelivery(
+													"Renewal reminder delivery is unconfirmed. Check the email provider before resending.",
+												);
+											}
+										},
+										async (due) => {
+											await job.moveToDelayed(due.getTime(), token);
+											throw delayedError();
+										},
+										emailAdapter.supportsIdempotency,
+									);
+								},
 							);
+
+							return result;
 						} catch (error) {
 							const message =
 								error instanceof Error ? error.message : String(error);
 							const permanent =
+								error instanceof UnconfirmedEmailDelivery ||
 								error instanceof EmailWriterOutputError ||
 								isUnrecoverableError(error) ||
 								(error instanceof EmailDeliveryError && !error.retryable);
-							if (permanent) throw unrecoverableError(message);
+							if (permanent) {
+								if (receiptId)
+									await internalAdapter.failPluginHookDelivery(
+										receiptId,
+										message,
+									);
+								throw unrecoverableError(message);
+							}
 							throw error;
 						}
 					},
@@ -2852,21 +2907,31 @@ export const buildEmailContent = (
 		}
 		case "invoice.payment_failed": {
 			const payload = email.data;
+			const mobile = currencySupportsPushPrompt(
+				payload.currency ?? PUBLISHED_CURRENCY,
+			);
 			if (payload.error_code === "invalid_amount") {
 				const body = buildDunningEmailBody({
-					intro:
-						"This invoice amount is not valid for automatic payment, so it cannot be charged automatically. Contact the merchant to arrange payment.",
+					intro: mobile
+						? "This payment method does not accept the invoice amount. Contact the merchant to arrange payment."
+						: "This invoice amount is not valid for automatic payment, so it cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
 					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
-				return { subject: "Invoice not payable automatically", ...body };
+				return {
+					subject: mobile
+						? "Check your invoice amount"
+						: "Invoice not payable automatically",
+					...body,
+				};
 			}
 			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
 				const body = buildDunningEmailBody({
-					intro:
-						"This invoice is above the single-payment limit and cannot be charged automatically. Contact the merchant to arrange payment.",
+					intro: mobile
+						? "This invoice exceeds the single-payment limit. Contact the merchant to arrange payment."
+						: "This invoice is above the single-payment limit and cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
 					currency: payload.currency,
 					paymentLink: payload.payment_link,
@@ -2876,7 +2941,7 @@ export const buildEmailContent = (
 			}
 			const endsOn = formatZonedDate(payload.episode_end, payload.time_zone);
 			const nextLine =
-				payload.next_attempt_at !== null
+				!mobile && payload.next_attempt_at !== null
 					? `Next payment attempt: ${formatZonedDateTime(payload.next_attempt_at, payload.time_zone)}.`
 					: payload.payment_link
 						? `The invoice stays open until ${endsOn}; pay with the link below.`
@@ -2887,10 +2952,12 @@ export const buildEmailContent = (
 				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				details: [
-					...(payload.attempt === null
+					...(mobile || payload.attempt === null
 						? []
 						: [`Attempt ${payload.attempt} of ${payload.max_attempts}.`]),
-					RETRY_CLASS_REASONS[payload.retry_class],
+					mobile && payload.retry_class === "stop"
+						? "Check your payment method before trying again."
+						: RETRY_CLASS_REASONS[payload.retry_class],
 					nextLine,
 				],
 			});
@@ -2907,20 +2974,21 @@ export const buildEmailContent = (
 				payload.time_zone,
 			);
 			const amount = formatMinorUnits(payload.amount_due, payload.currency);
-			if (!payload.auto_charge) {
+			if (
+				!payload.auto_charge ||
+				currencySupportsPushPrompt(payload.currency ?? PUBLISHED_CURRENCY)
+			) {
 				const body = buildDunningEmailBody({
 					intro: `Invoice #${payload.invoice_number} for ${amount} is unpaid.`,
 					amountDue: payload.amount_due,
 					currency: payload.currency,
 					paymentLink: payload.payment_link,
-					details: [
-						payload.payment_link
-							? `Pay with the link below by ${dateTime}.`
-							: `Payment due by ${dateTime}.`,
-					],
+					details: payload.payment_link
+						? ["Open the invoice to review and pay."]
+						: [],
 				});
 				return {
-					subject: `Payment due by ${date} — invoice #${payload.invoice_number}`,
+					subject: `Payment reminder for invoice #${payload.invoice_number}`,
 					...body,
 				};
 			}
@@ -2942,7 +3010,7 @@ export const buildEmailContent = (
 			const payload = email.data;
 			const amount = formatMinorUnits(payload.amount_due, payload.currency);
 			const body = buildDunningEmailBody({
-				intro: `The subscription is unpaid after ${payload.max_attempts} payment attempts.`,
+				intro: "The subscription is unpaid.",
 				amountDue: payload.amount_due,
 				currency: payload.currency,
 				paymentLink: payload.payment_link,
@@ -2960,7 +3028,7 @@ export const buildEmailContent = (
 		case "invoice.upcoming": {
 			const payload = email.data;
 			const renewsOn = formatDueDate(payload.renews_at, payload.time_zone);
-			const line = `The subscription renews on ${renewsOn}. A payment request for ${formatMinorUnits(payload.amount_due, payload.currency)} arrives that day.`;
+			const line = `The subscription renews on ${renewsOn}. That day, you will receive an invoice by email with a link to pay ${formatMinorUnits(payload.amount_due, payload.currency)}.`;
 			return {
 				subject: `Subscription renews on ${renewsOn}`,
 				html: `<p>${line}</p>`,
@@ -2976,7 +3044,8 @@ export const buildEmailContent = (
 					return "The first payment is due that day.";
 				if (amountDue <= 0) return "No payment is due that day.";
 				const amount = formatMinorUnits(amountDue, payload.currency);
-				return payload.charges_automatically
+				return payload.charges_automatically &&
+					!currencySupportsPushPrompt(payload.currency ?? PUBLISHED_CURRENCY)
 					? `A payment request for ${amount} arrives that day.`
 					: `The first payment of ${amount} is due that day.`;
 			})();

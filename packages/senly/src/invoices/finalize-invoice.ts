@@ -1,7 +1,6 @@
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
-	CollectionMethod,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -21,6 +20,7 @@ import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import type { AmountRules } from "@/core/payments/payment-method-router";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type { EventResponse, InvoiceResponse } from "@/core/schemas";
 import {
@@ -88,10 +88,7 @@ export const finalizeDraftInvoiceInTransaction = async (
 			409,
 		);
 	}
-	if (
-		invoice.collection_method === CollectionMethod.SEND_INVOICE &&
-		invoice.status === InvoiceStatus.OPEN
-	) {
+	if (invoice.due_date !== null && invoice.status === InvoiceStatus.OPEN) {
 		refuseAmountOffStep(
 			invoice.amount_due,
 			invoice.currency,
@@ -224,7 +221,8 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 		const autoCharge =
 			invoice.status === InvoiceStatus.OPEN &&
 			invoice.auto_advance &&
-			invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+			invoice.due_date === null &&
+			!currencySupportsPushPrompt(invoice.currency) &&
 			(await internalAdapter.findPaymentIntentsByInvoice(invoice.id)).every(
 				(intent) => intent.status === PaymentIntentStatus.CANCELED,
 			);

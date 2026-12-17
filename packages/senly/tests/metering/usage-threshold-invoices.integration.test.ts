@@ -193,7 +193,7 @@ describe.skipIf(unavailable !== null)(
 					{ price_id: metered.id, quantity: 1 },
 				],
 				collection_method: options.status
-					? CollectionMethod.CHARGE_AUTOMATICALLY
+					? CollectionMethod.SEND_INVOICE
 					: CollectionMethod.SEND_INVOICE,
 			};
 			if (method) subscriptionBody.payment_method_id = method.id;

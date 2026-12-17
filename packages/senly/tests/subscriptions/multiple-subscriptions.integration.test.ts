@@ -173,7 +173,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: methodId,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);
@@ -446,7 +446,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payment_method_id: methodId,
 				items: [{ price_id: priceId, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			};
 			const key = `create-${crypto.randomUUID()}`;
 
@@ -485,7 +485,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payment_method_id: methodId,
 				items: [{ price_id: priceId, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			};
 
 			const first = await app.request<

@@ -614,7 +614,7 @@ describe.skipIf(skip !== null)(
 			expect(usdQuote.json.total_amount).toBe(775);
 		});
 
-		it("refuses CHARGE_AUTOMATICALLY on USD with COLLECTION_METHOD_NOT_AVAILABLE and emits invoice.payment_reminder once per stage on USD SEND_INVOICE renewal", async () => {
+		it("rejects removed collection_method values and emits invoice.payment_reminder once per stage on USD SEND_INVOICE renewal", async () => {
 			const clock = await app.clock("usd-dunning", START);
 			const customer = await createCustomer({
 				test_clock_id: clock.id,
@@ -637,15 +637,11 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					currency: Currency.USD,
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: "CHARGE_AUTOMATICALLY",
 					items: [{ price_id: usdPrice.json.id, quantity: 1 }],
 				},
 			);
 			expect(refusedSub.status).toBe(400);
-			expect(refusedSub.json.error.code).toBe(
-				"COLLECTION_METHOD_NOT_AVAILABLE",
-			);
-			expect(refusedSub.json.error.context).toMatchObject({ currency: "USD" });
 
 			const refusedInvoice = await app.request<ErrorEnvelope>(
 				"POST",
@@ -653,16 +649,10 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					currency: Currency.USD,
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: "CHARGE_AUTOMATICALLY",
 				},
 			);
 			expect(refusedInvoice.status).toBe(400);
-			expect(refusedInvoice.json.error.code).toBe(
-				"COLLECTION_METHOD_NOT_AVAILABLE",
-			);
-			expect(refusedInvoice.json.error.context).toMatchObject({
-				currency: "USD",
-			});
 
 			const sub = await app.request<{ id: string }>("POST", "/subscriptions", {
 				customer_id: customer.id,

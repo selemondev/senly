@@ -77,6 +77,16 @@ export const buildInvoicePaymentUrl = (
 ): string =>
 	`${normalizeCheckoutBaseUrl(baseUrl)}${buildInvoicePaymentPath(token)}`;
 
+export const buildInvoiceEmailPaymentUrl = (
+	baseUrl: string,
+	token: string,
+	subscriptionId: string | null,
+): string =>
+	buildInvoicePaymentUrl(
+		subscriptionId ? new URL(baseUrl).origin : baseUrl,
+		token,
+	);
+
 const BENEFIT_PORTAL_PATH_PREFIX = "/benefits";
 
 export const buildBenefitPortalPath = (token: string): string =>

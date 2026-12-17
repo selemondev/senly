@@ -80,7 +80,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const draft = await db.internal.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const invoiceId = stripPrefix(draft.id);
 			const ops = getAdapterOperations(db.adapter);

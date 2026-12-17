@@ -1,4 +1,4 @@
-import { CollectionMethod, EventsEnum } from "@senly/shared";
+import { EventsEnum } from "@senly/shared";
 import type { Job } from "bullmq";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -201,9 +201,8 @@ export const handleSubscriptionReminder = async (
 								trial_end: periodEndUnix,
 								cancels_at_end: cancelsAtEnd,
 								amount_due: amountDue,
-								charges_automatically:
-									reminded.collection_method ===
-									CollectionMethod.CHARGE_AUTOMATICALLY,
+								currency: reminded.currency,
+								charges_automatically: false,
 								time_zone: reminded.billing_time_zone,
 							},
 						}
@@ -214,6 +213,7 @@ export const handleSubscriptionReminder = async (
 							data: {
 								subscription_id: reminded.id,
 								amount_due: amountDue,
+								currency: reminded.currency,
 								renews_at: periodEndUnix,
 								time_zone: reminded.billing_time_zone,
 							},

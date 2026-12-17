@@ -429,7 +429,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							task: async () => {
 								if (
 									proration_behavior === "ALWAYS_INVOICE" &&
-									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+									subscription.days_until_due === null
 								) {
 									await startSubscriptionProrationAutoCharge(
 										ctx,
@@ -799,7 +799,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							task: async () => {
 								if (
 									proration_behavior === "ALWAYS_INVOICE" &&
-									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+									subscription.days_until_due === null
 								) {
 									await startSubscriptionProrationAutoCharge(
 										ctx,
@@ -853,7 +853,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.findSubscriptionById(
 								error.item.subscription_id,
 							);
-						if (subscription?.collection_method === "CHARGE_AUTOMATICALLY") {
+						if (subscription?.days_until_due === null) {
 							await runWithClock(
 								await resolveRowClock(
 									ctx.context.internalAdapter,

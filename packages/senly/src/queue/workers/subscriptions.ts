@@ -28,17 +28,21 @@ import {
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
+import { REMINDER_HOOK } from "@/core/invoices/collection-recovery";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
+import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
 import type {
 	UncollectibleInvoice,
 	VoidedInvoice,
 } from "@/core/invoices/void-invoice";
 import {
+	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
 	markInvoiceUncollectibleInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type { EventResponse, SubscriptionResponse } from "@/core/schemas";
 import {
 	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
@@ -73,6 +77,7 @@ import {
 	deferPastFullPromptDay,
 	dunningEndAt,
 	dunningEpisodeEnd,
+	dunningReminderAt,
 	maxDunningAttempts,
 	planNextRetry,
 	snapToWindow,
@@ -106,6 +111,11 @@ import {
 	scheduleDunningReminder,
 	scheduleSubscriptionRenewal,
 } from "../queues/jobs";
+import {
+	openRenewal,
+	queueRenewalReminder,
+	reminderOwner,
+} from "./renewal-reminders";
 import {
 	type FailedDunningPaymentIntent,
 	MARK_UNPAID,
@@ -1075,27 +1085,67 @@ const retrySubscriptionPayment = async (
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
 	if (invoice?.status !== InvoiceStatus.OPEN || invoice.amount_due <= 0) return;
 
-	const attempt = invoice.attempt_count + 1;
-	if (attempt <= data.max_attempts && attempt !== data.attempt) return;
 	const dunningState = await resolveInvoiceDunningState(
 		internalAdapter,
 		invoice.id,
 		dunningPolicyOf(context),
 	);
+	const cursor = dunningState.cursor ?? invoice.attempt_count;
+	const nextCheckpoint =
+		dunningState.nextAt === undefined
+			? invoice.next_payment_attempt
+			: dunningState.nextAt;
+	const attempt = cursor + 1;
+	const customerInitiated = currencySupportsPushPrompt(invoice.currency);
+	const maxAttempts = maxDunningAttempts(dunningState.config);
 	const startedAt = now();
+	if (
+		!invoice.subscription_id ||
+		stripPrefix(invoice.subscription_id) !== stripPrefix(subscription.id)
+	)
+		return;
+	if (
+		customerInitiated &&
+		dunningState.remindedAttempt === data.attempt &&
+		attempt > data.attempt
+	) {
+		const pending = await internalAdapter.findPendingHookDelivery(
+			REMINDER_HOOK,
+			reminderOwner(invoice.id, data.attempt),
+		);
+		if (pending)
+			await queueRenewalReminder(context, internalAdapter, queues, pending);
+		return;
+	}
+	if (
+		data.max_attempts !== maxAttempts ||
+		Math.min(attempt, maxAttempts + 1) !== data.attempt
+	)
+		return;
+	if (customerInitiated) {
+		requireInvoiceEmailDelivery(context, queues);
+		if (
+			nextCheckpoint !== null &&
+			nextCheckpoint * 1000 > startedAt.getTime()
+		) {
+			if (token && !subscription.test_clock_id) {
+				await job.moveToDelayed(nextCheckpoint * 1000, token);
+				throw delayedError();
+			}
+			return;
+		}
+	}
 	const episodeEnd = dunningState.startedAt
 		? dunningEpisodeEnd(dunningState.startedAt, dunningState.config)
 		: null;
 	if (
-		attempt > data.max_attempts ||
-		(episodeEnd !== null && startedAt.getTime() >= episodeEnd.getTime())
+		attempt > maxAttempts ||
+		(episodeEnd !== null &&
+			startedAt.getTime() >= Math.floor(episodeEnd.getTime() / 1000) * 1000)
 	) {
 		const { endAction } = dunningState.config;
 		if (endAction === "PAST_DUE") {
-			if (
-				invoice.next_payment_attempt === null &&
-				invoice.attempt_count >= data.max_attempts
-			) {
+			if (nextCheckpoint === null && cursor >= maxAttempts) {
 				return;
 			}
 			const requestId = `job:${job.id}`;
@@ -1113,7 +1163,7 @@ const retrySubscriptionPayment = async (
 						{ apiVersion, requestId },
 					);
 					await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
-						attempt_count: Math.max(invoice.attempt_count, data.max_attempts),
+						attempt_count: Math.max(cursor, maxAttempts),
 						next_payment_attempt: null,
 					});
 					return exhausted;
@@ -1245,8 +1295,9 @@ const retrySubscriptionPayment = async (
 					invoice_id: invoice.id,
 					invoice_number: finalizedInvoiceNumber(invoice),
 					amount_due: invoice.amount_due,
+					currency: invoice.currency,
 					payment_link: await invoicePaymentLink(context, invoice.id),
-					max_attempts: data.max_attempts,
+					max_attempts: maxAttempts,
 				},
 			},
 			{
@@ -1256,26 +1307,62 @@ const retrySubscriptionPayment = async (
 		return;
 	}
 
+	const awaitingFirstPayment =
+		customerInitiated &&
+		dunningState.startedAt !== null &&
+		!dunningState.lastFailureCode;
 	const retryAt = planNextRetry({
 		code: null,
-		attempt,
+		attempt: awaitingFirstPayment ? attempt + 1 : attempt,
 		failedAt: startedAt,
 		firstFailureAt: dunningState.startedAt ?? startedAt,
 		zone: dunningState.zone,
 		invoiceId: stripPrefix(invoice.id),
 		config: dunningState.config,
 	});
+	const finalReminder =
+		customerInitiated &&
+		(attempt >= maxAttempts ||
+			(awaitingFirstPayment && attempt + 1 >= maxAttempts));
+	const nextAt = finalReminder ? null : retryAt.nextAttemptAt;
 	const fallbackAttemptAt = Math.floor(
-		(
-			retryAt.nextAttemptAt ?? dunningEndAt(retryAt.episodeEnd, startedAt)
-		).getTime() / 1000,
+		(nextAt ?? dunningEndAt(retryAt.episodeEnd, startedAt)).getTime() / 1000,
 	);
 
-	if (!invoice.auto_advance) {
+	if (customerInitiated && invoice.payment_intent_id) {
+		const intent = await internalAdapter.findPaymentIntentById(
+			invoice.payment_intent_id,
+		);
+		if (intent && IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status)) {
+			await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+				attempt_count: cursor,
+				next_payment_attempt: fallbackAttemptAt,
+			});
+			return;
+		}
+	}
+
+	if (
+		customerInitiated &&
+		nextCheckpoint &&
+		nextCheckpoint * 1000 <= startedAt.getTime()
+	) {
+		await sendDunningReminder(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+			true,
+		);
+	}
+	if (!invoice.auto_advance || customerInitiated) {
 		const spent = await internalAdapter.updateInvoicePaymentAttempt(
 			data.invoice_id,
 			{
-				attempt_count: retryAt.nextAttemptAt ? attempt : data.max_attempts,
+				attempt_count: nextAt ? attempt : maxAttempts,
 				next_payment_attempt: fallbackAttemptAt,
 			},
 		);
@@ -1310,9 +1397,7 @@ const retrySubscriptionPayment = async (
 		const deferred = await internalAdapter.updateInvoicePaymentAttempt(
 			data.invoice_id,
 			{
-				attempt_count: lastChance
-					? Math.max(invoice.attempt_count, data.max_attempts)
-					: invoice.attempt_count,
+				attempt_count: lastChance ? Math.max(cursor, maxAttempts) : cursor,
 				next_payment_attempt: Math.floor(
 					(lastChance && episodeEnd ? episodeEnd : windowAt).getTime() / 1000,
 				),
@@ -1333,7 +1418,7 @@ const retrySubscriptionPayment = async (
 	}
 
 	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
-		attempt_count: invoice.attempt_count,
+		attempt_count: cursor,
 		next_payment_attempt: fallbackAttemptAt,
 	});
 
@@ -1561,6 +1646,7 @@ export const handleSubscriptionDunningReminder = async (
 	queues: InternalQueues,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
+	token?: string,
 ) => {
 	// SAFETY: the subscription worker routes jobs by `job.data.type`, so this handler only receives dunning_reminder jobs.
 	const { data } = job.data as Extract<
@@ -1581,6 +1667,8 @@ export const handleSubscriptionDunningReminder = async (
 			adapter,
 			apiVersion,
 			subscription,
+			false,
+			token,
 		),
 	);
 };
@@ -1593,99 +1681,202 @@ const sendDunningReminder = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	subscription: SubscriptionResponse,
+	atCheckpoint = false,
+	token?: string,
 ) => {
-	// SAFETY: only handleSubscriptionDunningReminder calls this, with a dunning_reminder job.
+	// SAFETY: both dunning job types carry the invoice and reminder number.
 	const { data } = job.data as Extract<
 		SubscriptionJobData,
-		{ type: "dunning_reminder" }
+		{ type: "dunning_reminder" | "dunning" }
 	>;
 
 	if (subscription.status !== SubscriptionStatus.PAST_DUE) return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
-	if (invoice?.status !== InvoiceStatus.OPEN) return;
+	if (
+		invoice?.status !== InvoiceStatus.OPEN ||
+		!invoice.subscription_id ||
+		stripPrefix(invoice.subscription_id) !== stripPrefix(subscription.id)
+	)
+		return;
 	const dunningState = await resolveInvoiceDunningState(
 		internalAdapter,
 		invoice.id,
 		dunningPolicyOf(context),
 	);
 	const { config } = dunningState;
+	const nextPaymentAttempt =
+		dunningState.nextAt === undefined
+			? invoice.next_payment_attempt
+			: dunningState.nextAt;
 	const maxAttempts = maxDunningAttempts(config);
 	if (
-		invoice.attempt_count + 1 !== data.attempt ||
+		(dunningState.cursor ?? invoice.attempt_count) + 1 !== data.attempt ||
 		data.attempt > maxAttempts ||
-		invoice.next_payment_attempt === null ||
-		invoice.next_payment_attempt * 1000 <= now().getTime()
+		nextPaymentAttempt === null ||
+		(!atCheckpoint && nextPaymentAttempt * 1000 <= now().getTime())
 	) {
 		return;
 	}
 	if (
 		dunningState.startedAt &&
-		invoice.next_payment_attempt * 1000 >=
-			dunningEpisodeEnd(dunningState.startedAt, config).getTime()
+		nextPaymentAttempt >=
+			Math.floor(
+				dunningEpisodeEnd(dunningState.startedAt, config).getTime() / 1000,
+			)
 	) {
 		return;
 	}
-	const nextPaymentAttempt = invoice.next_payment_attempt;
-	const finalAttempt = data.attempt === maxAttempts;
+	if (currencySupportsPushPrompt(invoice.currency)) {
+		requireInvoiceEmailDelivery(context, queues);
+		const at = now();
+		if (!atCheckpoint) {
+			const due = dunningReminderAt({
+				at: new Date(nextPaymentAttempt * 1000),
+				startedAt: dunningState.startedAt,
+				lastFailureCode: dunningState.lastFailureCode,
+				zone: dunningState.zone,
+				config,
+				invoiceId: invoice.id,
+				currency: invoice.currency,
+			});
+			if (!due) return;
+			if (due > at) {
+				if (token && !invoice.test_clock_id) {
+					await job.moveToDelayed(due.getTime(), token);
+					throw delayedError();
+				}
+				return;
+			}
+		}
+		if (
+			snapToWindow(at, {
+				zone: dunningState.zone,
+				invoiceId: stripPrefix(invoice.id),
+				config,
+			}) > at
+		)
+			return;
+	}
+
+	const finalAttempt =
+		data.attempt === maxAttempts ||
+		(!dunningState.lastFailureCode && data.attempt + 1 === maxAttempts);
+	const mobile = currencySupportsPushPrompt(invoice.currency);
+	const eventType = mobile
+		? EventsEnum.INVOICE_PAYMENT_REMINDER
+		: EventsEnum.INVOICE_PAYMENT_RETRY_UPCOMING;
+	const previousReminders = mobile
+		? (
+				await internalAdapter.listEvents(maxAttempts, undefined, undefined, {
+					type: EventsEnum.INVOICE_PAYMENT_REMINDER,
+					object_type: "invoice",
+					object_id: stripPrefix(invoice.id),
+				})
+			).data
+		: [];
+	const reminderDetails = {
+		reminder_number: previousReminders.length + 1,
+		final_reminder: finalAttempt,
+	};
+	const retryDetails = {
+		attempt: data.attempt,
+		max_attempts: maxAttempts,
+		next_payment_attempt: nextPaymentAttempt,
+		final_attempt: finalAttempt,
+	};
 	const requestId = `job:${job.id}`;
 	const claimed = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
-		execute: () =>
-			internalAdapter.claimInvoiceDunningReminder(
+		execute: async () => {
+			if (mobile) {
+				await internalAdapter.lockInvoiceWithOwners(stripPrefix(invoice.id));
+				if (!(await openRenewal(internalAdapter, invoice.id))) return null;
+				const live = await internalAdapter.findInvoiceDunningState(
+					stripPrefix(invoice.id),
+				);
+				if (
+					live?.attempt_count !== data.attempt - 1 ||
+					live.dunning_reminded_attempt === data.attempt
+				)
+					return null;
+			}
+			return internalAdapter.claimInvoiceDunningReminder(
 				stripPrefix(invoice.id),
 				data.attempt,
-			),
+			);
+		},
+		afterEvent: async ({ event }) => {
+			if (!mobile || !config.emails.retryUpcoming) return;
+			const [receipt] = await internalAdapter.createPluginHookDeliveries(
+				event.id,
+				[
+					{
+						hook: REMINDER_HOOK,
+						plugin_id: reminderOwner(invoice.id, data.attempt),
+					},
+				],
+			);
+			if (!receipt) throw new Error("Missing renewal reminder receipt");
+			return receipt;
+		},
 		event: (claimedInvoice) =>
 			claimedInvoice
 				? {
-						type: EventsEnum.INVOICE_PAYMENT_RETRY_UPCOMING,
-						data: {
-							invoice: claimedInvoice,
-							attempt: data.attempt,
-							max_attempts: maxAttempts,
-							next_payment_attempt: nextPaymentAttempt,
-							final_attempt: finalAttempt,
-						},
+						...(mobile
+							? {
+									type: EventsEnum.INVOICE_PAYMENT_REMINDER as const,
+									data: { invoice: claimedInvoice, ...reminderDetails },
+								}
+							: {
+									type: EventsEnum.INVOICE_PAYMENT_RETRY_UPCOMING as const,
+									data: { invoice: claimedInvoice, ...retryDetails },
+								}),
 						object_type: "invoice",
 						object_id: stripPrefix(invoice.id),
 						api_version: apiVersion,
 						request_id: requestId,
 						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.INVOICE_PAYMENT_RETRY_UPCOMING,
+							eventType,
 							`${stripPrefix(invoice.id)}:${data.attempt}`,
 						),
 					}
 				: null,
 	});
-	const reminded = claimed.result;
-	if (!reminded) return;
-
-	await runWorkerPostCommitEffects(
-		context,
-		claimed.event,
-		"invoice.payment_retry_upcoming",
-		async () => {
-			emitEvent(context, {
-				type: "invoice.payment_retry_upcoming",
-				data: buildEventData({
-					domain: "invoice",
-					action: "payment_retry_upcoming",
-					outcome: "info",
-					resource: reminded,
-					apiEvent: getWorkerApiEventMeta(claimed.event),
-					details: {
-						attempt: data.attempt,
-						max_attempts: maxAttempts,
-						next_payment_attempt: nextPaymentAttempt,
-						final_attempt: finalAttempt,
-					},
-				}),
-			});
-		},
-	);
-
+	const reminded = claimed.result ?? invoice;
+	if (claimed.result) {
+		await runWorkerPostCommitEffects(
+			context,
+			claimed.event,
+			eventType,
+			async () => {
+				emitEvent(context, {
+					type: eventType,
+					data: buildEventData({
+						domain: "invoice",
+						action: mobile ? "payment_reminder" : "payment_retry_upcoming",
+						outcome: "info",
+						resource: reminded,
+						apiEvent: getWorkerApiEventMeta(claimed.event),
+						details: mobile ? reminderDetails : retryDetails,
+					}),
+				});
+			},
+		);
+	}
 	if (!config.emails.retryUpcoming) return;
+	if (mobile) {
+		const receipt =
+			claimed.afterEvent ??
+			(await internalAdapter.findPendingHookDelivery(
+				REMINDER_HOOK,
+				reminderOwner(invoice.id, data.attempt),
+			));
+		if (receipt)
+			await queueRenewalReminder(context, internalAdapter, queues, receipt);
+		return;
+	}
+	if (!claimed.result) return;
 	const customer = await internalAdapter.findCustomerById(reminded.customer_id);
 	if (!customer?.email) return;
 	const { zone } = dunningState;
@@ -1699,13 +1890,16 @@ const sendDunningReminder = async (
 				invoice_id: reminded.id,
 				invoice_number: finalizedInvoiceNumber(reminded),
 				amount_due: reminded.amount_due,
+				currency: reminded.currency,
 				payment_link: await invoicePaymentLink(context, reminded.id),
 				attempt: data.attempt,
 				max_attempts: maxAttempts,
 				next_attempt_at: nextPaymentAttempt,
 				time_zone: zone,
 				final_attempt: finalAttempt,
-				auto_charge: reminded.auto_advance,
+				auto_charge:
+					reminded.auto_advance &&
+					!currencySupportsPushPrompt(reminded.currency),
 			},
 		},
 		{
