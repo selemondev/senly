@@ -31,6 +31,11 @@ const toFilterList = (value: unknown): string[] => {
 	return filters;
 };
 
+export const diagramSearchSchema = z.object({
+	schema: z.string().min(1).optional().catch(undefined),
+	focus: z.string().min(1).optional().catch(undefined),
+});
+
 export const tableSearchSchema = z.object({
 	schema: z.string().min(1).catch("public"),
 	limit: z.coerce

@@ -1,0 +1,212 @@
+.schema-toolbar {
+	flex-wrap: wrap;
+	height: auto;
+	min-height: 48px;
+	padding-block: 8px;
+}
+.schema-toolbar h1,
+.schema-node h2 {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+}
+.schema-toolbar h1 {
+	margin-right: auto;
+}
+.schema-scroll {
+	overflow: auto;
+	flex: 1;
+	background: var(--senly-color-muted);
+}
+.schema-map {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-items: start;
+	padding: 24px;
+	gap: 64px;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	overflow-wrap: anywhere;
+}
+.schema-node,
+.schema-edge {
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+}
+.schema-node header,
+.schema-edge header,
+.schema-pair,
+.schema-node dl > div,
+.schema-node dt {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.schema-node header,
+.schema-edge header {
+	padding: 8px 12px;
+	min-height: 40px;
+	border-bottom: 1px solid var(--senly-color-border);
+}
+.schema-node header svg {
+	color: var(--senly-color-brand-emphasis);
+}
+.schema-node header {
+	background: color-mix(in srgb, var(--senly-color-brand) 8%, transparent);
+	color: var(--senly-color-foreground);
+}
+.schema-node dl,
+.schema-node dd,
+.schema-edges {
+	margin: 0;
+	padding: 0;
+}
+.schema-node dl > div,
+.schema-pair {
+	padding: 4px 12px;
+	min-height: 32px;
+	font-family: var(--senly-font-mono);
+}
+.schema-node dl > div {
+	justify-content: space-between;
+}
+.schema-node dt,
+.schema-edge header {
+	flex-wrap: wrap;
+}
+.schema-node dd,
+.schema-edge header span {
+	color: var(--senly-color-muted-foreground);
+}
+.schema-node dd {
+	text-align: right;
+}
+.schema-edges {
+	list-style: none;
+}
+.schema-edges li {
+	position: relative;
+	padding-bottom: 16px;
+}
+.schema-edges li::before,
+.schema-edges li::after {
+	content: "";
+	position: absolute;
+	left: -32px;
+	border-color: var(--senly-color-muted-foreground);
+	border-style: solid;
+	border-width: 0;
+}
+.schema-edges li::before {
+	top: 0;
+	bottom: 0;
+	border-left-width: 1px;
+}
+.schema-edges li:first-child::before {
+	top: 20px;
+}
+.schema-edges li:last-child::before {
+	height: 20px;
+}
+.schema-edges li:only-child::before {
+	display: none;
+}
+.schema-edges li::after {
+	top: 20px;
+	width: 32px;
+	border-top-width: 1px;
+}
+.schema-edges li:first-child::after {
+	width: 64px;
+	left: -64px;
+}
+.schema-edge header a,
+.schema-edge header strong {
+	font-weight: 500;
+	font-size: var(--senly-text-base);
+	color: var(--senly-color-foreground);
+}
+.schema-edge header a {
+	display: flex;
+	align-items: center;
+	min-height: 24px;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.schema-edge:focus-within {
+	border-color: var(--senly-color-foreground);
+}
+.schema-edge a:focus-visible,
+.schema-scroll:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+.schema-scroll:focus-visible {
+	outline-offset: -2px;
+}
+.schema-map svg {
+	flex: none;
+}
+.schema-empty {
+	padding: 16px;
+}
+@media (hover: hover) and (pointer: fine) {
+	.schema-edge a:hover {
+		text-decoration-thickness: 2px;
+	}
+}
+@container db-body (width < 42rem) {
+	.schema-map {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+		padding: 12px;
+	}
+	.schema-edges {
+		padding: 16px 0 0 28px;
+	}
+	.schema-edges li::before,
+	.schema-edges li::after,
+	.schema-edges li:first-child::after {
+		left: -16px;
+		width: 16px;
+	}
+	.schema-edges li:first-child::before {
+		display: block;
+		top: -16px;
+	}
+	.schema-edges li:only-child::before {
+		height: 36px;
+	}
+}
+.schema-keys {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	margin-right: 8px;
+	font-size: var(--senly-text-sm);
+}
+.schema-node h2:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+.schema-node dl > div[data-highlight="true"] {
+	box-shadow: inset 3px 0 var(--senly-color-brand-emphasis);
+	background: color-mix(in srgb, var(--senly-color-brand) 8%, transparent);
+}
+
+@container db-body (width >= 42rem) {
+	.schema-node[data-compact="true"] {
+		position: sticky;
+		top: 12px;
+	}
+}
+@container db-body (width < 26rem) {
+	.schema-toolbar h1 {
+		flex-basis: calc(100% - 40px);
+	}
+	.schema-keys {
+		margin-right: auto;
+	}
+}
