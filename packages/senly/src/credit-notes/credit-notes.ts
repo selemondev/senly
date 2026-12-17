@@ -9,8 +9,11 @@ import {
 	CustomerBalanceTransactionType,
 	EventsEnum,
 	InvoiceStatus,
+	LedgerAccount,
+	LedgerDirection,
 	PaymentIntentStatus,
 	RefundReason,
+	RefundStatus,
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -40,7 +43,10 @@ import {
 	postCreditNoteReduction,
 	postCreditNoteReductionVoided,
 } from "@/core/ledger/accrual";
-import { parseVatBasis } from "@/core/ledger/tax-allocation";
+import {
+	largestRemainderSplit,
+	parseVatBasis,
+} from "@/core/ledger/tax-allocation";
 import {
 	isOnAmountStep,
 	providerAmountStep,
@@ -481,6 +487,161 @@ const changeAmountCredited = async (
 	);
 };
 
+const bareAndPrefixedIds = (
+	table: "payment_intents" | "refunds",
+	ids: readonly string[],
+) => ids.flatMap((id) => [stripPrefix(id), addPrefix(table, stripPrefix(id))]);
+
+const sumVatDirection = async (
+	adapter: DBAdapter,
+	sourceType: string,
+	sourceIds: readonly string[],
+	direction: LedgerDirection,
+): Promise<number> => {
+	if (sourceIds.length === 0) return 0;
+	const groups = await getAdapterOperations(adapter).sumBy(
+		"ledger_entries",
+		"account",
+		"amount",
+		[
+			{ field: "source_type", value: sourceType },
+			{ field: "source_id", value: [...sourceIds], operator: "in" },
+			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+			{ field: "direction", value: direction },
+		],
+	);
+	return groups.reduce(
+		(total, group) => exactInteger(total + exactInteger(group.sum)),
+		0,
+	);
+};
+
+const remainingInvoiceVat = async (
+	adapter: DBAdapter,
+	invoiceId: string,
+	succeededIntentIds: readonly string[],
+): Promise<number> => {
+	const ops = getAdapterOperations(adapter);
+	const invoiceIds = [invoiceId, addPrefix("invoices", invoiceId)];
+	const intentKeys = bareAndPrefixedIds("payment_intents", succeededIntentIds);
+	const refunds =
+		succeededIntentIds.length > 0
+			? await ops.findAll("refunds", [
+					{ field: "payment_intent_id", value: intentKeys, operator: "in" },
+					{ field: "status", value: RefundStatus.SUCCEEDED },
+				])
+			: [];
+	const refundKeys = bareAndPrefixedIds(
+		"refunds",
+		refunds.map((refund) => refund.id),
+	);
+	const balanceTxIds = (
+		await ops.findAll("customer_balance_transactions", [
+			{ field: "invoice_id", value: invoiceId },
+		])
+	).map((tx) => tx.id);
+	const creditNoteIds = (
+		await ops.findAll("credit_notes", [
+			{ field: "invoice_id", value: invoiceId },
+		])
+	).map((note) => note.id);
+
+	const [
+		invCr,
+		invDr,
+		piCr,
+		piDr,
+		refCr,
+		refDr,
+		balCr,
+		balDr,
+		cnCr,
+		cnDr,
+		badDebtDr,
+	] = await Promise.all([
+		sumVatDirection(adapter, "invoice", invoiceIds, LedgerDirection.CREDIT),
+		sumVatDirection(adapter, "invoice", invoiceIds, LedgerDirection.DEBIT),
+		sumVatDirection(
+			adapter,
+			"payment_intent",
+			intentKeys,
+			LedgerDirection.CREDIT,
+		),
+		sumVatDirection(
+			adapter,
+			"payment_intent",
+			intentKeys,
+			LedgerDirection.DEBIT,
+		),
+		sumVatDirection(adapter, "refund", refundKeys, LedgerDirection.CREDIT),
+		sumVatDirection(adapter, "refund", refundKeys, LedgerDirection.DEBIT),
+		sumVatDirection(
+			adapter,
+			"customer_balance_transaction",
+			balanceTxIds,
+			LedgerDirection.CREDIT,
+		),
+		sumVatDirection(
+			adapter,
+			"customer_balance_transaction",
+			balanceTxIds,
+			LedgerDirection.DEBIT,
+		),
+		sumVatDirection(
+			adapter,
+			"credit_note",
+			creditNoteIds,
+			LedgerDirection.CREDIT,
+		),
+		sumVatDirection(
+			adapter,
+			"credit_note",
+			creditNoteIds,
+			LedgerDirection.DEBIT,
+		),
+		sumVatDirection(
+			adapter,
+			"vat_bad_debt_relief",
+			invoiceIds,
+			LedgerDirection.DEBIT,
+		),
+	]);
+	return Math.max(
+		0,
+		invCr +
+			piCr +
+			refCr +
+			balCr +
+			cnCr -
+			(invDr + piDr + refDr + balDr + cnDr + badDebtDr),
+	);
+};
+
+const capCreditNoteTax = (
+	amounts: ReturnType<typeof resolveCreditNoteAmounts>,
+	maxTax: number,
+): ReturnType<typeof resolveCreditNoteAmounts> => {
+	const cappedTax = Math.max(0, Math.min(amounts.tax, maxTax));
+	if (cappedTax === amounts.tax) return amounts;
+	if (amounts.lines.length === 0) {
+		return { ...amounts, tax: cappedTax };
+	}
+	const weights = amounts.lines.map((line) => Math.max(0, line.tax));
+	const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+	const split =
+		totalWeight > 0
+			? largestRemainderSplit(cappedTax, weights)
+			: amounts.lines.map(() => 0);
+	return {
+		...amounts,
+		tax: cappedTax,
+		lines: amounts.lines.map((line, index) => ({
+			...line,
+			tax: split[index] ?? 0,
+		})),
+	};
+};
+
 export const createCreditNote = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
@@ -523,9 +684,24 @@ export const createCreditNote = async (
 				);
 			}
 
+			const invoiceIntents =
+				await internalAdapter.findPaymentIntentsByInvoice(invoiceId);
+			const succeededIntentIds = [
+				...new Set([
+					...invoiceIntents
+						.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
+						.map((intent) => stripPrefix(intent.id)),
+					...(locked.payment_intent_id
+						? [stripPrefix(locked.payment_intent_id)]
+						: []),
+				]),
+			].sort();
+			for (const intentId of succeededIntentIds) {
+				await internalAdapter.lockPaymentIntent(intentId);
+			}
 			const issued = await findIssuedCreditNotes(adapter, invoiceId);
 			const lines = await internalAdapter.findInvoiceItemsByInvoice(invoiceId);
-			const amounts = resolveCreditNoteAmounts({
+			const resolvedAmounts = resolveCreditNoteAmounts({
 				invoice: {
 					total: exactInteger(locked.total),
 					tax: exactInteger(locked.tax),
@@ -542,10 +718,17 @@ export const createCreditNote = async (
 					? { lines: request.lines }
 					: { amount: request.amount! },
 			});
+			const needsVatCap =
+				resolvedAmounts.tax > 0 &&
+				(POST_PAYMENT_OUTCOMES.has(request.outcome) ||
+					parseVatBasis(locked.vat_basis) === "accrual");
+			const amounts = needsVatCap
+				? capCreditNoteTax(
+						resolvedAmounts,
+						await remainingInvoiceVat(adapter, invoiceId, succeededIntentIds),
+					)
+				: resolvedAmounts;
 
-			if (!isOpen && locked.payment_intent_id) {
-				await internalAdapter.lockPaymentIntent(locked.payment_intent_id);
-			}
 			const paymentIntent =
 				!isOpen && locked.payment_intent_id
 					? await internalAdapter.findPaymentIntentById(

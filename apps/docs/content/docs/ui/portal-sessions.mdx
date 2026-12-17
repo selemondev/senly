@@ -55,7 +55,7 @@ Your portal page calls the endpoints under `/customer_portal/:token`:
 | `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                             |
 | `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                |
 
-Setting a new default payment method updates every auto-charged subscription for that customer.
+Setting a new default payment method updates every due-on-receipt subscription (`days_until_due: null`) for that customer.
 
 ## Render the portal page
 
@@ -77,14 +77,14 @@ A custom page creates a `CustomerPortalClient` for the token and passes it to `C
 
 With `client`, `CustomerPortal` loads the routes above and needs no data props:
 
-| Topic                | Behavior                                                                                                                                                                                                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| States               | A loading message appears until data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a Try again button.                                                                                              |
-| Title                | The portal shows the merchant name from the session summary. A `title` prop replaces it.                                                                                                                                                                                   |
-| Next charge          | The plan card states the next charge. An automatic M-PESA plan reads "On 4 Feb 2027, M-Pesa sends a payment prompt for KES 4,500.00 to +254 7\*\* \*\*\* 678". A plan with `collection_method: SEND_INVOICE` reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued". |
-| Add an M-PESA number | Add M-Pesa number opens a phone field. A new number triggers an M-Pesa prompt (KES 1.00 by default) and becomes the default after approval. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.   |
-| Actions              | Cancel plan, Resume plan, and Set default call the portal routes and reload data. Pay now opens `Checkout` in a drawer for the invoice pay token. View opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.                        |
-| Money and dates      | `createCustomerPortalClient` formats amounts and dates with its `locales` and `timeZone` options. It keeps each currency separate.                                                                                                                                         |
+| Topic                | Behavior                                                                                                                                                                                                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| States               | A loading message appears until data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a Try again button.                                                                                                                         |
+| Title                | The portal shows the merchant name from the session summary. A `title` prop replaces it.                                                                                                                                                                                                              |
+| Next invoice         | The plan card states the next invoice. A mobile money plan with a saved number reads "On 4 Feb 2027, we will email your KES 4,500.00 invoice with a payment link for +254 7\*\* \*\*\* 678". A plan without a saved mobile money number reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued". |
+| Add an M-PESA number | Add M-Pesa number opens a phone field. A new number triggers an M-Pesa prompt (KES 1.00 by default) and becomes the default after approval. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.                              |
+| Actions              | Cancel plan, Resume plan, and Set default call the portal routes and reload data. Pay now opens `Checkout` in a drawer for the invoice pay token. View opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.                                                   |
+| Money and dates      | `createCustomerPortalClient` formats amounts and dates with its `locales` and `timeZone` options. It keeps each currency separate.                                                                                                                                                                    |
 
 ## Session management and security
 

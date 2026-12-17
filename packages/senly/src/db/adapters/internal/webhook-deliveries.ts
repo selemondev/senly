@@ -12,7 +12,7 @@ import {
 	SUBSCRIPTION_STATUS_EVENT_TYPES,
 } from "@/core/db/adapters/internal/adapter-statuses";
 import {
-	pluginHookDeliveryRecord,
+	pluginHookDeliveryRecord as deliveryRecord,
 	subscriptionStatusOfEventData,
 	webhookDeliveryEnvelope,
 	webhookDeliveryResponse,
@@ -22,6 +22,7 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	COLLECTION_HOOK,
 	HELD_CHARGE_HOOK,
+	REMINDER_HOOK,
 } from "@/core/invoices/collection-recovery";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
@@ -32,7 +33,38 @@ import type { Where } from "@/core/types/db/adapter";
 
 import { type ListOrder, matchAny } from "./pagination";
 
+const unconfirmedRenewal =
+	"Renewal reminder handoff unconfirmed. Check the email provider before resending.";
+const pluginHookDeliveryRecord = (
+	row: Parameters<typeof deliveryRecord>[0],
+): PluginHookDeliveryRecord => {
+	const record = deliveryRecord(row);
+	if (
+		row.hook === REMINDER_HOOK &&
+		row.status === PluginHookDeliveryStatus.PENDING &&
+		row.claimed_at
+	) {
+		return {
+			...record,
+			...(row.error === unconfirmedRenewal
+				? { handoff_at: row.claimed_at }
+				: { scheduled_for: row.claimed_at }),
+			claimed_at: row.updated_at,
+		};
+	}
+	return record;
+};
+const reservedRenewalWhere = (id: string): Where[] => [
+	{ field: "id", value: id },
+	{ field: "hook", value: REMINDER_HOOK },
+	{ field: "status", value: PluginHookDeliveryStatus.FAILED },
+	{ field: "error", value: unconfirmedRenewal },
+];
+
 type WebhookDeliveriesMethodKeys =
+	| "deferRenewalEmail"
+	| "reserveRenewalEmail"
+	| "releaseRenewalEmail"
 	| "createWebhookDelivery"
 	| "findWebhookDeliveryById"
 	| "findWebhookDeliveryForSend"
@@ -42,6 +74,7 @@ type WebhookDeliveriesMethodKeys =
 	| "forEachPendingWebhookDeliveryPage"
 	| "findStaleProcessingWebhookDeliveries"
 	| "createPluginHookDeliveries"
+	| "findPendingHookDelivery"
 	| "claimPluginHookDelivery"
 	| "completePluginHookDelivery"
 	| "failPluginHookDelivery"
@@ -219,21 +252,97 @@ export const createWebhookDeliveriesMethods = (
 			return rows;
 		},
 
+		findPendingHookDelivery: async (hook, owner) => {
+			const row = await findOne("plugin_hook_deliveries", [
+				{ field: "hook", value: hook },
+				{ field: "plugin_id", value: owner },
+				{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+			]);
+			return row ? pluginHookDeliveryRecord(row) : null;
+		},
 		claimPluginHookDelivery: async (delivery) => {
 			const stamp = realClock.now();
+			const preserveSchedule = delivery.handoff_at || delivery.scheduled_for;
 			const claimed = await updateMany(
 				"plugin_hook_deliveries",
 				[
 					{ field: "id", value: delivery.id },
 					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
-					{ field: "claimed_at", value: delivery.claimed_at },
+					{
+						field: preserveSchedule ? "updated_at" : "claimed_at",
+						value: delivery.claimed_at,
+					},
 				],
-				{ claimed_at: stamp, updated_at: stamp },
+				preserveSchedule
+					? { updated_at: stamp }
+					: {
+							claimed_at:
+								delivery.hook === REMINDER_HOOK
+									? (delivery.created_at ?? stamp)
+									: stamp,
+							updated_at: stamp,
+						},
 			);
 			return claimed > 0;
 		},
 
-		completePluginHookDelivery: async (id) => {
+		deferRenewalEmail: async (id, at) => {
+			await updateMany(
+				"plugin_hook_deliveries",
+				[
+					{ field: "id", value: id },
+					{ field: "hook", value: REMINDER_HOOK },
+					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+					{ field: "error", value: null },
+				],
+				{ claimed_at: at, updated_at: realClock.now() },
+			);
+		},
+		reserveRenewalEmail: async (id, keyed) => {
+			const stamp = realClock.now();
+			const where: Where[] = [
+				{ field: "id", value: id },
+				{ field: "hook", value: REMINDER_HOOK },
+				{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+			];
+			const count = await updateMany(
+				"plugin_hook_deliveries",
+				[...where, { field: "error", value: null }],
+				{
+					...(keyed
+						? { claimed_at: stamp }
+						: { status: PluginHookDeliveryStatus.FAILED, completed_at: stamp }),
+					error: unconfirmedRenewal,
+					updated_at: stamp,
+				},
+			);
+			if (count > 0) return true;
+			if (!keyed) return false;
+			return !!(await findOne("plugin_hook_deliveries", [
+				...where,
+				{ field: "error", value: unconfirmedRenewal },
+			]));
+		},
+		releaseRenewalEmail: async (id, permanentError) => {
+			const stamp = realClock.now();
+			await updateMany(
+				"plugin_hook_deliveries",
+				reservedRenewalWhere(id),
+				permanentError !== undefined
+					? { error: permanentError, updated_at: stamp }
+					: {
+							status: PluginHookDeliveryStatus.PENDING,
+							error: null,
+							completed_at: null,
+							updated_at: stamp,
+						},
+			);
+		},
+		completePluginHookDelivery: async (id, reservedRenewal = false) => {
+			if (reservedRenewal) {
+				await removeMany("plugin_hook_deliveries", reservedRenewalWhere(id));
+				return;
+			}
 			await removeMany("plugin_hook_deliveries", [
 				{ field: "id", value: id },
 				{ field: "status", value: PluginHookDeliveryStatus.PENDING },
@@ -263,7 +372,7 @@ export const createWebhookDeliveriesMethods = (
 			benefitsBefore,
 			collectionBefore,
 		}) => {
-			const hooks = [COLLECTION_HOOK, HELD_CHARGE_HOOK];
+			const hooks = [COLLECTION_HOOK, HELD_CHARGE_HOOK, REMINDER_HOOK];
 			const benefits = ["subscription.benefits", "checkout.benefits"];
 			const scope: Where[] = benefitsBefore
 				? [

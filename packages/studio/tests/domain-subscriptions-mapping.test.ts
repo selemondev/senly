@@ -47,7 +47,7 @@ const subscription: SdkSubscription = {
 	customer_id: "cus_0199a0a0-0000-7000-8000-000000000002",
 	status: "ACTIVE",
 	items: [],
-	collection_method: "CHARGE_AUTOMATICALLY",
+	collection_method: "SEND_INVOICE",
 	cancel_at_period_end: false,
 	canceled_at: null,
 	current_period_start: CREATED,

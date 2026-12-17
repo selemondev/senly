@@ -107,6 +107,10 @@ export const awsSesAdapter = (options: AwsSesAdapterOptions): EmailAdapter => {
 					"aws-ses",
 					error,
 					isRetryableSesError(error),
+					readErrorField(
+						readErrorField(error, "$metadata"),
+						"httpStatusCode",
+					) !== 429,
 				);
 			}
 		},

@@ -84,7 +84,6 @@ export const subscriptionStatusType = pgEnum("subscription_status_type", [
 ]);
 
 export const collectionMethodType = pgEnum("collection_method_type", [
-	"CHARGE_AUTOMATICALLY",
 	"SEND_INVOICE",
 ]);
 

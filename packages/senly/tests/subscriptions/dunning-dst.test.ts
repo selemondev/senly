@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
 	DEFAULT_DUNNING_CONFIG,
+	dunningReminderAt,
 	MAX_DUNNING_PROMPTS_PER_DAY,
 	planNextRetry,
 	plannedDunningRetries,
@@ -274,4 +275,123 @@ describe("a window that holds the changed hour in America/New_York", () => {
 			}
 		},
 	);
+});
+
+describe("mobile payment reminder delivery", () => {
+	const policy = {
+		currency: "KES",
+		startedAt: new Date("2027-03-12T16:00:00Z"),
+		invoiceId: INVOICE_ID,
+		zone: ZONE,
+		lastFailureCode: "transaction_cancelled",
+		config: { ...DEFAULT_DUNNING_CONFIG, spreadMinutes: 0 },
+	};
+	test("the 24-hour notice stays inside local hours across a spring clock change", () => {
+		expect(
+			dunningReminderAt({ ...policy, at: new Date("2027-03-14T12:00:00Z") }),
+		).toEqual(new Date("2027-03-13T13:00:00Z"));
+	});
+	test("an insufficient funds notice waits for payday when the lead would put it before payday", () => {
+		const at = new Date("2027-03-25T12:00:00Z");
+		expect(
+			dunningReminderAt({
+				...policy,
+				at,
+				lastFailureCode: "insufficient_funds",
+			}),
+		).toBeNull();
+		expect(dunningReminderAt({ ...policy, at })).toEqual(
+			new Date("2027-03-24T12:00:00Z"),
+		);
+	});
+});
+
+describe("renewal checkpoints near a closed window", () => {
+	test("skips the final checkpoint when London's only remaining hour disappears", () => {
+		const failedAt = new Date("2026-03-28T08:00:00Z");
+		const plan = planNextRetry({
+			code: null,
+			attempt: 1,
+			failedAt,
+			firstFailureAt: failedAt,
+			zone: "Europe/London",
+			invoiceId: INVOICE_ID,
+			config: {
+				...DEFAULT_DUNNING_CONFIG,
+				retryHours: { start: 1, end: 2 },
+				retryDelaysDays: [1],
+			},
+		});
+		expect(plan.nextAttemptAt).toBeNull();
+	});
+
+	test.each([
+		[0, "2026-04-29T00:00:00Z"],
+		[3, "2026-05-29T00:00:00Z"],
+	])(
+		"skips London's missing payday hour with %i reminders already sent on April 29",
+		(sent, expected) => {
+			const failedAt = new Date("2026-03-09T21:00:00Z");
+			const plan = planNextRetry({
+				code: "insufficient_funds",
+				attempt: 1,
+				failedAt,
+				firstFailureAt: failedAt,
+				zone: "Europe/London",
+				invoiceId: INVOICE_ID,
+				sentPrompts: Array.from(
+					{ length: sent },
+					(_, index) =>
+						new Date(Date.parse("2026-04-29T00:00:00Z") + index * MINUTE_MS),
+				),
+				config: {
+					...DEFAULT_DUNNING_CONFIG,
+					retryHours: { start: 1, end: 2 },
+					spreadMinutes: 0,
+					retryDelaysDays: [1, 30, 30, 30],
+					paydayWindow: { fromDay: 29, toDay: 29 },
+				},
+			});
+			expect(plan.nextAttemptAt).toEqual(new Date(expected));
+		},
+	);
+
+	test("a payday on the 31st skips February", () => {
+		const failedAt = new Date("2027-02-01T08:00:00Z");
+		const plan = planNextRetry({
+			code: "insufficient_funds",
+			attempt: 1,
+			failedAt,
+			firstFailureAt: failedAt,
+			zone: "Africa/Nairobi",
+			invoiceId: INVOICE_ID,
+			config: {
+				...DEFAULT_DUNNING_CONFIG,
+				retryHours: { start: 9, end: 17 },
+				spreadMinutes: 0,
+				retryDelaysDays: [1, 30, 30],
+				paydayWindow: { fromDay: 31, toDay: 31 },
+			},
+		});
+		expect(plan.nextAttemptAt).toEqual(new Date("2027-03-31T06:00:00Z"));
+	});
+	test("waits until the 25th when the 5th has closed in Nairobi", () => {
+		const failedAt = new Date("2027-04-04T15:00:00Z");
+		const plan = planNextRetry({
+			code: "insufficient_funds",
+			attempt: 1,
+			failedAt,
+			firstFailureAt: failedAt,
+			zone: "Africa/Nairobi",
+			invoiceId: INVOICE_ID,
+			config: {
+				...DEFAULT_DUNNING_CONFIG,
+				retryHours: { start: 9, end: 17 },
+				spreadMinutes: 0,
+				retryDelaysDays: [1, 30],
+				paydayWindow: { fromDay: 25, toDay: 5 },
+			},
+		});
+		expect(plan.nextAttemptAt).toEqual(new Date("2027-04-25T06:00:00Z"));
+	});
 });

@@ -43,6 +43,12 @@ import {
 } from "@/core/payments/observe/worker-heartbeat";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
 import {
+	findOutstandingRelocatedTransferConflict,
+	type RelocatedTransferConflict,
+	lockReceiptWithTransactionSiblings,
+	RELOCATED_TRANSFER_REVIEW_REASON,
+} from "@/core/payments/relocated-transfer";
+import {
 	assertConfirmedSettleCheck,
 	countSettleCheck,
 	foldSettleChecks,
@@ -151,15 +157,62 @@ type ReceiptMatch = {
 	settledTransaction: string | null;
 	targetIntentId: string;
 	matchedInvoiceId: string | null;
+	onChainReceiptKeys?: ReadonlySet<string>;
 };
 
 type ReceiptSettlementState = {
 	matchedAttempt: PaymentAttemptRecord | null;
 	alreadySucceeded: boolean;
 	invalidIncomingReceipt: boolean;
+	relocatedConflict: RelocatedTransferConflict | null;
 	heldAttempt: PaymentAttemptRecord | null;
 	capturedReceipts: Pick<PaymentReceiptRecord, "id" | "amount">[];
 	settledAllocations: { receiptId: string; amount: number }[];
+};
+
+const parkRelocatedTransferReceipt = async (
+	deps: Pick<NeutralJobDependencies, "context" | "internalAdapter">,
+	receipt: PaymentReceiptRecord,
+	conflict: RelocatedTransferConflict,
+	raw?: UnknownRecord,
+): Promise<void> => {
+	const { context, internalAdapter } = deps;
+	if (
+		receipt.status === "DETECTED" &&
+		(raw === undefined || !internalAdapter.updatePaymentReceipt)
+	) {
+		await internalAdapter.reviewPaymentReceipt(
+			receipt.id,
+			RELOCATED_TRANSFER_REVIEW_REASON,
+		);
+	} else if (
+		receipt.status !== "NEEDS_REVIEW" ||
+		receipt.review_reason !== RELOCATED_TRANSFER_REVIEW_REASON ||
+		raw !== undefined
+	) {
+		const patch: Parameters<InternalAdapter["updatePaymentReceipt"]>[1] = {
+			status: "NEEDS_REVIEW",
+			review_reason: RELOCATED_TRANSFER_REVIEW_REASON,
+		};
+		if (raw !== undefined) patch.raw = raw;
+		await internalAdapter.updatePaymentReceipt(receipt.id, patch);
+	}
+	context.logger.warn(
+		"Held relocated transfer receipt for review while prior settlement remains outstanding",
+		{
+			domain: "payment",
+			action: "receipt.relocated_transfer_held",
+			outcome: "degraded",
+			provider: { provider: receipt.provider },
+			details: {
+				receipt_id: receipt.id,
+				conflicting_receipt_id: conflict.sibling.id,
+				network: receipt.network,
+				transaction: conflict.transaction,
+				review_reason: RELOCATED_TRANSFER_REVIEW_REASON,
+			},
+		},
+	);
 };
 
 const holdSettlementOnUnhealthyNetwork = async (
@@ -189,6 +242,61 @@ const holdSettlementOnUnhealthyNetwork = async (
 	return true;
 };
 
+const parsePositiveBaseUnits = (value: string): bigint =>
+	/^\d+$/.test(value) ? BigInt(value) : 0n;
+
+const hasLiveOrFullHeldMatch = async (
+	internalAdapter: InternalAdapter,
+	provider: string,
+	network: string,
+	assetId: string,
+	amount: bigint,
+	matchKeys: readonly string[],
+): Promise<boolean> => {
+	if (!internalAdapter.findHeldPaymentAttemptMatchKey) return false;
+	for (const key of matchKeys) {
+		const held = await internalAdapter.findHeldPaymentAttemptMatchKey(
+			provider,
+			network,
+			key,
+		);
+		if (!held) continue;
+		const attempt = await internalAdapter.findPaymentAttempt(held.attempt_id);
+		if (!attempt) continue;
+		if (isLivePaymentAttempt(attempt)) return true;
+		if (
+			attempt.flow === "PAYER_TRANSFER" &&
+			attempt.network === network &&
+			attempt.asset_id === assetId
+		) {
+			const expectedBase =
+				attempt.asset_amount > attempt.asset_offset
+					? attempt.asset_amount - attempt.asset_offset
+					: attempt.asset_amount;
+			if (expectedBase > 0n && amount >= expectedBase) return true;
+		}
+	}
+	return false;
+};
+
+const payerTransferMeetsAttemptAmount = (
+	receipt: PaymentReceiptRecord,
+	attempt: PaymentAttemptRecord,
+): boolean => {
+	if (
+		receipt.asset_id !== attempt.asset_id ||
+		receipt.network !== attempt.network
+	) {
+		return false;
+	}
+	const incomingBase = parsePositiveBaseUnits(receipt.asset_amount);
+	const expectedBase =
+		attempt.asset_amount > attempt.asset_offset
+			? attempt.asset_amount - attempt.asset_offset
+			: attempt.asset_amount;
+	return incomingBase > 0n && expectedBase > 0n && incomingBase >= expectedBase;
+};
+
 const findAttemptByMatchKey = async (
 	internalAdapter: InternalAdapter,
 	receipt: PaymentReceiptRecord,
@@ -214,13 +322,31 @@ const findAttemptByMatchKey = async (
 		const candidateAttempt = await internalAdapter.findPaymentAttempt(
 			heldKey.attempt_id,
 		);
+		if (!candidateAttempt) continue;
 		if (
-			candidateAttempt &&
-			(!isAuthorizationMatchKey(key) ||
-				receipt.asset_amount === candidateAttempt.asset_amount.toString()) &&
-			(isLivePaymentAttempt(candidateAttempt) ||
-				isLateSettleableAttempt(candidateAttempt) ||
-				isSettledPaymentAttempt(candidateAttempt))
+			isAuthorizationMatchKey(key) &&
+			receipt.asset_amount !== candidateAttempt.asset_amount.toString()
+		) {
+			continue;
+		}
+		if (candidateAttempt.flow === "PAYER_TRANSFER") {
+			if (
+				receipt.asset_id !== candidateAttempt.asset_id ||
+				receipt.network !== candidateAttempt.network
+			) {
+				continue;
+			}
+			if (
+				!isLivePaymentAttempt(candidateAttempt) &&
+				!payerTransferMeetsAttemptAmount(receipt, candidateAttempt)
+			) {
+				continue;
+			}
+		}
+		if (
+			isLivePaymentAttempt(candidateAttempt) ||
+			isLateSettleableAttempt(candidateAttempt) ||
+			isSettledPaymentAttempt(candidateAttempt)
 		) {
 			return candidateAttempt;
 		}
@@ -320,6 +446,25 @@ const bookMatchedReceiptDuplicate = async (
 		},
 		{ apiVersion, requestId },
 	);
+	if (!booking) {
+		const relocatedConflict = await findOutstandingRelocatedTransferConflict(
+			adapter,
+			cleanedReceipt,
+			{
+				paymentRegistry: context.paymentRegistry,
+				onChainReceiptKeys: match.onChainReceiptKeys,
+			},
+		);
+		if (relocatedConflict) {
+			await parkRelocatedTransferReceipt(
+				deps,
+				cleanedReceipt,
+				relocatedConflict,
+				existingRaw,
+			);
+			return { matched: false, paymentIntentId: null };
+		}
+	}
 	if (booking && context.version && context.options) {
 		await runDuplicateSuccessEffects(context, booking, receipt.account);
 	}
@@ -474,6 +619,7 @@ const settleSingleReceipt = async (
 	const {
 		deps,
 		receipt,
+		owner,
 		currentTime,
 		existingRaw,
 		settledTransaction,
@@ -481,6 +627,14 @@ const settleSingleReceipt = async (
 		matchedInvoiceId,
 	} = match;
 	const { adapter, internalAdapter } = deps;
+	if (
+		owner.network.flow === "PAYER_TRANSFER" &&
+		lockedIntent &&
+		Number(receipt.amount) < intentCaptureAmount(match, lockedIntent)
+	) {
+		state.invalidIncomingReceipt = true;
+		return null;
+	}
 	await internalAdapter.updatePaymentReceipt(receipt.id, {
 		raw: existingRaw,
 		payment_intent_id: targetIntentId,
@@ -533,8 +687,36 @@ const settleMatchedReceipt = async (
 	match: ReceiptMatch,
 	state: ReceiptSettlementState,
 ) => {
-	const { internalAdapter } = match.deps;
+	const { adapter, context, internalAdapter } = match.deps;
 	const { targetIntentId } = match;
+	const { receipt: lockedReceipt, siblings } =
+		await lockReceiptWithTransactionSiblings(
+			adapter,
+			stripPrefix(match.receipt.id),
+			context.paymentRegistry,
+		);
+	const lockedCandidate = lockedReceipt
+		? {
+				...lockedReceipt,
+				raw: {
+					...rawPayloadSchema.parse(lockedReceipt.raw),
+					...match.existingRaw,
+				},
+			}
+		: match.receipt;
+	const relocatedConflict = await findOutstandingRelocatedTransferConflict(
+		adapter,
+		lockedCandidate,
+		{
+			paymentRegistry: context.paymentRegistry,
+			lockedSiblings: siblings,
+			onChainReceiptKeys: match.onChainReceiptKeys,
+		},
+	);
+	if (relocatedConflict) {
+		state.relocatedConflict = relocatedConflict;
+		return null;
+	}
 	await internalAdapter.lockPaymentIntent(targetIntentId);
 	const lockedIntent = internalAdapter.findPaymentIntentById
 		? await internalAdapter.findPaymentIntentById(targetIntentId)
@@ -549,17 +731,19 @@ const settleMatchedReceipt = async (
 		(state.matchedAttempt
 			? attempts.find((row) => row.id === state.matchedAttempt?.id)
 			: attempts.find((row) => isLivePaymentAttempt(row))) ?? null;
-	if (
-		targetAttempt &&
-		targetAttempt.flow === "PAYER_TRANSFER" &&
-		isLivePaymentAttempt(targetAttempt)
-	) {
-		return settlePayerTransferReceipt(
-			match,
-			state,
-			targetAttempt,
-			lockedIntent,
-		);
+	if (targetAttempt && targetAttempt.flow === "PAYER_TRANSFER") {
+		if (isLivePaymentAttempt(targetAttempt)) {
+			return settlePayerTransferReceipt(
+				match,
+				state,
+				targetAttempt,
+				lockedIntent,
+			);
+		}
+		if (!payerTransferMeetsAttemptAmount(match.receipt, targetAttempt)) {
+			state.invalidIncomingReceipt = true;
+			return null;
+		}
 	}
 	return settleSingleReceipt(match, state, targetAttempt, lockedIntent);
 };
@@ -643,6 +827,7 @@ const matchAndSettleVerifiedReceipt = async (
 	requestId: string,
 	transaction?: string | null,
 	matchKeys?: readonly string[],
+	onChainReceiptKeys?: ReadonlySet<string>,
 ): Promise<ReceiptMatchOutcome> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
 	if (await holdSettlementOnUnhealthyNetwork(internalAdapter, receipt, owner)) {
@@ -650,6 +835,23 @@ const matchAndSettleVerifiedReceipt = async (
 	}
 	const existingRaw: UnknownRecord = { ...receipt.raw };
 	delete existingRaw.verification;
+	const relocatedConflict = await findOutstandingRelocatedTransferConflict(
+		adapter,
+		{ ...receipt, raw: existingRaw },
+		{
+			paymentRegistry: context.paymentRegistry,
+			onChainReceiptKeys,
+		},
+	);
+	if (relocatedConflict) {
+		await parkRelocatedTransferReceipt(
+			deps,
+			receipt,
+			relocatedConflict,
+			existingRaw,
+		);
+		return { matched: false, paymentIntentId: null };
+	}
 	const settledTransaction =
 		transaction?.trim() || extractTransactionId(receipt.raw);
 
@@ -698,6 +900,7 @@ const matchAndSettleVerifiedReceipt = async (
 		settledTransaction,
 		targetIntentId,
 		matchedInvoiceId,
+		onChainReceiptKeys,
 	};
 
 	const existingTarget = internalAdapter.findPaymentIntentById
@@ -732,6 +935,7 @@ const matchAndSettleVerifiedReceipt = async (
 		matchedAttempt,
 		alreadySucceeded: false,
 		invalidIncomingReceipt: false,
+		relocatedConflict: null,
 		heldAttempt: null,
 		capturedReceipts: [receipt],
 		settledAllocations: [],
@@ -756,6 +960,15 @@ const matchAndSettleVerifiedReceipt = async (
 				: null,
 	});
 
+	if (state.relocatedConflict) {
+		await parkRelocatedTransferReceipt(
+			deps,
+			receipt,
+			state.relocatedConflict,
+			existingRaw,
+		);
+		return { matched: false, paymentIntentId: null };
+	}
 	if (state.invalidIncomingReceipt) {
 		if (internalAdapter.reviewPaymentReceipt) {
 			await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
@@ -822,21 +1035,14 @@ const recordSeenTransferOnReceipt = async (
 		if (!asset || currency === null) continue;
 		const minorAmount = fromBaseUnits(transfer.amount, asset).value.amount;
 		if (minorAmount <= 0) continue;
-		let hasHeldMatch = false;
-		if (internalAdapter.findHeldPaymentAttemptMatchKey) {
-			for (const key of transfer.matchKeys) {
-				if (
-					await internalAdapter.findHeldPaymentAttemptMatchKey(
-						receipt.provider,
-						transfer.network,
-						key,
-					)
-				) {
-					hasHeldMatch = true;
-					break;
-				}
-			}
-		}
+		const hasHeldMatch = await hasLiveOrFullHeldMatch(
+			internalAdapter,
+			receipt.provider,
+			transfer.network,
+			transfer.assetId,
+			transfer.amount,
+			transfer.matchKeys,
+		);
 		const isLowValue =
 			transfer.reviewReason === "low_value" ||
 			(owner.network.flow === "PAYER_TRANSFER" &&
@@ -915,6 +1121,73 @@ const recordSeenTransferOnReceipt = async (
 		stored += 1;
 	}
 	return stored;
+};
+
+const matchesReceipt = (
+	receipt: PaymentReceiptRecord,
+	transfer: TransferFact,
+	owner: NetworkOwner,
+) => {
+	if (
+		transfer.trust !== "final" ||
+		transfer.network !== receipt.network ||
+		transferReceiptKey(transfer) !== receipt.provider_transaction_id ||
+		transfer.assetId !== receipt.asset_id ||
+		transfer.amount.toString() !== receipt.asset_amount
+	)
+		return false;
+
+	if (owner.network.payer.type !== "address") return true;
+	const asset = owner.network.assets.find(({ id }) => id === receipt.asset_id);
+	if (
+		!asset ||
+		fromBaseUnits(transfer.amount, asset).value.amount !== receipt.amount
+	) {
+		return false;
+	}
+	const sameAddress = (stored: string, observed: string) => {
+		if (stored === observed) return true;
+		const collect = owner.adapter.collect;
+		if (!collect) return false;
+		const address = collect.normalizePayer(receipt.network, stored);
+		return (
+			address !== null &&
+			address === collect.normalizePayer(receipt.network, observed)
+		);
+	};
+	if (!sameAddress(receipt.account, transfer.to)) return false;
+	if (receipt.payer_removed_at) return true;
+	if (!receipt.payer_identifier || !transfer.from) {
+		return receipt.payer_identifier === transfer.from;
+	}
+	return sameAddress(receipt.payer_identifier, transfer.from);
+};
+
+const flagMissingTransfer = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+	currentTime: Date,
+) => {
+	await internalAdapter.flagSettledPaymentReceiptNeedsReview(
+		receipt.id,
+		"settled_transfer_missing",
+	);
+	if (receipt.payment_intent_id) {
+		const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+			receipt.payment_intent_id,
+		);
+		const matched = attempts.find((row) => row.receipt_id === receipt.id);
+		if (matched) {
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				matched.id,
+				[matched.status],
+				{
+					status: matched.status,
+					reconciliation_required_at: currentTime,
+				},
+			);
+		}
+	}
 };
 
 export const handleReceiptVerify = async (
@@ -1066,45 +1339,21 @@ export const handleReceiptVerify = async (
 		}
 
 		if (outcome.value.status === "final") {
-			if (receipt.status === "SETTLED" && receipt.payment_intent_id) {
-				const attempts = await internalAdapter.listPaymentAttemptsForIntent(
-					receipt.payment_intent_id,
-				);
-				const matched = attempts.find((row) => row.receipt_id === receipt.id);
-				const asset = assetForNetwork(owner.network, receipt.asset_id);
-				const contradicted =
-					outcome.value.transfers.length === 0 ||
-					(asset !== null &&
-						outcome.value.transfers.every(
-							(transfer) =>
-								fromBaseUnits(transfer.amount, asset).value.amount !==
-								receipt.amount,
-						));
-				if (contradicted && matched) {
-					await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-						matched.id,
-						[matched.status],
-						{
-							status: matched.status,
-							reconciliation_required_at: currentTime,
-						},
-					);
+			const matchedTransfer = outcome.value.transfers.find((transfer) =>
+				matchesReceipt(receipt, transfer, owner),
+			);
+			if (receipt.status === "SETTLED") {
+				if (!matchedTransfer) {
+					await flagMissingTransfer(internalAdapter, receipt, currentTime);
 				}
 				return {
-					status: contradicted
-						? ("contradicted" as const)
-						: ("verified" as const),
+					status: matchedTransfer
+						? ("verified" as const)
+						: ("contradicted" as const),
 					receiptId: receipt.id,
 				};
 			}
 
-			const matchedTransfer = outcome.value.transfers.find(
-				(transfer) =>
-					(transferReceiptKey(transfer) === receipt.provider_transaction_id ||
-						transfer.receipt === receipt.provider_transaction_id) &&
-					transfer.assetId === receipt.asset_id &&
-					transfer.amount.toString() === receipt.asset_amount,
-			);
 			if (!matchedTransfer) {
 				await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
 				return {
@@ -1114,16 +1363,29 @@ export const handleReceiptVerify = async (
 					settled: false,
 				};
 			}
+			const verifiedRaw: UnknownRecord = {
+				...receipt.raw,
+				transaction: matchedTransfer.transaction,
+			};
+			if (matchedTransfer.origin !== null) {
+				verifiedRaw.origin = { ...matchedTransfer.origin };
+			}
+			const verifiedReceipt: PaymentReceiptRecord = {
+				...receipt,
+				raw: verifiedRaw,
+			};
+			if (matchedTransfer.reviewReason === "low_value") {
+				verifiedReceipt.review_reason = "low_value";
+			}
 			const settlement = await matchAndSettleVerifiedReceipt(
 				deps,
-				matchedTransfer.reviewReason === "low_value"
-					? { ...receipt, review_reason: "low_value" }
-					: receipt,
+				verifiedReceipt,
 				owner,
 				currentTime,
 				`receipt-verify:${receipt.id}`,
 				matchedTransfer.transaction,
 				matchedTransfer.matchKeys,
+				new Set(outcome.value.transfers.map(transferReceiptKey)),
 			);
 			return {
 				status: "final" as const,
@@ -1352,12 +1614,8 @@ export const handleReceiptRecheck = async (
 
 		const verified =
 			outcome.value.status === "final" &&
-			outcome.value.transfers.some(
-				(transfer) =>
-					(transfer.receipt === receipt.provider_transaction_id ||
-						transfer.transaction === lookupTransaction) &&
-					transfer.assetId === receipt.asset_id &&
-					transfer.amount.toString() === receipt.asset_amount,
+			outcome.value.transfers.some((transfer) =>
+				matchesReceipt(receipt, transfer, owner),
 			);
 
 		if (verified) {
@@ -1376,26 +1634,7 @@ export const handleReceiptRecheck = async (
 			return { status: "verified" as const, receiptId: receipt.id };
 		}
 
-		await internalAdapter.flagSettledPaymentReceiptNeedsReview(
-			receipt.id,
-			"settled_transfer_missing",
-		);
-		if (receipt.payment_intent_id) {
-			const attempts = await internalAdapter.listPaymentAttemptsForIntent(
-				receipt.payment_intent_id,
-			);
-			const matched = attempts.find((row) => row.receipt_id === receipt.id);
-			if (matched) {
-				await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-					matched.id,
-					[matched.status],
-					{
-						status: matched.status,
-						reconciliation_required_at: currentTime,
-					},
-				);
-			}
-		}
+		await flagMissingTransfer(internalAdapter, receipt, currentTime);
 
 		context.logger.error(
 			"Post-settle 24-hour recheck did not find the settled transfer on chain; flagged for review without writing a ledger entry",
@@ -1952,26 +2191,26 @@ export const handleObserve = async (
 					) {
 						return "duplicate";
 					}
+					if (existing && !matchesReceipt(existing, fact, owner)) {
+						await internalAdapter.reviewPaymentReceipt(
+							existing.id,
+							"unverified",
+						);
+						return "unmatched";
+					}
 					const factAsset =
 						assetForNetwork(owner.network, fact.assetId) ?? asset;
 					const minorAmount = fromBaseUnits(fact.amount, factAsset).value
 						.amount;
 					if (minorAmount <= 0) return "duplicate";
-					let hasHeldMatch = false;
-					if (internalAdapter.findHeldPaymentAttemptMatchKey) {
-						for (const key of fact.matchKeys) {
-							if (
-								await internalAdapter.findHeldPaymentAttemptMatchKey(
-									adapter.id,
-									fact.network,
-									key,
-								)
-							) {
-								hasHeldMatch = true;
-								break;
-							}
-						}
-					}
+					const hasHeldMatch = await hasLiveOrFullHeldMatch(
+						internalAdapter,
+						adapter.id,
+						fact.network,
+						fact.assetId,
+						fact.amount,
+						fact.matchKeys,
+					);
 					const isLowValue =
 						fact.reviewReason === "low_value" ||
 						(owner.network.flow === "PAYER_TRANSFER" &&
@@ -2020,6 +2259,81 @@ export const handleObserve = async (
 						}
 						return "unmatched";
 					}
+					if (fact.trust === "final") {
+						const payerFields = receiptPayerFields(owner.network, fact.from);
+						const relocatedCandidate = existing
+							? { ...existing, raw: observeBase }
+							: {
+									id: "",
+									provider: adapter.id,
+									network: fact.network,
+									asset_id: fact.assetId,
+									asset_amount: fact.amount.toString(),
+									amount: minorAmount,
+									currency,
+									account: fact.to,
+									payer_type: payerFields.payer_type,
+									payer_identifier: payerFields.payer_identifier,
+									payer_hash: null,
+									payer_removed_at: null,
+									provider_transaction_id: receiptKey,
+									status: "UNMATCHED",
+									review_reason: null,
+									raw: observeBase,
+								};
+						const relocatedConflict =
+							await findOutstandingRelocatedTransferConflict(
+								deps.adapter,
+								relocatedCandidate,
+								{ paymentRegistry: context.paymentRegistry },
+							);
+						if (relocatedConflict) {
+							if (!existing) {
+								const held = await internalAdapter.createPaymentReceipt({
+									provider: adapter.id,
+									network: fact.network,
+									asset_id: fact.assetId,
+									asset_amount: fact.amount.toString(),
+									provider_transaction_id: receiptKey,
+									payment_reference: fact.matchKeys[0] ?? receiptKey,
+									amount: minorAmount,
+									currency,
+									provider_transaction_time: compactTimestamp(fact.occurredAt),
+									occurred_at: Math.floor(fact.occurredAt.getTime() / 1000),
+									account: fact.to,
+									...payerFields,
+									payer_is_masked: false,
+									status: "NEEDS_REVIEW",
+									review_reason: RELOCATED_TRANSFER_REVIEW_REASON,
+									raw: observeBase,
+								});
+								context.logger.warn(
+									"Held relocated transfer receipt for review while prior settlement remains outstanding",
+									{
+										domain: "payment",
+										action: "receipt.relocated_transfer_held",
+										outcome: "degraded",
+										provider: { provider: held.provider },
+										details: {
+											receipt_id: held.id,
+											conflicting_receipt_id: relocatedConflict.sibling.id,
+											network: held.network,
+											transaction: relocatedConflict.transaction,
+											review_reason: RELOCATED_TRANSFER_REVIEW_REASON,
+										},
+									},
+								);
+							} else {
+								await parkRelocatedTransferReceipt(
+									deps,
+									existing,
+									relocatedConflict,
+									observeBase,
+								);
+							}
+							return "unmatched";
+						}
+					}
 					const observeRawPayload =
 						fact.trust === "seen"
 							? {
@@ -2063,7 +2377,9 @@ export const handleObserve = async (
 					}
 					const settled = await matchAndSettleVerifiedReceipt(
 						deps,
-						receipt,
+						existing
+							? { ...existing, raw: { ...existing.raw, ...observeBase } }
+							: receipt,
 						owner,
 						currentTime,
 						`observe:${adapter.id}:${stream.id}:${receiptKey}`,

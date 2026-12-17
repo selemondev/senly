@@ -80,7 +80,7 @@ export const invoiceSchema: any = pgTable(
 		}),
 		collectionMethod: collectionMethodType("collection_method")
 			.notNull()
-			.default("CHARGE_AUTOMATICALLY"),
+			.default("SEND_INVOICE"),
 		autoAdvance: boolean("auto_advance").notNull().default(true),
 		attemptCount: integer("attempt_count").notNull().default(0),
 		nextPaymentAttempt: timestamp("next_payment_attempt", {

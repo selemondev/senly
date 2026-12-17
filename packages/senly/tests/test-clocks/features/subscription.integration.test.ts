@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -82,7 +83,7 @@ describe.skipIf(unavailable !== null)(
 			return rows;
 		};
 
-		it("charges nothing in the trial, charges at trial end, then renews and pays monthly", async () => {
+		it("waits for the customer to pay at trial end and each monthly renewal", async () => {
 			const clock = await app.clock(
 				"subscription",
 				new Date("2030-01-01T00:00:00Z"),
@@ -124,6 +125,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await paymentIntentsFor(customer.id)).toEqual([]);
 
 			await app.advance(clock.id, new Date("2030-01-15T01:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-01-15T00:00:00Z"),
@@ -138,6 +140,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, new Date("2030-02-15T01:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-02-15T00:00:00Z"),
@@ -145,6 +148,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, new Date("2030-03-15T01:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-03-15T00:00:00Z"),

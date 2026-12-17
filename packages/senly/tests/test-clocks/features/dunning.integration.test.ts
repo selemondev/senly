@@ -4,7 +4,6 @@ import {
 	CollectionMethod,
 	Currency,
 	InvoiceStatus,
-	PaymentIntentStatus,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -14,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
+	BASE_URL,
 	createTestClockApp,
 	testClockUnavailable,
 	type TestClockApp,
@@ -31,9 +31,18 @@ describe.skipIf(skip !== null)(
 	"dunning on a test clock (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
+		const sent: { subject: string; text: string }[] = [];
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				email: {
+					provider: "test",
+					async send(message) {
+						sent.push({ subject: message.subject, text: message.text });
+						return { provider: "test", accepted: [String(message.to)] };
+					},
+				},
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -115,7 +124,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.json.id,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);
@@ -185,51 +194,108 @@ describe.skipIf(skip !== null)(
 				(event) => stripPrefix(event.object_id ?? "") === invoiceId,
 			);
 
-		it("fails twice, then recovers from PAST_DUE to ACTIVE", async () => {
-			const clock = await app.clock("dunning recovers", START);
-			const subscription = await subscribeAndPay(clock.id, "254708000001");
-			await queueOutcomes(clock.id, [
-				{ kind: "payment", outcome: "insufficient_funds" },
-				{ kind: "payment", outcome: "insufficient_funds" },
-			]);
-
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
-			expect((await getSubscription(subscription.id)).status).toBe(
+		const openRenewal = async (clockId: string, subscriptionId: string) => {
+			await app.advance(clockId, new Date("2030-02-01T00:00:01Z"));
+			expect((await getSubscription(subscriptionId)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			const invoice = await renewalInvoice(subscription.id);
+			const invoice = await renewalInvoice(subscriptionId);
 			expect(invoice).toMatchObject({
 				status: InvoiceStatus.OPEN,
-				attempt_count: 1,
+				attempt_count: 0,
 				next_payment_attempt: expect.any(Date),
 			});
+			const token = await app.context.internalAdapter.findInvoicePaymentToken(
+				invoice.id,
+			);
+			expect(token).toMatch(/^pay_/);
+			const path = `/pay/${token}`;
+			const emails = () =>
+				sent.filter(({ text }) => text.includes(BASE_URL + path));
+			await app.waitFor(
+				async () => emails(),
+				(messages) => messages.length > 0,
+			);
+			const opened = await app.request("GET", path);
+			expect(opened.status, JSON.stringify(opened.json)).toBe(200);
+			expect(opened.json).toMatchObject({
+				amount_due: AMOUNT,
+				currency: "KES",
+			});
+			const options = await app.request<{
+				prefill: {
+					contact: string;
+					saved_method: { id: string; detail: string };
+				};
+			}>("GET", path + "/payment_options");
+			expect(options.status).toBe(200);
+			const saved = options.json.prefill.saved_method;
+			expect(saved.id).toMatch(/^invoice_phone_/);
+			expect(saved.detail).toMatch(/^07••••[0-9]{4}$/);
+			expect(JSON.stringify(options.json)).not.toContain("70800000");
+			expect(options.json.prefill.contact).toContain("•••@•••");
+			expect(await intentStatuses(invoice.id)).toEqual([]);
+			expect(await attemptStatuses(invoice.id)).toEqual([]);
+			const waitForReminder = () =>
+				app.waitFor(
+					async () => emails(),
+					(messages) =>
+						messages.some(({ subject }) =>
+							subject.startsWith("Payment reminder"),
+						),
+				);
+			return { invoice, path, waitForReminder, saved };
+		};
 
-			await app.advance(clock.id, new Date("2030-02-02T06:00:01Z"));
+		it("a failed customer payment leaves the renewal open until the customer pays through the emailed link", async () => {
+			const clock = await app.clock("dunning recovers", START);
+			const subscription = await subscribeAndPay(clock.id, "254708000001");
+			const { invoice, path, waitForReminder, saved } = await openRenewal(
+				clock.id,
+				subscription.id,
+			);
+			await queueOutcomes(clock.id, [
+				{ kind: "payment", outcome: "insufficient_funds" },
+			]);
+			const refused = await app.request("POST", path, {
+				payment_method: { id: saved.id + "invalid" },
+			});
+			expect(refused.status).toBe(404);
+			expect(await attemptStatuses(invoice.id)).toEqual([]);
+			const pay = async () => {
+				const response = await app.request("POST", path, {
+					payment_method: { id: saved.id },
+				});
+				expect(response.status, JSON.stringify(response.json)).toBe(202);
+			};
+			await pay();
+			await app.waitFor(
+				() => attemptStatuses(invoice.id),
+				(statuses) => statuses.includes("FAILED"),
+			);
+			await app.advance(clock.id, new Date("2030-02-06T12:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			expect(await renewalInvoice(subscription.id)).toMatchObject({
-				status: InvoiceStatus.OPEN,
-				attempt_count: 2,
-				next_payment_attempt: expect.any(Date),
-			});
-
-			await app.advance(clock.id, new Date("2030-02-05T06:00:01Z"));
-			expect((await getSubscription(subscription.id)).status).toBe(
-				SubscriptionStatus.ACTIVE,
+			await waitForReminder();
+			expect(await attemptStatuses(invoice.id)).toEqual(["FAILED"]);
+			await pay();
+			await app.waitFor(
+				() => getSubscription(subscription.id),
+				(sub) => sub.status === SubscriptionStatus.ACTIVE,
 			);
 			expect((await renewalInvoice(subscription.id)).status).toBe(
 				InvoiceStatus.PAID,
 			);
-			expect(await intentStatuses(invoice.id)).toEqual([
-				PaymentIntentStatus.SUCCEEDED,
-			]);
 			expect(await attemptStatuses(invoice.id)).toEqual([
-				"FAILED",
 				"FAILED",
 				"SUCCEEDED",
 			]);
-			expect(await failureEvents(invoice.id)).toHaveLength(2);
+			expect(await failureEvents(invoice.id)).toHaveLength(1);
+			await app.advance(clock.id, new Date("2030-02-18T00:00:00Z"));
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.ACTIVE,
+			);
 			expect(await grantStatuses(subscription.id)).toEqual([
 				BenefitGrantStatus.GRANTED,
 			]);
@@ -237,46 +303,32 @@ describe.skipIf(skip !== null)(
 			expect(app.safaricomCalls()).toEqual([]);
 		}, 180_000);
 
-		it("ends UNPAID with benefits revoked when all four attempts fail", async () => {
+		it("an ignored renewal sends email reminders and ends UNPAID without a single payment attempt", async () => {
 			const clock = await app.clock("dunning exhausted", START);
 			await queueOutcomes(clock.id, [{ kind: "payment", outcome: "success" }]);
 			const subscription = await subscribeAndPay(clock.id, "254708000002");
-
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			const { invoice, waitForReminder } = await openRenewal(
+				clock.id,
+				subscription.id,
+			);
+			await app.advance(clock.id, new Date("2030-02-10T12:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			const invoice = await renewalInvoice(subscription.id);
-
-			await app.advance(clock.id, new Date("2030-02-16T00:00:00Z"));
-			expect((await getSubscription(subscription.id)).status).toBe(
-				SubscriptionStatus.PAST_DUE,
-			);
-			expect(await renewalInvoice(subscription.id)).toMatchObject({
-				attempt_count: 4,
-				next_payment_attempt: new Date("2030-02-16T16:45:00Z"),
-			});
+			await waitForReminder();
 			expect(await grantStatuses(subscription.id)).toEqual([
 				BenefitGrantStatus.GRANTED,
 			]);
-
-			await app.advance(clock.id, new Date("2030-02-17T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-18T00:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.UNPAID,
 			);
 			expect((await renewalInvoice(subscription.id)).status).toBe(
 				InvoiceStatus.UNCOLLECTIBLE,
 			);
-			expect(await intentStatuses(invoice.id)).toEqual([
-				PaymentIntentStatus.FAILED,
-			]);
-			expect(await attemptStatuses(invoice.id)).toEqual([
-				"FAILED",
-				"FAILED",
-				"FAILED",
-				"FAILED",
-			]);
-			expect(await failureEvents(invoice.id)).toHaveLength(4);
+			expect(await intentStatuses(invoice.id)).toEqual([]);
+			expect(await attemptStatuses(invoice.id)).toEqual([]);
+			expect(await failureEvents(invoice.id)).toEqual([]);
 			await app.waitFor(
 				() => grantStatuses(subscription.id),
 				(statuses) =>

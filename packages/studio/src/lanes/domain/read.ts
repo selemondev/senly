@@ -1,7 +1,9 @@
 import {
 	BUILT_IN_ASSETS,
+	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
+	dunningReminderAt,
 	extractReceiptResolution,
 	extractReceiptScreening,
 	formatAssetUnits,
@@ -667,6 +669,7 @@ type SdkPaymentIntent = {
 };
 
 export type SdkInvoice = {
+	attempt_count?: number;
 	id: string;
 	number: string | null;
 	status: string;
@@ -777,7 +780,6 @@ type InvoiceListExtrasRow = {
 	status: string;
 	subscription_id: string | null;
 	billing_reason: string | null;
-	attempt_count: number;
 	next_payment_attempt: Date | null;
 	payment_intent_id: string | null;
 	test_clock_id: string | null;
@@ -1008,6 +1010,8 @@ type InvoiceRawRow = {
 };
 
 export type InvoiceDunningRow = {
+	currency: string;
+	dunning_reminded_attempt: number | null;
 	id: string;
 	number: string;
 	auto_advance: boolean;
@@ -1789,6 +1793,7 @@ export type DomainContext = {
 			invoiceId: string,
 		): Promise<SdkPaymentIntentFull[]>;
 		findInvoiceDunningState(invoiceId: string): Promise<{
+			dunning?: Parameters<typeof applyDunningOverride>[1];
 			dunning_started_at: Date | null;
 			billing_time_zone: string | null;
 		} | null>;
@@ -9012,7 +9017,10 @@ export const toInvoiceListRows = async (
 	const intentIds = uniqueIds(
 		extras.map((row) => row.payment_intent_id ?? null),
 	);
-	const [intents, customers, clockRefs] = await Promise.all([
+	const scheduled = new Set(
+		extras.filter((row) => row.next_payment_attempt).map((row) => row.id),
+	);
+	const [intents, customers, clockRefs, reminders] = await Promise.all([
 		intentIds.length === 0
 			? Promise.resolve([])
 			: ctx.adapter.findMany({
@@ -9030,6 +9038,16 @@ export const toInvoiceListRows = async (
 		readClockRefs(
 			ctx,
 			extras.map((row) => row.test_clock_id),
+		),
+		Promise.all(
+			invoices.map(async (invoice, index) => {
+				const physicalId = bare[index];
+				if (!physicalId || !scheduled.has(physicalId)) return null;
+				return (
+					(await readInvoiceCollection(ctx, invoice, physicalId))
+						?.nextReminderAt ?? null
+				);
+			}),
 		),
 	]);
 	const extraOf = new Map(extras.map((row) => [row.id, row] as const));
@@ -9050,8 +9068,8 @@ export const toInvoiceListRows = async (
 			...summary,
 			subscriptionId: invoices[index]?.subscription_id ?? null,
 			billingReason: extra?.billing_reason ?? null,
-			attemptCount: extra?.attempt_count ?? 0,
-			nextPaymentAttempt: dateOrNull(extra?.next_payment_attempt ?? null),
+			attemptCount: invoices[index]?.attempt_count ?? 0,
+			nextReminderAt: reminders[index] ?? null,
 			paymentIntent:
 				intentId === null || status === undefined
 					? null
@@ -9420,48 +9438,60 @@ export const readInvoices = async (
 	};
 };
 
-const CHARGE_AUTOMATICALLY = "CHARGE_AUTOMATICALLY";
-
-export type InvoiceDunningState = { zone: string; startedAt: Date | null };
+export type InvoiceDunningState = {
+	zone: string;
+	startedAt: Date | null;
+	config: ResolvedDunningConfig;
+};
 
 export const toInvoiceCollection = (input: {
 	row: InvoiceDunningRow;
 	state: InvoiceDunningState;
-	config: ResolvedDunningConfig;
 	lastFailureCode: string | null;
+	attemptCount: number;
 }): InvoiceCollection => {
-	const { row, config } = input;
-	const { zone, startedAt } = input.state;
-	const maxAttempts = maxDunningAttempts(config);
-	const exhausted = row.attempt_count >= maxAttempts;
-	const promptsStopped = !row.auto_advance;
-	const episodeEnd =
-		startedAt === null ? null : dunningEpisodeEnd(startedAt, config);
-	const endsUnpaidBy =
-		exhausted && row.next_payment_attempt !== null
-			? row.next_payment_attempt
-			: promptsStopped || exhausted
-				? episodeEnd
-				: null;
-	return {
-		attemptCount: row.attempt_count,
-		maxAttempts,
-		lastFailureCode: input.lastFailureCode,
-		promptsStopped,
-		nextPromptAt:
-			promptsStopped || exhausted || row.next_payment_attempt === null
-				? null
-				: row.next_payment_attempt.toISOString(),
-		plannedPrompts: plannedDunningRetries({
-			attemptCount: row.attempt_count,
-			nextPaymentAttempt: row.next_payment_attempt,
-			dunningStartedAt: startedAt,
+	const {
+		row,
+		state: { zone, startedAt, config },
+	} = input;
+	const end = startedAt && dunningEpisodeEnd(startedAt, config);
+	const cursor =
+		row.attempt_count + (startedAt && !row.last_failure_code ? 1 : 0);
+	const plannedReminders = plannedDunningRetries({
+		attemptCount: cursor,
+		nextPaymentAttempt: row.next_payment_attempt,
+		dunningStartedAt: startedAt,
+		zone,
+		invoiceId: row.id,
+		config,
+		autoCharge: row.auto_advance && Boolean(config.emails.retryUpcoming),
+	}).flatMap((at, index) => {
+		if (
+			(index === 0 && row.dunning_reminded_attempt === row.attempt_count + 1) ||
+			(end && at.getTime() >= Math.floor(end.getTime() / 1000) * 1000)
+		)
+			return [];
+		const reminder = dunningReminderAt({
+			at,
+			startedAt,
+			lastFailureCode: row.last_failure_code,
 			zone,
+			currency: row.currency,
 			invoiceId: row.id,
 			config,
-			autoCharge: row.auto_advance,
-		}).map((at) => at.toISOString()),
-		endsUnpaidBy: endsUnpaidBy === null ? null : endsUnpaidBy.toISOString(),
+		});
+		return [(reminder ?? at).toISOString()];
+	});
+	return {
+		attemptCount: input.attemptCount,
+		lastFailureCode: input.lastFailureCode,
+		remindersStopped:
+			!row.auto_advance ||
+			!config.emails.retryUpcoming ||
+			cursor >= maxDunningAttempts(config),
+		nextReminderAt: plannedReminders[0] ?? null,
+		plannedReminders,
+		endsUnpaidBy: end?.toISOString() ?? null,
 		timeZone: zone,
 	};
 };
@@ -9492,6 +9522,10 @@ const readDunningState = async (
 			defaultTimeZone: ctx.options?.billingTimeZone,
 		}),
 		startedAt: state?.dunning_started_at ?? null,
+		config: applyDunningOverride(
+			ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
+			state?.dunning,
+		),
 	};
 };
 
@@ -9530,11 +9564,11 @@ const readInvoiceCollection = async (
 	ctx: DomainContext,
 	invoice: SdkInvoice,
 	physicalId: string,
-	intentsNewestFirst: readonly SdkPaymentIntentFull[],
+	intentsNewestFirst?: readonly SdkPaymentIntentFull[],
 ): Promise<InvoiceCollection | null> => {
 	if (
 		invoice.status !== STATUS.openInvoice ||
-		invoice.collection_method !== CHARGE_AUTOMATICALLY ||
+		invoice.due_date !== null ||
 		invoice.subscription_id === null
 	) {
 		return null;
@@ -9548,8 +9582,10 @@ const readInvoiceCollection = async (
 		: toInvoiceCollection({
 				row,
 				state,
-				config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
-				lastFailureCode: await latestFailureCode(ctx, row, intentsNewestFirst),
+				attemptCount: invoice.attempt_count ?? 0,
+				lastFailureCode: intentsNewestFirst
+					? await latestFailureCode(ctx, row, intentsNewestFirst)
+					: row.last_failure_code,
 			});
 };
 
@@ -10608,12 +10644,13 @@ const readPastDue = async (
 	const row = await findInvoiceDunningRow(ctx, [
 		{ field: "subscription_id", value: physicalId },
 		{ field: "status", value: STATUS.openInvoice },
-		{ field: "collection_method", value: CHARGE_AUTOMATICALLY },
+		{ field: "due_date", value: null },
 	]);
 	if (row === null) return null;
 	const invoiceId = `${INVOICE_ID_PREFIX}${row.id}`;
-	const [state, lastFailureCode] = await Promise.all([
+	const [state, invoice, lastFailureCode] = await Promise.all([
 		readDunningState(ctx, row.id),
+		ctx.internalAdapter.findInvoiceById(row.id),
 		latestFailureCode(
 			ctx,
 			row,
@@ -10628,7 +10665,7 @@ const readPastDue = async (
 		collection: toInvoiceCollection({
 			row,
 			state,
-			config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
+			attemptCount: invoice?.attempt_count ?? 0,
 			lastFailureCode,
 		}),
 	};

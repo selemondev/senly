@@ -13,17 +13,17 @@ import {
 import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import {
-	findLateCheckoutCredits,
-	lateCheckoutCreditTotal,
-} from "@/core/checkout/late-payment-credit";
+import { findLateCheckoutCredits } from "@/core/checkout/late-payment-credit";
 import { runWithTransaction } from "@/core/context";
 import { now, nowUnix } from "@/core/context/clock";
+import { creditableOnPayment } from "@/core/credit-notes/credit-notes";
 import {
 	debitBalance,
 	isBalanceFundingIntent,
 	lockCustomer,
+	lockInvoiceForBalance,
 	readCustomerBalance,
+	voidInvoicePaidReturnedToBalance,
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
@@ -55,6 +55,7 @@ export type ExternalReversalTransactionMetadata = Record<
 >;
 
 export const LATE_CREDIT_SPENT_REVIEW_REASON = "late_credit_already_spent";
+export const BALANCE_SPENT_REVIEW_REASON = "balance_already_spent";
 
 type LateCreditTakeBack = {
 	credited: number;
@@ -191,11 +192,19 @@ export const recordExternalReversal = async (
 			const target = await internalAdapter.findPaymentIntentById(
 				input.paymentIntentId,
 			);
-			const customer =
-				target && isBalanceFundingIntent(target)
-					? await lockCustomer(adapter, target.customer_id)
-					: null;
-			if (target && customer === null && input.reason === "TRANSFER_MISSING") {
+			let customer = null;
+			if (target?.invoice_id) {
+				const lockedInvoice = await lockInvoiceForBalance(
+					internalAdapter,
+					adapter,
+					stripPrefix(target.invoice_id),
+				);
+				if (isBalanceFundingIntent(target)) {
+					customer = lockedInvoice.customer;
+				}
+			} else if (target && isBalanceFundingIntent(target)) {
+				customer = await lockCustomer(adapter, target.customer_id);
+			} else if (target && input.reason === "TRANSFER_MISSING") {
 				await lockCustomer(adapter, target.customer_id);
 			}
 			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
@@ -256,13 +265,25 @@ export const recordExternalReversal = async (
 				}
 			}
 
-			const refundable = computeRefundableAmount(
-				intent.amount,
-				(await sumRefundAmountHeld(internalAdapter, intent.id)) +
-					(input.reason === undefined
-						? await lateCheckoutCreditTotal(adapter, intent)
-						: 0),
-			);
+			let refundable =
+				input.reason === undefined
+					? await creditableOnPayment(internalAdapter, adapter, intent)
+					: computeRefundableAmount(
+							intent.amount,
+							await sumRefundAmountHeld(internalAdapter, intent.id),
+						);
+			if (
+				input.reason === undefined &&
+				refundable > 0 &&
+				intent.invoice_id &&
+				(await voidInvoicePaidReturnedToBalance(
+					adapter,
+					intent.invoice_id,
+					intent.id,
+				))
+			) {
+				refundable = 0;
+			}
 			if (refundable <= 0) {
 				const reversal = (
 					await internalAdapter.findRefundsByPaymentIntent(intent.id)
@@ -315,6 +336,12 @@ export const recordExternalReversal = async (
 					: null;
 			const creditSpent =
 				takeBack !== null && takeBack.reclaimed < takeBack.credited;
+			const balanceSpent = customer !== null && fromBalance < amount;
+			const reviewReason = creditSpent
+				? LATE_CREDIT_SPENT_REVIEW_REASON
+				: balanceSpent
+					? BALANCE_SPENT_REVIEW_REASON
+					: null;
 			const refund = await internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: intent.customer_id,
@@ -331,8 +358,8 @@ export const recordExternalReversal = async (
 					reversed_at: input.reversedAt ?? now(),
 					reason: input.reason,
 				},
-				review_reason: creditSpent ? LATE_CREDIT_SPENT_REVIEW_REASON : null,
-				review_required_at: creditSpent ? now() : null,
+				review_reason: reviewReason,
+				review_required_at: reviewReason !== null ? now() : null,
 			});
 
 			const payment = (
@@ -439,6 +466,29 @@ export const recordExternalReversal = async (
 					})
 				: null;
 
+			const balanceSpentEvent =
+				!creditSpent && balanceSpent
+					? await internalAdapter.createEvent({
+							type: EventsEnum.REFUND_REVIEW_REQUIRED,
+							data: {
+								refund,
+								review: {
+									reason: BALANCE_SPENT_REVIEW_REASON,
+									refund_amount: amount,
+									refundable_amount: fromBalance,
+								},
+							},
+							object_type: "refund",
+							object_id: refund.id,
+							api_version: writer.apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.REFUND_REVIEW_REQUIRED,
+								refund.id,
+							),
+						})
+					: null;
+
 			return {
 				refund,
 				reversedTransaction,
@@ -448,6 +498,7 @@ export const recordExternalReversal = async (
 					...(debit?.event ? [debit.event] : []),
 					...(reversedEvent ? [reversedEvent] : []),
 					...takenBackEvents,
+					...(balanceSpentEvent ? [balanceSpentEvent] : []),
 				],
 				created: true,
 			};

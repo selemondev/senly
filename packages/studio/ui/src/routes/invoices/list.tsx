@@ -197,15 +197,15 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 		cell: (invoice) => COUNT.format(invoice.attemptCount),
 	},
 	{
-		id: "nextAttempt",
-		header: "Next attempt",
+		id: "nextReminder",
+		header: "Next email reminder",
 		kind: "datetime",
 		priority: 3,
 		cell: (invoice) =>
-			invoice.nextPaymentAttempt === null ? (
+			invoice.nextReminderAt === null ? (
 				<EmptyCell />
 			) : (
-				<TimeCell iso={invoice.nextPaymentAttempt} />
+				<TimeCell iso={invoice.nextReminderAt} />
 			),
 	},
 	{

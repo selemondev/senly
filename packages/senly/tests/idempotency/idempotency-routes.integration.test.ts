@@ -706,7 +706,7 @@ describe.skipIf(skip !== null)(
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
 				items: [{ price_id: plan!.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: method.id,
 				cancel_at_period_end: false,
 			});

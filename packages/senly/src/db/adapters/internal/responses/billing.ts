@@ -23,6 +23,7 @@ import {
 	stripIntentInternalMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import type { ReportingValue } from "@/core/db/adapters/internal/responses/reporting";
+import type { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	sessionDiscountRefs,
@@ -39,6 +40,7 @@ import {
 	type PaymentErrorRegistry,
 	servedPaymentError,
 } from "@/core/payments/provider-errors";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import {
 	type InvoiceExternalReference,
 	type PaymentAttemptNextAction,
@@ -222,10 +224,69 @@ export const subscriptionResponse = (
 	};
 };
 
+type InvoiceFinder = ReturnType<typeof getAdapterOperations>["findMany"];
+
+const mobilePaymentCounts = async (
+	invoices: readonly DbInvoice[],
+	findMany: InvoiceFinder,
+) => {
+	const counts = new Map<string, number>();
+	for (const invoice of invoices) {
+		if (
+			invoice.subscription_id &&
+			invoice.due_date === null &&
+			currencySupportsPushPrompt(invoice.currency)
+		)
+			counts.set(invoice.id, 0);
+	}
+	if (counts.size === 0) return counts;
+	const invoiceIds = [...counts.keys()];
+	const page = {
+		limit: INVOICE_LINE_PAGE,
+		sortBy: { field: "id", direction: "asc" as const },
+	};
+	for (let offset = 0; ; offset += page.limit) {
+		const intents = await findMany(
+			"payment_intents",
+			[{ field: "invoice_id", operator: "in", value: invoiceIds }],
+			{ ...page, offset, select: ["id", "invoice_id"] },
+		);
+		if (!intents.length) break;
+		const byIntent = new Map(
+			intents.map((intent) => [intent.id, intent.invoice_id]),
+		);
+		for (let start = 0; ; start += page.limit) {
+			const attempts = await findMany(
+				"payment_attempts",
+				[
+					{
+						field: "payment_intent_id",
+						operator: "in",
+						value: [...byIntent.keys()],
+					},
+				],
+				{
+					...page,
+					offset: start,
+					select: ["id", "payment_intent_id", "sent_at"],
+				},
+			);
+			for (const attempt of attempts) {
+				const id = byIntent.get(attempt.payment_intent_id);
+				if (id && attempt.sent_at) counts.set(id, (counts.get(id) ?? 0) + 1);
+			}
+			if (attempts.length < page.limit) break;
+		}
+		if (intents.length < page.limit) break;
+	}
+	return counts;
+};
+
 const invoiceResponse = (
 	result: DbInvoice,
 	runningMode?: () => "live" | "test" | "none",
 	reporting: ReportingValue | null = null,
+	paymentCount?: number,
 ) => ({
 	id: addPrefix("invoices", result.id),
 	object: "invoice" as const,
@@ -264,8 +325,9 @@ const invoiceResponse = (
 	collection_method: result.collection_method,
 	billing_reason: result.billing_reason ?? null,
 	auto_advance: result.auto_advance,
-	attempt_count: result.attempt_count,
-	next_payment_attempt: toUnix(result.next_payment_attempt),
+	attempt_count: paymentCount ?? result.attempt_count,
+	next_payment_attempt:
+		paymentCount === undefined ? toUnix(result.next_payment_attempt) : null,
 	customer_name: result.customer_name,
 	customer_email: result.customer_email,
 	customer_phone: result.customer_phone,
@@ -352,11 +414,17 @@ export const findAllInvoiceLines = async (
 
 export const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
-	findManyFn: InvoiceLineItemFinder,
+	findManyFn: InvoiceFinder,
 	runningMode?: () => "live" | "test" | "none",
 	reporting: ReportingValue | null = null,
 ) => {
-	const invoice = invoiceResponse(result, runningMode, reporting);
+	const counts = await mobilePaymentCounts([result], findManyFn);
+	const invoice = invoiceResponse(
+		result,
+		runningMode,
+		reporting,
+		counts.get(result.id),
+	);
 	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: result.id },
 	]);
@@ -369,12 +437,13 @@ export const buildInvoiceResponseWithLines = async (
 
 export const buildInvoiceResponsesWithLines = async (
 	results: readonly DbInvoice[],
-	findManyFn: InvoiceLineItemFinder,
+	findManyFn: InvoiceFinder,
 	runningMode?: () => "live" | "test" | "none",
 	reportingById?: ReadonlyMap<string, ReportingValue>,
 ) => {
 	if (results.length === 0) return [];
 
+	const counts = await mobilePaymentCounts(results, findManyFn);
 	const invoiceIds = results.map((invoice) => invoice.id);
 	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: invoiceIds, operator: "in" },
@@ -396,6 +465,7 @@ export const buildInvoiceResponsesWithLines = async (
 			result,
 			runningMode,
 			reportingById?.get(result.id) ?? null,
+			counts.get(result.id),
 		),
 		lines: lineItemsByInvoiceId.get(result.id) ?? [],
 	}));

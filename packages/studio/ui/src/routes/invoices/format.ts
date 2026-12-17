@@ -1,5 +1,4 @@
 import type {
-	InvoiceCollection,
 	InvoiceFull,
 	InvoiceStatus,
 	InvoiceSummary,
@@ -9,8 +8,6 @@ import {
 	formatMoney,
 	isPastDue,
 } from "../../lib/domain-format";
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
 	DRAFT: "Draft",
@@ -66,13 +63,6 @@ export const formatZonedTime = (
 export const invoiceNumberLabel = (invoice: {
 	number: string | null;
 }): string => invoice.number ?? "Draft";
-
-export const attemptOf = (attempt: number, maxAttempts: number): string =>
-	`${COUNT.format(attempt)} of ${COUNT.format(maxAttempts)}`;
-
-export const nextAttempt = (
-	collection: Pick<InvoiceCollection, "attemptCount" | "maxAttempts">,
-): number => Math.min(collection.attemptCount + 1, collection.maxAttempts);
 
 const AWAITS_PAYMENT: Readonly<Record<InvoiceStatus, boolean>> = {
 	DRAFT: true,

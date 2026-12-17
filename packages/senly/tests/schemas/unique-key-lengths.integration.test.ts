@@ -355,7 +355,7 @@ const applyTableCheckConstraints = (table: TableIR, row: RowMap): void => {
 			row.duration = "ONCE";
 			break;
 		case "subscriptions":
-			row.collection_method = "CHARGE_AUTOMATICALLY";
+			row.collection_method = "SEND_INVOICE";
 			row.current_period_start = at;
 			row.current_period_end = later;
 			break;

@@ -237,7 +237,7 @@ describe.skipIf(skip !== null)(
 			expect(page.data[2]).toMatchObject({
 				number: invoice("open").number,
 				customerId: ada,
-				collectionMethod: "CHARGE_AUTOMATICALLY",
+				collectionMethod: "SEND_INVOICE",
 				currency: "KES",
 				total: 7_500,
 				amountDue: 7_500,
@@ -252,7 +252,7 @@ describe.skipIf(skip !== null)(
 			expect(snapshot.rows).toEqual([{ customer_name: "Stale snapshot" }]);
 		});
 
-		it("lists the subscription, payment attempts and latest payment intent", async () => {
+		it("keeps the reminder schedule separate from payments and unconfirmed intents", async () => {
 			await kit.pool.query(
 				`update invoices
 				 set payment_intent_id = $1, attempt_count = 2,
@@ -265,17 +265,22 @@ describe.skipIf(skip !== null)(
 			expect(open).toMatchObject({
 				subscriptionId,
 				billingReason: null,
-				attemptCount: 2,
-				nextPaymentAttempt: "2026-11-20T14:30:00.000Z",
+				attemptCount: 0,
+				nextReminderAt: "2026-11-19T14:30:00.000Z",
 				paymentIntent: { id: intents[1], status: "REQUIRES_CONFIRMATION" },
 				accountNumber: expect.stringMatching(/^ACC-/),
 				testClock: null,
+			});
+			const detail = await readInvoiceDetail(ctx, invoice("open").id);
+			expect(detail.collection).toMatchObject({
+				attemptCount: 0,
+				nextReminderAt: "2026-11-19T14:30:00.000Z",
 			});
 			const empty = page.data.find((row) => row.id === invoice("empty").id);
 			expect(empty).toMatchObject({
 				subscriptionId: null,
 				attemptCount: 0,
-				nextPaymentAttempt: null,
+				nextReminderAt: null,
 				paymentIntent: null,
 			});
 		});

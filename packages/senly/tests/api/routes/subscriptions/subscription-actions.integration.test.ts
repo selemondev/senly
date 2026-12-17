@@ -228,18 +228,17 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		const create = <T>(body: JsonMap) =>
 			invoke<T>(createSubscriptionRoute, { method: "POST", body });
 
-		test("leaving out collection_method charges automatically, so a payment method is required", async () => {
+		test("leaving out collection_method defaults to SEND_INVOICE without requiring a payment method", async () => {
 			const { customer, price } = await seedCustomerAndPrice();
 
-			const error = await expectApiError(() =>
-				create({
-					customer_id: customer.id,
-					items: [{ price_id: price.id, quantity: 1 }],
-				}),
-			);
+			const created = await create<SubscriptionResponse>({
+				customer_id: customer.id,
+				items: [{ price_id: price.id, quantity: 1 }],
+			});
 
-			expect(error.errorCode).toBe("PAYMENT_METHOD_REQUIRED");
-			expect(Number(error.statusCode)).toBe(400);
+			expect(created.collection_method).toBe(CollectionMethod.SEND_INVOICE);
+			expect(created.days_until_due).toBeNull();
+			expect(created.status).toBe("INCOMPLETE");
 		});
 
 		test.each([
@@ -260,7 +259,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				const created = await create<SubscriptionResponse>({
 					customer_id: customer.id,
 					items: items.map((price) => ({ price_id: price.id, quantity: 1 })),
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				});
 
 				expect(created.status).toBe("TRIALING");
@@ -303,7 +302,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			const created = await create<SubscriptionResponse>({
 				customer_id: customer.id,
 				items: [{ price_id: price.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: method.id,
 			});
 
@@ -582,7 +581,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		const scheduledWithoutMethod = async () => {
 			const subscription = await seedSubscription();
 			await setRow(subscription.id, {
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: null,
 				payment_method_id: null,
 				cancel_at_period_end: true,

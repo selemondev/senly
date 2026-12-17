@@ -16,6 +16,7 @@ import {
 	registryPayerCanonicalizer,
 } from "@/core/payments/receipt-review";
 import { approveRefundTransfer } from "@/core/payments/recorded-refund";
+import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import {
 	resolvePaymentReceipt,
 	resolveReceiptClockId,
@@ -104,12 +105,18 @@ export const reversalAssetAmount = async (
 ): Promise<Pick<OperatorApprovalCheck, "assetAmount" | "highValueFrom">> => {
 	const paid = (
 		await internalAdapter.listPaymentAttemptsForIntent(intent.id)
-	).find((attempt) => attempt.status === "SUCCEEDED");
+	).find(
+		(attempt) =>
+			attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE",
+	);
 	if (paid === undefined || intent.amount <= 0) {
 		return { assetAmount: null, highValueFrom: null };
 	}
+	const priorHeld = await sumRefundAmountHeld(internalAdapter, intent.id);
+	const cumulativeAmount = priorHeld + amount;
 	return {
-		assetAmount: (paid.asset_amount * BigInt(amount)) / BigInt(intent.amount),
+		assetAmount:
+			(paid.asset_amount * BigInt(cumulativeAmount)) / BigInt(intent.amount),
 		highValueFrom: assetHighValueFrom(registry, paid.network, paid.asset_id),
 	};
 };

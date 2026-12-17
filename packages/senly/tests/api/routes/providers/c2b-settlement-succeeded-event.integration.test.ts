@@ -103,7 +103,7 @@ describe.skipIf(skip !== null)(
 			const invoice = await kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const number = "SUC-000001";
 			await kit.pool.query(

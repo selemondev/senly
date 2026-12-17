@@ -203,9 +203,7 @@ export const startCheckoutSubscription = async (
 		})),
 		trial_period_days: session.trial_period_days ?? undefined,
 		cancel_at_period_end: false,
-		collection_method: supportsPushPrompt
-			? CollectionMethod.CHARGE_AUTOMATICALLY
-			: CollectionMethod.SEND_INVOICE,
+		collection_method: CollectionMethod.SEND_INVOICE,
 		metadata: { checkout_session_id: session.id },
 	};
 	if (paymentMethodId !== undefined) {

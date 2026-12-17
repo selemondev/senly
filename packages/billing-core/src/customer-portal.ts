@@ -48,7 +48,7 @@ export type CustomerPortalCustomer = {
 	email: string;
 };
 
-/** How a plan is paid: `automatic` sends a payment prompt to a saved method, `invoice` issues an invoice to pay. */
+/** Mobile money renewals use invoice checkout, including plans marked `automatic`. */
 export type CustomerPortalCollection = "automatic" | "invoice";
 
 export type CustomerPortalSubscription<Node = string> = {
@@ -61,11 +61,11 @@ export type CustomerPortalSubscription<Node = string> = {
 	renewsOn?: string;
 	trialEndsOn?: string;
 	cancelAtPeriodEnd?: boolean;
-	/** Defaults to `automatic`. */
+	currency?: string;
 	collection?: CustomerPortalCollection;
-	/** The saved method that pays the plan; null or absent means the default method. */
+	/** The method preselected at checkout. A missing ID selects the default method. */
 	paymentMethodId?: string | null;
-	/** The date of the next charge; present only while the plan renews. */
+	/** The date of the next renewal invoice. */
 	nextChargeOn?: string;
 };
 
@@ -353,7 +353,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	holdHint: "Press and hold to confirm",
 	undo: "Undo",
 	upcomingInvoice: "Upcoming invoice",
-	nextCharge: "Next charge on",
+	nextCharge: "Next invoice on",
 	usageThisPeriod: "Usage this period",
 	viewUsage: "View usage",
 	comparePlans: "Compare plans",
@@ -398,8 +398,8 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	portalLoadErrorMessage: "The billing portal could not load.",
 	portalRetryLabel: "Try again",
 	nextChargePrompt:
-		"On {date}, {network} sends a payment prompt for {amount} to {phone}",
-	nextChargeInvoice: "On {date}, an invoice for {amount} is issued",
+		"Invoice email on {date} for {amount}. Select Pay at checkout to send the {network} prompt to {phone}.",
+	nextChargeInvoice: "Invoice email on {date} for {amount}.",
 	addNumber: "Add M-Pesa number",
 	phoneNumberLabel: "Phone number",
 	sendPromptLabel: "Send prompt",
@@ -459,7 +459,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	paysWith: "Pays with",
 	stablecoins: "Stablecoins",
 	stablecoinWallet: "Invoices are paid from a wallet on {networks}",
-	defaultMethodNote: "Gets the payment prompt for every {currency} charge",
+	defaultMethodNote: "Preselected at checkout for {currency} payments",
 };
 
 export const CUSTOMER_PORTAL_DEFAULTS = {
@@ -687,7 +687,6 @@ export function portalMethodLabel<Node>(
 	);
 }
 
-/** One sentence for the next charge, such as "On Feb 1, 2027, M-Pesa sends a payment prompt for KES 5,000.00 to +2547****678"; null when the plan does not renew, the amount is not text, or the paying method is not in `paymentMethods`. */
 export function portalNextCharge<Node>(
 	subscription: CustomerPortalSubscription<Node>,
 	paymentMethods: readonly CustomerPortalPaymentMethod<Node>[],
@@ -698,14 +697,16 @@ export function portalNextCharge<Node>(
 	if (subscription.cancelAtPeriodEnd || !date) return null;
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof
 	if (typeof amount !== "string" || !amount) return null;
-	if (subscription.collection === "invoice") {
-		return fill(labels.nextChargeInvoice, { date, amount });
-	}
 	const methodId = subscription.paymentMethodId;
 	const method = methodId
 		? paymentMethods.find((candidate) => candidate.id === methodId)
 		: paymentMethods.find((candidate) => candidate.isDefault);
-	if (!method?.detail) return null;
+	if (
+		!method?.detail ||
+		method.chargeable === false ||
+		(subscription.currency && method.currency !== subscription.currency)
+	)
+		return fill(labels.nextChargeInvoice, { date, amount });
 	return fill(labels.nextChargePrompt, {
 		date,
 		network: portalMethodLabel(method),

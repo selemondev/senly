@@ -128,7 +128,7 @@ describe.skipIf(skip !== null)(
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: stripPrefix(customer.id),
 				items: [{ price_id: price.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: methodId,
 				cancel_at_period_end: false,
 			});

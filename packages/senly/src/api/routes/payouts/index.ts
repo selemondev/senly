@@ -643,6 +643,24 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				"operator",
 				existing.test_clock_id,
 			);
+			const providerAdapter = ctx.context.paymentRegistry.adapter(
+				existing.provider,
+				existing.test_clock_id,
+			);
+			const supportsCurrency =
+				providerAdapter
+					?.describe()
+					.networks.some((network) =>
+						network.assets.some((asset) => asset.unit === existing.currency),
+					) ?? false;
+			if (!supportsCurrency) {
+				throw new ApiError(
+					`Provider ${existing.provider} cannot disburse payouts in ${existing.currency}`,
+					"PAYMENT_CAPABILITY_UNSUPPORTED",
+					409,
+					{ provider: existing.provider, currency: existing.currency },
+				);
+			}
 			const queues = requirePayoutQueues(ctx);
 
 			if (!existing.test_clock_id) {

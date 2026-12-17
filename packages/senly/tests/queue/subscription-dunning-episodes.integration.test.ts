@@ -124,7 +124,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = 'ACTIVE', collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = 'ACTIVE', collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId],
 			);
@@ -139,7 +139,7 @@ describe.skipIf(skip !== null)(
 			const invoice = await kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customerId,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			const invoiceId = stripPrefix(invoice.id);
 			await kit.pool.query(

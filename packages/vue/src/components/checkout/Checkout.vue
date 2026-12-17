@@ -300,8 +300,13 @@ const clientMethods = computed(() =>
 		? clientPaymentMethods(clientOptions.value.value)
 		: null,
 );
+const prefill = computed(() => clientSnapshot.value?.totals?.invoicePrefill);
 const savedRows = computed(() =>
-	savedCheckoutPaymentMethods(props.savedMethods),
+	savedCheckoutPaymentMethods(
+		prefill.value?.savedMethod
+			? [prefill.value.savedMethod]
+			: props.savedMethods,
+	),
 );
 const optionsLoading = computed(
 	() => props.client !== undefined && clientOptions.value?.status === "loading",
@@ -705,6 +710,7 @@ function submitCurrentForm() {
 		},
 		selectedMethod.value.kind,
 		selectedNetwork.value?.id ?? null,
+		Boolean(prefill.value),
 	);
 	const invalid = hasCheckoutFieldErrors(next);
 	errors.value = next;
@@ -1363,36 +1369,41 @@ const hasThumbs = computed(() =>
 							<legend class="senly-checkout__heading">
 								<RenderNode :node="contactHeading" />
 							</legend>
-							<CheckoutField
-								:input-id="`${id}-email`"
-								:label="emailLabel"
-								:value="emailValue"
-								type="email"
-								input-mode="email"
-								auto-complete="email"
-								:placeholder="emailPlaceholder"
-								:disabled="locked || stablecoinLocked"
-								:message="errors.email"
-								@input="updateField('email', $event)"
-							/>
-							<CheckoutField
-								:input-id="`${id}-firstName`"
-								:label="firstNameLabel"
-								:value="firstNameValue"
-								auto-complete="given-name"
-								:disabled="locked || stablecoinLocked"
-								:message="errors.firstName"
-								@input="updateField('firstName', $event)"
-							/>
-							<CheckoutField
-								:input-id="`${id}-lastName`"
-								:label="lastNameLabel"
-								:value="lastNameValue"
-								auto-complete="family-name"
-								:disabled="locked || stablecoinLocked"
-								:message="errors.lastName"
-								@input="updateField('lastName', $event)"
-							/>
+							<span v-if="prefill" class="senly-checkout__notice-text">{{
+								prefill.contact
+							}}</span>
+							<template v-else>
+								<CheckoutField
+									:input-id="`${id}-email`"
+									:label="emailLabel"
+									:value="emailValue"
+									type="email"
+									input-mode="email"
+									auto-complete="email"
+									:placeholder="emailPlaceholder"
+									:disabled="locked || stablecoinLocked"
+									:message="errors.email"
+									@input="updateField('email', $event)"
+								/>
+								<CheckoutField
+									:input-id="`${id}-firstName`"
+									:label="firstNameLabel"
+									:value="firstNameValue"
+									auto-complete="given-name"
+									:disabled="locked || stablecoinLocked"
+									:message="errors.firstName"
+									@input="updateField('firstName', $event)"
+								/>
+								<CheckoutField
+									:input-id="`${id}-lastName`"
+									:label="lastNameLabel"
+									:value="lastNameValue"
+									auto-complete="family-name"
+									:disabled="locked || stablecoinLocked"
+									:message="errors.lastName"
+									@input="updateField('lastName', $event)"
+								/>
+							</template>
 						</fieldset>
 
 						<fieldset class="senly-checkout__section">

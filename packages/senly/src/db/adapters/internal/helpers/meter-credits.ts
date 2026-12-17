@@ -267,21 +267,53 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 		const consumptions = await findAll("customer_meter_credit_consumptions", [
 			{ field: "invoice_id", value: invoiceId },
 		]);
-		consumptions.sort((a, b) => a.meter_id.localeCompare(b.meter_id));
+		const byMeter = new Map<
+			string,
+			{ customerId: string; meterId: string; consumptionIds: string[] }
+		>();
 		for (const consumption of consumptions) {
+			const key = `${consumption.customer_id}:${consumption.meter_id}`;
+			let entry = byMeter.get(key);
+			if (!entry) {
+				entry = {
+					customerId: consumption.customer_id,
+					meterId: consumption.meter_id,
+					consumptionIds: [],
+				};
+				byMeter.set(key, entry);
+			}
+			entry.consumptionIds.push(consumption.id);
+		}
+		const groups = [...byMeter.values()].sort(
+			(a, b) =>
+				a.meterId.localeCompare(b.meterId) ||
+				a.customerId.localeCompare(b.customerId),
+		);
+		for (const group of groups) {
 			const lock = await lockOrOpenMeterCreditBalance(
-				consumption.customer_id,
-				consumption.meter_id,
+				group.customerId,
+				group.meterId,
 			);
 			const allocations = await findAll("customer_meter_credit_allocations", [
-				{ field: "consumption_id", value: consumption.id },
+				{
+					field: "consumption_id",
+					value: group.consumptionIds,
+					operator: "in",
+				},
 			]);
 			if (allocations.length === 0) continue;
-			allocations.sort((a, b) =>
-				a.customer_meter_credit_id.localeCompare(b.customer_meter_credit_id),
-			);
-			const creditIds = allocations.map(
-				(allocation) => allocation.customer_meter_credit_id,
+			const amountByCredit = new Map<string, number>();
+			for (const allocation of allocations) {
+				amountByCredit.set(
+					allocation.customer_meter_credit_id,
+					exactInteger(
+						(amountByCredit.get(allocation.customer_meter_credit_id) ?? 0) +
+							allocation.amount,
+					),
+				);
+			}
+			const creditIds = [...amountByCredit.keys()].sort((a, b) =>
+				a.localeCompare(b),
 			);
 			const credits = new Map(
 				(
@@ -315,8 +347,8 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 						).map((grant) => grant.id),
 			);
 			let at: Date | undefined;
-			for (const allocation of allocations) {
-				const creditId = allocation.customer_meter_credit_id;
+			for (const creditId of creditIds) {
+				const restoreAmount = amountByCredit.get(creditId)!;
 				const credit = credits.get(creditId);
 				let remainder = remainders.get(creditId);
 				if (!credit || !remainder) {
@@ -328,11 +360,11 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 						lock,
 						remainder,
 						"invoice_voided",
-						allocation.amount,
+						restoreAmount,
 						voidKey,
 					);
 					remainder = await writeMeterCreditRemainder(remainder, {
-						remaining: exactInteger(remainder.remaining + allocation.amount),
+						remaining: exactInteger(remainder.remaining + restoreAmount),
 					});
 				}
 				const revokeKey = `meter-credit-revoke:${creditId}:void:${invoiceId}`;
@@ -345,12 +377,12 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 						lock,
 						remainder,
 						"benefit_grant_revoked",
-						-allocation.amount,
+						-restoreAmount,
 						revokeKey,
 					);
 					remainder = await writeMeterCreditRemainder(remainder, {
-						remaining: remainder.remaining - allocation.amount,
-						revoked: exactInteger(remainder.revoked + allocation.amount),
+						remaining: remainder.remaining - restoreAmount,
+						revoked: exactInteger(remainder.revoked + restoreAmount),
 					});
 				}
 				at ??= await customerNow(remainder.test_clock_id);

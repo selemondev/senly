@@ -56,7 +56,7 @@ await counter.record(145, { at: now });
 await usage.close();
 ```
 
-The first reading sets the `100` byte baseline, and the second reading emits a `45` byte meter event. Before process exit, call `usage.close()` to flush buffered events. Counter state stays in process memory by default, so configure a persistent store to keep baselines across restarts.
+The first reading sets the `100` byte baseline, and the second reading emits a `45` byte meter event. Before process exit, call `usage.close()` to flush buffered events. Counter state stays in process memory by default, so configure a persistent store to keep baselines across restarts. `CounterStrategy` and `GaugeStrategy` reject incompatible client or checkpoint settings for the same customer, event, and device before recording usage. `DeltaStrategy` readings above `2,147,483,647` split across collision-safe SHA-256 chunk keys (`delta-chunk:v1:...`); drain any in-flight retries of pre-upgrade split readings before upgrading.
 
 ## Usage sources
 

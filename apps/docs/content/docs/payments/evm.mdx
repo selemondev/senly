@@ -83,14 +83,14 @@ Senly loads token contracts from its registry, so you do not set contract addres
 
 ## Limits and rules
 
-| Rule             | Behavior                                                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prices in USD    | USDC and USDT equal USD at one to one. Senly never converts from another currency. Each EVM price needs a USD price or a USD entry in `currency_options`. |
-| Per transaction  | Minimum is USD 1.00 and maximum is USD 10,000, in steps of USD 0.01.                                                                                      |
-| Finality         | A transfer settles once its block reaches finality on the chain.                                                                                          |
-| Public RPC hosts | Live networks refuse public hosts such as `mainnet.base.org` or `rpc.ankr.com` with `STABLECOIN_RPC_URL_PUBLIC`. Test networks accept public hosts.       |
-| High value       | A refund or `paymentReceipts.resolve` call of USD 1,000 or more waits for approval through the [approvals API](/docs/api/operator-approvals).             |
-| Address change   | Changing the receiving address puts the network in `account_pending` until an operator approves the change.                                               |
+| Rule             | Behavior                                                                                                                                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prices in USD    | USDC and USDT equal USD at one to one. Senly never converts from another currency. Each EVM price needs a USD price or a USD entry in `currency_options`.                                                                                                                    |
+| Per transaction  | Minimum is USD 1.00 and maximum is USD 10,000, in steps of USD 0.01.                                                                                                                                                                                                         |
+| Finality         | A transfer settles once its block reaches finality on the chain.                                                                                                                                                                                                             |
+| Public RPC hosts | Live networks refuse public hosts such as `mainnet.base.org` or `rpc.ankr.com` with `STABLECOIN_RPC_URL_PUBLIC`. Test networks accept public hosts.                                                                                                                          |
+| High value       | A refund, external reversal, or `paymentReceipts.resolve` call whose cumulative amount (including split reversals and `SUCCEEDED_LATE` payments) reaches `high_value_from` (default USD 1,000) waits for approval through the [approvals API](/docs/api/operator-approvals). |
+| Address change   | Changing the receiving address puts the network in `account_pending` until an operator approves the change.                                                                                                                                                                  |
 
 ## Local EVM
 
@@ -171,6 +171,8 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 | `STABLECOIN_TOKEN_PAUSED`              | The token contract is paused.                           |
 | `STABLECOIN_ADDRESS_BLACKLISTED`       | The token blocks the receiving address.                 |
 | `STABLECOIN_USDT_FEE_ENABLED`          | USDT charges a transfer fee.                            |
+
+When `STABLECOIN_TOKEN_PAUSED`, `STABLECOIN_ADDRESS_BLACKLISTED`, or `STABLECOIN_USDT_FEE_ENABLED` fails during settlement, Senly holds automatic settlement on that network and emits `payment_receipt.needs_review` instead of crediting an unspendable or fee-reduced transfer. Once the diagnostic passes, live attempts settle and held receipts wait for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
 
 ## Custody and compliance
 

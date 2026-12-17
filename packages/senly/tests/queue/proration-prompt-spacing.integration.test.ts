@@ -1,8 +1,6 @@
 import {
 	CollectionMethod,
 	Currency,
-	InvoiceStatus,
-	PaymentIntentStatus,
 	Price,
 	Product,
 	TestClockStatus,
@@ -12,8 +10,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
-import { attemptSendJobId } from "@/core/queue/queues/jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -146,7 +142,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				customer_id: owner.customer.id,
 				items: [{ price_id: (await newPrice()).id, quantity: 1 }],
 				payment_method_id: owner.method.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				cancel_at_period_end: false,
 			});
 			await kit.pool.query(
@@ -191,44 +187,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				purposes,
 			);
 
-		const delays = () => added.map((job) => job.opts.delay ?? 0);
-
-		const expectDelays = (actual: number[], count: number) => {
-			expect(actual).toHaveLength(count);
-			actual.forEach((delay, index) => {
-				if (index === 0) return expect(delay).toBe(0);
-				expect(delay).toBeGreaterThanOrEqual(index * MINUTE_MS - 1000);
-				expect(delay).toBeLessThanOrEqual(index * MINUTE_MS + index * 1500);
-			});
-		};
-
-		it("queues three proration prompts with no delay, then 60 s, then 120 s, under their usual job ids", async () => {
-			const subscription = await seedSubscription(3);
-			await charge(subscription.id);
-
-			expectDelays(delays(), 3);
-			expect(added.map((job) => job.name)).toEqual(
-				added.map(() => "payment:attempt_send"),
-			);
-			expect(added.map((job) => job.opts.jobId)).toEqual(
-				added.map((job) => attemptSendJobId(job.data.data.attempt_id)),
-			);
-			expect(
-				added.every((job) => job.data.data.attempt_id.startsWith("pat_")),
-			).toBe(true);
-		}, 60_000);
-
-		it("prompts all five open proration invoices at 60 s steps", async () => {
-			const subscription = await seedSubscription(5);
-			await charge(subscription.id);
-
-			expect(
-				new Set(added.map((job) => job.data.data.payment_intent_id)).size,
-			).toBe(5);
-			expectDelays(delays(), 5);
-		}, 90_000);
-
-		it("queues every prompt without delay for a test-clock subscription", async () => {
+		it("a test clock also waits for the customer to confirm proration payments", async () => {
 			const subscription = await seedSubscription(3);
 			// SAFETY: inserting into test_clocks always returns the created record with an id column.
 			const clock = (await kit.adapter.create({
@@ -248,105 +207,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			await charge(subscription.id);
 
-			expect(delays()).toEqual([0, 0, 0]);
+			expect(added).toEqual([]);
 		}, 60_000);
 
-		it("does not let an invoice skipped as already PROCESSING shift the next prompt's delay", async () => {
-			const subscription = await seedSubscription(3);
-			const [skipped] = await prorationIntentIds(subscription.id);
-			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', updated_at = now() - interval '1 hour' where id = $1",
-				[skipped],
-			);
-			await charge(subscription.id);
-
-			expect(
-				added.some((job) => job.data.data.payment_intent_id.endsWith(skipped!)),
-			).toBe(false);
-			expectDelays(delays(), 2);
-		}, 60_000);
-
-		it("waits 60 s after a prompt that is still PROCESSING when a later plan change is charged", async () => {
-			const subscription = await seedSubscription(1);
-			await charge(subscription.id);
-			await kit.internalAdapter.createSubscriptionItem(
-				subscriptionItemCreateSchema.parse({
-					subscription_id: subscription.id,
-					price_id: (await newPrice()).id,
-					quantity: 1,
-					proration_behavior: "ALWAYS_INVOICE",
-				}),
-			);
-			await kit.pool.query(
-				"update invoices set status = 'OPEN' where subscription_id = $1 and description = 'Proration adjustment' and status <> 'OPEN'",
-				[stripPrefix(subscription.id)],
-			);
-			await charge(subscription.id);
-
-			expectDelays(delays(), 2);
-		}, 60_000);
-
-		it("spaces prompts for two subscriptions that share one phone", async () => {
+		it("multiple subscriptions sharing a phone do not trigger background prompts", async () => {
 			const phone = "+254700123456";
-			const first = await seedSubscription(1, phone);
+			const first = await seedSubscription(2, phone);
 			const second = await seedSubscription(1, phone);
 			await charge(first.id);
 			await charge(second.id);
-
-			expectDelays(delays(), 2);
-		}, 60_000);
-
-		it("adds no delay behind a PROCESSING intent last updated more than 60 s ago", async () => {
-			const phone = "+254700654321";
-			const stale = await seedSubscription(1, phone);
-			const fresh = await seedSubscription(1, phone);
-			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', updated_at = now() - interval '5 minutes' where id = any($1)",
-				[await prorationIntentIds(stale.id)],
-			);
-			await charge(fresh.id);
-
-			expect(delays()).toEqual([0]);
-		}, 60_000);
-
-		it("ends with both proration invoices PAID after two spaced prompts succeed", async () => {
-			const subscription = await seedSubscription(2);
-			await charge(subscription.id);
-			const [firstGap, secondGap] = delays();
-			expect(firstGap).toBe(0);
-			expect(secondGap).toBeGreaterThanOrEqual(MINUTE_MS - 1000);
-
-			for (const [index, job] of added.entries()) {
-				const intent = await kit.internalAdapter.findPaymentIntentById(
-					job.data.data.payment_intent_id,
-				);
-				await handlePaymentCallbackDurable(
-					{
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						payment_intent_id: intent!.id,
-						provider_transaction_id: `ws_CO_spacing_${index}`,
-						provider_event_id: `EVT_SPACING_${index}`,
-						provider_event_payload_hash: `hash_spacing_${index}`,
-						result_code: 0,
-						result_description: "Success",
-						amount: intent!.amount,
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
-			}
-
-			const { rows } = await kit.pool.query<{ status: string }>(
-				"select status from invoices where subscription_id = $1 and description = 'Proration adjustment'",
-				[stripPrefix(subscription.id)],
-			);
-			expect(rows.map((row) => row.status)).toEqual([
-				InvoiceStatus.PAID,
-				InvoiceStatus.PAID,
-			]);
+			expect(added).toEqual([]);
 		}, 60_000);
 
 		describe("findUnconfirmedPaymentInitiations", () => {

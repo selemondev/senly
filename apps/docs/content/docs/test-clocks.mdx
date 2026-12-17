@@ -1,9 +1,9 @@
 ---
 title: Test clocks
-description: Advance billing time in development to test renewals, trials, dunning retries, refunds, and usage billing without waiting.
+description: Advance billing time in development to test renewals, trials, dunning reminders, refunds, and usage billing without waiting.
 ---
 
-A test clock moves billing time forward for a group of customers. Renewals, trial ends, dunning retries, and invoice reminders occur in minutes instead of months. Payments for customers on a clock use the local simulator, so checkout, renewals, invoices, and webhooks behave like production without live provider credentials.
+A test clock moves billing time forward for a group of customers. Renewals, trial ends, and dunning reminders happen in minutes instead of months. Payments for customers on a clock use the local simulator without live provider credentials. Set an email adapter to send open invoice emails for mobile money renewals on a test clock.
 
 Customers assigned to a clock live at the clock's frozen time. All other customers stay on real time.
 
@@ -172,7 +172,7 @@ Each advance finds the earliest billing event due before `to`, updates the clock
 - Subscription renewals, trial ends, and resumes after pauses. Subscriptions with metered, tiered, or volume prices renew after `metering.finalizationGraceMinutes` (`60` by default).
 - `subscription.trial_will_end` and `invoice.upcoming` reminders (`subscriptions.trialWillEndDays` and `subscriptions.upcomingRenewalDays`, `3` days by default).
 - Expiring subscriptions still `INCOMPLETE` 23 hours after creation. The subscription turns `INCOMPLETE_EXPIRED` and its initial invoice voids.
-- Dunning retries on past-due invoices.
+- Dunning reminders on past-due invoices. Mobile money renewals and trial ends with an amount due email an `OPEN` invoice and set the subscription to `PAST_DUE`. Advancing sends no STK push and consumes no payment attempt until the customer pays. Set an email adapter to deliver these emails.
 - Finalizing draft invoices.
 - Reminders on manual-payment invoices and marking overdue invoices `UNCOLLECTIBLE`, which transitions the subscription to `UNPAID` and revokes its benefits.
 - Expiring open checkout sessions.
@@ -185,7 +185,7 @@ If a process exits or Redis flushes mid-advance, a stalled `ADVANCING` clock wit
 
 ## Test phone numbers
 
-For phone-based payment methods, the `phone_number` on the payment request (or saved payment method for renewals) determines the simulated outcome. The customer record `phone_number` does not determine payment outcomes, and each customer requires its own email and phone number.
+For phone-based payment methods, the `phone_number` on each explicit payment request determines the simulated outcome. Mobile money renewals do not auto-charge a saved payment method. The customer record `phone_number` does not determine payment outcomes, and each customer requires its own email and phone number.
 
 | Phone number    | Outcome                  | Provider result code   | Senly error             |
 | --------------- | ------------------------ | ---------------------- | ----------------------- |
@@ -318,7 +318,7 @@ A `FAILED` clock's `failure` field and the `test_clock.failed` webhook payload i
 
 ## Recipes
 
-Each recipe uses a clock frozen at 1 January 2030, an assigned customer, and a payment method for renewals. The `at` helper converts ISO strings to Unix seconds:
+Each recipe uses a clock frozen at 1 January 2030, an assigned customer, and a saved payment method. Set an email adapter on the Senly instance to send open invoice emails for mobile money renewals. The `at` helper converts ISO strings to Unix seconds:
 
 ```ts title="tests/setup.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -395,12 +395,13 @@ await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-01-15T00:00:01Z"),
 });
 // 3 days before the trial end, subscription.trial_will_end fired.
-// The trial ended and the first charge succeeded: ACTIVE.
+// The trial ended with an amount due. Senly emailed an OPEN invoice and set the subscription to PAST_DUE with no STK push.
+// Pay the first invoice through checkout and wait for the subscription to turn ACTIVE before the next advance.
 
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-02-15T00:00:01Z"),
 });
-// The first monthly renewal is PAID.
+// The first monthly renewal emailed an OPEN invoice and set the subscription to PAST_DUE until the customer pays.
 ```
 
 ### Daylight saving
@@ -450,7 +451,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 
 ### Dunning
 
-Queue two `insufficient_funds` outcomes and advance past renewal so the subscription turns `PAST_DUE`. Advance through the retry window (`08:00` to `20:00` in the billing time zone, default `Africa/Nairobi`) so the third attempt returns the subscription to `ACTIVE`:
+Set an email adapter to send renewal and reminder emails. Advancing past renewal emails an `OPEN` invoice and sets the subscription to `PAST_DUE` without sending an STK push or consuming queued outcomes. Leave the invoice unpaid while advancing to trigger dunning reminders. To test failed attempts and recovery, queue two `insufficient_funds` outcomes, press Pay twice on the open invoice to consume both failures, and press Pay a third time to succeed and return the subscription to `ACTIVE`:
 
 ```ts title="tests/dunning.test.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -465,13 +466,13 @@ await billing.testClocks.queueOutcomes({
 });
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-02-01T00:00:01Z"),
-}); // PAST_DUE
+}); // PAST_DUE: emails an OPEN invoice with no STK push. Queued outcomes remain unused.
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-02-05T12:00:00Z"),
-}); // ACTIVE
+}); // Still PAST_DUE: sends dunning reminders while unpaid. Press Pay twice to consume the failures, then a third time to return to ACTIVE.
 ```
 
-To test exhausted retries, assign `+254708000002` to the payment method. After the initial charge and three retries fail over 16 days, the subscription turns `UNPAID` (not canceled). Its invoice becomes `UNCOLLECTIBLE`, and Senly revokes its benefits. Paying that invoice with `POST /invoices/:id/pay` or its payment link marks it `PAID` and restores `ACTIVE` status and benefits.
+To test the end of dunning, leave the open invoice unpaid and advance 16 days past renewal. With the default `endAction` of `UNPAID`, on day 16 Senly marks the invoice `UNCOLLECTIBLE`, moves the subscription to `UNPAID` (not canceled), and revokes its benefits. Paying that invoice with `POST /invoices/:id/pay` or its payment link marks it `PAID` and restores `ACTIVE` status and benefits.
 
 ### Plan change
 
@@ -495,15 +496,15 @@ Record usage with `billing.meterEvents.create`, then advance past period end plu
 
 ### Threshold invoicing
 
-Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or configure it on the metered price). Once unbilled usage reaches `100000` minor units (`KES 1,000.00`, or `800` `USD` minor units for `8.00 USDC`/`USDT` at 1:1), Senly finalizes and charges a `THRESHOLD` invoice. It deducts available credits before evaluating the threshold, and the renewal invoice bills only subsequent usage.
+Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or set it on the metered price). When unbilled usage reaches `100000` minor units (`KES 1,000.00`, or `800` `USD` minor units for `8.00 USDC`/`USDT` at 1:1), Senly finalizes an `OPEN` `THRESHOLD` invoice and emails it for explicit payment with no automatic STK push. Senly deducts available credits before checking the threshold, and the renewal invoice bills only later usage.
 
 ### Seats
 
-Increase seat quantity mid-period with `billing.subscriptionItems.update({ id, quantity, proration_behavior: "ALWAYS_INVOICE" })` to charge the prorated seat difference immediately.
+Increase seat quantity mid-period with `billing.subscriptionItems.update({ id, quantity, proration_behavior: "ALWAYS_INVOICE" })`. Senly finalizes an `OPEN` invoice for the prorated seat difference and emails it for explicit payment with no automatic STK push.
 
 ### Prepaid credits
 
-Purchase a product with a `CREDITS` benefit through checkout, record usage on a metered subscription, and advance past period end plus finalization grace. The renewal invoice applies credits first, decrements the balance, and charges only the remainder. Credits with `expires_days` expire once the clock passes their expiration date.
+Purchase a product with a `CREDITS` benefit through checkout, record usage on a metered subscription, and advance past period end plus finalization grace. The renewal invoice applies credits first, reduces the balance, and bills only the remainder. When a remainder is due on mobile money, Senly emails an `OPEN` invoice for explicit payment and sets the subscription to `PAST_DUE` with no automatic STK push. Credits with `expires_days` expire when the clock passes their expiration date.
 
 ### Inbound reference transfer
 

@@ -97,6 +97,7 @@ export const lockAttachableDiscount = async (
 	>,
 	discountId: string,
 	customerId: string,
+	options: { subscriptionId?: string } = {},
 ): Promise<void> => {
 	await getAdapterOperations(adapter).update(
 		"discounts",
@@ -111,14 +112,18 @@ export const lockAttachableDiscount = async (
 			404,
 		);
 	}
-	const heldInTrial = await countDiscountTrialHolders(adapter, discountId);
+	const heldInTrial = await countDiscountTrialHolders(adapter, discountId, {
+		exceptSubscriptionId: options.subscriptionId,
+	});
 	await assertDiscountAttachable(
 		internalAdapter,
 		{ ...discount, times_redeemed: discount.times_redeemed + heldInTrial },
 		customerId,
 		{
+			subscriptionId: options.subscriptionId,
 			customerTrialHolds: await countDiscountTrialHolders(adapter, discountId, {
 				customerId,
+				exceptSubscriptionId: options.subscriptionId,
 			}),
 		},
 	);

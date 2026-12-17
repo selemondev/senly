@@ -867,7 +867,7 @@ describe("CustomerPortal with a client", () => {
 		);
 	});
 
-	it("describes the next charge in place of the renewal line", () => {
+	it("shows how to request a mobile money prompt for a renewal", () => {
 		const { client } = fakeClient({
 			status: "ready",
 			data: {
@@ -891,7 +891,7 @@ describe("CustomerPortal with a client", () => {
 		});
 		const wrapper = mountClient(client);
 		expect(wrapper.text()).toContain(
-			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 3,000 to +2547****678",
+			"Invoice email on Feb 1, 2027 for KES 3,000. Select Pay at checkout to send the M-Pesa prompt to +2547****678.",
 		);
 		expect(wrapper.text()).not.toContain("Renews on");
 	});

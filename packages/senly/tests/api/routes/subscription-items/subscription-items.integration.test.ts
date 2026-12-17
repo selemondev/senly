@@ -549,7 +549,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				customer_id: customer.id,
 				items: [{ price_id: price.id, quantity: 1 }],
 				payment_method_id: method.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				cancel_at_period_end: false,
 			});
 			await kit.pool.query(
@@ -582,7 +582,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			["update", "raising quantity"],
 			["create", "adding an item"],
 		] as const)(
-			"%s with ALWAYS_INVOICE charges the proration invoice on a CHARGE_AUTOMATICALLY subscription (%s)",
+			"%s with ALWAYS_INVOICE leaves the proration invoice awaiting payment on an undated SEND_INVOICE subscription (%s)",
 			async (action, _label) => {
 				const add = vi.spyOn(context.internalQueues!.payment, "add");
 				try {
@@ -607,13 +607,13 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 					}
 
 					expect(await prorationIntentStatus(subscription.id)).toEqual([
-						PaymentIntentStatus.PROCESSING,
+						PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					]);
 					expect(
 						add.mock.calls.flatMap(([, job]) =>
 							job.type === "attempt_send" ? [job.data.attempt_id] : [],
 						),
-					).toHaveLength(1);
+					).toHaveLength(0);
 				} finally {
 					vi.restoreAllMocks();
 				}

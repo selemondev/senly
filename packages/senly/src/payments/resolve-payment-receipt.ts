@@ -68,6 +68,10 @@ import {
 	registryPayerCanonicalizer,
 } from "@/core/payments/receipt-review";
 import {
+	assertNoOutstandingRelocatedTransfer,
+	lockReceiptWithTransactionSiblings,
+} from "@/core/payments/relocated-transfer";
+import {
 	assertConfirmedSettleCheck,
 	foldSettleChecks,
 } from "@/core/payments/settle-check";
@@ -406,9 +410,16 @@ export const checkReceiptResolvable = async (
 		ResolvePaymentReceiptInput,
 		"action" | "overrideScreening" | "confirmCompetingHints"
 	>,
+	lockedSiblings?: readonly DbPaymentReceipt[],
 ): Promise<PaymentReceiptCandidateAttempt[]> => {
 	const publicReceiptId = addPrefix("payment_receipts", receiptRow.id);
 	const receiptReviewSource = asReceiptReviewSource(receiptRow);
+	if (input.action !== "ignore") {
+		await assertNoOutstandingRelocatedTransfer(context.adapter, receiptRow, {
+			paymentRegistry: context.paymentRegistry,
+			lockedSiblings,
+		});
+	}
 	if (
 		input.action !== "ignore" &&
 		isReceiptScreeningBlocked(receiptReviewSource) &&
@@ -486,11 +497,12 @@ export const resolvePaymentReceipt = async (
 	return runWithTransaction(
 		adapter,
 		async (): Promise<ResolvePaymentReceiptResult> => {
-			const [receiptRow] = await ops.findMany(
-				"payment_receipts",
-				[{ field: "id", value: rawReceiptId }],
-				{ limit: 1, lock: "update" },
-			);
+			const { receipt: receiptRow, siblings } =
+				await lockReceiptWithTransactionSiblings(
+					adapter,
+					rawReceiptId,
+					context.paymentRegistry,
+				);
 			if (!receiptRow) {
 				throw new ApiError(
 					`No payment receipt found with id: '${publicReceiptId}'`,
@@ -507,7 +519,7 @@ export const resolvePaymentReceipt = async (
 				);
 			}
 
-			await checkReceiptResolvable(context, receiptRow, input);
+			await checkReceiptResolvable(context, receiptRow, input, siblings);
 
 			const existingRaw = rawObjectSchema.parse(receiptRow.raw);
 			const prevStatus = receiptRow.status;

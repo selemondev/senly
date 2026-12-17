@@ -270,7 +270,7 @@ describe.skipIf(unavailable !== null)(
 				}[];
 			}>("GET", `/subscriptions?customer_id=${victim.id}`);
 			const [subscription] = subscriptions.json.data;
-			expect(subscription?.collection_method).toBe("CHARGE_AUTOMATICALLY");
+			expect(subscription?.collection_method).toBe("SEND_INVOICE");
 			expect(subscription?.payment_method_id).toBeTruthy();
 
 			const method = await app.request<{

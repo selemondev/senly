@@ -33,7 +33,6 @@ let RECORD_PHONE = "";
 let METHOD_PHONE = "";
 let CHANGED_PHONE = "";
 const STK_PUSH_PATH = "/mpesa/stkpush/v1/processrequest";
-const SECOND_MS = 1_000;
 
 type Subscription = { id: string; status: string };
 type Push = { phone: string; shillings: number };
@@ -50,7 +49,7 @@ type InvoiceRow = {
 const digits = (phone: string) => phone.replace("+", "");
 
 describe.skipIf(skip !== null)(
-	"renewals and retries prompt the subscription's own phone (real PostgreSQL + Redis + worker)",
+	"customer payment using the saved subscription phone (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
 		let planSeq = 0;
@@ -188,7 +187,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: methodId,
 					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);
@@ -248,6 +247,46 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
+		const checkout = async (subscriptionId: string) => {
+			const invoice = (await invoicesOf(subscriptionId)).find(
+				(row) => row.status === InvoiceStatus.OPEN,
+			);
+			if (!invoice) throw new Error("No open invoice");
+			const token = await app.context.internalAdapter.findInvoicePaymentToken(
+				invoice.id,
+			);
+			expect(token).toMatch(/^pay_/);
+			const path = `/pay/${token}`;
+			const options = await app.request<{
+				prefill?: { saved_method?: { id: string } };
+			}>("GET", path + "/payment_options");
+			expect(options.status, JSON.stringify(options.json)).toBe(200);
+			const saved = options.json.prefill?.saved_method;
+			expect(saved?.id).toMatch(/^invoice_phone_/);
+			return () =>
+				app.request("POST", path, { payment_method: { id: saved!.id } });
+		};
+		const paySaved = async (
+			subscriptionId: string,
+			expected: "paid" | "failed" = "paid",
+		) => {
+			const before = pushes.length;
+			const pay = await checkout(subscriptionId);
+			expect(pushes).toHaveLength(before);
+			const result = await pay();
+			expect(result.status, JSON.stringify(result.json)).toBe(202);
+			if (expected === "failed") {
+				await app.waitFor(
+					() => dunningState(subscriptionId),
+					(state) => state.failedAttempts === 1,
+				);
+			} else {
+				await app.waitFor(
+					() => invoicesOf(subscriptionId),
+					(rows) => rows.every((row) => row.status === InvoiceStatus.PAID),
+				);
+			}
+		};
 		it("prompts the payment method phone for the first KES 1,500 invoice", async () => {
 			const clock = await app.clock("first invoice phone", START);
 			const { subscription } = await subscribe(clock.id, {
@@ -262,7 +301,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it("prompts the payment method phone for the 1 Feb renewal", async () => {
+		it("prefills the payment method phone and prompts only after Pay on 1 Feb", async () => {
 			const clock = await app.clock("renewal phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -272,6 +311,8 @@ describe.skipIf(skip !== null)(
 			pushes.length = 0;
 
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			expect(pushes).toEqual([]);
+			await paySaved(subscription.id);
 
 			await app.waitFor(
 				async () => pushes.length,
@@ -282,7 +323,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it("prompts the payment method phone for the 2 Feb retry after a failed renewal", async () => {
+		it("waits for Pay again after a failed renewal and a reminder", async () => {
 			const clock = await app.clock("retry phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -292,24 +333,36 @@ describe.skipIf(skip !== null)(
 			pushes.length = 0;
 			await queueOutcomes(clock.id, ["insufficient_funds", "success"]);
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			expect(pushes).toEqual([]);
+			await paySaved(subscription.id, "failed");
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
 			const failed = await renewalInvoice(subscription.id);
-			expect(failed.next_payment_attempt).not.toBeNull();
-
-			await app.advance(
-				clock.id,
-				new Date(failed.next_payment_attempt!.getTime() + SECOND_MS),
-			);
-
+			const paymentCounts = () =>
+				app.context.internalAdapter.findInvoiceById(failed.id);
+			expect(await paymentCounts()).toMatchObject({
+				attempt_count: 1,
+				next_payment_attempt: null,
+			});
+			await app.advance(clock.id, new Date("2030-02-06T12:00:00Z"));
+			expect(await paymentCounts()).toMatchObject({
+				attempt_count: 1,
+				next_payment_attempt: null,
+			});
+			expect(pushes).toHaveLength(1);
+			await paySaved(subscription.id);
+			expect(await paymentCounts()).toMatchObject({
+				attempt_count: 2,
+				next_payment_attempt: null,
+			});
 			expect(pushes.map((push) => push.phone)).toEqual([
 				digits(METHOD_PHONE),
 				digits(METHOD_PHONE),
 			]);
 		}, 180_000);
 
-		it("charges KES 1,500 at renewal when the customer record has no phone but the payment method has one", async () => {
+		it("lets the customer pay KES 1,500 at renewal when the customer record has no phone but the payment method has one", async () => {
 			const clock = await app.clock("no record phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: null,
@@ -319,6 +372,8 @@ describe.skipIf(skip !== null)(
 			pushes.length = 0;
 
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			expect(pushes).toEqual([]);
+			await paySaved(subscription.id);
 
 			const february = await app.waitFor(
 				() => renewalInvoice(subscription.id),
@@ -334,7 +389,7 @@ describe.skipIf(skip !== null)(
 			);
 		}, 180_000);
 
-		it("sends the 1 Feb prompt to the new phone after the payment method changes on 20 Jan", async () => {
+		it("sends the 1 Feb prompt to the new phone on Pay after the payment method changes on 20 Jan", async () => {
 			const clock = await app.clock("changed method phone", START);
 			const { subscription, customer } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -352,6 +407,8 @@ describe.skipIf(skip !== null)(
 			pushes.length = 0;
 
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			expect(pushes).toEqual([]);
+			await paySaved(subscription.id);
 
 			await app.waitFor(
 				async () => pushes.length,
@@ -362,7 +419,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it("renews a subscription with no payment method on the customer's default payment method and refuses to prompt a record phone", async () => {
+		it("offers the default method at trial end and renewal and leaves a record phone alone", async () => {
 			const clock = await app.clock("default method renewal", START);
 			const priceId = await seedPro();
 			const trialOn = async (customerId: string) => {
@@ -372,7 +429,7 @@ describe.skipIf(skip !== null)(
 					{
 						customer_id: customerId,
 						items: [{ price_id: priceId, quantity: 1 }],
-						collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+						collection_method: CollectionMethod.SEND_INVOICE,
 						trial_period_days: 14,
 					},
 				);
@@ -388,7 +445,11 @@ describe.skipIf(skip !== null)(
 			pushes.length = 0;
 
 			await app.advance(clock.id, new Date("2030-01-15T00:00:01Z"));
+			expect(pushes).toHaveLength(0);
+			await paySaved(renewing.id);
 			await app.advance(clock.id, new Date("2030-02-15T00:00:01Z"));
+			expect(pushes).toHaveLength(1);
+			await paySaved(renewing.id);
 
 			await app.waitFor(
 				async () => pushes.length,
@@ -412,7 +473,7 @@ describe.skipIf(skip !== null)(
 			expect(rows).toEqual([
 				{
 					status: InvoiceStatus.UNCOLLECTIBLE,
-					last_failure_code: "NO_PAYMENT_METHOD",
+					last_failure_code: null,
 				},
 				{ status: InvoiceStatus.DRAFT, last_failure_code: null },
 			]);
@@ -421,7 +482,7 @@ describe.skipIf(skip !== null)(
 			).toBe(false);
 		}, 180_000);
 
-		it("prompts the new 003 phone once at once on 3 Feb while PAST_DUE without counting a dunning attempt", async () => {
+		const changeOverdueMethod = async () => {
 			const clock = await app.clock("new method during dunning", START);
 			const { subscription, customer } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -429,114 +490,50 @@ describe.skipIf(skip !== null)(
 			});
 			await payFirstInvoice(subscription.id);
 			pushes.length = 0;
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
-			const failed = await renewalInvoice(subscription.id);
-			await app.advance(
-				clock.id,
-				new Date(failed.next_payment_attempt!.getTime() + SECOND_MS),
-			);
 			await app.advance(clock.id, new Date("2030-02-03T00:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
 			const before = await dunningState(subscription.id);
-			const promptsBefore = pushes.length;
+			const stalePay = await checkout(subscription.id);
 			const changedId = await createMethod(customer.id, CHANGED_PHONE);
-
 			const updated = await app.request<Subscription>(
 				"PUT",
 				`/subscriptions/${subscription.id}`,
 				{ payment_method_id: changedId },
 			);
 			expect(updated.status, JSON.stringify(updated.json)).toBe(200);
+			expect(await dunningState(subscription.id)).toEqual(before);
+			expect(pushes).toEqual([]);
+			return { clock, subscription, stalePay };
+		};
 
-			await app.waitFor(
-				async () => pushes.length,
-				(count) => count > promptsBefore,
-				10_000,
-			);
-			expect(pushes.slice(promptsBefore)).toEqual([
+		it("changing the saved phone while PAST_DUE invalidates the old checkout and waits for Pay", async () => {
+			const { clock, subscription, stalePay } = await changeOverdueMethod();
+			expect((await stalePay()).status).toBe(404);
+			await app.advance(clock.id, new Date("2030-02-06T12:00:00Z"));
+			expect(pushes).toEqual([]);
+			await paySaved(subscription.id);
+			expect(pushes).toEqual([
 				{ phone: digits(CHANGED_PHONE), shillings: PRO / 100 },
 			]);
-			await app.waitFor(
-				() => dunningState(subscription.id),
-				(state) => state.failedAttempts === before.failedAttempts + 1,
-			);
-			expect(await dunningState(subscription.id)).toMatchObject({
-				attempt_count: before.attempt_count,
-				next_payment_attempt: before.next_payment_attempt,
-			});
-
-			const retryAt = before.next_payment_attempt!.getTime() + SECOND_MS;
-			await app.advance(clock.id, new Date(retryAt));
-			await app.waitFor(
-				async () => pushes.length,
-				(count) => count > promptsBefore + 1,
-				10_000,
-			);
-			expect(pushes[promptsBefore + 1]).toEqual({
-				phone: digits(CHANGED_PHONE),
-				shillings: PRO / 100,
-			});
-			expect((await dunningState(subscription.id)).attempt_count).toBe(
-				before.attempt_count + 1,
-			);
 		}, 180_000);
 
-		it("keeps the attempt count and the next retry when the new phone's prompt fails to start on 3 Feb while PAST_DUE", async () => {
-			const clock = await app.clock("new method fails to start", START);
-			const { subscription, customer } = await subscribe(clock.id, {
-				record: RECORD_PHONE,
-				method: METHOD_PHONE,
-			});
-			await payFirstInvoice(subscription.id);
-			pushes.length = 0;
-			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
-			await app.advance(clock.id, new Date("2030-02-03T00:00:00Z"));
-			expect((await getSubscription(subscription.id)).status).toBe(
-				SubscriptionStatus.PAST_DUE,
-			);
-			const before = await dunningState(subscription.id);
+		it("keeps the invoice open without another prompt when the new phone's payment fails to start", async () => {
+			const { clock, subscription } = await changeOverdueMethod();
 			refusedPhone = digits(CHANGED_PHONE);
-			const changedId = await createMethod(customer.id, CHANGED_PHONE);
-
-			const updated = await app.request<Subscription>(
-				"PUT",
-				`/subscriptions/${subscription.id}`,
-				{ payment_method_id: changedId },
-			);
-			expect(updated.status, JSON.stringify(updated.json)).toBe(200);
-
-			await app.waitFor(
-				() => dunningState(subscription.id),
-				(state) => state.failedAttempts === before.failedAttempts + 1,
-				15_000,
-			);
-			expect(await dunningState(subscription.id)).toMatchObject({
-				attempt_count: before.attempt_count,
-				next_payment_attempt: before.next_payment_attempt,
-			});
+			await paySaved(subscription.id, "failed");
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			const promptsBefore = pushes.length;
-
+			expect((await renewalInvoice(subscription.id)).status).toBe(
+				InvoiceStatus.OPEN,
+			);
 			refusedPhone = null;
-			await app.advance(
-				clock.id,
-				new Date(before.next_payment_attempt!.getTime() + SECOND_MS),
-			);
-			await app.waitFor(
-				async () => pushes.length,
-				(count) => count > promptsBefore,
-				10_000,
-			);
-			expect(pushes[promptsBefore]?.phone).toBe(digits(CHANGED_PHONE));
-			expect((await dunningState(subscription.id)).attempt_count).toBe(
-				before.attempt_count + 1,
-			);
+			await app.advance(clock.id, new Date("2030-02-10T12:00:00Z"));
+			expect(pushes).toEqual([
+				{ phone: digits(CHANGED_PHONE), shillings: PRO / 100 },
+			]);
 		}, 180_000);
 	},
 );

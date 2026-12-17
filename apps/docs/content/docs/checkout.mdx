@@ -122,23 +122,23 @@ const session = await billing.checkout.sessions.create(
 
 ## Request fields and validation
 
-| Body field              | Value                                                                                                 |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| `mode`                  | `PAYMENT` for one-time prices, `SUBSCRIPTION` for recurring and metered prices. Required.             |
-| `line_items`            | `1` to `100` items, each `{ price_id, quantity }`. Required.                                          |
-| `success_url`           | Application-relative path the buyer returns to after payment. Required.                               |
-| `cancel_url`            | Application-relative path the buyer returns to after canceling. Required.                             |
-| `customer_id`           | Existing customer ID, prefixed `cus_`. Mutually exclusive with `customer_email`.                      |
-| `customer_email`        | Buyer's email for a guest checkout, in place of `customer_id`.                                        |
-| `customer_name`         | Buyer's name for a guest checkout.                                                                    |
-| `checkout`              | `{ base_url, path }`. Link is `base_url` + `path` (default `/checkout`) + `/` + `public_token`.       |
-| `currency`              | Three-letter ISO 4217 code. Defaults to the shared currency of `line_items`.                          |
-| `trial_period_days`     | Trial days for a `SUBSCRIPTION` session, from `1` to `730`.                                           |
-| `days_until_due`        | Days until invoice due date for `SEND_INVOICE` subscriptions started from checkout (default `7`).     |
-| `expires_in_minutes`    | Minutes the session stays `OPEN`, from `5` to `10080` (default `1440`, 1 day).                        |
-| `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/catalog/promotion-codes). Default `false`.       |
-| `discounts`             | Preset discounts `[{ discount_id: "di_..." }]`, up to `discounts.maxStacked` (default `1`, max `10`). |
-| `metadata`              | Key-value pairs stored on the session.                                                                |
+| Body field              | Value                                                                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                  | `PAYMENT` for one-time prices, `SUBSCRIPTION` for recurring and metered prices. Required.                                                                            |
+| `line_items`            | `1` to `100` items, each `{ price_id, quantity }`. Required.                                                                                                         |
+| `success_url`           | Application-relative path the buyer returns to after payment. Required.                                                                                              |
+| `cancel_url`            | Application-relative path the buyer returns to after canceling. Required.                                                                                            |
+| `customer_id`           | Existing customer ID, prefixed `cus_`. Mutually exclusive with `customer_email`.                                                                                     |
+| `customer_email`        | Buyer's email for a guest checkout, in place of `customer_id`.                                                                                                       |
+| `customer_name`         | Buyer's name for a guest checkout.                                                                                                                                   |
+| `checkout`              | `{ base_url, path }`. Link is `base_url` + `path` (default `/checkout`) + `/` + `public_token`.                                                                      |
+| `currency`              | Three-letter ISO 4217 code. Defaults to the shared currency of `line_items`.                                                                                         |
+| `trial_period_days`     | Trial days for a `SUBSCRIPTION` session, from `1` to `730`.                                                                                                          |
+| `days_until_due`        | Optional days (`1` to `3,650`) until invoice due date for `SEND_INVOICE` subscriptions started from checkout (default `7` when no saved payment method is attached). |
+| `expires_in_minutes`    | Minutes the session stays `OPEN`, from `5` to `10080` (default `1440`, 1 day).                                                                                       |
+| `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/catalog/promotion-codes). Default `false`.                                                                      |
+| `discounts`             | Preset discounts `[{ discount_id: "di_..." }]`, up to `discounts.maxStacked` (default `1`, max `10`).                                                                |
+| `metadata`              | Key-value pairs stored on the session.                                                                                                                               |
 
 - Inactive products (`active: false`) fail new checkouts with `400` `PRODUCT_NOT_ACTIVE`. Existing `OPEN` sessions remain payable.
 - Sessions created from a [Payment Link](/docs/payment-links) store its ID in `payment_link_id`.
@@ -159,7 +159,7 @@ Every checkout session exposes `currency` and `alternate_currencies`. `alternate
 
 ## Late payments
 
-If a payment settles after its `PAYMENT` session expires, or after the session moves to a new payment intent, Senly returns it once automatically:
+If a payment settles after its `PAYMENT` session expires, after the session switches to a new payment intent (including same-currency replacements), or after another payment intent already moved the session to `COMPLETE`, Senly returns the superseded payment once automatically:
 
 - With provider refunds configured, Senly issues an automatic refund of the remaining refundable amount.
 - Without provider refunds configured, Senly credits the remaining refundable amount and its VAT to the [customer balance](/docs/customer-balance). That credit reduces the payment's refundable balance.

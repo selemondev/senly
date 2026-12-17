@@ -17,7 +17,7 @@ import type {
 } from "@/core/plugins/types";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
-import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
+import { assertPushPromptCurrencyAvailable } from "@/core/subscriptions/collection-method";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -135,7 +135,7 @@ export const createAndPayInvoiceForPhone = async (
 	paymentIntentId: string | null;
 }> => {
 	const currency = input.currency ?? DEFAULT_CURRENCY;
-	assertCollectionMethodAvailable("CHARGE_AUTOMATICALLY", currency);
+	assertPushPromptCurrencyAvailable(currency);
 	const customerId =
 		input.customerId ??
 		(

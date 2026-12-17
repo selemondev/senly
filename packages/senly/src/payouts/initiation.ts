@@ -220,10 +220,33 @@ const sendPayout = async (
 	) {
 		return;
 	}
-	const { directClient } = await resolveRowDarajaAdapter(
+	const resolvedAdapter = await resolveRowDarajaAdapter(
 		darajaAdapterFor,
 		payout.test_clock_id,
 	);
+	const currencySupported = resolvedAdapter
+		.describe()
+		.networks.some((network) =>
+			network.assets.some((asset) => asset.unit === payout.currency),
+		);
+	if (!currencySupported) {
+		await markPayoutInitiationFailed(
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			payout,
+			paymentErrorForOwner(
+				context.paymentRegistry,
+				{ provider: payout.provider },
+				"provider_rejected",
+				now(),
+			),
+			{ type: "FAIL_UNSENT" },
+		);
+		return;
+	}
+	const { directClient } = resolvedAdapter;
 	const claimed = await claimPayoutRequest(adapter, internalAdapter, payout.id);
 	if (!claimed) return;
 

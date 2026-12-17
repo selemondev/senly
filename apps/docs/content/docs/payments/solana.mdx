@@ -74,6 +74,7 @@ Each price paid on Solana needs a USD amount, either as a USD price or as a USD 
 | Second RPC URL  | For production, set two independently operated URLs separated by a comma. Different URLs can still share a backend.                                                                                                                               |
 | Address         | Use a 32-byte base58 wallet address. Any other value fails with `STABLECOIN_RECEIVING_ADDRESS_INVALID`.                                                                                                                                           |
 | Address change  | Changing the receiving address puts the network in `account_pending` with `receiving_account_changed` until an operator approves the change.                                                                                                      |
+| Late transfers  | Closed attempts recover late Solana transfers only when the finalized transfer covers the full expected amount. Underpayments and dust never settle closed attempts and wait for manual review.                                                   |
 
 All clusters allow one RPC URL, which works well for local development. On mainnet, one URL trusts a single operator for both the transfer and its finality. In that setup, `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
 

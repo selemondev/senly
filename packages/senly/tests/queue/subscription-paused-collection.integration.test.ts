@@ -71,6 +71,7 @@ describe.skipIf(skip !== null)(
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
+				email: true,
 				prefix: `test-paused-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			context = partialFake<PaymentContext>({
@@ -282,11 +283,11 @@ describe.skipIf(skip !== null)(
 		test("resuming re-drives collection of the invoices held while paused", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
 			await kit.pool.query(
-				"update subscriptions set collection_method = 'CHARGE_AUTOMATICALLY' where id = $1",
+				"update subscriptions set collection_method = 'SEND_INVOICE', days_until_due = null where id = $1",
 				[stripPrefix(subscription.id)],
 			);
 			await kit.pool.query(
-				"update invoices set collection_method = 'CHARGE_AUTOMATICALLY' where id = $1",
+				"update invoices set collection_method = 'SEND_INVOICE', due_date = null where id = $1",
 				[invoiceId],
 			);
 			await kit.internalAdapter.finalizeInvoice(invoiceId);
@@ -314,7 +315,7 @@ describe.skipIf(skip !== null)(
 		test("a resume records held charges beyond the first 100 invoices", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
 			await kit.pool.query(
-				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				"update invoices set collection_method='SEND_INVOICE', due_date=null where id=$1",
 				[invoiceId],
 			);
 			await kit.internalAdapter.finalizeInvoice(invoiceId);
@@ -347,7 +348,7 @@ describe.skipIf(skip !== null)(
 			const { subscription, invoiceId } = await seedSubscription();
 			const store = kit.internalAdapter;
 			await kit.pool.query(
-				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				"update invoices set collection_method='SEND_INVOICE', due_date=null where id=$1",
 				[invoiceId],
 			);
 			await store.finalizeInvoice(invoiceId);
@@ -408,11 +409,11 @@ describe.skipIf(skip !== null)(
 			expect(await store.findPaymentIntentsByInvoice(invoiceId)).toEqual([]);
 		});
 
-		test("a lost first charge survives enqueue failures and concurrent recovery after Redis accepted a job", async () => {
+		test("a failed renewal email enqueue recovers once without starting a payment", async () => {
 			const { invoiceId } = await seedSubscription();
 			const store = kit.internalAdapter;
 			await kit.pool.query(
-				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				"update invoices set collection_method='SEND_INVOICE', due_date=null where id=$1",
 				[invoiceId],
 			);
 			const failed = Object.create(queues.invoice);
@@ -424,7 +425,7 @@ describe.skipIf(skip !== null)(
 					context,
 					invoiceJob({ type: "finalize", data: { invoice_id: invoiceId } }),
 					store,
-					{ ...queues, invoice: failed },
+					{ ...queues, email: failed },
 					kit.adapter,
 					DEFAULT_VERSION,
 				),
@@ -472,16 +473,21 @@ describe.skipIf(skip !== null)(
 			const [job] = jobs;
 			if (!job) throw new Error("missing queued charge");
 			expect(job.data.type).toBe("auto_charge");
-			await kit.pool.query("update invoices set attempt_count=1 where id=$1", [
-				invoiceId,
-			]);
 			await handleInvoiceAutoCharge(context, job, store, queues, kit.adapter);
+			await handleInvoiceAutoCharge(context, job, store, queues, kit.adapter);
+			const emails = await queues.email!.getJobs(["waiting", "delayed"]);
+			expect(emails.map((job) => job.data)).toMatchObject([
+				{
+					type: "invoice.finalized",
+					data: { payment_link: expect.stringContaining("/pay/pay_") },
+				},
+			]);
 			expect(await store.findPaymentIntentsByInvoice(invoiceId)).toEqual([]);
 		});
 		test("a finalize that lands during the re-queue does not add a second charge", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
 			await kit.pool.query(
-				"update invoices set collection_method = 'CHARGE_AUTOMATICALLY', period_start = $2, period_end = $3 where id = $1",
+				"update invoices set collection_method = 'SEND_INVOICE', due_date = null, period_start = $2, period_end = $3 where id = $1",
 				[
 					invoiceId,
 					new Date(Date.now() - 31 * DAY_MS),

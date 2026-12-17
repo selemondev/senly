@@ -1,4 +1,4 @@
-import { CollectionMethod, InvoiceStatus } from "@senly/shared";
+import { type CollectionMethod, InvoiceStatus } from "@senly/shared";
 
 import { requireDatabaseTransaction, runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
@@ -93,6 +93,7 @@ export const createInvoicesMethods = (
 		lockCustomer,
 		lockInvoice,
 		lockSubscription,
+		reconcilePendingProrationAfterVoid,
 		removeMany,
 		restoreMeterCreditsForInvoice,
 		roundInvoiceToWholeShilling,
@@ -129,8 +130,8 @@ export const createInvoicesMethods = (
 			const { days_until_due, ...rest } = invoice;
 			const timestamps = createTimestampPair();
 			const dueDate =
-				invoice.collection_method === CollectionMethod.SEND_INVOICE
-					? addDaysToDate(now(), days_until_due ?? DEFAULT_DUE_DAYS)
+				days_until_due !== undefined && days_until_due !== null
+					? addDaysToDate(now(), days_until_due)
 					: undefined;
 			const customer = await findOne("customers", [
 				{ field: "id", value: invoice.customer_id },
@@ -407,30 +408,26 @@ export const createInvoicesMethods = (
 			if (!invoice) return null;
 
 			const finalizedAt = now();
-			const isSendInvoice =
-				invoice.collection_method === CollectionMethod.SEND_INVOICE;
 			const existingDueDate = invoice.due_date
 				? new Date(invoice.due_date)
 				: null;
 			let dueDate: Date | undefined;
-			if (isSendInvoice) {
-				if (!existingDueDate) {
-					dueDate = addDaysToDate(finalizedAt, DEFAULT_DUE_DAYS);
-				} else if (existingDueDate.getTime() <= finalizedAt.getTime()) {
-					const issuedAt = invoiceIssuedAt(invoice);
-					const intervalMs = issuedAt
-						? Math.max(existingDueDate.getTime() - issuedAt.getTime(), 0)
-						: 0;
-					dueDate = new Date(
-						finalizedAt.getTime() +
-							(intervalMs > 0 ? intervalMs : DEFAULT_DUE_DAYS * MS_PER_DAY),
-					);
-				}
+			if (
+				existingDueDate &&
+				existingDueDate.getTime() <= finalizedAt.getTime()
+			) {
+				const issuedAt = invoiceIssuedAt(invoice);
+				const intervalMs = issuedAt
+					? Math.max(existingDueDate.getTime() - issuedAt.getTime(), 0)
+					: 0;
+				dueDate = new Date(
+					finalizedAt.getTime() +
+						(intervalMs > 0 ? intervalMs : DEFAULT_DUE_DAYS * MS_PER_DAY),
+				);
 			}
-			const paymentToken =
-				isSendInvoice && !invoice.payment_token
-					? generatePublicToken("pay")
-					: undefined;
+			const paymentToken = !invoice.payment_token
+				? generatePublicToken("pay")
+				: undefined;
 
 			return runWithTransaction(
 				adapter,
@@ -488,9 +485,7 @@ export const createInvoicesMethods = (
 					);
 					if (application) options?.balance?.events.push(...application.events);
 					let result = application?.invoice ?? opened;
-					if (
-						result.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
-					) {
+					if (result.due_date === null) {
 						result = (await roundInvoiceToWholeShilling(invoiceId)) ?? result;
 					}
 					await postInvoiceFinalized(
@@ -644,6 +639,7 @@ export const createInvoicesMethods = (
 						]);
 					}
 					await restoreMeterCreditsForInvoice(result.id);
+					await reconcilePendingProrationAfterVoid(result);
 					return hydrateInvoice(result);
 				},
 				{ requireTransaction: true },
@@ -656,6 +652,7 @@ export const createInvoicesMethods = (
 
 		markUncollectible: async (invoiceId: string) => {
 			await requireDatabaseTransaction(adapter);
+			await internalAdapter.lockInvoiceWithOwners(invoiceId);
 			const result = await update(
 				"invoices",
 				[
@@ -672,6 +669,7 @@ export const createInvoicesMethods = (
 				},
 			);
 			if (!result) return null;
+			await reconcilePendingProrationAfterVoid(result);
 			return hydrateInvoice(result);
 		},
 

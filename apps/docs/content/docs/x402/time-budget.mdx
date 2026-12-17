@@ -47,7 +47,7 @@ Forward `signal` to upstream `fetch` calls, database queries, and model calls so
 When the handler returns a status below `400`, Senly moves the payment to `SETTLING`. Senly renews `claimed_until` for another 30 seconds and sends `/settle` to the facilitator.
 
 - While a claim is active, duplicate requests for the same payment receive `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "claimed"`) without calling the handler again.
-- After Senly sends `/settle`, retries skip the `validBefore` margin rule and follow only the 30-second claim because the facilitator already received the authorization.
+- After Senly sends `/settle`, retries skip the `validBefore` margin rule and follow only the 30-second claim. Retries still enforce rate limits, `identify()`, active agent identity and authorization policy checks, and an exact signature fingerprint match before reclaiming or returning the settled response.
 - If `/settle` returns no transaction hash (`reason: "no_transaction"`), Senly moves the payment to `UNCONFIRMED` and clears `claimed_until` so the caller can retry. Senly does the same if RPC lookups miss the transfer within 4 seconds (`reason: "not_detected"`).
 
 ## Voiding payments that never settle

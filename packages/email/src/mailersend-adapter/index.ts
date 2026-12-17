@@ -78,6 +78,7 @@ export const mailerSendAdapter = (
 					"mailersend",
 					mailerSendFailure(error),
 					isRetryableHttpStatus(readErrorField(error, "statusCode")),
+					readErrorField(error, "statusCode") !== 429,
 				);
 			}
 		},

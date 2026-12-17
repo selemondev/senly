@@ -502,9 +502,9 @@ export const InvoiceDetailPage = (): ReactElement => {
 				invoice.status === "OPEN" &&
 				collection !== null &&
 				collection.lastFailureCode !== null ? (
-					<AttentionBanner tone="warning" title="Last payment prompt failed">
+					<AttentionBanner tone="warning" title="Last payment failed">
 						{`Error ${collection.lastFailureCode}.`}
-						{collection.promptsStopped ? " Prompts stopped." : null}
+						{collection.remindersStopped ? " Email reminders stopped." : null}
 					</AttentionBanner>
 				) : null
 			}

@@ -10,12 +10,14 @@ import {
 import type { Job } from "bullmq";
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
 	setDefaultTimeout,
+	vi,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -63,6 +65,7 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
+				email: true,
 				connection: redis.connection,
 				prefix: `test-dunning-end-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
@@ -106,6 +109,18 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		afterEach(() => vi.useRealTimers());
+		const advanceToCheckpoint = async (invoiceId: string) => {
+			const state =
+				await kit.internalAdapter.findInvoiceDunningState(invoiceId);
+			if (
+				state?.next_payment_attempt &&
+				state.next_payment_attempt.getTime() > Date.now()
+			) {
+				if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+				vi.setSystemTime(state.next_payment_attempt);
+			}
+		};
 		let seq = 0;
 		const seedSubscription = async (
 			status: SubscriptionStatus,
@@ -164,7 +179,7 @@ describe.skipIf(skip !== null)(
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
-				   set status = $2, collection_method = 'CHARGE_AUTOMATICALLY', days_until_due = null
+				   set status = $2, collection_method = 'SEND_INVOICE', days_until_due = null
 				 where id = $1`,
 				[subscriptionId, status],
 			);
@@ -176,7 +191,7 @@ describe.skipIf(skip !== null)(
 			if (!invoiceId) throw new Error("the subscription has no invoice");
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
 				       subtotal = $2, total = $2, amount_due = $2, auto_advance = $3,
 				       finalized_at = now(), updated_at = now(),
 				       number = 'T-' || right(replace(id::text, '-', ''), 16)
@@ -270,6 +285,7 @@ describe.skipIf(skip !== null)(
 			).toEqual([attempt]);
 			const [job] = jobs;
 			if (!job) throw new Error("expected a queued dunning job");
+			await advanceToCheckpoint(invoiceId);
 			await handleSubscriptionDunning(
 				runContext,
 				job,

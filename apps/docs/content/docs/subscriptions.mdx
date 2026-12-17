@@ -5,17 +5,17 @@ description: Create, prorate, renew, and cancel recurring subscriptions with aut
 
 A subscription (`sub_...`) bills a customer for one or more recurring or metered [prices](/docs/catalog) on a `DAY`, `WEEK`, `MONTH`, or `YEAR` interval until canceled. For example, a monthly Pro plan charges a customer KES 1,500.00 (or 12.00 USDC) on the same billing day every month.
 
-Mobile money prompts and emailed invoices settle asynchronously, so Senly manages billing state from the subscription. It finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/subscriptions/dunning), and updates [entitlements and benefits](/docs/benefits). One subscription can combine flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/subscriptions/trials)). Senly collects payment through `CHARGE_AUTOMATICALLY` (default) or `SEND_INVOICE` (an emailed invoice due in `days_until_due` days).
+Mobile money prompts and emailed invoices settle asynchronously. Senly manages billing state from the subscription. It finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/subscriptions/dunning), and updates [entitlements and benefits](/docs/benefits). One subscription combines flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/subscriptions/trials)). Every subscription uses `collection_method: "SEND_INVOICE"` with an optional `days_until_due` (`1` to `3,650`). Omit `days_until_due` for due-on-receipt billing: mobile money renewals with a positive balance move the subscription to `PAST_DUE` at finalization and email a `/pay/:token` payment link instead of pushing a phone prompt, while a missing `email` adapter keeps those drafts unfinalized. Pass `days_until_due` for net-N invoices with explicit due dates.
 
 Subscription amounts use integer minor units in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly refuses mixed currencies across items (`400` `CURRENCY_MISMATCH`). Billing cycles follow an IANA time zone (`billing_time_zone`, default `Africa/Nairobi`). `POST /subscriptions` requires an `Idempotency-Key` (`idempotencyKey` option) so retries return the original subscription, while a differing body fails with `422` `IDEMPOTENCY_KEY_REUSE`.
 
 ## Subscription lifecycle
 
-1. A subscription starts in `TRIALING` when `trial_period_days` or `trial_end` applies. It starts in `ACTIVE` when `collection_method` is `SEND_INVOICE` or customer balance covers the first invoice. It starts in `INCOMPLETE` when `CHARGE_AUTOMATICALLY` awaits payment on the first invoice.
+1. A subscription starts in `TRIALING` when `trial_period_days` or `trial_end` applies. It starts in `ACTIVE` when `days_until_due` is set or customer balance covers the first invoice. It starts in `INCOMPLETE` when `days_until_due` is omitted and the first invoice awaits payment.
 2. An `INCOMPLETE` subscription moves to `ACTIVE` once its first invoice settles. It ends in `INCOMPLETE_EXPIRED` if still unpaid after 23 hours or when its checkout session expires.
-3. A `TRIALING` subscription moves to `ACTIVE` when the trial ends and billing succeeds, or to `PAST_DUE` if the trial-end automatic charge fails.
-4. An `ACTIVE` subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods). It moves to `PAST_DUE` when an automatic charge fails, or to `PAUSED` when paused. Resuming returns it to `ACTIVE`, or back to `TRIALING` if trial time remains.
-5. When dunning ends with an invoice still unpaid under the default policy, the subscription moves to `UNPAID` and revokes its benefits. Paying all open automatically charged invoices returns a `PAST_DUE` or `UNPAID` subscription to `ACTIVE`.
+3. A `TRIALING` subscription moves to `ACTIVE` when the trial ends and the first invoice settles, or to `PAST_DUE` when a due-on-receipt renewal invoice finalizes with a balance due.
+4. An `ACTIVE` subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods). It moves to `PAST_DUE` when a due-on-receipt renewal finalizes with a balance due. Pausing moves it to `PAUSED`, and resuming returns it to `ACTIVE`, or to `TRIALING` if trial time remains.
+5. When dunning ends with an invoice still unpaid under the default policy, the subscription moves to `UNPAID` and revokes its benefits. Paying all open due-on-receipt invoices returns a `PAST_DUE` or `UNPAID` subscription to `ACTIVE`.
 6. Canceling immediately or at period end moves any live subscription to the terminal `CANCELED` state and revokes its benefits.
 
 ## Creating a subscription
@@ -54,8 +54,8 @@ const subscription = await billing.subscriptions.create(
 console.log(subscription.id, subscription.status);
 ```
 
-- `items` takes one or more `{ price_id, quantity }` pairs that share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`).
-- `payment_method_id` is required for `CHARGE_AUTOMATICALLY` unless the customer already has a default payment method (`400` `PAYMENT_METHOD_REQUIRED`). For `SEND_INVOICE`, omit `payment_method_id` and pass `days_until_due`.
+- `items` takes one or more `{ price_id, quantity }` pairs that share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). Each `quantity` is a whole integer from `1` to `1,000,000`.
+- `collection_method` is always `SEND_INVOICE`. Omit `days_until_due` for due-on-receipt billing, or pass `days_until_due` (`1` to `3,650`) for net-N due dates. `payment_method_id` is optional and pre-populates the saved payment method on `/pay/:token`.
 - The first invoice finalizes in the same request, takes its sequential [invoice number](/docs/invoices), and spends available [customer balance](/docs/customer-balance) first.
 - Omitting `trial_period_days` and `trial_end` inherits the longest `trial_period_days` configured on the item prices.
 - To bill a trial, an introductory price, and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscriptions/schedules#phases-on-create).
@@ -98,8 +98,8 @@ await billing.subscriptions.update({
 - When you omit `proration_behavior`, Senly defaults to `CREATE_PRORATIONS` if `items` adds or removes a price, and `NONE` if only quantities or metadata change.
 - Pass `apply_at: "period_end"` to switch items at the end of the current period with no proration. Senly creates a one-phase [Subscription Schedule](/docs/subscriptions/schedules).
 - All items in `items` must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). Switching every item to a different interval on an `ACTIVE` or `PAST_DUE` subscription starts a new period and invoices immediately. Under `CREATE_PRORATIONS` or `ALWAYS_INVOICE`, Senly credits the unused time of the old period. On `TRIALING`, the new interval starts at trial end.
-- Downgrade credits created with `CREATE_PRORATIONS` apply to the next invoice, or move to the [customer balance](/docs/customer-balance#what-credits-the-balance) if the subscription ends first.
-- Automatic proration charges on whole-unit currencies round down with a `Rounding` line (such as `29333` charging `29300`, and amounts under `100` settling without a prompt). See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
+- Downgrade credits created with `CREATE_PRORATIONS` apply to the next invoice, or move to the [customer balance](/docs/customer-balance#what-credits-the-balance) when backed by paid charges for the current period. Unpaid adjustments reduce the open period charge and never mint spendable balance for unrelated invoices.
+- Due-on-receipt subscription invoices on whole-unit currencies round down with a `Rounding` line (such as `29333` billing `29300`, and amounts under `100` settling as `PAID` with zero balance). Proration invoices email a `/pay/:token` payment link instead of pushing a phone prompt. See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
 
 ## Canceling a subscription
 
@@ -146,10 +146,11 @@ const subscription = await billing.subscriptions.cancel({
 
 In this example, `proration_credit` returns `15484` minor units in the subscription currency (`KES 154.84`). A `USD` subscription billed in `USDC` or `USDT` returns its credit in `USD` minor units, such as `124` for `1.24 USDC`.
 
-| Current period invoice | Where the proration credit goes                                                                                                                |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DRAFT`                | Added to that draft as `"Cancellation proration credit"` and finalized in the same request.                                                    |
-| `PAID`                 | Applied to the closing invoice (up to net paid plus prior proration credit). Any remainder goes to [customer balance](/docs/customer-balance). |
+| Current period invoice | Where the proration credit goes                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DRAFT`                | Added to that draft as `"Cancellation proration credit"` and finalized in the same request.                                                                                                 |
+| `OPEN`                 | Reduces the unpaid period invoice up to its billed charge without creating spendable balance credit for unrelated invoices.                                                                 |
+| `PAID`                 | Applied to the closing invoice (up to net paid minus issued [credit notes](/docs/credit-notes) and refunds). Any remaining paid credit moves to [customer balance](/docs/customer-balance). |
 
 - `TRIALING` and `INCOMPLETE` subscriptions receive `proration_credit: null`. Senly voids an `INCOMPLETE` subscription's open invoice.
 - Immediate cancellation emits `subscription.canceled` and revokes benefits right away. Canceling inside a metered [finalization grace](/docs/metering#late-usage) ends the subscription at period end.
@@ -159,7 +160,7 @@ In this example, `proration_credit` returns `15484` minor units in the subscript
 Each subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods) and finalizes one invoice per period:
 
 - Subscriptions with metered, tiered, or volume prices wait for [finalization grace](/docs/metering#late-usage) (default 60 minutes) so late usage events bill on that invoice.
-- `PAST_DUE` and `UNPAID` subscriptions keep renewing with one invoice per period. See [Renewals while unpaid](/docs/subscriptions/dunning#renewals-while-unpaid). When all open automatically charged invoices settle, the subscription returns to `ACTIVE`.
+- `PAST_DUE` and `UNPAID` subscriptions keep renewing with one invoice per period, and `UNPAID` renewals stay `DRAFT` until finalized manually. See [Renewals while unpaid](/docs/subscriptions/dunning#renewals-while-unpaid). When all open due-on-receipt invoices settle, the subscription returns to `ACTIVE`.
 - [Test Clocks](/docs/test-clocks) advance renewal cycles, trial expirations, and dunning schedules in development.
 
 ## Error codes

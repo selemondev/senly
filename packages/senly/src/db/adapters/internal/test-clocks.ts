@@ -59,7 +59,7 @@ import {
 import {
 	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
-	dunningReminderLeadMs,
+	dunningReminderAt,
 	maxDunningAttempts,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
@@ -484,10 +484,7 @@ export const createTestClocksMethods = (
 										operator: "in",
 									},
 									{ field: "status", value: InvoiceStatus.OPEN },
-									{
-										field: "collection_method",
-										value: CollectionMethod.CHARGE_AUTOMATICALLY,
-									},
+									{ field: "due_date", value: null },
 									{ field: "amount_due", value: 0, operator: "gt" },
 									{
 										field: "next_payment_attempt",
@@ -516,6 +513,9 @@ export const createTestClocksMethods = (
 							});
 						}
 						const pastDueDunning = await subscriptionsDunning(pastDue);
+						const zones = new Map(
+							pastDue.map((sub) => [sub.id, sub.billing_time_zone]),
+						);
 						const pastDueConfigs = new Map(
 							pastDue.map((subscription) => [
 								subscription.id,
@@ -538,10 +538,7 @@ export const createTestClocksMethods = (
 										operator: "in",
 									},
 									{ field: "status", value: InvoiceStatus.OPEN },
-									{
-										field: "collection_method",
-										value: CollectionMethod.CHARGE_AUTOMATICALLY,
-									},
+									{ field: "due_date", value: null },
 									{ field: "amount_due", value: 0, operator: "gt" },
 									{
 										field: "next_payment_attempt",
@@ -560,10 +557,20 @@ export const createTestClocksMethods = (
 									row,
 									id: row.id,
 									at: row.next_payment_attempt
-										? new Date(
-												row.next_payment_attempt.getTime() -
-													dunningReminderLeadMs(configOf(row.subscription_id)),
-											)
+										? dunningReminderAt({
+												at: row.next_payment_attempt,
+												invoiceId: row.id,
+												currency: row.currency,
+												zone: resolveBillingTimeZone({
+													customerTimeZone: zones.get(
+														row.subscription_id ?? "",
+													),
+													defaultTimeZone: defaultBillingTimeZone,
+												}),
+												config: configOf(row.subscription_id),
+												startedAt: row.dunning_started_at,
+												lastFailureCode: row.last_failure_code,
+											})
 										: null,
 								}))
 								.filter(({ id, at }) => !isSkipped("dunning_reminder", id, at)),

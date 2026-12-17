@@ -198,7 +198,7 @@ describe.skipIf(skip !== null)(
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: stripPrefix(customer.id),
 				items: [{ price_id: price.id, quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				collection_method: CollectionMethod.SEND_INVOICE,
 				payment_method_id: methodId,
 				cancel_at_period_end: false,
 			});
@@ -267,7 +267,7 @@ describe.skipIf(skip !== null)(
 				const draftId = randomUUID();
 				await kit.pool.query(
 					`insert into invoices (currency, id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
-					 values ('KES', $1, $2, $3, $4, 'DRAFT', 5000, 5000, 5000, 'CHARGE_AUTOMATICALLY', now())`,
+					 values ('KES', $1, $2, $3, $4, 'DRAFT', 5000, 5000, 5000, 'SEND_INVOICE', now())`,
 					[
 						draftId,
 						`INV-D${Date.now().toString(36).toUpperCase()}`,
@@ -530,11 +530,22 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("proration credit racing a line write on the same invoice", () => {
-			const waitForInvoiceLockWaiters = async (count: number) => {
+			const waitForInvoiceLockWaiters = async (
+				holderPid: number,
+				count: number,
+			) => {
 				const deadline = Date.now() + 10_000;
 				for (;;) {
 					const { rows } = await kit.pool.query<{ waiting: number }>(
-						"select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+						`with recursive blocked(pid) as (
+							select $1::int
+							union
+							select a.pid from pg_stat_activity a
+							join blocked b on b.pid = any(pg_blocking_pids(a.pid))
+							where a.datname = current_database() and a.wait_event_type = 'Lock'
+						)
+						select count(*)::int as waiting from blocked where pid <> $1`,
+						[holderPid],
 					);
 					if ((rows[0]?.waiting ?? 0) >= count) return;
 					if (Date.now() > deadline) {
@@ -551,6 +562,11 @@ describe.skipIf(skip !== null)(
 				const holder = await kit.pool.connect();
 				try {
 					await holder.query("begin");
+					const {
+						rows: [holderSession],
+					} = await holder.query<{ pid: number }>(
+						"select pg_backend_pid() as pid",
+					);
 					await holder.query(
 						"update invoices set updated_at = now() where id = $1",
 						[invoiceId],
@@ -562,9 +578,9 @@ describe.skipIf(skip !== null)(
 						unit_amount: 5_000,
 						currency: Currency.KES,
 					});
-					await waitForInvoiceLockWaiters(1);
+					await waitForInvoiceLockWaiters(holderSession!.pid, 1);
 					const credited = credit();
-					await waitForInvoiceLockWaiters(2);
+					await waitForInvoiceLockWaiters(holderSession!.pid, 2);
 					await holder.query("commit");
 					await Promise.all([lineWrite, credited]);
 				} finally {

@@ -30,7 +30,7 @@ const subscription = (
 	collection: {
 		collection_method?: string;
 		payment_method_id?: string | null;
-	} = { collection_method: "CHARGE_AUTOMATICALLY", payment_method_id: "pm_1" },
+	} = { collection_method: "SEND_INVOICE", payment_method_id: "pm_1" },
 ) => ({
 	id: "sub_1",
 	object: "subscription",
@@ -179,7 +179,8 @@ describe("createCustomerPortalClient", () => {
 					interval: "month",
 					intervalCount: 1,
 					cancelAtPeriodEnd: false,
-					collection: "automatic",
+					collection: "invoice",
+					currency: "KES",
 					paymentMethodId: "pm_1",
 					renewsOn: "Feb 1, 2027",
 					nextChargeOn: "Feb 1, 2027",
@@ -299,7 +300,8 @@ describe("createCustomerPortalClient", () => {
 		await settled(olderPortal);
 
 		expect(olderPortal.getSnapshot().data?.subscription).toMatchObject({
-			collection: "automatic",
+			collection: "invoice",
+			currency: "KES",
 			paymentMethodId: null,
 			nextChargeOn: "Feb 1, 2027",
 		});

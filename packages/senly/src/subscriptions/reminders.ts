@@ -1,9 +1,5 @@
 import { InvalidReminderLeadConfigError } from "@senly/errors";
-import {
-	CollectionMethod,
-	SubscriptionStatus,
-	TrialMissingPaymentMethod,
-} from "@senly/shared";
+import { SubscriptionStatus, TrialMissingPaymentMethod } from "@senly/shared";
 import * as z from "zod";
 
 import type { AdapterOperations } from "@/core/db/hooks";
@@ -83,10 +79,7 @@ const REMINDERS = {
 		sentField: "renewal_reminder_sent_for",
 		filters: [
 			{ field: "status", value: SubscriptionStatus.ACTIVE },
-			{
-				field: "collection_method",
-				value: CollectionMethod.CHARGE_AUTOMATICALLY,
-			},
+			{ field: "days_until_due", value: null },
 			{ field: "cancel_at_period_end", value: false },
 		],
 	},
@@ -222,7 +215,7 @@ export const reminderIsCurrent = (
 		status: string;
 		trial_end: number | null;
 		current_period_end: number;
-		collection_method: string;
+		days_until_due: number | null;
 		cancel_at_period_end: boolean;
 		cancel_at: number | null;
 	},
@@ -232,8 +225,7 @@ export const reminderIsCurrent = (
 		? subscription.status === SubscriptionStatus.TRIALING &&
 			subscription.trial_end === periodEndUnix
 		: subscription.status === SubscriptionStatus.ACTIVE &&
-			subscription.collection_method ===
-				CollectionMethod.CHARGE_AUTOMATICALLY &&
+			subscription.days_until_due === null &&
 			!subscription.cancel_at_period_end &&
 			(subscription.cancel_at === null ||
 				subscription.cancel_at > periodEndUnix) &&
@@ -242,7 +234,7 @@ export const reminderIsCurrent = (
 export const trialCancelsAtEnd = (
 	subscription: {
 		cancel_at_period_end: boolean;
-		collection_method: string;
+		days_until_due: number | null;
 		payment_method_id: string | null;
 		trial_settings: { end_behavior: { missing_payment_method: string } };
 	},
@@ -251,7 +243,7 @@ export const trialCancelsAtEnd = (
 	subscription.cancel_at_period_end ||
 	(subscription.trial_settings.end_behavior.missing_payment_method ===
 		TrialMissingPaymentMethod.CANCEL &&
-		subscription.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+		subscription.days_until_due === null &&
 		!subscription.payment_method_id &&
 		!customerHasDefaultPaymentMethod);
 

@@ -49,7 +49,7 @@ const sdkInvoice = {
 	customer_name: "Old snapshot",
 	subscription_id: null,
 	status: "DRAFT",
-	collection_method: "CHARGE_AUTOMATICALLY",
+	collection_method: "SEND_INVOICE",
 	currency: "KES",
 	subtotal: 0,
 	tax: 0,
@@ -482,8 +482,8 @@ describe.skipIf(writeSkip !== null)(
 
 		const draft = (
 			body: {
-				collection_method?: "CHARGE_AUTOMATICALLY" | "SEND_INVOICE";
-				days_until_due?: number;
+				collection_method?: "SEND_INVOICE";
+				days_until_due?: number | null;
 			} = {},
 		) =>
 			createInvoice(

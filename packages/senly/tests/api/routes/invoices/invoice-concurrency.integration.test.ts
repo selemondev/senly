@@ -225,7 +225,7 @@ describe.skipIf(skip !== null)(
 				updateInvoice(rateLimiters),
 				invoiceId,
 				{
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 					description: "rewritten after finalize",
 				},
 				racing,

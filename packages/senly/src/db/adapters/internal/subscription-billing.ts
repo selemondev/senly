@@ -1,5 +1,4 @@
 import {
-	CollectionMethod,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	SubscriptionStatus,
@@ -475,10 +474,7 @@ export const createSubscriptionBillingMethods = (
 						[
 							{ field: "subscription_id", value: subscription.id },
 							{ field: "status", value: InvoiceStatus.OPEN },
-							{
-								field: "collection_method",
-								value: CollectionMethod.CHARGE_AUTOMATICALLY,
-							},
+							{ field: "due_date", value: null },
 							{ field: "amount_due", value: 0, operator: "gt" },
 						],
 						{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
@@ -659,7 +655,7 @@ export const createSubscriptionBillingMethods = (
 			const openCharges = invoices.filter(
 				(invoice) =>
 					invoice.status === InvoiceStatus.OPEN &&
-					invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+					invoice.due_date === null &&
 					invoice.amount_due > 0,
 			);
 			const reportingMap = await hydrateReportingMap(

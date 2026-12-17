@@ -41,7 +41,7 @@ describe.skipIf(skip !== null)(
 		const getSubscription = async (id: string) =>
 			(await app.request<Subscription>("GET", `/subscriptions/${id}`)).json;
 
-		it("is refused at renewal with NO_PAYMENT_METHOD and reaches UNPAID once the clock passes the retry schedule, with no further STK push", async () => {
+		it("sends no STK push and reaches UNPAID after the reminder schedule", async () => {
 			const internalAdapter = app.context.internalAdapter;
 			const product = await internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -88,7 +88,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payment_method_id: method.json.id,
 					items: [{ price_id: price.id, quantity: 1 }],
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);
@@ -125,27 +125,26 @@ describe.skipIf(skip !== null)(
 			);
 			const { rows: renewals } = await app.database.pool.query<{
 				id: string;
-				attempt_count: number;
-				auto_advance: boolean;
-				next_payment_attempt: Date;
 			}>(
-				`select id, attempt_count, auto_advance, next_payment_attempt from invoices
+				`select id from invoices
 				  where subscription_id = $1 and period_start = $2`,
 				[stripPrefix(created.json.id), FEB_1],
 			);
 			expect(renewals).toHaveLength(1);
 			const renewal = renewals[0]!;
-			expect(renewal.attempt_count).toBe(4);
-			expect(renewal.auto_advance).toBe(false);
+			expect(
+				await app.context.internalAdapter.findInvoiceById(renewal.id),
+			).toMatchObject({
+				status: InvoiceStatus.OPEN,
+				attempt_count: 0,
+				next_payment_attempt: null,
+			});
 			const failures = (await app.events("invoice.payment_failed")).filter(
 				(event) => stripPrefix(event.object_id ?? "") === renewal.id,
 			);
-			expect(failures).toHaveLength(1);
+			expect(failures).toHaveLength(0);
 
-			await app.advance(
-				clock.id,
-				new Date(renewal.next_payment_attempt.getTime() + 1000),
-			);
+			await app.advance(clock.id, new Date("2030-02-18T00:00:00Z"));
 
 			expect((await getSubscription(created.json.id)).status).toBe(
 				SubscriptionStatus.UNPAID,

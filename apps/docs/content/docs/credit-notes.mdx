@@ -39,8 +39,8 @@ const creditNote = await billing.creditNotes.create(
 | `PAID`         | `REFUND`            | Creates a `PENDING` [refund](/docs/payments/refunds) (`refund_id`) for `POST /refunds/:id/process`. You cannot cancel linked refunds (`409` `REFUND_LINKED_TO_CREDIT_NOTE`). |
 
 - Credit notes share one sequence (`CN-000001`, `CN-000002`, and so on). Voided notes keep their number, and `invoices.numberPrefix` cannot be `CN-`.
-- `tax` mirrors the invoice's or line's VAT share automatically. `REDUCE_AMOUNT_DUE` caps future tax booked to `tax - tax_credited`, `CUSTOMER_BALANCE` applies immediately, and `REFUND` settles when the refund completes.
-- Total issued credit notes never exceed invoice `total` or each line's total. `REDUCE_AMOUNT_DUE` caps at `amount_due` and refuses during an active payment (`409` `INVOICE_PAYMENT_IN_PROGRESS`). `REFUND` and `CUSTOMER_BALANCE` cap at `amount_paid` minus prior refunds and credits.
+- `tax` mirrors the invoice's or line's VAT share automatically and caps at the invoice's remaining `VAT_PAYABLE` (after prior credit notes and refunds). `REDUCE_AMOUNT_DUE` caps future tax booked to `tax - tax_credited`, `CUSTOMER_BALANCE` applies immediately, and `REFUND` settles when the refund completes.
+- Total issued credit notes never exceed invoice `total` or each line's total, and duplicate `invoice_item_id` entries in `lines` return `400` `VALIDATION_ERROR`. `REDUCE_AMOUNT_DUE` caps at `amount_due` and refuses during an active payment (`409` `INVOICE_PAYMENT_IN_PROGRESS`). `REFUND` and `CUSTOMER_BALANCE` cap at `amount_paid` minus prior refunds and credits. Issued credit notes also reduce the paid backing available to subscription cancellation or interval-switch prorations and refunds.
 - Partial `REFUND` amounts on whole-unit currencies must be multiples of `100` minor units (`400` `REFUND_AMOUNT_OFF_STEP`), except when refunding the entire remaining balance.
 
 ## Void a credit note

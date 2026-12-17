@@ -110,7 +110,7 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		const invoice = await kit.internalAdapter.createInvoice({
 			currency: "KES",
 			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			collection_method: CollectionMethod.SEND_INVOICE,
 		});
 		await kit.pool.query(
 			`update invoices

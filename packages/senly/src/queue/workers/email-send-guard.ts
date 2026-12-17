@@ -10,6 +10,8 @@ const EMAIL_SEND_GUARD_TTL_MS = 24 * 60 * 60_000;
 
 const EMAIL_SENT = "sent";
 
+export class UnconfirmedEmailDelivery extends Error {}
+
 // A worker that dies mid-send keeps its claim, so the job fails instead of risking a second email.
 export const sendEmailOnce = async <T>(
 	options: { redis: RedisClient; logger: PublicLogger; jobId?: string },
@@ -41,7 +43,8 @@ export const sendEmailOnce = async <T>(
 	try {
 		sent = await send();
 	} catch (error) {
-		await releaseDuplicateWorkGuard(guardOptions, guard);
+		if (!(error instanceof UnconfirmedEmailDelivery))
+			await releaseDuplicateWorkGuard(guardOptions, guard);
 		throw error;
 	}
 

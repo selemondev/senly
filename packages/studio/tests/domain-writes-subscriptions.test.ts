@@ -43,7 +43,7 @@ const summary: SubscriptionSummary = {
 	customerName: "Ada Lovelace",
 	status: "ACTIVE",
 	plan: null,
-	collectionMethod: "CHARGE_AUTOMATICALLY",
+	collectionMethod: "SEND_INVOICE",
 	cancelAtPeriodEnd: false,
 	canceledAt: null,
 	currentPeriodStart: "2023-11-14T22:13:20.000Z",
@@ -180,7 +180,7 @@ const answeredRow = {
 			created_at: 1_700_000_000,
 		},
 	],
-	collection_method: "CHARGE_AUTOMATICALLY",
+	collection_method: "SEND_INVOICE",
 	cancel_at_period_end: false,
 	canceled_at: 1_701_000_000,
 	current_period_start: 1_700_000_000,
@@ -213,7 +213,7 @@ const summaryFromAnswer: SubscriptionSummary = {
 		interval: "MONTH",
 		intervalCount: 1,
 	},
-	collectionMethod: "CHARGE_AUTOMATICALLY",
+	collectionMethod: "SEND_INVOICE",
 	cancelAtPeriodEnd: false,
 	canceledAt: "2023-11-26T12:00:00.000Z",
 	currentPeriodStart: "2023-11-14T22:13:20.000Z",
@@ -701,7 +701,7 @@ describe.skipIf(writeSkip !== null)(
 
 		const seed = async (
 			status: string,
-			collectionMethod = "CHARGE_AUTOMATICALLY",
+			daysUntilDue: number | null = null,
 		): Promise<string> => {
 			next += 1;
 			const id = `0199a0a0-0001-7000-8000-${String(next).padStart(12, "0")}`;
@@ -709,16 +709,10 @@ describe.skipIf(writeSkip !== null)(
 				`insert into subscriptions
 				 (currency, id, customer_id, status, collection_method, days_until_due,
 				  current_period_start, current_period_end, metadata, created_at, updated_at)
-				 values ('KES', $1, $2, $3, $4, $5,
+				 values ('KES', $1, $2, $3, 'SEND_INVOICE', $4,
 				  date_trunc('milliseconds', now() - interval '10 days'),
 				  date_trunc('milliseconds', now() + interval '20 days'), '{}', now(), now())`,
-				[
-					id,
-					rowId(ada),
-					status,
-					collectionMethod,
-					collectionMethod === "SEND_INVOICE" ? 7 : null,
-				],
+				[id, rowId(ada), status, daysUntilDue],
 			);
 			await kit.pool.query(
 				`insert into subscription_items
@@ -768,12 +762,21 @@ describe.skipIf(writeSkip !== null)(
 			await senly.$api.invoiceItems.create({
 				body: {
 					invoice_id: invoice.id,
+					price_id: priceId,
 					description: "Growth",
 					quantity: 1,
 					unit_amount: amount,
 					currency: "KES",
 				},
 			});
+			await kit.pool.query(
+				`update invoices
+				 set period_start = s.current_period_start,
+				  period_end = s.current_period_end
+				 from subscriptions s
+				 where invoices.id = $1 and s.id = $2`,
+				[rowId(invoice.id), rowId(subscriptionId)],
+			);
 			if (finalize) {
 				await senly.$api.invoices.finalize({
 					params: { id: invoice.id },
@@ -922,7 +925,7 @@ describe.skipIf(writeSkip !== null)(
 
 			expect(kept).toMatchObject({
 				status: "ACTIVE",
-				collectionMethod: "CHARGE_AUTOMATICALLY",
+				collectionMethod: "SEND_INVOICE",
 				cancelAtPeriodEnd: false,
 				canceledAt: null,
 			});

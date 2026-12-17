@@ -21,14 +21,13 @@ import {
 
 export const COLLECTION_METHOD_LABELS: Record<InvoiceCollectionMethod, string> =
 	{
-		CHARGE_AUTOMATICALLY: "Charge automatically",
-		SEND_INVOICE: "Send invoice",
+		SEND_INVOICE: "Email invoice",
 	};
 
-const DEFAULT_DAYS_UNTIL_DUE = "30";
+const MAX_DAYS_UNTIL_DUE = 3650;
 
 const CUSTOMER_REQUIRED = "Choose a customer";
-const DAYS = "Enter a whole number of days, 1 or more";
+const DAYS = "Enter a whole number of days from 1 to 3,650";
 const DESCRIPTION_REQUIRED = "Enter a description";
 export const QUANTITY = "Enter a whole quantity, 1 or more";
 const AMOUNT_REQUIRED = "Enter an amount";
@@ -47,7 +46,6 @@ export const positiveWhole = (text: string): number | null => {
 };
 
 export type InvoiceEditValues = {
-	collectionMethod: InvoiceCollectionMethod;
 	daysUntilDue: string;
 	description: string;
 };
@@ -73,8 +71,7 @@ export type InvoiceUpdateVerdict =
 	| { state: "ready"; input: InvoiceUpdateInput };
 
 export const emptyInvoiceForm = (currency = ""): InvoiceFormValues => ({
-	collectionMethod: "CHARGE_AUTOMATICALLY",
-	daysUntilDue: DEFAULT_DAYS_UNTIL_DUE,
+	daysUntilDue: "",
 	description: "",
 	customerId: null,
 	currency,
@@ -83,14 +80,24 @@ export const emptyInvoiceForm = (currency = ""): InvoiceFormValues => ({
 const numberOrText = (parsed: number | null, text: string): number | string =>
 	parsed ?? text.trim();
 
-const invoiceTrace = (values: InvoiceEditValues): string =>
-	JSON.stringify([
-		values.collectionMethod,
-		values.collectionMethod === "SEND_INVOICE"
-			? numberOrText(positiveWhole(values.daysUntilDue), values.daysUntilDue)
-			: null,
+const optionalDaysUntilDue = (
+	text: string,
+): { ok: true; value: number | null } | { ok: false } => {
+	const trimmed = text.trim();
+	if (trimmed === "") return { ok: true, value: null };
+	const count = positiveWhole(trimmed);
+	return count !== null && count <= MAX_DAYS_UNTIL_DUE
+		? { ok: true, value: count }
+		: { ok: false };
+};
+
+const invoiceTrace = (values: InvoiceEditValues): string => {
+	const parsed = optionalDaysUntilDue(values.daysUntilDue);
+	return JSON.stringify([
+		parsed.ok ? parsed.value : values.daysUntilDue.trim(),
 		values.description.trim(),
 	]);
+};
 
 const EMPTY_INVOICE_TRACE = invoiceTrace(emptyInvoiceForm());
 
@@ -113,33 +120,25 @@ export const validateInvoiceCreate = (
 		values.currency.trim().toUpperCase(),
 	);
 	if (!parsedCurrency.success) errors.currency = "Choose a currency";
-	const sendInvoice = values.collectionMethod === "SEND_INVOICE";
-	const days = sendInvoice ? positiveWhole(values.daysUntilDue) : null;
-	if (sendInvoice && days === null) errors.daysUntilDue = DAYS;
-	if (
-		customerId === null ||
-		!parsedCurrency.success ||
-		errors.daysUntilDue !== undefined
-	) {
+	const days = optionalDaysUntilDue(values.daysUntilDue);
+	if (!days.ok) errors.daysUntilDue = DAYS;
+	if (customerId === null || !parsedCurrency.success || !days.ok) {
 		return { state: "invalid", errors };
 	}
 	const input: InvoiceCreateInputDraft = {
 		customer_id: customerId,
 		currency: parsedCurrency.data,
-		collection_method: values.collectionMethod,
+		collection_method: "SEND_INVOICE",
 	};
-	if (days !== null) input.days_until_due = days;
+	if (days.value !== null) input.days_until_due = days.value;
 	const description = values.description.trim();
 	if (description !== "") input.description = description;
 	return { state: "ready", input };
 };
 
 export const invoiceEditForm = (invoice: InvoiceFull): InvoiceEditValues => ({
-	collectionMethod: invoice.collectionMethod,
 	daysUntilDue:
-		invoice.daysUntilDue === null
-			? DEFAULT_DAYS_UNTIL_DUE
-			: String(invoice.daysUntilDue),
+		invoice.daysUntilDue === null ? "" : String(invoice.daysUntilDue),
 	description: invoice.description ?? "",
 });
 
@@ -148,19 +147,13 @@ export const invoiceUpdatePatch = (
 	values: InvoiceEditValues,
 ): InvoiceUpdateVerdict => {
 	const input: InvoiceUpdateInput = {};
-	const methodChanged = values.collectionMethod !== shown.collectionMethod;
-	if (methodChanged) input.collection_method = values.collectionMethod;
-	const daysChanged =
-		positiveWhole(values.daysUntilDue) !== positiveWhole(shown.daysUntilDue);
-	if (
-		values.collectionMethod === "SEND_INVOICE" &&
-		(methodChanged || daysChanged)
-	) {
-		const days = positiveWhole(values.daysUntilDue);
-		if (days === null) {
-			return { state: "invalid", errors: { daysUntilDue: DAYS } };
-		}
-		input.days_until_due = days;
+	const nextDays = optionalDaysUntilDue(values.daysUntilDue);
+	if (!nextDays.ok) {
+		return { state: "invalid", errors: { daysUntilDue: DAYS } };
+	}
+	const shownDays = optionalDaysUntilDue(shown.daysUntilDue);
+	if (!shownDays.ok || nextDays.value !== shownDays.value) {
+		input.days_until_due = nextDays.value;
 	}
 	const description = values.description.trim();
 	if (description !== shown.description.trim()) {

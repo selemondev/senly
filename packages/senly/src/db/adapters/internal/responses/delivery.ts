@@ -200,6 +200,7 @@ export const pluginHookDeliveryRecord = (
 	event_id: result.event_id,
 	plugin_id: result.plugin_id,
 	hook: result.hook,
+	created_at: result.created_at,
 	claimed_at: result.claimed_at,
 });
 

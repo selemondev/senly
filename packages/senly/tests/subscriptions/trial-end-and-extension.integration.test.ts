@@ -12,6 +12,7 @@ import type {
 } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
 
@@ -143,7 +144,7 @@ describe.skipIf(unavailable !== null)(
 				status: "TRIALING",
 				trial_end: unix("2030-01-15T10:00:00Z"),
 			});
-			return { clock, customer, subscription, benefitId, phone };
+			return { clock, customer, subscription, benefitId, phone, method };
 		};
 
 		const getSubscription = async (id: string) =>
@@ -166,7 +167,7 @@ describe.skipIf(unavailable !== null)(
 			invoice.period.start === null ? invoice.lines[0]?.period : invoice.period;
 
 		it("moves the trial end to 22 Jan: no invoice on 15 Jan, one KES 1,500 invoice on 22 Jan for 22 Jan to 22 Feb, later periods end on the 22nd", async () => {
-			const { clock, subscription } = await startTrial();
+			const { clock, subscription, method } = await startTrial();
 
 			const moved = await setTrialEnd(
 				subscription.id,
@@ -182,6 +183,11 @@ describe.skipIf(unavailable !== null)(
 			expect(await invoicesOf(subscription.id)).toEqual([]);
 
 			await app.advance(clock.id, at("2030-01-22T11:00:00Z"));
+			await payOpenSubscriptionInvoice(
+				app,
+				subscription.id,
+				(method ?? never()).id,
+			);
 			const first = await app.waitFor(
 				() => invoicesOf(subscription.id),
 				(rows) => rows.length === 1 && rows[0]?.status === "PAID",
@@ -198,6 +204,11 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			await app.advance(clock.id, at("2030-02-22T11:00:00Z"));
+			await payOpenSubscriptionInvoice(
+				app,
+				subscription.id,
+				(method ?? never()).id,
+			);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-02-22T10:00:00Z"),
@@ -251,7 +262,7 @@ describe.skipIf(unavailable !== null)(
 			).toEqual([PRICE]);
 		}, 240_000);
 
-		it("gives one result when an update races the trial-end job: TRIALING with no invoice, or ACTIVE with one invoice and the update refused with 409", async () => {
+		it("gives one result when an update races the trial-end job: TRIALING with no invoice, or PAST_DUE with one invoice and the update refused with 409", async () => {
 			for (let round = 0; round < 3; round += 1) {
 				const { clock, subscription } = await startTrial();
 
@@ -268,7 +279,7 @@ describe.skipIf(unavailable !== null)(
 					invoices.length === 0;
 				const converted =
 					update.status === 409 &&
-					current.status === "ACTIVE" &&
+					current.status === "PAST_DUE" &&
 					invoices.length === 1;
 				expect(
 					stayedTrialing || converted,
@@ -278,8 +289,13 @@ describe.skipIf(unavailable !== null)(
 		}, 600_000);
 
 		it("answers 409 SUBSCRIPTION_NOT_TRIALING when the trial end changes on an ACTIVE subscription", async () => {
-			const { clock, subscription } = await startTrial();
+			const { clock, subscription, method } = await startTrial();
 			await app.advance(clock.id, at("2030-01-15T11:00:00Z"));
+			await payOpenSubscriptionInvoice(
+				app,
+				subscription.id,
+				(method ?? never()).id,
+			);
 			expect((await getSubscription(subscription.id)).status).toBe("ACTIVE");
 
 			const refused = await setTrialEnd(
@@ -307,18 +323,19 @@ describe.skipIf(unavailable !== null)(
 			expect(await invoicesOf(subscription.id)).toEqual([]);
 		}, 240_000);
 
-		it("converts a trial under the cancel setting and prompts for KES 1,500 when a phone is added on 10 Jan", async () => {
+		it("lets the customer pay KES 1,500 at trial end under the cancel setting when a phone is added on 10 Jan", async () => {
 			const { clock, customer, subscription, phone } = await startTrial({
 				withPhone: false,
 				cancelWithoutPaymentMethod: true,
 			});
 			await app.advance(clock.id, at("2030-01-10T10:00:00Z"));
-			await created("/payment_methods", {
+			const method = await created<{ id: string }>("/payment_methods", {
 				customer_id: customer.id,
 				phone_number: `+${phone}`,
 			});
 
 			await app.advance(clock.id, at("2030-01-15T11:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 
 			const invoices = await app.waitFor(
 				() => invoicesOf(subscription.id),

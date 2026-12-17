@@ -95,6 +95,7 @@ export const createSubscriptionStateMethods = (
 		recordProrationRedemption,
 		refundUnusedPeriod,
 		roundInvoiceToWholeShilling,
+		settleEndingPeriodProrationCredits,
 		subscriptionsBillingUsage,
 		update,
 		updateMany,
@@ -116,6 +117,13 @@ export const createSubscriptionStateMethods = (
 				{ field: "id", value: subscriptionId },
 			]);
 			if (!current) throw new Error(`Subscription ${subscriptionId} not found`);
+			const eligibleSources =
+				data?.cancel_at_period_end || data?.cancel_at
+					? SCHEDULED_CANCEL_SOURCES
+					: SUBSCRIPTION_CANCEL_SOURCES;
+			if (!eligibleSources.some((status) => status === current.status)) {
+				return null;
+			}
 			if (
 				!data?.cancel_at_period_end &&
 				!data?.cancel_at &&
@@ -200,9 +208,19 @@ export const createSubscriptionStateMethods = (
 					"PRORATION_CREDIT_NOT_SUPPORTED",
 				);
 			}
+			const positivePendingBeforeCancel = Math.max(
+				0,
+				current.pending_proration_adjustment + current.pending_proration_tax,
+			);
+			const netRefundableBeforeCancel = Math.max(
+				0,
+				Math.min(requestedCredit - positivePendingBeforeCancel, paidForPeriod),
+			);
 			if (
 				data?.refund &&
-				(requestedCredit <= 0 || creditDraft !== null || paidForPeriod <= 0)
+				(requestedCredit <= 0 ||
+					creditDraft !== null ||
+					netRefundableBeforeCancel <= 0)
 			) {
 				throw prorationRefundNotAvailable();
 			}
@@ -359,7 +377,18 @@ export const createSubscriptionStateMethods = (
 						currency: credited.invoice.currency,
 					};
 				} else if (requestedCredit > 0) {
-					const owed = Math.min(requestedCredit, paidForPeriod);
+					const positivePending = Math.max(
+						0,
+						result.pending_proration_adjustment + result.pending_proration_tax,
+					);
+					const owed = Math.min(
+						requestedCredit,
+						paidForPeriod + positivePending,
+					);
+					const refundCap = Math.max(
+						0,
+						Math.min(owed - positivePending, paidForPeriod),
+					);
 					let refunded = 0;
 					if (data?.refund && periodInvoices) {
 						await findMany(
@@ -378,7 +407,7 @@ export const createSubscriptionStateMethods = (
 									: []),
 								...periodInvoices.prorations,
 							],
-							owed,
+							refundCap,
 						);
 						refunded = prorationRefund.amount;
 					}
@@ -591,7 +620,7 @@ export const createSubscriptionStateMethods = (
 				for (const invoice of await findAll("invoices", [
 					{ field: "subscription_id", value: subscriptionId },
 					{ field: "status", value: InvoiceStatus.OPEN },
-					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
+					{ field: "due_date", value: null, operator: "ne" },
 				])) {
 					await update(
 						"invoices",
@@ -608,6 +637,11 @@ export const createSubscriptionStateMethods = (
 			}
 
 			if (restartPeriod) {
+				await settleEndingPeriodProrationCredits(current);
+				const refreshed =
+					(await findOne("subscriptions", [
+						{ field: "id", value: subscriptionId },
+					])) ?? result;
 				const periodWasTrial =
 					current.trial_end !== null &&
 					current.current_period_start !== null &&
@@ -618,7 +652,7 @@ export const createSubscriptionStateMethods = (
 				);
 				return {
 					subscription: subscriptionResponse(
-						result,
+						refreshed,
 						items,
 						prices,
 						runningMode,
@@ -760,11 +794,7 @@ export const createSubscriptionStateMethods = (
 							invoice.id,
 						);
 
-						if (
-							result.collection_method ===
-								CollectionMethod.CHARGE_AUTOMATICALLY &&
-							result.payment_method_id
-						) {
+						if (result.days_until_due === null && result.payment_method_id) {
 							const paymentMethod = await findOne("payment_methods", [
 								{ field: "id", value: result.payment_method_id },
 							]);
@@ -909,6 +939,7 @@ export const createSubscriptionStateMethods = (
 			);
 
 			if (!result) return null;
+			await settleEndingPeriodProrationCredits(subscription);
 
 			return {
 				current_period_start: Math.floor(newStart.getTime() / 1000),

@@ -279,7 +279,8 @@
 	const clientMethods = $derived(
 		clientOptions?.status === "ready" ? clientPaymentMethods(clientOptions.value) : null,
 	);
-	const savedRows = $derived(savedCheckoutPaymentMethods(savedMethods));
+	const prefill = $derived(clientSnapshot.current?.totals?.invoicePrefill);
+	const savedRows = $derived(savedCheckoutPaymentMethods(prefill?.savedMethod ? [prefill.savedMethod] : savedMethods));
 	const optionsLoading = $derived(client !== undefined && clientOptions?.status === "loading");
 	const optionsUnavailable = $derived(
 		client !== undefined && !optionsLoading && !clientMethods?.length && savedRows.length === 0,
@@ -562,6 +563,7 @@
 			},
 			selectedMethod.kind,
 			selectedNetwork?.id ?? null,
+			Boolean(prefill),
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		errors = next;
@@ -1089,7 +1091,7 @@
 							></div
 						>{/if}<fieldset class="senly-checkout__section"
 						><legend class="senly-checkout__heading"><RenderNode node={contactHeading} /></legend
-						>{@render field("email", emailLabel, {
+						>{#if prefill}<span class="senly-checkout__notice-text">{prefill.contact}</span>{:else}{@render field("email", emailLabel, {
 							value: email,
 							onChange: setEmail,
 							type: "email",
@@ -1104,7 +1106,7 @@
 							value: lastName,
 							onChange: setLastName,
 							autocomplete: "family-name",
-						})}</fieldset
+						})}{/if}</fieldset
 					><fieldset class="senly-checkout__section"
 						><legend class="senly-checkout__heading"><RenderNode node={paymentHeading} /></legend
 						>{#if optionsLoading}<div class="senly-checkout__methods" aria-busy="true"

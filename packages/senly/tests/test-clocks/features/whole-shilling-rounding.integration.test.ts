@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -178,6 +179,7 @@ describe.skipIf(unavailable !== null)(
 			const before = stkAmounts.length;
 
 			await upgrade(subscription.id, pro.id);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 
 			const invoices = await app.waitFor(
 				() => invoicesFor(subscription.id),

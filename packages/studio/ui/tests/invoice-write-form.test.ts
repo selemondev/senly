@@ -50,19 +50,17 @@ const HARDWARE_LINE: InvoiceLine = {
 	periodEnd: null,
 };
 
-const CHARGE: InvoiceEditValues = {
-	collectionMethod: "CHARGE_AUTOMATICALLY",
-	daysUntilDue: "30",
+const DUE_ON_RECEIPT: InvoiceEditValues = {
+	daysUntilDue: "",
 	description: "",
 };
 
 const SEND: InvoiceEditValues = {
-	collectionMethod: "SEND_INVOICE",
 	daysUntilDue: "14",
 	description: "September",
 };
 
-const DAYS = "Enter a whole number of days, 1 or more";
+const DAYS = "Enter a whole number of days from 1 to 3,650";
 
 describe("validateInvoiceCreate", () => {
 	it("asks for a customer and currency before anything is sent", () => {
@@ -72,12 +70,12 @@ describe("validateInvoiceCreate", () => {
 		});
 	});
 
-	it("never sends the hidden days box with Charge automatically", () => {
+	it("omits days_until_due when left blank for due on receipt", () => {
 		expect(
 			validateInvoiceCreate({
 				...emptyInvoiceForm("KES"),
 				customerId: CUSTOMER,
-				daysUntilDue: "1.5",
+				daysUntilDue: "  ",
 				description: "  ",
 			}),
 		).toEqual({
@@ -85,16 +83,15 @@ describe("validateInvoiceCreate", () => {
 			input: {
 				customer_id: CUSTOMER,
 				currency: "KES",
-				collection_method: "CHARGE_AUTOMATICALLY",
+				collection_method: "SEND_INVOICE",
 			},
 		});
 	});
 
-	it("sends whole days with Send invoice and refuses anything else", () => {
+	it("sends whole days when provided and refuses invalid values", () => {
 		const values = {
 			...emptyInvoiceForm("KES"),
 			customerId: CUSTOMER,
-			collectionMethod: "SEND_INVOICE" as const,
 			description: " September ",
 		};
 		expect(validateInvoiceCreate({ ...values, daysUntilDue: "14" })).toEqual({
@@ -107,7 +104,7 @@ describe("validateInvoiceCreate", () => {
 				description: "September",
 			},
 		});
-		for (const days of ["1.5", "0", ""]) {
+		for (const days of ["1.5", "0", "3651"]) {
 			expect(validateInvoiceCreate({ ...values, daysUntilDue: days })).toEqual({
 				state: "invalid",
 				errors: { daysUntilDue: DAYS },
@@ -117,19 +114,19 @@ describe("validateInvoiceCreate", () => {
 });
 
 describe("invoiceUpdatePatch", () => {
-	it("sends the days with a switch to Send invoice, as the SDK requires", () => {
+	it("sets days_until_due when moving from due on receipt to a due date", () => {
 		expect(
-			invoiceUpdatePatch(CHARGE, {
-				...CHARGE,
-				collectionMethod: "SEND_INVOICE",
+			invoiceUpdatePatch(DUE_ON_RECEIPT, {
+				...DUE_ON_RECEIPT,
+				daysUntilDue: "30",
 			}),
 		).toEqual({
 			state: "ready",
-			input: { collection_method: "SEND_INVOICE", days_until_due: 30 },
+			input: { days_until_due: 30 },
 		});
 	});
 
-	it("sends only what changed on a Send invoice draft", () => {
+	it("sends only what changed on an invoice draft", () => {
 		expect(invoiceUpdatePatch(SEND, { ...SEND, daysUntilDue: "21" })).toEqual({
 			state: "ready",
 			input: { days_until_due: 21 },
@@ -139,16 +136,15 @@ describe("invoiceUpdatePatch", () => {
 		).toEqual({ state: "ready", input: { description: "October" } });
 	});
 
-	it("drops the days when switching to Charge automatically, even invalid ones", () => {
+	it("clears days_until_due to null when blanked out", () => {
 		expect(
 			invoiceUpdatePatch(SEND, {
 				...SEND,
-				collectionMethod: "CHARGE_AUTOMATICALLY",
-				daysUntilDue: "abc",
+				daysUntilDue: " ",
 			}),
 		).toEqual({
 			state: "ready",
-			input: { collection_method: "CHARGE_AUTOMATICALLY" },
+			input: { days_until_due: null },
 		});
 	});
 
@@ -343,9 +339,12 @@ describe("discarding an invoice or line sheet", () => {
 		expect(
 			invoiceEditDirty(SEND, { ...SEND, description: " September " }),
 		).toBe(false);
-		expect(invoiceEditDirty(CHARGE, { ...CHARGE, daysUntilDue: "45" })).toBe(
-			false,
-		);
+		expect(
+			invoiceEditDirty(DUE_ON_RECEIPT, {
+				...DUE_ON_RECEIPT,
+				daysUntilDue: " ",
+			}),
+		).toBe(false);
 		expect(
 			lineFormDirty(
 				{ ...shown, unitAmount: "8500" },
@@ -365,7 +364,7 @@ describe("discarding an invoice or line sheet", () => {
 		expect(
 			invoiceCreateDirty({
 				...emptyInvoiceForm(),
-				collectionMethod: "SEND_INVOICE",
+				daysUntilDue: "14",
 			}),
 		).toBe(true);
 		expect(invoiceEditDirty(SEND, { ...SEND, daysUntilDue: "2.5" })).toBe(true);

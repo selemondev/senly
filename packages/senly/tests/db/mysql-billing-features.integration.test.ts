@@ -1150,7 +1150,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					currency: "KES",
 					customer_id: subscriber.id,
 					subscription_id: subscription.id,
-					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				});
 				const nextAttempt = new Date(Date.now() + 2 * HOUR_MS);
 				await patch(backend, "invoices", renewal.id, {

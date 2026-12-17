@@ -1,4 +1,4 @@
-import { CreditNoteReason } from "@senly/shared";
+import { CreditNoteReason, DEFAULT_CURRENCY } from "@senly/shared";
 import * as z from "zod";
 
 export type JobTemplateJsonValue =
@@ -375,7 +375,7 @@ export const INVOICE_TEMPLATES = [
 	},
 	{
 		id: "auto_charge",
-		label: "Charge invoice",
+		label: "Process invoice collection",
 		name: "invoice:auto_charge",
 		data: {
 			type: "auto_charge",
@@ -426,7 +426,7 @@ export const SUBSCRIPTION_TEMPLATES = [
 	},
 	{
 		id: "dunning",
-		label: "Retry failed renewal",
+		label: "Check unpaid renewal",
 		name: "subscription:dunning",
 		data: {
 			type: "dunning",
@@ -440,7 +440,7 @@ export const SUBSCRIPTION_TEMPLATES = [
 	},
 	{
 		id: "dunning_reminder",
-		label: "Send renewal retry reminder",
+		label: "Send renewal reminder",
 		name: "subscription:dunning_reminder",
 		data: {
 			type: "dunning_reminder",
@@ -524,7 +524,7 @@ export const SUBSCRIPTION_TEMPLATES = [
 	},
 	{
 		id: "dunning_check",
-		label: "Check due renewal retries",
+		label: "Check for overdue renewals",
 		name: "check-dunning-retries",
 		data: { type: "dunning_check" },
 	},
@@ -582,6 +582,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				currency: DEFAULT_CURRENCY,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				due_date: 1792886400,
 			},
@@ -599,6 +600,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				currency: DEFAULT_CURRENCY,
 				amount_paid: 0,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				due_date: 1792886400,
@@ -635,6 +637,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				currency: DEFAULT_CURRENCY,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				attempt: 1,
 				max_attempts: 4,
@@ -648,7 +651,7 @@ export const EMAIL_TEMPLATES = [
 	},
 	{
 		id: "invoice.payment_retry_upcoming",
-		label: "Payment retry upcoming email",
+		label: "Payment reminder email",
 		name: "email:invoice.payment_retry_upcoming",
 		data: {
 			type: "invoice.payment_retry_upcoming",
@@ -658,13 +661,14 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				currency: DEFAULT_CURRENCY,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				attempt: 2,
 				max_attempts: 4,
 				next_attempt_at: 1792915200,
 				time_zone: "Africa/Nairobi",
 				final_attempt: false,
-				auto_charge: true,
+				auto_charge: false,
 			},
 		},
 	},
@@ -681,6 +685,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				currency: DEFAULT_CURRENCY,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				max_attempts: 4,
 			},
@@ -697,6 +702,7 @@ export const EMAIL_TEMPLATES = [
 			data: {
 				subscription_id: SUBSCRIPTION,
 				amount_due: 150000,
+				currency: DEFAULT_CURRENCY,
 				renews_at: 1792886400,
 				time_zone: "Africa/Nairobi",
 			},
