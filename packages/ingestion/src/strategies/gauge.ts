@@ -1,4 +1,4 @@
-import { AccumulatingSeries, seriesKey } from "../series";
+import { AccumulatingSeries } from "../series";
 import type {
 	IngestionStrategy,
 	ReadingClient,
@@ -23,11 +23,18 @@ export interface GaugeStrategyOptions {
 /** Bills the time integral of a rate, such as an inverter's live watts or a link's bits per second. */
 export class GaugeStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "gauge";
-	readonly #options: GaugeStrategyOptions;
+	readonly #options: {
+		property: string;
+		per: keyof typeof PER_MS;
+		scale: number;
+		interval: number;
+		maxGap: number;
+	};
 
 	/** Throws a `RangeError` if `scale` or `maxGap` is not a finite number above 0, `interval` is not a finite number of 0 or more, or `per` is not "second", "minute", or "hour". */
 	constructor(options: GaugeStrategyOptions) {
 		const {
+			property,
 			scale = 1,
 			interval = 60_000,
 			maxGap = 300_000,
@@ -53,34 +60,26 @@ export class GaugeStrategy implements IngestionStrategy<ReadingClient> {
 				`GaugeStrategy per must be "second", "minute", or "hour". The value is ${String(per)}.`,
 			);
 		}
-		this.#options = options;
+		this.#options = { property, per, scale, interval, maxGap };
 	}
 
 	client(context: StrategyContext): ReadingClient {
-		const {
-			property,
-			per = "hour",
-			scale = 1,
-			interval = 60_000,
-			maxGap = 300_000,
-		} = this.#options;
+		const { property, per, scale, interval, maxGap } = this.#options;
 		const perMs = PER_MS[per];
-		return context.runtime.series(
-			seriesKey(this.name, context),
-			() =>
-				new AccumulatingSeries(context, {
-					strategy: this.name,
-					property,
-					interval,
-					accumulate: (previous, current) => {
-						if (!previous) return 0;
-						const elapsed = current.at - previous.at;
-						if (elapsed <= 0 || elapsed > maxGap) return 0;
-						return (
-							(((previous.value + current.value) / 2) * elapsed * scale) / perMs
-						);
-					},
-				}),
-		);
+		return AccumulatingSeries.open(context, {
+			settings: JSON.stringify({ property, per, scale, interval, maxGap }),
+			checkpointSettings: JSON.stringify({ property, per, scale }),
+			strategy: this.name,
+			property,
+			interval,
+			accumulate: (previous, current) => {
+				if (!previous) return 0;
+				const elapsed = current.at - previous.at;
+				if (elapsed <= 0 || elapsed > maxGap) return 0;
+				return (
+					(((previous.value + current.value) / 2) * elapsed * scale) / perMs
+				);
+			},
+		});
 	}
 }

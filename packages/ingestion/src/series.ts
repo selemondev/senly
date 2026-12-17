@@ -36,6 +36,7 @@ export type Accumulate = (
 type Pending = { key: string; value: number; at: number };
 
 type Checkpoint = {
+	settings?: string;
 	epoch: string;
 	seq: number;
 	last?: Sample;
@@ -45,6 +46,8 @@ type Checkpoint = {
 
 export interface SeriesConfig {
 	strategy: string;
+	settings: string;
+	checkpointSettings: string;
 	property: string;
 	interval: number;
 	accumulate: Accumulate;
@@ -125,10 +128,28 @@ export class AccumulatingSeries implements DueSeries {
 	#settled = new Set<string>();
 	#forgetting: Promise<void> | undefined;
 
-	constructor(context: StrategyContext, config: SeriesConfig) {
+	static open(context: StrategyContext, config: SeriesConfig) {
+		const key = seriesKey(config.strategy, context);
+		const series = context.runtime.series(
+			key,
+			() => new AccumulatingSeries(context, config, key),
+		);
+		if (series.#config.settings !== config.settings) {
+			throw new RangeError(
+				`Conflicting ${config.strategy} settings for ${context.eventName} on device ${context.device}. Use the same settings for this series.`,
+			);
+		}
+		return series;
+	}
+
+	private constructor(
+		context: StrategyContext,
+		config: SeriesConfig,
+		key: string,
+	) {
 		this.#context = context;
 		this.#config = config;
-		this.#key = seriesKey(config.strategy, context);
+		this.#key = key;
 	}
 
 	async idle(): Promise<void> {
@@ -153,7 +174,8 @@ export class AccumulatingSeries implements DueSeries {
 				return;
 			}
 			const required = Math.ceil(
-				Math.floor(this.#unbilled + amount + ROUNDING_SLACK) / MAX_EVENT_VALUE,
+				Math.max(0, Math.floor(this.#unbilled + amount + ROUNDING_SLACK)) /
+					MAX_EVENT_VALUE,
 			);
 			if (!runtime.reserveEvents(required - this.#reserved)) return;
 			this.#reserved = required;
@@ -200,6 +222,19 @@ export class AccumulatingSeries implements DueSeries {
 		const checkpoint: Checkpoint = raw
 			? (JSON.parse(raw) as Checkpoint)
 			: { epoch: randomUUID(), seq: 0, carry: 0, pending: [] };
+		if (
+			checkpoint.settings !== undefined &&
+			checkpoint.settings !== this.#config.checkpointSettings
+		) {
+			this.#context.runtime.report(
+				new IngestionError(
+					"STORE_FAILED",
+					`The saved settings for ${this.#key} differ from this client. Restore the original settings to resume billing.`,
+				),
+			);
+			return undefined;
+		}
+		checkpoint.settings = this.#config.checkpointSettings;
 		if (!this.#context.runtime.reserveEvents(checkpoint.pending.length))
 			return undefined;
 		this.#checkpoint = checkpoint;
@@ -213,7 +248,7 @@ export class AccumulatingSeries implements DueSeries {
 		this.#lastEmitAt = Date.now();
 		const last = this.#last;
 		if (last && last !== checkpoint.last) {
-			const whole = Math.floor(this.#unbilled + ROUNDING_SLACK);
+			const whole = Math.max(0, Math.floor(this.#unbilled + ROUNDING_SLACK));
 			// Freeze the billing timestamp before saving so a replay matches the original request.
 			const at = Math.min(last.at, this.#lastEmitAt);
 			const created = splitValue(whole).map((value) => {
