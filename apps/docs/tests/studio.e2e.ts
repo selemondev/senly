@@ -18,6 +18,7 @@ test("every Studio section renders", async ({ app, screen }) => {
 		"SQL console",
 		"Usage meters",
 		"API Reference",
+		"Schema visualizer",
 		"Studio in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
@@ -42,7 +43,7 @@ test("Studio preview URLs match the images served to mobile visitors", async ({
 			Array.from(images, async (image) => {
 				image.loading = "eager";
 				await image.decode();
-				const url = new URL(image.src);
+				const url = new URL(image.currentSrc);
 				const data = await (await fetch(url)).arrayBuffer();
 				const hash = await crypto.subtle.digest("SHA-256", data);
 				const version = Array.from(new Uint8Array(hash, 0, 6), (byte) =>
@@ -58,9 +59,16 @@ test("Studio preview URLs match the images served to mobile visitors", async ({
 		);
 	});
 	expect(previews.map(({ path }) => path)).toEqual(
-		["hero", "customers", "jobs", "webhooks", "sql", "usage", "reference"].map(
-			(name) => `/studio/shots/${name}.webp`,
-		),
+		[
+			"hero",
+			"customers",
+			"jobs",
+			"webhooks",
+			"sql",
+			"usage",
+			"reference",
+			"schema-canvas-mobile",
+		].map((name) => `/studio/shots/${name}.webp`),
 	);
 	for (const preview of previews) {
 		expect(preview.requested).toBe(preview.version);
@@ -557,3 +565,35 @@ for (const [width, height] of VIEWPORTS) {
 		expect(dimensions.height).toBeGreaterThanOrEqual(320);
 	});
 }
+
+test("the schema visualizer guide shows a readable diagram and canvas on phones and desktops", async ({
+	app,
+	browser,
+}) => {
+	for (const width of [390, 1440]) {
+		await browser.setViewport({ width, height: 900 });
+		await app.open("/docs/studio/schema-visualizer");
+		const shots = await browser.evaluate(async () => {
+			const images = Array.from(
+				document.querySelectorAll<HTMLImageElement>("article img"),
+			).filter((image) => image.clientWidth > 0);
+			return Promise.all(
+				images.map(async (image) => {
+					image.loading = "eager";
+					await image.decode();
+					return {
+						alt: image.alt,
+						portrait: image.naturalHeight > image.naturalWidth,
+						fits: image.getBoundingClientRect().right <= innerWidth,
+					};
+				}),
+			);
+		});
+		expect(shots).toHaveLength(2);
+		for (const shot of shots) {
+			expect(shot.alt.length).toBeGreaterThan(0);
+			expect(shot.portrait).toBe(width === 390);
+			expect(shot.fits).toBe(true);
+		}
+	}
+});

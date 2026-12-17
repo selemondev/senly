@@ -152,6 +152,7 @@
     "studio/launch",
     "studio/access",
     "studio/local-workflow",
+    "studio/schema-visualizer",
     "---Manage billing---",
     "studio/customers",
     "studio/products",

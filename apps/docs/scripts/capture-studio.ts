@@ -325,7 +325,11 @@ async function main(): Promise<void> {
 
 	// A partial capture must keep the cache keys for the other previews intact.
 	const versions: Record<string, string> = {};
-	for (const name of Object.keys(PLANS)) {
+	for (const name of [
+		...Object.keys(PLANS),
+		"schema-canvas",
+		"schema-canvas-mobile",
+	]) {
 		const bytes = await readFile(join(OUT_DIR, `${name}.webp`));
 		versions[name] = createHash("sha256")
 			.update(bytes)

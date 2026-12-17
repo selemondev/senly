@@ -11,5 +11,7 @@
   "webhooks-mobile": "49707425fe3c",
   "sql-mobile": "d574636da35f",
   "usage-mobile": "696fe098c475",
-  "reference-mobile": "cdd0b051ad1b"
+  "reference-mobile": "cdd0b051ad1b",
+  "schema-canvas": "407a67edf7c1",
+  "schema-canvas-mobile": "f3693d21ca76"
 }
