@@ -35,7 +35,7 @@ If Studio reports `Instance module not found`, pass the explicit file path (`npx
 
 If a page fails with `domain_unavailable` (`501`) or `no_context`, the exported Senly instance did not expose `$context` or failed during startup. Run `npx @senlys/cli@next doctor` to inspect database connectivity, `SENLY_SECRET`, and migrations.
 
-### No free port in `4983`–`4993`
+### No free port in `4983` to `4993`
 
 Studio binds a port in the `4983` to `4993` range. Earlier Studio instances or other local services can occupy ports in that range. If all eleven ports are busy, stop unused connector processes or pass a free port with `--port`. Passing a port outside `4983` to `4993` fails at startup.
 

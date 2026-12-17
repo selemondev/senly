@@ -119,7 +119,7 @@ const refund = await billing.paymentIntents.externalReversals.create({
 });
 ```
 
-- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). When the payment credited customer balance, Senly debits that balance down to `0`; if part or all of the balance was already spent, Senly flags `balance_already_spent` and emits `refund.review_required` with the unrecovered shortfall. Cumulative external reversals reaching `high_value_from` wait for operator approval.
+- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). When the payment credited customer balance, Senly debits that balance down to `0`. If part or all of the balance was already spent, Senly flags `balance_already_spent` and emits `refund.review_required` with the unrecovered shortfall. Cumulative external reversals reaching `high_value_from` wait for operator approval.
 - Senly also records an external reversal found at the provider when no refund is in progress.
 
 ## Reference

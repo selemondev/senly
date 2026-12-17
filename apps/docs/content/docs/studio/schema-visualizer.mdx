@@ -3,15 +3,15 @@ title: Schema visualizer
 description: Inspect PostgreSQL and MySQL tables, columns, and foreign keys in Studio
 ---
 
-After you [launch Studio](/docs/studio/launch), open **Schema** under **Database** in the sidebar to inspect your PostgreSQL or MySQL schema.
+After you [launch Studio](/docs/studio/launch), open Schema under Database in the sidebar to inspect your PostgreSQL or MySQL schema.
 
 ## Filter the table list
 
-Pick a schema with the **Schema** picker, filter by Senly or application tables, or type in **Search tables**. After you run a migration, select **Refresh schema** to load the latest metadata. If you close the table list, select **Show table list** to reopen it.
+Pick a schema with the Schema picker, filter by Senly or application tables, or type in Search tables. After you run a migration, select Refresh schema to load the latest metadata. If you close the table list, select Show table list to reopen it.
 
 ## Inspect a table diagram
 
-Select `invoices` in the table list to focus the diagram on that table. Studio shows each column type with primary (`PK`) and foreign (`FK`) key badges. Select **Keys only** to show only key columns.
+Select `invoices` in the table list to focus the diagram on that table. Studio shows each column type with primary (`PK`) and foreign (`FK`) key badges. Select Keys only to show only key columns.
 
 <a
 	href="/studio/shots/schema-diagram.webp"
@@ -59,16 +59,16 @@ Select `invoices` in the table list to focus the diagram on that table. Studio s
 
 Declared foreign keys appear in one list, with a direction label on each row. Follow the arrow on each row from the foreign key column to the referenced column.
 
-- **References** marks an outgoing link, such as `invoices.customer_id` to `customers.id`.
-- **Referenced by** marks an incoming link, such as `invoice_line_items.invoice_id` to `invoices.id`.
+- References marks an outgoing link, such as `invoices.customer_id` to `customers.id`.
+- Referenced by marks an incoming link, such as `invoice_line_items.invoice_id` to `invoices.id`.
 
 Composite keys keep their column pairs together. Select a linked table, such as `customers`, to refocus the diagram. Studio reads only declared foreign keys and never infers links from column names. A table with no declared foreign keys still shows its columns.
 
-Select **View structure** to inspect columns, defaults, nullability, indexes, and foreign key actions in the **Structure** tab. Use **View schema diagram** to return.
+Select View structure to inspect columns, defaults, nullability, indexes, and foreign key actions in the Structure tab. Use View schema diagram to return.
 
 ## Explore the full canvas
 
-Open the whole schema with **Open canvas**. Select a table to highlight its incoming and outgoing connections. Expand hidden columns on a card to show all columns. Pick a table in the sidebar to center it on the canvas. Drag a table by its header to move it, or drag empty space to pan.
+Open the whole schema with Open canvas. Select a table to highlight its incoming and outgoing connections. Expand hidden columns on a card to show all columns. Pick a table in the sidebar to center it on the canvas. Drag a table by its header to move it, or drag empty space to pan.
 
 <a
 	href="/studio/shots/schema-canvas.webp"
@@ -114,13 +114,13 @@ Open the whole schema with **Open canvas**. Select a table to highlight its inco
 	</picture>
 </a>
 
-Use these controls to adjust the canvas.
+Use these controls to adjust the canvas:
 
-- **Zoom in** increases the scale.
-- **Zoom out** decreases the scale.
-- **Fit all tables** scales the canvas to show every table.
-- **Center table** focuses the view on the selected table.
-- **Reset layout** restores default table positions.
-- **View diagram** returns to the selected table diagram.
+- Zoom in increases the scale.
+- Zoom out decreases the scale.
+- Fit all tables scales the canvas to show every table.
+- Center table focuses the view on the selected table.
+- Reset layout restores default table positions.
+- View diagram returns to the selected table diagram.
 
 You cannot edit tables, create relationships, or write to the database here.
