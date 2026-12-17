@@ -27,7 +27,6 @@ import {
 import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import {
 	enqueueEmail,
-	enqueueInvoiceAutoCharge,
 	scheduleDunningAttemptAt,
 	scheduleDunningReminder,
 } from "@/core/queue/queues/jobs";
@@ -232,43 +231,6 @@ export const scheduleDunningFollowUps = async (
 		{ subscription_id: subscriptionId, invoice_id: invoice.id, attempt },
 		remindAt,
 	);
-};
-
-export const promptOverdueInvoiceOnNewPaymentMethod = async (
-	context: PaymentContext,
-	subscription: SubscriptionResponse,
-) => {
-	const queues = context.internalQueues;
-	const methodId = subscription.payment_method_id;
-	if (
-		!queues ||
-		!methodId ||
-		currencySupportsPushPrompt(subscription.currency) ||
-		subscription.status !== SubscriptionStatus.PAST_DUE
-	) {
-		return;
-	}
-	const overdue = (
-		await context.internalAdapter.findPendingSubscriptionInvoices(
-			stripPrefix(subscription.id),
-		)
-	).filter(
-		(invoice) =>
-			invoice.status === InvoiceStatus.OPEN &&
-			invoice.auto_advance &&
-			invoice.due_date === null &&
-			invoice.attempt_count > 0 &&
-			invoice.amount_due > 0,
-	);
-	for (const invoice of overdue) {
-		await enqueueInvoiceAutoCharge(
-			queues,
-			{ invoice_id: invoice.id, payment_method_changed: true },
-			{
-				jobId: `inv-ac-${stripPrefix(invoice.id)}-pm-${stripPrefix(methodId)}`,
-			},
-		);
-	}
 };
 
 const createSubscriptionUpdatedEvent = async (

@@ -202,7 +202,6 @@ export const handleSubscriptionReminder = async (
 								cancels_at_end: cancelsAtEnd,
 								amount_due: amountDue,
 								currency: reminded.currency,
-								charges_automatically: false,
 								time_zone: reminded.billing_time_zone,
 							},
 						}
