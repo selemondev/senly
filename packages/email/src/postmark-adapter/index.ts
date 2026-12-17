@@ -59,6 +59,7 @@ export const postmarkAdapter = (
 					"postmark",
 					error,
 					isRetryablePostmarkError(error),
+					readErrorField(error, "statusCode") !== 429,
 				);
 			}
 		},

@@ -73,6 +73,24 @@ describe("provider adapter regressions", () => {
 		).toThrow(SenlyError);
 	});
 
+	it("distinguishes a lost acknowledgement from a rejected send", async () => {
+		const adapter = sendgridAdapter({
+			from: "billing@example.test",
+			apiKey: "SG.test",
+			client: {
+				...createSendGridClient(),
+				async send() {
+					throw new Error("connection dropped after write");
+				},
+			},
+		});
+		await expect(adapter.send(message)).rejects.toMatchObject({
+			provider: "sendgrid",
+			retryable: true,
+			deliveryUnknown: true,
+		});
+	});
+
 	it("preserves Resend errors and classifies transient failures", async () => {
 		providerMocks.resendSend.mockResolvedValueOnce({
 			data: null,

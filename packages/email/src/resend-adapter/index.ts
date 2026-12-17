@@ -20,6 +20,7 @@ import {
 
 const RETRYABLE_RESEND_ERRORS = new Set([
 	"application_error",
+	"concurrent_idempotent_requests",
 	"internal_server_error",
 	"rate_limit_exceeded",
 ]);
@@ -52,21 +53,27 @@ export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 
 	return {
 		provider: "resend",
+		supportsIdempotency: true,
 		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Resend", message);
-				const { data, error } = await client.emails.send({
-					from: options.from,
-					to: params.to,
-					subject: params.subject,
-					html: params.html,
-					text: params.text,
-					replyTo:
-						params.replyTo ?? options.replyTo ?? options.brand?.supportEmail,
-					cc: params.cc,
-					bcc: params.bcc,
-				});
+				const { data, error } = await client.emails.send(
+					{
+						from: options.from,
+						to: params.to,
+						subject: params.subject,
+						html: params.html,
+						text: params.text,
+						replyTo:
+							params.replyTo ?? options.replyTo ?? options.brand?.supportEmail,
+						cc: params.cc,
+						bcc: params.bcc,
+					},
+					params.idempotencyKey
+						? { idempotencyKey: params.idempotencyKey }
+						: undefined,
+				);
 
 				if (error) {
 					const providerError = new Error(error.message);
@@ -75,6 +82,7 @@ export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 						"resend",
 						providerError,
 						isRetryableResendError(error),
+						error.statusCode !== 429,
 					);
 				}
 				if (!data) {

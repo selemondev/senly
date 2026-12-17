@@ -14,6 +14,7 @@ export interface EmailAdapterOptions {
 }
 
 export interface SendParams {
+	idempotencyKey?: string;
 	to: string | readonly string[];
 	subject: string;
 	html: string;
@@ -33,6 +34,7 @@ export interface SendResult {
 export interface EmailAdapter<TResult = SendResult> {
 	/** Provider name reported in telemetry; built-in adapters set it, custom adapters may omit it. */
 	provider?: string;
+	supportsIdempotency?: boolean;
 	/** Brand whose name and logo head every customer email; built-in adapters expose their `brand` option. */
 	brand?: EmailBrand;
 	send(params: Readonly<SendParams>): Promise<TResult>;
@@ -61,12 +63,14 @@ export class SenlyError extends Error {
 export class EmailDeliveryError extends Error {
 	readonly provider: string;
 	readonly retryable: boolean;
+	readonly deliveryUnknown: boolean;
 
 	constructor(
 		message: string,
 		options: {
 			provider: string;
 			retryable?: boolean;
+			deliveryUnknown?: boolean;
 			cause?: unknown;
 		},
 	) {
@@ -77,6 +81,7 @@ export class EmailDeliveryError extends Error {
 		this.name = "EmailDeliveryError";
 		this.provider = options.provider;
 		this.retryable = options.retryable ?? true;
+		this.deliveryUnknown = options.deliveryUnknown ?? false;
 		Error.captureStackTrace?.(this, EmailDeliveryError);
 	}
 }

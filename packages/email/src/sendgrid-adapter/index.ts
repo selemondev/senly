@@ -65,6 +65,7 @@ export const sendgridAdapter = (
 					"sendgrid",
 					error,
 					isRetryableSendGridError(error),
+					readErrorField(error, "code") !== 429,
 				);
 			}
 		},

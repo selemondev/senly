@@ -141,10 +141,13 @@ export const isTransientHttpStatus = (status: number): boolean =>
 export const isRetryableHttpStatus = (status: unknown): boolean =>
 	!isNumberValue(status) || status < 400 || isTransientHttpStatus(status);
 
+const PRECONNECT_ERRORS = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+
 export const createEmailAdapterError = (
 	provider: string,
 	cause: unknown,
 	retryable = true,
+	deliveryUnknown = true,
 ): never => {
 	if (cause instanceof EmailDeliveryError) throw cause;
 	if (cause instanceof SenlyError) {
@@ -159,6 +162,10 @@ export const createEmailAdapterError = (
 	throw new EmailDeliveryError(message, {
 		provider,
 		retryable,
+		deliveryUnknown:
+			retryable &&
+			deliveryUnknown &&
+			!PRECONNECT_ERRORS.has(readErrorString(cause, "code") ?? ""),
 		cause,
 	});
 };
