@@ -432,6 +432,7 @@ export const createCheckoutSessionsMethods = (
 			completedAt: number,
 			expectedDiscountIds,
 			expectedCurrency,
+			expectedPaymentIntentId,
 		) => {
 			const where: Where[] = [
 				{ field: "id", value: sessionId },
@@ -451,6 +452,12 @@ export const createCheckoutSessionsMethods = (
 			}
 			if (expectedCurrency !== undefined) {
 				where.push({ field: "currency", value: expectedCurrency });
+			}
+			if (expectedPaymentIntentId !== undefined) {
+				where.push({
+					field: "payment_intent_id",
+					value: stripPrefix(expectedPaymentIntentId),
+				});
 			}
 			const result = await update("checkout_sessions", where, {
 				status: CheckoutSessionStatus.COMPLETE,

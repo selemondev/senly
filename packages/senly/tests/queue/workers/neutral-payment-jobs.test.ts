@@ -1143,10 +1143,11 @@ describe("neutral payment job handlers", () => {
 	test("a network recovering from a settlement hold settles held receipts whose attempts are live and leaves the rest in review", async () => {
 		const harness = createInMemoryHarness(heldNetworkAdapter());
 		const recoveredAt = new Date("2026-11-26T11:00:00.000Z");
-		harness.intents.set(
-			"pi_held",
-			makeStoredIntent("pi_held", PaymentIntentStatus.REQUIRES_ACTION),
-		);
+		harness.intents.set("pi_held", {
+			...makeStoredIntent("pi_held", PaymentIntentStatus.REQUIRES_ACTION),
+			amount: 10_000,
+			currency: "KES",
+		});
 		harness.attempts.set(
 			"pa_held",
 			sampleAttempt({
@@ -2052,10 +2053,11 @@ describe("neutral payment job handlers", () => {
 			explorer_url: "https://basescan.org/tx/0xquerytx",
 		});
 
-		harness.intents.set(
-			"pi_obs_1",
-			makeStoredIntent("pi_obs_1", PaymentIntentStatus.REQUIRES_ACTION),
-		);
+		harness.intents.set("pi_obs_1", {
+			...makeStoredIntent("pi_obs_1", PaymentIntentStatus.REQUIRES_ACTION),
+			amount: 5_000,
+			currency: "USD",
+		});
 		harness.attempts.set("pa_obs_1", {
 			id: "pa_obs_1",
 			payment_intent_id: "pi_obs_1",

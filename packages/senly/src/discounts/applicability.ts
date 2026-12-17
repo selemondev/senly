@@ -131,10 +131,18 @@ export const resolveDiscountApplicability = async (
 	};
 
 	const productIds = [
-		...new Set(input.items.map((item) => stripPrefix(item.product_id))),
+		...new Set(
+			input.items
+				.map((item) => stripPrefix(item.product_id))
+				.filter((id) => id.length > 0),
+		),
 	];
 	const priceIds = [
-		...new Set(input.items.map((item) => stripPrefix(item.price_id))),
+		...new Set(
+			input.items
+				.map((item) => stripPrefix(item.price_id))
+				.filter((id) => id.length > 0),
+		),
 	];
 
 	const restricted_product_ids = discount.applies_to_all_products

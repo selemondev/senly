@@ -5,7 +5,7 @@ import {
 	PaymentIntentStatus,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -124,7 +124,7 @@ describe.skipIf(skip !== null)(
 			unitAmount = UNIT_AMOUNT,
 			tax,
 			transformQuantity,
-			withBenefit = true,
+			withBenefit = false,
 			allowPromotionCodes,
 		}: {
 			mode?: "PAYMENT" | "SUBSCRIPTION";
@@ -243,6 +243,7 @@ describe.skipIf(skip !== null)(
 
 		it("completes the session, charges the line item total and grants the benefit", async () => {
 			const { customer, product, benefit, session } = await openSession({
+				withBenefit: true,
 				quantity: 2,
 			});
 
@@ -612,7 +613,6 @@ describe.skipIf(skip !== null)(
 					quantity,
 					unitAmount: 1000,
 					transformQuantity,
-					withBenefit: false,
 				});
 				expect(await publicSession(session.public_token)).toMatchObject({
 					currency: "KES",
@@ -794,6 +794,112 @@ describe.skipIf(skip !== null)(
 				(count) => count >= 1,
 			);
 			expect(await pushesOn(clock.id)).toBe(1);
+		}, 120_000);
+
+		it("keeps the first phone when another request arrives before the subscription payment is linked", async () => {
+			const { session, clock } = await openSession({ mode: "SUBSCRIPTION" });
+			const store = app.context.internalAdapter;
+			const pending = store.findPendingSubscriptionInvoices.bind(store);
+			const linked = Promise.withResolvers<void>();
+			const resume = Promise.withResolvers<void>();
+			let paused = false;
+			const spy = vi
+				.spyOn(store, "findPendingSubscriptionInvoices")
+				.mockImplementation(async (id) => {
+					const invoices = await pending(id);
+					if (
+						!paused &&
+						invoices.some((invoice) => invoice.status === "OPEN")
+					) {
+						const { rows } = await app.database.pool.query(
+							"select subscription_id from checkout_sessions where id = $1",
+							[stripPrefix(session.id)],
+						);
+						if (rows[0]?.subscription_id) {
+							paused = true;
+							linked.resolve();
+							await resume.promise;
+						}
+					}
+					return invoices;
+				});
+			const first = pay(session.public_token, {
+				phone_number: NO_RESPONSE_PHONE,
+			});
+			try {
+				await Promise.race([linked.promise, first]);
+				expect(paused).toBe(true);
+				const other = await pay(session.public_token, {
+					phone_number: SUCCESS_PHONE,
+				});
+				expect(other).toMatchObject({
+					status: 409,
+					json: { error: { code: "PAYMENT_IN_PROGRESS" } },
+				});
+			} finally {
+				resume.resolve();
+				spy.mockRestore();
+				await first;
+			}
+			expect((await first).status).toBe(202);
+			await app.waitFor(
+				() => pushesOn(clock.id),
+				(count) => count >= 1,
+			);
+			expect(await pushesOn(clock.id)).toBe(1);
+		}, 120_000);
+
+		it("accepts the winning phone and refuses a competing phone during subscription creation", async () => {
+			const { clock, customer, session } = await openSession({
+				mode: "SUBSCRIPTION",
+			});
+			const holder = await app.database.pool.connect();
+			const waitForBlockedPayments = (count: number) =>
+				app.waitFor(
+					async () => {
+						const { rows } = await app.database.pool.query(
+							`select count(*)::int as blocked from pg_stat_activity
+							  where wait_event_type = 'Lock' and datname = current_database()
+							  and query ilike 'update%customers%'`,
+						);
+						return rows[0].blocked;
+					},
+					(blocked) => blocked === count,
+				);
+			const submit = (phone_number: string) =>
+				pay(session.public_token, { phone_number });
+			try {
+				await holder.query("begin");
+				await holder.query(
+					"select id from customers where id = $1 for update",
+					[stripPrefix(customer.id)],
+				);
+				const winner = submit(NO_RESPONSE_PHONE);
+				await waitForBlockedPayments(1);
+				const same = submit(`0${NO_RESPONSE_PHONE.slice(3)}`);
+				const other = submit(SUCCESS_PHONE);
+				await waitForBlockedPayments(3);
+				await holder.query("commit");
+
+				expect((await winner).status).toBe(202);
+				expect((await same).status).toBe(202);
+				expect(await other).toMatchObject({
+					status: 409,
+					json: {
+						error: {
+							code: "PAYMENT_IN_PROGRESS",
+							context: { phone: "07••••0003" },
+						},
+					},
+				});
+				await app.waitFor(
+					() => pushesOn(clock.id),
+					(count) => count >= 1,
+				);
+				expect(await pushesOn(clock.id)).toBe(1);
+			} finally {
+				holder.release(true);
+			}
 		}, 120_000);
 
 		it("answers pending for the same phone while a payment is processing, refuses a second phone, and refuses to expire the session", async () => {

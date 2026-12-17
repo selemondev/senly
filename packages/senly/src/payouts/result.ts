@@ -267,6 +267,30 @@ const applyPayoutResult = async (
 							current.status === PayoutStatus.CANCELED ||
 							SUCCEEDABLE_PAYOUT_STATUSES.includes(current.status);
 						if (!statusAllowsPaid) return ignored();
+						const providerSupportsCurrency =
+							!context.paymentRegistry?.has(
+								data.provider,
+								current.test_clock_id ?? null,
+							) ||
+							context.paymentRegistry
+								.adapter(data.provider, current.test_clock_id ?? null)
+								.describe()
+								.networks.some((network) =>
+									network.assets.some(
+										(asset) => asset.unit === current.currency,
+									),
+								);
+						if (!providerSupportsCurrency) {
+							return flagReview(
+								AMOUNT_MISMATCH_REASON,
+								paymentErrorForOwner(
+									context.paymentRegistry,
+									{ provider: current.provider },
+									"payout_amount_mismatch",
+									realClock.now(),
+								),
+							);
+						}
 						if (
 							data.paid_amount !== undefined &&
 							data.paid_amount !== current.amount

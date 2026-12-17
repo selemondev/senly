@@ -628,7 +628,7 @@ const darajaInbound = (
 													KES,
 												),
 												matchKeys: [callback.bill_ref_number],
-												occurredAt: new Date(callback.transaction_at),
+												occurredAt: new Date(callback.transaction_at * 1000),
 												trust: "seen",
 												facts: scalarFacts({
 													transaction_type: callback.transaction_type,

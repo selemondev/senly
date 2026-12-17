@@ -13,6 +13,8 @@ import { evaluateAgentAuthorizationPolicy } from "@/core/agents/commerce";
 import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createPayout } from "@/core/api/routes/payouts";
+import { runWithClock } from "@/core/context/clock";
+import { runWithTransaction } from "@/core/context/transaction";
 import {
 	applyBalanceOnFinalize,
 	applyBalanceToInvoice,
@@ -25,6 +27,7 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
@@ -220,6 +223,216 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 			expect(committed).toBe(3_000);
 		});
+
+		it("keeps credits spendable when the clock repeats a millisecond or moves backwards", async () => {
+			const customer = await seedCustomer();
+			const start = Date.parse("2030-01-01T00:00:00Z");
+			const adjust = (offset: number, amount: number) =>
+				runWithClock(
+					{ testClockId: null, now: () => new Date(start + offset) },
+					() =>
+						(amount > 0 ? creditBalance : debitBalance)(
+							internalAdapter,
+							db.adapter,
+							{
+								customerId: customer.id,
+								type: "ADJUSTMENT",
+								amount: Math.abs(amount),
+								currency: Currency.KES,
+								idempotencyKey: randomUUID(),
+							},
+							WRITER,
+						),
+				);
+
+			await adjust(0, 10_000);
+			const second = await adjust(-1, 2_000);
+			expect(second.transaction.ending_balance).toBe(12_000);
+			const credit = await adjust(3_000, 500);
+			expect(credit.transaction.ending_balance).toBe(12_500);
+			const firstDebit = await adjust(3_000, -10_000);
+			expect(firstDebit.transaction.ending_balance).toBe(2_500);
+			const debit = await adjust(-60_000, -2_500);
+			expect(debit.transaction.ending_balance).toBe(0);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(db.adapter),
+					stripPrefix(customer.id),
+					Currency.KES,
+				),
+			).toBe(0);
+			expect(await checkLedgerConservation(db.adapter)).toEqual([]);
+		});
+
+		it.each([
+			["1 ms backward", -1],
+			["1 second backward", -1_000],
+			["60 seconds backward", -60_000],
+			["equal timestamp", 0],
+		] as const)(
+			"agrees across ledger, stored balance and latest running balance for three Paybill credits with clock %s and pays a KES 100 invoice once",
+			async (_, secondOffsetMs) => {
+				const customer = await seedCustomer();
+				const rawCustomerId = stripPrefix(customer.id);
+				const baseMs = Date.parse("2030-06-01T10:00:00.000Z");
+
+				const paybillCredit = async (offsetMs: number, amount: number) =>
+					runWithClock(
+						{ testClockId: null, now: () => new Date(baseMs + offsetMs) },
+						async () => {
+							const receiptCode = `PB${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+							const receipt = await internalAdapter.createPaymentReceipt({
+								provider: "DARAJA",
+								network: "mpesa",
+								asset_id: "KES",
+								asset_amount: String(amount),
+								provider_transaction_id: receiptCode,
+								payment_reference: `ACC-${rawCustomerId.slice(0, 8)}`,
+								amount,
+								currency: Currency.KES,
+								provider_transaction_time: "20300601100000",
+								occurred_at: Math.floor((baseMs + offsetMs) / 1000),
+								account: "174379",
+								payer_phone_number: "+254700000101",
+								normalized_payer_phone_number: "+254700000101",
+								payer_type: "phone",
+								payer_identifier: "+254700000101",
+								payer_is_masked: false,
+								status: "UNMATCHED",
+								raw: {
+									TransID: receiptCode,
+									TransAmount: String(amount / 100),
+									BillRefNumber: `ACC-${rawCustomerId.slice(0, 8)}`,
+									status_query: { status: "confirmed" },
+								},
+							});
+							return creditPaymentReceipt(
+								internalAdapter,
+								db.adapter,
+								{ receiptId: receipt.id, customerId: customer.id },
+								WRITER,
+							);
+						},
+					);
+
+				const first = await paybillCredit(0, 10_000);
+				const second = await paybillCredit(secondOffsetMs, 2_000);
+				const third = await paybillCredit(
+					secondOffsetMs === 0 ? 0 : secondOffsetMs + 500,
+					500,
+				);
+
+				expect(first.created).toBe(true);
+				expect(second.created).toBe(true);
+				expect(third.created).toBe(true);
+
+				const ops = getAdapterOperations(db.adapter);
+				const creditsBefore = await ops.findMany(
+					"customer_balance_transactions",
+					[
+						{ field: "customer_id", value: rawCustomerId },
+						{ field: "currency", value: Currency.KES },
+					],
+					{ sortBy: { field: "created_at", direction: "asc" } },
+				);
+				expect(
+					creditsBefore.map((row) => [
+						Number(row.amount),
+						Number(row.ending_balance),
+					]),
+				).toEqual([
+					[10_000, 10_000],
+					[2_000, 12_000],
+					[500, 12_500],
+				]);
+				expect(
+					await readCustomerBalance(ops, rawCustomerId, Currency.KES),
+				).toBe(12_500);
+				const [latestBefore] = await ops.findMany(
+					"customer_balance_transactions",
+					[
+						{ field: "customer_id", value: rawCustomerId },
+						{ field: "currency", value: Currency.KES },
+					],
+					{ limit: 1, sortBy: { field: "created_at", direction: "desc" } },
+				);
+				expect(Number(latestBefore?.ending_balance)).toBe(12_500);
+				expect(await checkLedgerConservation(db.adapter)).toEqual([]);
+				const beforeIdsAndBalances = creditsBefore.map((row) => [
+					String(row.id),
+					Number(row.ending_balance),
+				]);
+
+				const draft = await internalAdapter.createInvoice({
+					customer_id: customer.id,
+					currency: Currency.KES,
+					collection_method: CollectionMethod.SEND_INVOICE,
+					auto_advance: false,
+				});
+				await internalAdapter.createInvoiceItem({
+					invoice_id: stripPrefix(draft.id),
+					currency: Currency.KES,
+					description: "KES 100 service",
+					quantity: 1,
+					unit_amount: 10_000,
+					amount: 10_000,
+				});
+				const finalized = await runWithTransaction(db.adapter, () =>
+					internalAdapter.finalizeInvoice(stripPrefix(draft.id), undefined, {
+						balance: {
+							apiVersion: WRITER.apiVersion,
+							requestId: WRITER.requestId,
+							events: [],
+						},
+					}),
+				);
+				expect(finalized).toMatchObject({
+					status: InvoiceStatus.PAID,
+					total: 10_000,
+					amount_paid: 10_000,
+					balance_applied: 10_000,
+					amount_due: 0,
+				});
+
+				expect(
+					await readCustomerBalance(ops, rawCustomerId, Currency.KES),
+				).toBe(2_500);
+				const allMovements = await ops.findMany(
+					"customer_balance_transactions",
+					[
+						{ field: "customer_id", value: rawCustomerId },
+						{ field: "currency", value: Currency.KES },
+					],
+					{ sortBy: { field: "created_at", direction: "asc" } },
+				);
+				expect(
+					allMovements
+						.slice(0, 3)
+						.map((row) => [String(row.id), Number(row.ending_balance)]),
+				).toEqual(beforeIdsAndBalances);
+				expect(
+					allMovements.map((row) => [
+						Number(row.amount),
+						Number(row.ending_balance),
+					]),
+				).toEqual([
+					[10_000, 10_000],
+					[2_000, 12_000],
+					[500, 12_500],
+					[-10_000, 2_500],
+				]);
+				const [latestAfter] = await ops.findMany(
+					"customer_balance_transactions",
+					[
+						{ field: "customer_id", value: rawCustomerId },
+						{ field: "currency", value: Currency.KES },
+					],
+					{ limit: 1, sortBy: { field: "created_at", direction: "desc" } },
+				);
+				expect(Number(latestAfter?.ending_balance)).toBe(2_500);
+				expect(await checkLedgerConservation(db.adapter)).toEqual([]);
+			},
+		);
 
 		it("refuses the next debit with CUSTOMER_BALANCE_DRIFT when the cache is edited by hand and writes nothing", async () => {
 			const customer = await seedCustomer();

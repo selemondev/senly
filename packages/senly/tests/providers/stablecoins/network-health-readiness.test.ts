@@ -913,6 +913,17 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		expect(codes).toContain("STABLECOIN_TOKEN_PAUSED");
 		expect(codes).toContain("STABLECOIN_ADDRESS_BLACKLISTED");
 		expect(codes).toContain("STABLECOIN_USDT_FEE_ENABLED");
+		for (const holdCode of [
+			"STABLECOIN_TOKEN_PAUSED",
+			"STABLECOIN_ADDRESS_BLACKLISTED",
+			"STABLECOIN_USDT_FEE_ENABLED",
+		]) {
+			const matching = badResults.filter((entry) => entry.code === holdCode);
+			expect(matching.length).toBeGreaterThan(0);
+			expect(matching.every((entry) => entry.holdSettlement === true)).toBe(
+				true,
+			);
+		}
 	});
 
 	it("AC 5: freezes attempt expiry during a 10-minute outage and extends expires_at and watch_until by 10 minutes on recovery", async () => {

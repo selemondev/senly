@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
@@ -28,7 +29,10 @@ import {
 import { completePaymentMethodConfirmation } from "@/core/customer-portal/payment-method-confirmation";
 import { attemptProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { stripPrefix } from "@/core/db/utils";
-import { violatesConstraint } from "@/core/idempotency";
+import {
+	isUniqueConstraintViolation,
+	violatesConstraint,
+} from "@/core/idempotency";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	applySucceededPaymentToInvoice,
@@ -54,6 +58,7 @@ import {
 	type IntentProviderState,
 	readIntentProviderState,
 } from "@/core/payments/attempts/intent-provider-state";
+import { retireUnconfirmedSubscriptionPrompt } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
@@ -356,6 +361,17 @@ const pushStk = async (
 ) => {
 	if (paymentIntent.status !== PaymentIntentStatus.PROCESSING) return;
 
+	if (
+		!data.explicit_confirmation &&
+		(await retireUnconfirmedSubscriptionPrompt(
+			context,
+			internalAdapter,
+			paymentIntent,
+			paymentIntent.latest_attempt?.id,
+			data.initiation_attempt,
+		))
+	)
+		return;
 	const intentState = await readIntentProviderState(
 		internalAdapter,
 		paymentIntent.id,
@@ -784,63 +800,83 @@ const storeVerifiedStkReceipt = async (
 		return;
 	}
 	let previousLatestAttempt: PaymentIntentResponse["latest_attempt"] = null;
-	const stored = await atomicStateChange(adapter, internalAdapter, {
-		requireTransaction: true,
-		execute: async () => {
-			await internalAdapter.lockPaymentIntent(paymentIntent.id);
-			const lockedAttempt = (
-				await internalAdapter.findLatestPaymentAttempts([paymentIntent.id])
-			).get(paymentIntent.id);
-			const lockedMetadata = attemptProviderMetadata(lockedAttempt);
-			const updated = await internalAdapter.updatePaymentIntentUnderLock(
-				paymentIntent.id,
-				(current) => {
-					if (stkReceiptNumber({ provider_metadata: lockedMetadata })) {
-						return null;
-					}
-					previousLatestAttempt = current.latest_attempt;
-					return {
-						provider_metadata: {
-							...providerMetadataRecord({ provider_metadata: lockedMetadata }),
-							provider_receipt_number: receipt,
-						},
-					};
-				},
-			);
-			if (updated) {
-				await adoptReceiptAsTransactionReference(
-					internalAdapter,
+	let stored: Awaited<
+		ReturnType<typeof atomicStateChange<PaymentIntentResponse | null>>
+	>;
+	try {
+		stored = await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
+			execute: async () => {
+				await internalAdapter.lockPaymentIntent(paymentIntent.id);
+				const lockedAttempt = (
+					await internalAdapter.findLatestPaymentAttempts([paymentIntent.id])
+				).get(paymentIntent.id);
+				const lockedMetadata = attemptProviderMetadata(lockedAttempt);
+				const updated = await internalAdapter.updatePaymentIntentUnderLock(
 					paymentIntent.id,
-					receipt,
+					(current) => {
+						if (stkReceiptNumber({ provider_metadata: lockedMetadata })) {
+							return null;
+						}
+						previousLatestAttempt = current.latest_attempt;
+						return {
+							provider_metadata: {
+								...providerMetadataRecord({
+									provider_metadata: lockedMetadata,
+								}),
+								provider_receipt_number: receipt,
+							},
+						};
+					},
 				);
-				await recordVerifiedStkReceipt(
-					internalAdapter,
-					updated,
-					receipt,
-					context.paymentRegistry,
-				);
-			}
-			return updated;
-		},
-		event: (updated) =>
-			updated
-				? {
-						type: EventsEnum.PAYMENT_INTENT_UPDATED,
-						data: {
-							payment_intent: updated,
-							previous_attributes: { latest_attempt: previousLatestAttempt },
-						},
-						object_type: "payment_intent",
-						object_id: paymentIntent.id,
-						api_version: apiVersion,
-						request_id: requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.PAYMENT_INTENT_UPDATED,
-							`${paymentIntent.id}:receipt`,
-						),
-					}
-				: null,
-	});
+				if (updated) {
+					await adoptReceiptAsTransactionReference(
+						internalAdapter,
+						paymentIntent.id,
+						receipt,
+					);
+					await recordVerifiedStkReceipt(
+						internalAdapter,
+						updated,
+						receipt,
+						context.paymentRegistry,
+					);
+				}
+				return updated;
+			},
+			event: (updated) =>
+				updated
+					? {
+							type: EventsEnum.PAYMENT_INTENT_UPDATED,
+							data: {
+								payment_intent: updated,
+								previous_attributes: { latest_attempt: previousLatestAttempt },
+							},
+							object_type: "payment_intent",
+							object_id: paymentIntent.id,
+							api_version: apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_UPDATED,
+								`${paymentIntent.id}:receipt`,
+							),
+						}
+					: null,
+		});
+	} catch (error) {
+		const receiptClaimedElsewhere =
+			(error instanceof ApiError &&
+				error.errorCode === "PAYMENT_RECEIPT_ALREADY_CLAIMED") ||
+			isUniqueConstraintViolation(error);
+		if (receiptClaimedElsewhere) {
+			context.logger.warn(
+				"Verified M-PESA receipt is already recorded for another payment intent; it was not stored on this one",
+				{ payment: { paymentIntentId: paymentIntent.id } },
+			);
+			return;
+		}
+		throw error;
+	}
 	const updatedPaymentIntent = stored.result;
 	if (!updatedPaymentIntent) return;
 	await runWorkerPostCommitEffects(

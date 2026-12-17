@@ -23,12 +23,23 @@ import {
 	checkReceiptAllocationInvariants,
 	reconcileInflows,
 } from "@/core/ledger/ledger-reconciliation";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
+import {
+	RELOCATED_TRANSFER_CONFLICT_CODE,
+	RELOCATED_TRANSFER_REVIEW_REASON,
+} from "@/core/payments/relocated-transfer";
 import {
 	amountMatchKey,
 	createEvmTwin,
 	EVM_PROVIDER_ID,
 	findEvmNetworkById,
+	type StablecoinTwinTransfer,
 } from "@/core/providers/stablecoins";
+import {
+	handleObserve,
+	handleReceiptRecheck,
+	handleReceiptVerify,
+} from "@/core/queue/workers/neutral-receipts";
 import {
 	operatorApprovalResponseSchema,
 	paymentReceiptResponseSchema,
@@ -412,6 +423,62 @@ describe.skipIf(skip !== null)(
 			);
 			expect(balA + balB).toBe(1_500);
 		});
+
+		test.each([
+			{ moved: true, statuses: [200, 409], balance: 1_751 },
+			{ moved: false, statuses: [200, 200], balance: 3_502 },
+		])(
+			"resolves equal USDC logs concurrently with a block change of $moved",
+			async ({ moved, statuses, balance }) => {
+				const customer = await createCustomer("equal-usdc-logs");
+				const transaction = "0x" + "1".repeat(64);
+				const receiptAt = (eventIndex: number, block: string) =>
+					insertReceipt({
+						amount: 1_751,
+						transId: `${transaction}:${eventIndex}`,
+						raw: {
+							transaction,
+							origin: {
+								blockId: "0x" + block.repeat(64),
+								eventIndex,
+								source: 0,
+								sources: 1,
+							},
+						},
+					});
+				const receipts = [
+					await receiptAt(17, "a"),
+					await receiptAt(18, moved ? "b" : "a"),
+				];
+				const results = await Promise.all(
+					receipts.map((receipt) =>
+						apiRequest(
+							"POST",
+							`/payment_receipts/${addPrefix("payment_receipts", receipt.id)}/resolve`,
+							{
+								idempotencyKey: `resolve-log-${receipt.id}`,
+								body: {
+									actor: "ops@example.com",
+									action: "credit_customer",
+									customer: customer.id,
+									note: "Confirmed USDC transfer",
+								},
+							},
+						),
+					),
+				);
+				expect(
+					results.map((result) => result.status).sort((a, b) => a - b),
+				).toEqual(statuses);
+				expect(
+					await readCustomerBalance(
+						getAdapterOperations(kit.adapter),
+						customer.id,
+						Currency.USD,
+					),
+				).toBe(balance);
+			},
+		);
 
 		test("replaying the same Idempotency-Key returns the same response with no second effect", async () => {
 			const customer = await createCustomer("idempotent");
@@ -1379,5 +1446,1071 @@ describe.skipIf(skip !== null)(
 			const doctorReceipts = await runDoctorReceiptsCheck(kit, dayEnd);
 			expect(doctorReceipts.status).toBe("pass");
 		});
+
+		const baseTransferFixture = () => {
+			const transfers: StablecoinTwinTransfer[] = [];
+			const twin = createEvmTwin({ initialHeight: 100n, transfers });
+			const receivingAccount = twin
+				.describe()
+				.networks.find((candidate) => candidate.id === "base")!.accounts[0]!;
+			const twinContext = partialFake<PaymentContext>({
+				options: {
+					version: DEFAULT_VERSION,
+					rateLimit: { enabled: false },
+				},
+				version: DEFAULT_VERSION,
+				appName: "receipt-reorg-test",
+				secret: "receipt-reorg-test-secret-0123456789abcdef",
+				baseURL: BASE_URL,
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				paymentRegistry: createTestPaymentRegistry().register(twin),
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				logger: silentLogger,
+			});
+			const workerDeps = {
+				context: twinContext,
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				apiVersion: DEFAULT_VERSION,
+			};
+			const observe = (at: Date) =>
+				runWithClock(fixedClock(at), () =>
+					handleObserve(
+						{ provider: EVM_PROVIDER_ID, stream: "base", network: "base" },
+						workerDeps,
+					),
+				);
+			return { transfers, receivingAccount, workerDeps, observe };
+		};
+
+		test("relocated transfer after reorg and 24h recheck cannot double-credit until the missing settlement is reversed", async () => {
+			const customer = await createCustomer("reorg-after-recheck");
+			const baseNetwork = findEvmNetworkById("base");
+			const usdc = baseNetwork?.assets[0];
+			if (!baseNetwork || !usdc) {
+				throw new Error("the registry has no Base USDC");
+			}
+			const txHash = `0x${"b".repeat(64)}`;
+			const initialTime = new Date("2026-11-26T10:00:00.000Z");
+			const reorgTime = new Date("2026-11-26T10:05:00.000Z");
+			const recheckTime = new Date("2026-11-27T10:05:00.000Z");
+			const { transfers, receivingAccount, workerDeps, observe } =
+				baseTransferFixture();
+
+			await observe(initialTime);
+
+			transfers.push({
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 17,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 102n,
+				blockTime: initialTime,
+				status: "final",
+			});
+
+			await observe(initialTime);
+
+			const receipt17 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:17`,
+				);
+			expect(receipt17?.status).toBe("UNMATCHED");
+			const receipt17Id = addPrefix("payment_receipts", receipt17!.id);
+
+			const firstCredit = await runWithClock(fixedClock(initialTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt17Id}/resolve`, {
+					idempotencyKey: "reorg-credit-17",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customer.id,
+						note: "Credit observed Base USDC transfer",
+					},
+				}),
+			);
+			expect(firstCredit.status).toBe(200);
+			const parsedFirst = paymentReceiptResponseSchema.parse(firstCredit.json);
+			expect(parsedFirst.payment_intent_id).toBeTruthy();
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+
+			transfers.splice(0, transfers.length, {
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 18,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 106n,
+				blockTime: reorgTime,
+				status: "final",
+			});
+
+			const recheck = await runWithClock(fixedClock(recheckTime), () =>
+				handleReceiptRecheck(
+					{ receipt_id: receipt17!.id, network: "base" },
+					workerDeps,
+				),
+			);
+			expect(recheck).toEqual({
+				status: "flagged_missing",
+				receiptId: receipt17!.id,
+				reviewReason: "settled_transfer_missing",
+			});
+
+			await observe(recheckTime);
+
+			const receipt18 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:18`,
+				);
+			expect(receipt18?.status).toBe("NEEDS_REVIEW");
+			expect(receipt18?.review_reason).toBe(RELOCATED_TRANSFER_REVIEW_REASON);
+			const receipt18Id = addPrefix("payment_receipts", receipt18!.id);
+
+			const blockedCredit = await runWithClock(fixedClock(recheckTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+					idempotencyKey: "reorg-credit-18-blocked",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customer.id,
+						note: "Attempt second credit while :17 is still credited",
+					},
+				}),
+			);
+			expect(blockedCredit.status).toBe(409);
+			expect(errorBodySchema.parse(blockedCredit.json).error.code).toBe(
+				RELOCATED_TRANSFER_CONFLICT_CODE,
+			);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+
+			await runWithClock(fixedClock(recheckTime), () =>
+				recordExternalReversal(
+					kit.internalAdapter,
+					kit.adapter,
+					{
+						paymentIntentId: parsedFirst.payment_intent_id!,
+						providerReference: `${txHash}:17:missing`,
+						reason: "TRANSFER_MISSING",
+					},
+					{
+						apiVersion: DEFAULT_VERSION,
+						requestId: "reorg-reversal-17",
+						paymentRegistry: workerDeps.context.paymentRegistry,
+					},
+				),
+			);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(0);
+
+			const allowedCredit = await runWithClock(fixedClock(recheckTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+					idempotencyKey: "reorg-credit-18-after-reversal",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customer.id,
+						note: "Credit relocated canonical transfer after reversing :17",
+					},
+				}),
+			);
+			expect(allowedCredit.status).toBe(200);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+			expect(await checkReceiptAllocationInvariants(kit.adapter)).toEqual([]);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("relocated transfer observed before 24h recheck does not auto-settle a live attempt, refuses apply or credit, and allows ignore", async () => {
+			const customer = await createCustomer("reorg-before-recheck");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (!usdc) throw new Error("the registry has no Base USDC");
+			const txHash = `0x${"d".repeat(64)}`;
+			const initialTime = new Date("2026-11-26T10:00:00.000Z");
+			const reorgTime = new Date("2026-11-26T10:02:00.000Z");
+			const { transfers, receivingAccount, observe } = baseTransferFixture();
+
+			await observe(initialTime);
+
+			transfers.push({
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 17,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 102n,
+				blockTime: initialTime,
+				status: "final",
+			});
+			await observe(initialTime);
+			const receipt17 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:17`,
+				);
+			const receipt17Id = addPrefix("payment_receipts", receipt17!.id);
+			const credited = await runWithClock(fixedClock(initialTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt17Id}/resolve`, {
+					idempotencyKey: "pre-recheck-credit-17",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customer.id,
+						note: "Initial credit before reorg",
+					},
+				}),
+			);
+			expect(credited.status).toBe(200);
+
+			const openIntent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_751,
+				currency: Currency.USD,
+				customer_id: customer.id,
+				provider: EVM_PROVIDER_ID,
+			});
+			const openAttempt = await kit.internalAdapter.createPaymentAttempt({
+				payment_intent_id: openIntent.id,
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				flow: "PAYER_TRANSFER",
+				status: "PENDING",
+				amount: 1_751,
+				currency: Currency.USD,
+				asset_id: usdc.id,
+				asset_symbol: usdc.symbol,
+				asset_decimals: usdc.decimals,
+				asset_unit: Currency.USD,
+				asset_amount: 17_510_000n,
+				asset_offset: 0n,
+				asset_amount_received: 0n,
+				account: receivingAccount,
+				payer_identifier: null,
+				hint_reference: null,
+				next_action: null,
+				expires_at: new Date(reorgTime.getTime() + 60 * 60_000),
+				raw: {},
+			});
+			await kit.pool.query(
+				"update payment_attempts set created_at = $1, updated_at = $1 where id = $2",
+				[initialTime, stripPrefix(openAttempt.id)],
+			);
+			const group = await kit.internalAdapter.lockPaymentReservationGroup!({
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				account: receivingAccount,
+				asset_id: usdc.id,
+				step_amount: 17_510_000n,
+			});
+			await kit.internalAdapter.createPaymentAttemptMatchKey!({
+				attempt_id: stripPrefix(openAttempt.id),
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				match_key: amountMatchKey({
+					recipient: receivingAccount,
+					assetId: usdc.id,
+					amount: 17_510_000n,
+				}),
+				group_id: group.id,
+				offset: 0n,
+			});
+
+			transfers.splice(0, transfers.length, {
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 18,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 106n,
+				blockTime: reorgTime,
+				status: "final",
+			});
+			await observe(reorgTime);
+
+			const receipt18 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:18`,
+				);
+			expect(receipt18?.status).toBe("NEEDS_REVIEW");
+			expect(receipt18?.review_reason).toBe(RELOCATED_TRANSFER_REVIEW_REASON);
+			expect(
+				(await kit.internalAdapter.findPaymentAttempt(openAttempt.id))?.status,
+			).toBe("PENDING");
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+
+			const receipt18Id = addPrefix("payment_receipts", receipt18!.id);
+			const applyBlocked = await runWithClock(fixedClock(reorgTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+					idempotencyKey: "pre-recheck-apply-18",
+					body: {
+						actor: "ops@example.com",
+						action: "apply_to_attempt",
+						payment_attempt: openAttempt.id,
+						note: "Attempt manual apply while :17 is outstanding",
+					},
+				}),
+			);
+			expect(applyBlocked.status).toBe(409);
+			expect(errorBodySchema.parse(applyBlocked.json).error.code).toBe(
+				RELOCATED_TRANSFER_CONFLICT_CODE,
+			);
+
+			const ignored = await runWithClock(fixedClock(reorgTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+					idempotencyKey: "pre-recheck-ignore-18",
+					body: {
+						actor: "ops@example.com",
+						action: "ignore",
+						note: "Original :17 settlement kept; dismiss relocated log",
+					},
+				}),
+			);
+			expect(ignored.status).toBe(200);
+			expect(paymentReceiptResponseSchema.parse(ignored.json).status).toBe(
+				"ignored",
+			);
+		});
+
+		test("two legitimate equal transfer logs in the same transaction and block are both credited", async () => {
+			const customer = await createCustomer("same-block-two-logs");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (!usdc) throw new Error("the registry has no Base USDC");
+			const txHash = `0x${"c".repeat(64)}`;
+			const at = new Date("2026-11-26T10:00:00.000Z");
+			const { transfers, receivingAccount, observe } = baseTransferFixture();
+
+			await observe(at);
+
+			transfers.push(
+				{
+					network: "base",
+					assetId: usdc.id,
+					txId: txHash,
+					eventIndex: 17,
+					from: SENDER_ADDRESS,
+					to: receivingAccount,
+					amount: 17_510_000n,
+					blockRef: 102n,
+					blockTime: at,
+					status: "final",
+				},
+				{
+					network: "base",
+					assetId: usdc.id,
+					txId: txHash,
+					eventIndex: 18,
+					from: SENDER_ADDRESS,
+					to: receivingAccount,
+					amount: 17_510_000n,
+					blockRef: 102n,
+					blockTime: at,
+					status: "final",
+				},
+			);
+
+			await observe(at);
+
+			const first =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:17`,
+				);
+			const second =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:18`,
+				);
+			expect(first?.status).toBe("UNMATCHED");
+			expect(second?.status).toBe("UNMATCHED");
+
+			const resFirst = await runWithClock(fixedClock(at), () =>
+				apiRequest(
+					"POST",
+					`/payment_receipts/${addPrefix("payment_receipts", first!.id)}/resolve`,
+					{
+						idempotencyKey: "same-block-credit-17",
+						body: {
+							actor: "ops@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: "First batch transfer log",
+						},
+					},
+				),
+			);
+			const resSecond = await runWithClock(fixedClock(at), () =>
+				apiRequest(
+					"POST",
+					`/payment_receipts/${addPrefix("payment_receipts", second!.id)}/resolve`,
+					{
+						idempotencyKey: "same-block-credit-18",
+						body: {
+							actor: "ops@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: "Second batch transfer log",
+						},
+					},
+				),
+			);
+			expect(resFirst.status).toBe(200);
+			expect(resSecond.status).toBe(200);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(3_502);
+		});
+
+		test("credits distinct logs with the same transaction hash across different networks, assets and senders", async () => {
+			const customer = await createCustomer("distinct-dimensions");
+			const txHash = `0x${"e".repeat(64)}`;
+			const baseReceipt = await insertReceipt({
+				transId: `${txHash}:17`,
+				amount: 1_751,
+				assetId: USD_ASSET_ID,
+				assetAmount: "17510000",
+				network: "base",
+				payerIdentifier: SENDER_ADDRESS,
+				raw: {
+					transaction: txHash,
+					origin: {
+						source: 0,
+						sources: 1,
+						blockId: "0xblock102",
+						eventIndex: 17,
+					},
+				},
+			});
+			const diffSender = await insertReceipt({
+				transId: `${txHash}:18`,
+				amount: 1_751,
+				assetId: USD_ASSET_ID,
+				assetAmount: "17510000",
+				network: "base",
+				payerIdentifier: "0x3333333333333333333333333333333333333333",
+				raw: {
+					transaction: txHash,
+					origin: {
+						source: 0,
+						sources: 1,
+						blockId: "0xblock106",
+						eventIndex: 18,
+					},
+				},
+			});
+			const diffAsset = await insertReceipt({
+				transId: `${txHash}:19`,
+				amount: 1_751,
+				assetId: "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
+				assetAmount: "17510000",
+				network: "base",
+				payerIdentifier: SENDER_ADDRESS,
+				raw: {
+					transaction: txHash,
+					origin: {
+						source: 0,
+						sources: 1,
+						blockId: "0xblock106",
+						eventIndex: 19,
+					},
+				},
+			});
+			const diffNetwork = await insertReceipt({
+				transId: `${txHash}:20`,
+				amount: 1_751,
+				assetId: USD_ASSET_ID,
+				assetAmount: "17510000",
+				network: "arbitrum",
+				payerIdentifier: SENDER_ADDRESS,
+				raw: {
+					transaction: txHash,
+					origin: {
+						source: 0,
+						sources: 1,
+						blockId: "0xblock106",
+						eventIndex: 20,
+					},
+				},
+			});
+
+			for (const [idx, row] of [
+				baseReceipt,
+				diffSender,
+				diffAsset,
+				diffNetwork,
+			].entries()) {
+				const res = await apiRequest(
+					"POST",
+					`/payment_receipts/${addPrefix("payment_receipts", row.id)}/resolve`,
+					{
+						idempotencyKey: `distinct-dim-${idx}`,
+						body: {
+							actor: "ops@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: `Distinct transfer ${idx}`,
+						},
+					},
+				);
+				expect(res.status, JSON.stringify({ idx, response: res.json })).toBe(
+					200,
+				);
+			}
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751 * 4);
+		});
+
+		test("verify of a DETECTED relocated receipt without origin persists blockId and blocks resolve and credit before recheck", async () => {
+			const customer = await createCustomer("verify-before-recheck");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (!usdc) throw new Error("the registry has no Base USDC");
+			const txHash = `0x${"f".repeat(64)}`;
+			const initialTime = new Date("2026-11-26T10:00:00.000Z");
+			const reorgTime = new Date("2026-11-26T10:04:00.000Z");
+			const { transfers, receivingAccount, workerDeps, observe } =
+				baseTransferFixture();
+
+			await observe(initialTime);
+			transfers.push({
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 17,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 102n,
+				blockTime: initialTime,
+				status: "final",
+			});
+			await observe(initialTime);
+
+			const receipt17 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:17`,
+				);
+			const credit17 = await runWithClock(fixedClock(initialTime), () =>
+				apiRequest(
+					"POST",
+					`/payment_receipts/${addPrefix("payment_receipts", receipt17!.id)}/resolve`,
+					{
+						idempotencyKey: "verify-gap-credit-17",
+						body: {
+							actor: "ops@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: "Initial credit at log 17 block 102",
+						},
+					},
+				),
+			);
+			expect(credit17.status).toBe(200);
+
+			transfers.splice(0, transfers.length, {
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 18,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 106n,
+				blockTime: reorgTime,
+				status: "final",
+			});
+
+			const detected18 = await kit.internalAdapter.createPaymentReceipt({
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				asset_id: usdc.id,
+				asset_amount: "17510000",
+				provider_transaction_id: `${txHash}:18`,
+				payment_reference: `${txHash}:18`,
+				amount: 1_751,
+				currency: Currency.USD,
+				provider_transaction_time: "20261126100400",
+				occurred_at: Math.floor(reorgTime.getTime() / 1000),
+				account: receivingAccount,
+				payer_phone_number: "",
+				payer_type: "address",
+				payer_identifier: SENDER_ADDRESS,
+				payer_is_masked: false,
+				status: "DETECTED",
+				raw: {
+					transaction: txHash,
+					verification: { status: "pending", trust: "seen" },
+				},
+			});
+
+			const verified = await runWithClock(fixedClock(reorgTime), () =>
+				handleReceiptVerify(
+					{ receipt_id: detected18.id, network: "base" },
+					workerDeps,
+				),
+			);
+			expect(verified).toMatchObject({ status: "final", matched: false });
+
+			const parked18 = await kit.internalAdapter.findPaymentReceiptById(
+				detected18.id,
+			);
+			expect(parked18?.status).toBe("NEEDS_REVIEW");
+			expect(parked18?.review_reason).toBe(RELOCATED_TRANSFER_REVIEW_REASON);
+			expect(
+				z
+					.looseObject({
+						origin: z.looseObject({ blockId: z.string().min(1) }),
+					})
+					.safeParse(parked18?.raw).success,
+			).toBe(true);
+
+			const receipt18Id = addPrefix("payment_receipts", detected18.id);
+			const resolveBlocked = await runWithClock(fixedClock(reorgTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+					idempotencyKey: "verify-gap-resolve-18",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customer.id,
+						note: "Attempt manual resolve before recheck",
+					},
+				}),
+			);
+			expect(resolveBlocked.status).toBe(409);
+			expect(errorBodySchema.parse(resolveBlocked.json).error.code).toBe(
+				RELOCATED_TRANSFER_CONFLICT_CODE,
+			);
+
+			const creditBlocked = await runWithClock(fixedClock(reorgTime), () =>
+				apiRequest("POST", `/payment_receipts/${receipt18Id}/credit`, {
+					body: { customer: customer.id },
+				}),
+			);
+			expect(creditBlocked.status).toBe(409);
+			expect(errorBodySchema.parse(creditBlocked.json).error.code).toBe(
+				RELOCATED_TRANSFER_CONFLICT_CODE,
+			);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+		});
+
+		test("concurrent recheck, observe, verify, resolve, and credit during reorg never exceed USD 17.51 and allow HTTP reversal then credit", async () => {
+			const customer = await createCustomer("reorg-during-recheck-race");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (!usdc) throw new Error("the registry has no Base USDC");
+			const txHash = `0x${"9".repeat(64)}`;
+			const initialTime = new Date("2026-11-26T10:00:00.000Z");
+			const reorgTime = new Date("2026-11-26T10:06:00.000Z");
+			const recheckTime = new Date("2026-11-27T10:06:00.000Z");
+			const { transfers, receivingAccount, workerDeps, observe } =
+				baseTransferFixture();
+
+			await observe(initialTime);
+			transfers.push({
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 17,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 102n,
+				blockTime: initialTime,
+				status: "final",
+			});
+			await observe(initialTime);
+
+			const receipt17 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:17`,
+				);
+			const firstCredit = await runWithClock(fixedClock(initialTime), () =>
+				apiRequest(
+					"POST",
+					`/payment_receipts/${addPrefix("payment_receipts", receipt17!.id)}/resolve`,
+					{
+						idempotencyKey: "race-credit-17",
+						body: {
+							actor: "ops@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: "Credit log 17 block 102",
+						},
+					},
+				),
+			);
+			expect(firstCredit.status).toBe(200);
+			const intent17Id = paymentReceiptResponseSchema.parse(
+				firstCredit.json,
+			).payment_intent_id!;
+
+			transfers.splice(0, transfers.length, {
+				network: "base",
+				assetId: usdc.id,
+				txId: txHash,
+				eventIndex: 18,
+				from: SENDER_ADDRESS,
+				to: receivingAccount,
+				amount: 17_510_000n,
+				blockRef: 106n,
+				blockTime: reorgTime,
+				status: "final",
+			});
+			await observe(reorgTime);
+			const receipt18 =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					EVM_PROVIDER_ID,
+					"base",
+					`${txHash}:18`,
+				);
+			expect(receipt18?.status).toBe("NEEDS_REVIEW");
+			expect(receipt18?.review_reason).toBe(RELOCATED_TRANSFER_REVIEW_REASON);
+			const receipt18Id = addPrefix("payment_receipts", receipt18!.id);
+
+			const [recheckRes, , verifyRes, resolveA, resolveB, creditRes] =
+				await runWithClock(fixedClock(recheckTime), () =>
+					Promise.all([
+						handleReceiptRecheck(
+							{ receipt_id: receipt17!.id, network: "base" },
+							workerDeps,
+						),
+						observe(recheckTime),
+						handleReceiptVerify(
+							{ receipt_id: receipt18!.id, network: "base" },
+							workerDeps,
+						),
+						apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+							idempotencyKey: "race-resolve-18-a",
+							body: {
+								actor: "ops-a@example.com",
+								action: "credit_customer",
+								customer: customer.id,
+								note: "Concurrent retry A",
+							},
+						}),
+						apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+							idempotencyKey: "race-resolve-18-b",
+							body: {
+								actor: "ops-b@example.com",
+								action: "credit_customer",
+								customer: customer.id,
+								note: "Concurrent retry B",
+							},
+						}),
+						apiRequest("POST", `/payment_receipts/${receipt18Id}/credit`, {
+							body: { customer: customer.id },
+						}),
+					]),
+				);
+
+			expect(recheckRes).toEqual({
+				status: "flagged_missing",
+				receiptId: receipt17!.id,
+				reviewReason: "settled_transfer_missing",
+			});
+			expect(verifyRes).toMatchObject({ status: "final", matched: false });
+			expect(resolveA.status).toBe(409);
+			expect(resolveB.status).toBe(409);
+			expect(creditRes.status).toBe(409);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+
+			const reversalRequested = await runWithClock(
+				fixedClock(recheckTime),
+				() =>
+					apiRequest(
+						"POST",
+						`/payment_intents/${intent17Id}/external_reversals`,
+						{
+							idempotencyKey: "race-reverse-17",
+							body: {
+								actor: "ops-a@example.com",
+								note: "Reorg moved transfer from log 17 block 102 to log 18 block 106",
+							},
+						},
+					),
+			);
+			expect(reversalRequested.status).toBe(202);
+			const approval = operatorApprovalResponseSchema.parse(
+				reversalRequested.json,
+			);
+			const approvalDone = await runWithClock(fixedClock(recheckTime), () =>
+				apiRequest("POST", `/operator_approvals/${approval.id}/approve`, {
+					body: { actor: "ops-b@example.com" },
+				}),
+			);
+			expect(approvalDone.status).toBe(200);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(0);
+
+			const credit18AfterReversal = await runWithClock(
+				fixedClock(recheckTime),
+				() =>
+					apiRequest("POST", `/payment_receipts/${receipt18Id}/resolve`, {
+						idempotencyKey: "race-credit-18-final",
+						body: {
+							actor: "ops-a@example.com",
+							action: "credit_customer",
+							customer: customer.id,
+							note: "Credit canonical log 18 block 106 after reversing log 17",
+						},
+					}),
+			);
+			expect(credit18AfterReversal.status).toBe(200);
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(1_751);
+			expect(await checkReceiptAllocationInvariants(kit.adapter)).toEqual([]);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			const inflows = await reconcileInflows(kit.adapter, {
+				from: new Date("2026-11-25T00:00:00.000Z"),
+				to: new Date("2026-11-28T00:00:00.000Z"),
+			});
+			const usdBucket = inflows.find((row) => row.currency === Currency.USD);
+			expect(usdBucket).toBeDefined();
+			expect(usdBucket?.difference).toBe(0);
+		});
+
+		test.each([
+			{ relocated: false, label: "same tx and block" },
+			{ relocated: true, label: "reorged to a later block" },
+		])(
+			"automated settlement handles two equal USD 17.51 logs when $label",
+			async ({ relocated }) => {
+				const usdc = findEvmNetworkById("base")?.assets[0];
+				if (!usdc) throw new Error("the registry has no Base USDC");
+				const at = new Date("2026-11-26T10:00:00.000Z");
+				const customer = await createCustomer(
+					relocated ? "held-reorg" : "held-same-block",
+				);
+				const { transfers, receivingAccount, observe } = baseTransferFixture();
+				await observe(at);
+
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 3_502,
+					currency: Currency.USD,
+					customer_id: customer.id,
+					provider: EVM_PROVIDER_ID,
+				});
+				const attempt = await kit.internalAdapter.createPaymentAttempt({
+					payment_intent_id: intent.id,
+					provider: EVM_PROVIDER_ID,
+					network: "base",
+					flow: "PAYER_TRANSFER",
+					status: "PENDING",
+					amount: 3_502,
+					currency: Currency.USD,
+					asset_id: usdc.id,
+					asset_symbol: usdc.symbol,
+					asset_decimals: usdc.decimals,
+					asset_unit: Currency.USD,
+					asset_amount: 35_020_000n,
+					asset_offset: 0n,
+					asset_amount_received: 0n,
+					account: receivingAccount,
+					payer_identifier: null,
+					hint_reference: null,
+					next_action: null,
+					expires_at: new Date(at.getTime() + 60 * 60_000),
+					raw: {},
+				});
+				await kit.pool.query(
+					"update payment_attempts set created_at = $1, updated_at = $1 where id = $2",
+					[at, stripPrefix(attempt.id)],
+				);
+				const group = await kit.internalAdapter.lockPaymentReservationGroup!({
+					provider: EVM_PROVIDER_ID,
+					network: "base",
+					account: receivingAccount,
+					asset_id: usdc.id,
+					step_amount: 17_510_000n,
+				});
+				await kit.internalAdapter.createPaymentAttemptMatchKey!({
+					attempt_id: stripPrefix(attempt.id),
+					provider: EVM_PROVIDER_ID,
+					network: "base",
+					match_key: amountMatchKey({
+						recipient: receivingAccount,
+						assetId: usdc.id,
+						amount: 17_510_000n,
+					}),
+					group_id: group.id,
+					offset: 0n,
+				});
+
+				const txHash = `0x${(relocated ? "7" : "8").repeat(64)}`;
+				if (relocated) {
+					transfers.push({
+						network: "base",
+						assetId: usdc.id,
+						txId: txHash,
+						eventIndex: 17,
+						from: SENDER_ADDRESS,
+						to: receivingAccount,
+						amount: 17_510_000n,
+						blockRef: 102n,
+						blockTime: at,
+						status: "final",
+					});
+					await observe(at);
+					const receipt17 =
+						await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+							EVM_PROVIDER_ID,
+							"base",
+							`${txHash}:17`,
+						);
+					expect(receipt17?.status).toBe("HELD");
+
+					transfers.splice(0, transfers.length, {
+						network: "base",
+						assetId: usdc.id,
+						txId: txHash,
+						eventIndex: 18,
+						from: SENDER_ADDRESS,
+						to: receivingAccount,
+						amount: 17_510_000n,
+						blockRef: 106n,
+						blockTime: new Date(at.getTime() + 60_000),
+						status: "final",
+					});
+					await observe(new Date(at.getTime() + 60_000));
+				} else {
+					transfers.push(
+						{
+							network: "base",
+							assetId: usdc.id,
+							txId: txHash,
+							eventIndex: 17,
+							from: SENDER_ADDRESS,
+							to: receivingAccount,
+							amount: 17_510_000n,
+							blockRef: 102n,
+							blockTime: at,
+							status: "final",
+						},
+						{
+							network: "base",
+							assetId: usdc.id,
+							txId: txHash,
+							eventIndex: 18,
+							from: SENDER_ADDRESS,
+							to: receivingAccount,
+							amount: 17_510_000n,
+							blockRef: 102n,
+							blockTime: at,
+							status: "final",
+						},
+					);
+					await observe(at);
+				}
+
+				const receipt18 =
+					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+						EVM_PROVIDER_ID,
+						"base",
+						`${txHash}:18`,
+					);
+				const updatedAttempt = await kit.internalAdapter.findPaymentAttempt(
+					attempt.id,
+				);
+				const updatedIntent = await kit.internalAdapter.findPaymentIntentById(
+					intent.id,
+				);
+
+				if (relocated) {
+					expect(receipt18?.status).toBe("NEEDS_REVIEW");
+					expect(receipt18?.review_reason).toBe(
+						RELOCATED_TRANSFER_REVIEW_REASON,
+					);
+					expect(updatedAttempt?.status).toBe("PENDING");
+					expect(updatedAttempt?.asset_amount_received).toBe(17_510_000n);
+					expect(updatedIntent?.status).toBe("REQUIRES_CONFIRMATION");
+				} else {
+					expect(receipt18?.status).toBe("SETTLED");
+					expect(updatedAttempt?.status).toBe("SUCCEEDED");
+					expect(updatedAttempt?.asset_amount_received).toBe(35_020_000n);
+					expect(updatedIntent?.status).toBe("SUCCEEDED");
+				}
+			},
+		);
 	},
 );
