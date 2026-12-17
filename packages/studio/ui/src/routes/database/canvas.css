@@ -1,0 +1,128 @@
+.canvas-toolbar {
+	height: auto;
+	min-height: 48px;
+	padding-block: 8px;
+	flex-wrap: wrap;
+}
+.canvas-toolbar h1 {
+	margin: 0 auto 0 0;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+}
+.canvas-stage {
+	flex: 1;
+	position: relative;
+	min-height: 0;
+	background: var(--senly-color-muted);
+}
+.canvas-controls {
+	position: absolute;
+	bottom: 16px;
+	left: 16px;
+	display: flex;
+	padding: 4px;
+	gap: 4px;
+	background: var(--senly-color-background);
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-control);
+}
+.canvas-card {
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	border: 1px solid var(--senly-color-border);
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
+}
+.canvas-title,
+.canvas-column {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 0 12px;
+}
+.canvas-title {
+	height: 40px;
+	cursor: grab;
+	font-weight: 500;
+	border-bottom: 1px solid var(--senly-color-border);
+}
+.canvas-title svg {
+	flex: none;
+}
+.canvas-title span,
+.canvas-column span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.canvas-column {
+	position: relative;
+	height: 28px;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+}
+.canvas-column span:last-of-type {
+	margin-left: auto;
+	max-width: 42%;
+	color: var(--senly-color-muted-foreground);
+}
+.canvas-column strong {
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+.canvas-card footer {
+	display: flex;
+	justify-content: center;
+	border-top: 1px solid var(--senly-color-border);
+	padding: 4px;
+}
+.canvas-stage .react-flow__handle {
+	visibility: hidden;
+}
+.canvas-stage .react-flow__node.selected .canvas-card {
+	border-color: var(--senly-color-brand-emphasis);
+}
+.canvas-stage .react-flow__node.selected header {
+	background: color-mix(in srgb, var(--senly-color-brand) 10%, transparent);
+}
+.canvas-stage .react-flow__node:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+.canvas-stage .react-flow__edge-path {
+	stroke: var(--senly-color-muted-foreground);
+	stroke-width: 1.5;
+}
+.canvas-stage .canvas-other {
+	opacity: 0.08;
+}
+.canvas-stage .canvas-related .react-flow__edge-path {
+	stroke: var(--senly-color-brand-emphasis);
+	stroke-width: 2;
+}
+.canvas-stage .react-flow__attribution {
+	background: var(--senly-color-background);
+	color: var(--senly-color-muted-foreground);
+}
+.canvas-stage .react-flow__attribution a {
+	color: inherit;
+}
+
+.canvas-stage .canvas-all {
+	opacity: 0.7;
+}
+.canvas-stage .react-flow__node:focus-within {
+	z-index: 1100 !important;
+}
+.canvas-stage .react-flow__node.selected .canvas-title {
+	font-weight: 600;
+}
+.canvas-title:active {
+	cursor: grabbing;
+}
+@container db-body (width < 24rem) {
+	.canvas-controls {
+		bottom: 24px;
+		left: 8px;
+	}
+}

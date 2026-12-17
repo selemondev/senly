@@ -17,7 +17,10 @@ import {
 	type CustomerDetailTab,
 } from "./routes/customers/search";
 import { consoleSearchSchema } from "./routes/database/console/search";
-import { tableSearchSchema } from "./routes/database/search";
+import {
+	diagramSearchSchema,
+	tableSearchSchema,
+} from "./routes/database/search";
 import { discountsSearchSchema } from "./routes/discounts/search";
 import { eventsSearchSchema } from "./routes/events/search";
 import { invoicesSearchSchema } from "./routes/invoices/search";
@@ -72,6 +75,23 @@ const databaseIndexRoute = createRoute({
 	component: lazyRoute(
 		() => import("./router-database.lazy"),
 		"DatabaseIndexPage",
+	),
+});
+
+const canvasRoute = createRoute({
+	getParentRoute: () => databaseRoute,
+	path: "schema/canvas",
+	validateSearch: (input) => diagramSearchSchema.parse(input),
+	component: lazyRoute(() => import("./routes/database/canvas"), "CanvasPage"),
+});
+
+const diagramRoute = createRoute({
+	getParentRoute: () => databaseRoute,
+	path: "schema/map",
+	validateSearch: (input) => diagramSearchSchema.parse(input),
+	component: lazyRoute(
+		() => import("./routes/database/diagram"),
+		"DiagramPage",
 	),
 });
 
@@ -751,6 +771,8 @@ const routeTree = rootRoute.addChildren([
 	]),
 	databaseRoute.addChildren([
 		databaseIndexRoute,
+		diagramRoute,
+		canvasRoute,
 		databaseConsoleRoute,
 		databaseTableRoute,
 	]),

@@ -1,4 +1,5 @@
 import { Badge } from "@senly/ui/react/badge";
+import { buttonVariants } from "@senly/ui/react/button";
 import {
 	Table,
 	TableBody,
@@ -7,10 +8,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/react/table";
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, KeyRound } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
+import { columnType } from "./column-type";
 
 const Flags = ({
 	column,
@@ -56,6 +59,15 @@ const Section = ({
 
 export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 	<div className="db-structure">
+		<div>
+			<Link
+				className={buttonVariants({ variant: "outline", size: "sm" })}
+				to="/database/schema/map"
+				search={{ schema: meta.schema, focus: meta.name }}
+			>
+				View schema diagram
+			</Link>
+		</div>
 		<Section title="Columns" count={meta.columns.length}>
 			<Table className="db-structure__table" data-section="columns">
 				<TableHeader>
@@ -80,10 +92,7 @@ export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 								</span>
 							</TableCell>
 							<TableCell>
-								<span className="db-structure__type">
-									{column.dataType}
-									{column.maxLength === null ? "" : `(${column.maxLength})`}
-								</span>
+								<span className="db-structure__type">{columnType(column)}</span>
 							</TableCell>
 							<TableCell>
 								<span className="db-structure__muted">
