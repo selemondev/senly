@@ -381,7 +381,7 @@ describe("portalNextCharge", () => {
 		},
 	];
 
-	it("names the method that pays an automatic plan, else the default", () => {
+	it("explains how to send the prompt to the saved number or the default at checkout", () => {
 		expect(
 			portalNextCharge(
 				subscription({ nextChargeOn: "Feb 1, 2027", paymentMethodId: "pm_1" }),
@@ -389,7 +389,7 @@ describe("portalNextCharge", () => {
 				labels,
 			),
 		).toBe(
-			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 2,000 to +2547****678",
+			"Invoice email on Feb 1, 2027 for KES 2,000. Select Pay at checkout to send the M-Pesa prompt to +2547****678.",
 		);
 		expect(
 			portalNextCharge(
@@ -398,7 +398,7 @@ describe("portalNextCharge", () => {
 				labels,
 			),
 		).toBe(
-			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 2,000 to +2547****321",
+			"Invoice email on Feb 1, 2027 for KES 2,000. Select Pay at checkout to send the M-Pesa prompt to +2547****321.",
 		);
 	});
 
@@ -409,7 +409,7 @@ describe("portalNextCharge", () => {
 				[],
 				labels,
 			),
-		).toBe("On Feb 1, 2027, an invoice for KES 2,000 is issued");
+		).toBe("Invoice email on Feb 1, 2027 for KES 2,000.");
 	});
 
 	it("is null for a plan that cancels or has no next charge date", () => {
@@ -423,21 +423,25 @@ describe("portalNextCharge", () => {
 		expect(portalNextCharge(subscription(), methods, labels)).toBeNull();
 	});
 
-	it("is null when the paying method is not in the list", () => {
+	it("shows the renewal invoice without a phone when the saved method is missing or for another currency", () => {
 		expect(
 			portalNextCharge(
 				subscription({ nextChargeOn: "Feb 1, 2027", paymentMethodId: "pm_9" }),
 				methods,
 				labels,
 			),
-		).toBeNull();
+		).toBe("Invoice email on Feb 1, 2027 for KES 2,000.");
 		expect(
 			portalNextCharge(
-				subscription({ nextChargeOn: "Feb 1, 2027" }),
-				[methods[0]!],
+				subscription({
+					nextChargeOn: "Feb 1, 2027",
+					currency: "USD",
+					amount: "USD 20",
+				}),
+				[{ ...methods[1]!, currency: "KES" }],
 				labels,
 			),
-		).toBeNull();
+		).toBe("Invoice email on Feb 1, 2027 for USD 20.");
 	});
 });
 

@@ -12,6 +12,38 @@ type HorizontalMetrics = {
 
 describe("Mobile payment contract", () => {
 	for (const framework of FRAMEWORKS) {
+		test(`${framework}: portal shows how to start a renewal payment`, async ({
+			app,
+			screen,
+		}) => {
+			await app.open(`/portal/${framework}`);
+			await expect(
+				screen.getByText(
+					"Select Pay at checkout to send the M-Pesa prompt to +254 7** *** 678.",
+					{ exact: false },
+				),
+			).toBeVisible();
+			await expect(
+				screen.getByRole("button", "Pay now, invoice ACME-0042"),
+			).toBeVisible();
+		});
+		test(`${framework}: renewal waits for Pay before using saved details`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await app.open(`/${framework}?wallets=none&scenario=renewal`);
+			await expect(screen.getByText("07••••5678")).toBeVisible();
+			await expect(screen.getByText("A••• W••• · a•••@•••")).toBeVisible();
+			const payments = () =>
+				browser.evaluate(
+					() => window.__checkoutFixture?.payKeys.length ?? null,
+				);
+			expect(await payments()).toBe(0);
+			await screen.getByRole("button", "Pay").tap();
+			await expect(screen.getByText("QAB1234567")).toBeVisible();
+			expect(await payments()).toBe(1);
+		});
 		test(`${framework}: validates a mobile payment and polls until receipt`, async ({
 			app,
 			browser,

@@ -865,7 +865,19 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
 			const url = new URL(input);
 			if (url.pathname.endsWith("/payment_options")) {
-				return Response.json({ currency: "KES", options: OPTIONS });
+				return Response.json({
+					currency: "KES",
+					amount_total: 150000,
+					options: OPTIONS,
+					prefill: {
+						contact: "A••• W••• · a•••@•••",
+						saved_method: {
+							id: "invoice_phone_99",
+							label: "M-PESA",
+							detail: "07••••5678",
+						},
+					},
+				});
 			}
 			if (url.pathname === "/api/billing/pay/pay_tok_saved") {
 				postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
@@ -895,9 +907,18 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		});
 		await vi.advanceTimersByTimeAsync(0);
 
+		expect(postedBodies).toEqual([]);
+		expect(client.getSnapshot().totals?.invoicePrefill).toEqual({
+			contact: "A••• W••• · a•••@•••",
+			savedMethod: {
+				id: "invoice_phone_99",
+				label: "M-PESA",
+				detail: "07••••5678",
+			},
+		});
 		const res = await client.transport.pay(
 			{
-				selection: { id: "pm_saved_99" },
+				selection: { id: "invoice_phone_99" },
 				idempotencyKey: "idem_saved_1",
 			},
 			new AbortController().signal,
@@ -905,8 +926,8 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		expect(res).toEqual({ nextAction: { type: "approve_on_phone" } });
 		expect(postedBodies).toEqual([
 			{
-				selection: { id: "pm_saved_99" },
-				payment_method: { id: "pm_saved_99" },
+				selection: { id: "invoice_phone_99" },
+				payment_method: { id: "invoice_phone_99" },
 			},
 		]);
 		client.destroy();
