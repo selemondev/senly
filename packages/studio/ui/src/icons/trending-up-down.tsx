@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import type { Variants } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
@@ -11,7 +8,7 @@ export interface TrendingUpDownIconHandle {
 	stopAnimation: () => void;
 }
 
-interface TrendingUpDownIconProps extends HTMLAttributes<HTMLDivElement> {
+interface TrendingUpDownIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -85,7 +82,7 @@ const TrendingUpDownIcon = forwardRef<
 	});
 
 	const handleMouseEnter = useCallback(
-		(e: React.MouseEvent<HTMLDivElement>) => {
+		(e: React.MouseEvent<HTMLSpanElement>) => {
 			if (isControlledRef.current) {
 				onMouseEnter?.(e);
 			} else {
@@ -96,7 +93,7 @@ const TrendingUpDownIcon = forwardRef<
 	);
 
 	const handleMouseLeave = useCallback(
-		(e: React.MouseEvent<HTMLDivElement>) => {
+		(e: React.MouseEvent<HTMLSpanElement>) => {
 			if (isControlledRef.current) {
 				onMouseLeave?.(e);
 			} else {
@@ -107,7 +104,7 @@ const TrendingUpDownIcon = forwardRef<
 	);
 
 	return (
-		<div
+		<span
 			className={className}
 			onMouseEnter={handleMouseEnter}
 			onMouseLeave={handleMouseLeave}
@@ -152,7 +149,7 @@ const TrendingUpDownIcon = forwardRef<
 					variants={ARROW_VARIANTS}
 				/>
 			</motion.svg>
-		</div>
+		</span>
 	);
 });
 

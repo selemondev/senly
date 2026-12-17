@@ -1,0 +1,95 @@
+---
+title: "Svelte"
+description: "Set up and use Senly UI components in Svelte 5 and SvelteKit applications."
+---
+
+Senly UI ships 54 Svelte 5 components built on `bits-ui`. They use Svelte 5 runes (`$props`, `$bindable`) and share the same CSS stylesheets and `--senly-*` tokens as the React and Vue builds.
+
+## Install
+
+Requires Svelte `>= 5.57.0` and `bits-ui` `^2.20.6`:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ui@next bits-ui
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/ui@next bits-ui
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/ui@next bits-ui
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/ui@next bits-ui
+```
+
+## Load tokens once
+
+Import `@senlys/ui/tokens.css` once in your root layout (`src/routes/+layout.svelte` in SvelteKit, or `src/main.ts` in Vite):
+
+```ts title="src/routes/+layout.ts"
+import "@senlys/ui/tokens.css";
+```
+
+## Import by subpath
+
+Import each component from `@senlys/ui/svelte/<component>`. Each subpath loads its own CSS file automatically.
+
+```svelte title="src/lib/ConfirmDelete.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		Dialog,
+		DialogClose,
+		DialogContent,
+		DialogDescription,
+		DialogFooter,
+		DialogHeader,
+		DialogTitle,
+		DialogTrigger,
+	} from "@senlys/ui/svelte/dialog";
+
+	let open = $state(false);
+</script>
+
+<Dialog bind:open>
+	<DialogTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="destructive">Delete API key</Button>
+		{/snippet}
+	</DialogTrigger>
+	<DialogContent>
+		<DialogHeader>
+			<DialogTitle>Delete API key?</DialogTitle>
+			<DialogDescription>
+				Requests using this key will fail right away.
+			</DialogDescription>
+		</DialogHeader>
+		<DialogFooter>
+			<DialogClose>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Cancel</Button>
+				{/snippet}
+			</DialogClose>
+			<Button variant="destructive">Delete</Button>
+		</DialogFooter>
+	</DialogContent>
+</Dialog>
+```
+
+## Svelte 5 conventions
+
+| Convention                        | Details                                                                                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runes and bindings                | Controlled props such as `open`, `value`, `checked`, and `ref` use `$bindable()`. You can write `bind:open` or `bind:ref`.                                      |
+| Composition with `child` snippets | Triggers and close wrappers follow `bits-ui` and accept a `{#snippet child({ props })}` snippet to pass ARIA and event attributes onto your element.            |
+| Class merging                     | Pass extra classes through `class`, or import `cn` from `@senlys/ui/svelte`.                                                                                    |
+| Optional component peers          | Install `@internationalized/date` for calendars and date pickers, `embla-carousel` and `embla-carousel-svelte` for `Carousel`, and `paneforge` for `Resizable`. |
+
+## Next steps
+
+- [Theming](/docs/senly-ui/theming): Dark mode and token overrides.
+- [Tokens](/docs/senly-ui/tokens): All `--senly-*` CSS variables.
+- [Button](/docs/senly-ui/components/button): First component reference.

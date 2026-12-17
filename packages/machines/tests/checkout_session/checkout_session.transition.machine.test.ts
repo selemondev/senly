@@ -27,9 +27,8 @@ describe("transitionCheckoutSession", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"CHECKOUT_SESSION_ALREADY_COMPLETE",
-			);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("CHECKOUT_SESSION_ALREADY_COMPLETE");
 		}
 	});
 
@@ -40,7 +39,9 @@ describe("transitionCheckoutSession", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("CHECKOUT_SESSION_EXPIRED");
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("CHECKOUT_SESSION_EXPIRED");
 		}
 	});
 
@@ -51,9 +52,9 @@ describe("transitionCheckoutSession", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"CHECKOUT_SESSION_ALREADY_COMPLETE",
-			);
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("CHECKOUT_SESSION_ALREADY_COMPLETE");
 		}
 	});
 
@@ -64,21 +65,23 @@ describe("transitionCheckoutSession", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"CHECKOUT_SESSION_ALREADY_EXPIRED",
-			);
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("CHECKOUT_SESSION_ALREADY_EXPIRED");
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
 		try {
+			// SAFETY: intentionally passes an invalid status string to test the runtime INVALID_STATUS guard.
 			transitionCheckoutSession("bogus" as CheckoutSessionStatus, {
 				type: "COMPLETE",
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("INVALID_STATUS");
 		}
 	});
 });

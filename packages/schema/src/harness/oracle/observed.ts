@@ -1,9 +1,6 @@
-/**
- * Define the canonical schema shape used for cross-database comparison.
- * Equivalence is explicit because “the same logical schema” is policy, not a
- * raw deep-equality operation. Any difference outside these rules is reported.
- */
+// Equivalence is explicit policy, not deep equality; any difference outside these rules is reported.
 import type { ColumnIR, SchemaIR, TableIR } from "@/engine/ir";
+import { REGISTRY_TABLE } from "@/engine/registry";
 
 export interface ObservedColumn {
 	name: string;
@@ -38,20 +35,7 @@ export interface ObservedTable {
 
 export type Observed = Record<string, ObservedTable>;
 
-/**
- * Collapse each target's type vocabulary onto one.
- *
- * Each merge below is an explicitly permitted cross-database difference:
- *
- *  - `jsonb` (PostgreSQL) ≈ `json` (MySQL)
- *  - `timestamptz` ≈ `timestamp`
- *  - `T[]` (PostgreSQL) ≈ `json` (MySQL)
- *  - `uuid` (PostgreSQL) ≈ `char(36)` (MySQL)
- *  - `bigserial` ≈ `bigint auto_increment`
- *  - a PostgreSQL named enum ≈ a MySQL inline enum
- *
- * `varchar` and `enum` remain distinct because they enforce different domains.
- */
+/** Merges each target's type names onto one; `varchar` and `enum` stay distinct since they enforce different domains. */
 export const canonicalType = (rawType: string): string => {
 	const type = rawType.toLowerCase().trim();
 	if (type.endsWith("[]") || type === "array") return "array-or-json";
@@ -69,8 +53,7 @@ export const canonicalType = (rawType: string): string => {
 	if (type.startsWith("enum(")) return "enum";
 	if (type === "user-defined") return "enum"; // postgres reports a named enum this way
 	if (type.startsWith("varchar") || type === "character varying") {
-		// Preserve declared widths because `varchar(200)` and `varchar(191)` are
-		// observably different schemas.
+		// `varchar(200)` and `varchar(191)` are observably different, so widths are kept.
 		const width = /\((\d+)\)/.exec(type)?.[1];
 		return width ? `varchar(${width})` : "varchar";
 	}
@@ -84,30 +67,30 @@ export const canonicalType = (rawType: string): string => {
 };
 
 /** What the IR says the schema is, in the same normal form. */
-export const expectedFromIR = (schema: SchemaIR): Observed => {
-	const out: Observed = {};
-	for (const table of schema.tables) {
-		out[table.name.toLowerCase()] = {
-			name: table.name,
-			columns: Object.values(table.columns).map(expectedColumn),
-			uniques: expectedUniques(table),
-			foreignKeys: table.foreignKeys.map((foreignKey) => ({
-				name: foreignKey.name,
-				columns: foreignKey.columns.map((column) => column.name),
-				targetTable: foreignKey.references.table,
-				targetColumns: [...foreignKey.references.columns],
-				onDelete: (foreignKey.onDelete ?? "no_action")
-					.toUpperCase()
-					.replace("_", " "),
-				onUpdate: (foreignKey.onUpdate ?? "no_action")
-					.toUpperCase()
-					.replace("_", " "),
-			})),
-			checks: table.checks.map((check) => check.name).sort(),
-		};
-	}
-	return out;
-};
+export const expectedFromIR = (schema: SchemaIR): Observed =>
+	Object.fromEntries(
+		schema.tables.map((table): [string, ObservedTable] => [
+			table.name.toLowerCase(),
+			{
+				name: table.name,
+				columns: Object.values(table.columns).map(expectedColumn),
+				uniques: expectedUniques(table),
+				foreignKeys: table.foreignKeys.map((foreignKey) => ({
+					name: foreignKey.name,
+					columns: foreignKey.columns.map((column) => column.name),
+					targetTable: foreignKey.references.table,
+					targetColumns: [...foreignKey.references.columns],
+					onDelete: (foreignKey.onDelete ?? "no_action")
+						.toUpperCase()
+						.replace("_", " "),
+					onUpdate: (foreignKey.onUpdate ?? "no_action")
+						.toUpperCase()
+						.replace("_", " "),
+				})),
+				checks: table.checks.map((check) => check.name).sort(),
+			},
+		]),
+	);
 
 const expectedColumn = (column: ColumnIR): ObservedColumn => {
 	const rawType = column.array
@@ -126,8 +109,7 @@ const expectedColumn = (column: ColumnIR): ObservedColumn => {
 		rawType,
 		type: canonicalType(rawType),
 		nullable: column.nullable,
-		// Runtime-generated values do not reach DDL, so the expected database
-		// default remains absent.
+		// Runtime-generated values never reach DDL, so no database default is expected.
 		hasDefault: column.default !== undefined,
 		primaryKey: column.primaryKey,
 		autoIncrement: column.autoIncrement,
@@ -140,8 +122,7 @@ const expectedUniques = (table: TableIR): string[][] => {
 		if (column.unique) out.push([column.name]);
 	}
 	for (const unique of table.uniques) {
-		// A partial unique is not a whole-table unique key on either target, so it
-		// is excluded from the comparable set rather than compared unequal.
+		// A partial unique isn't a whole-table key on either target, so it is skipped, not compared unequal.
 		if (unique.where) continue;
 		out.push(unique.columns.map((column) => column.name).sort());
 	}
@@ -159,29 +140,18 @@ export interface Difference {
 }
 
 export interface CompareOptions {
-	/**
-	 * MySQL cannot distinguish column names by case. Case-sensitive comparison
-	 * would therefore ask one target to report a distinction it cannot represent.
-	 */
+	/** MySQL can't distinguish column names by case, so names compare case-folded. */
 	foldCase?: boolean;
 	/** Names of generated columns the MySQL emulation adds, which postgres lacks. */
 	ignoreColumns?: (name: string) => boolean;
-	/**
-	 * Names of CHECK constraints the MySQL lowering adds, which postgres lacks
-	 * because its own type system already enforces them.
-	 */
+	/** CHECKs the MySQL lowering adds that PostgreSQL's own types already enforce. */
 	ignoreChecks?: (name: string) => boolean;
 }
 
-// The reserved-prefix validator prevents authored columns from matching this
-// emulation filter, so user data cannot disappear from drift comparison.
+// The reserved-prefix validator stops authored columns matching this, so user data can't vanish from drift checks.
 const isEmulationColumn = (name: string): boolean => name.startsWith("senly_");
 
-/**
- * Generated domain checks restate portable scalar domains not shared natively
- * by both targets. They are lowering artifacts, not authored constraints.
- * Authored names cannot use the reserved `senly_` prefix.
- */
+// Generated domain checks are lowering artifacts; authored names can't use the `senly_` prefix.
 const isEmulationCheck = (name: string): boolean =>
 	name.startsWith("senly_enum_") || name.startsWith("senly_domain_");
 
@@ -196,8 +166,10 @@ export const compareObserved = (
 	const key = (name: string): string =>
 		options.foldCase === false ? name : name.toLowerCase();
 
-	const leftTables = new Set(Object.keys(left.observed));
-	const rightTables = new Set(Object.keys(right.observed));
+	const tableNames = (observed: Observed): Set<string> =>
+		new Set(Object.keys(observed).filter((name) => name !== REGISTRY_TABLE));
+	const leftTables = tableNames(left.observed);
+	const rightTables = tableNames(right.observed);
 	for (const table of leftTables) {
 		if (!rightTables.has(table)) {
 			differences.push({
@@ -296,8 +268,7 @@ export const compareObserved = (
 			});
 		}
 
-		// Referential actions define foreign-key behavior. Compare them so a
-		// physical fallback cannot hide logical drift.
+		// Compare referential actions so a physical NO ACTION fallback can't hide logical drift.
 		const fkKey = (keys: ObservedForeignKey[]): string =>
 			[...keys]
 				.map(

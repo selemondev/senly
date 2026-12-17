@@ -1,0 +1,101 @@
+---
+title: "Input"
+description: "Single-line text input styled with Senly UI borders, focus rings, and validation states."
+---
+
+Input renders a styled native `<input>` element for single-line text, email, password, URL, or search fields.
+
+<ComponentPlayground name="input" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/email-input.tsx"
+import { Input } from "@senlys/ui/react/input";
+
+export function EmailInput() {
+	return <Input type="email" placeholder="billing@acme.example" />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/EmailInput.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Input } from "@senlys/ui/vue/input";
+
+const email = ref("");
+</script>
+
+<template>
+	<Input v-model="email" type="email" placeholder="billing@acme.example" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/EmailInput.svelte"
+<script lang="ts">
+	import { Input } from "@senlys/ui/svelte/input";
+
+	let email = $state("");
+</script>
+
+<Input bind:value={email} type="email" placeholder="billing@acme.example" />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile name="input" label="Default" hint="Standard text input" />
+	<PreviewTile
+		name="input-states"
+		label="Validation and disabled"
+		hint="Default, aria-invalid, and disabled"
+	/>
+</PreviewGrid>
+
+## With Field and Label
+
+Pair `Input` with [Field](/docs/senly-ui/components/field) to wire labels, helper text, and error messages automatically:
+
+```tsx title="src/customer-email-field.tsx"
+import { Field, FieldDescription, FieldLabel } from "@senlys/ui/react/field";
+import { Input } from "@senlys/ui/react/input";
+
+export function CustomerEmailField() {
+	return (
+		<Field required>
+			<FieldLabel>Billing email</FieldLabel>
+			<Input type="email" placeholder="finance@acme.example" />
+			<FieldDescription>Invoices are sent to this address.</FieldDescription>
+		</Field>
+	);
+}
+```
+
+## Props
+
+Input accepts all standard HTML `<input>` attributes (`type`, `value`, `defaultValue`, `placeholder`, `disabled`, `readOnly`, `aria-invalid`).
+
+| Framework | Binding support                         |
+| --------- | --------------------------------------- |
+| Vue       | Supports `v-model` for two-way binding. |
+| Svelte    | Supports `bind:value` and `bind:ref`.   |
+
+## Exports
+
+- `Input`: Styled `<input>` element.

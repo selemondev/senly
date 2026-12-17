@@ -1,0 +1,63 @@
+---
+title: "Comparison operators"
+description: "Compare column values and literals portably with eq, ne, gt, gte, lt, and lte."
+---
+
+Senly Schema provides six binary comparison operators: `eq` (`=`), `ne` (`!=`), `gt` (`>`), `gte` (`>=`), `lt` (`<`), and `lte` (`<=`). You can call them as standalone functions or as methods on a `ColumnRef` inside `defineTable()`.
+
+## Signatures
+
+```ts title="signatures.ts"
+import type {
+	AnyColumnRef,
+	ExpressionIR,
+	ExpressionValue,
+} from "@senlys/schema";
+// ---cut---
+type Operand = ExpressionValue | ExpressionIR | AnyColumnRef;
+
+declare function eq(left: Operand, right: Operand): ExpressionIR;
+declare function ne(left: Operand, right: Operand): ExpressionIR;
+declare function gt(left: Operand, right: Operand): ExpressionIR;
+declare function gte(left: Operand, right: Operand): ExpressionIR;
+declare function lt(left: Operand, right: Operand): ExpressionIR;
+declare function lte(left: Operand, right: Operand): ExpressionIR;
+```
+
+On a column reference `table.col`, call `table.col.eq(right)`, `table.col.ne(right)`, `table.col.gt(right)`, `table.col.gte(right)`, `table.col.lt(right)`, or `table.col.lte(right)`.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { check, column, defineTable, gte, lt, ne } from "@senlys/schema";
+
+export const discounts = defineTable(
+	"discounts",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		status: column.enum("status", ["active", "archived"]).notNull(),
+		minAmount: column.bigint("min_amount").notNull(),
+		maxAmount: column.bigint("max_amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+	},
+	(table) => [
+		check("discounts_min_non_negative", gte(table.minAmount, 0n)),
+		check("discounts_bounds_valid", lt(table.minAmount, table.maxAmount)),
+		check("discounts_active_check", ne(table.status, "archived")),
+	],
+);
+```
+
+## Type and domain rules
+
+| Rule                                        | Behavior                                                                                                                                                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordering on numeric and temporal types only | TypeScript limits `.gt()`, `.gte()`, `.lt()`, and `.lte()` on `ColumnRef` to `id`, `integer`, `bigint`, `decimal`, `timestamp`, `timestamptz`, and `date`.                                                              |
+| No character ordering                       | Calling `gt`, `gte`, `lt`, or `lte` on `string` or `text` columns fails with `unportable_character_ordering`. PostgreSQL `pg_catalog.ucs_basic` and MySQL `utf8mb4_0900_bin` do not share identical Unicode sort order. |
+| No JSON comparisons                         | Comparing `json` columns fails with `incompatible_expression_operands`.                                                                                                                                                 |
+| Domain rules on literals                    | Literal operands must fit the declared domain of the column, such as a lowercase UUID for `uuid` or a member for `enum`. Invalid literals throw `invalid_expression_domain_value`.                                      |
+
+## Next steps
+
+- [Logical operators](/docs/schema/expressions/logical) combines comparisons with `and`, `or`, and `not`.
+- [`check()` helpers](/docs/schema/tables/check-helpers) provides `positive()`, `nonNegative()`, and `dateRange()` shortcuts.

@@ -9,10 +9,19 @@ describe("resolveEnvironment", () => {
 		expect(resolveEnvironment("production")).toBe("production");
 	});
 
-	it("treats an absent or blank NODE_ENV as development", () => {
-		expect(resolveEnvironment(undefined)).toBe("development");
-		expect(resolveEnvironment("")).toBe("development");
-		expect(resolveEnvironment("  ")).toBe("development");
+	it("treats a NODE_ENV with surrounding whitespace as unknown", () => {
+		expect(resolveEnvironment("development ")).toBe("unknown");
+		expect(resolveEnvironment(" production")).toBe("unknown");
+	});
+
+	it("treats dev as development", () => {
+		expect(resolveEnvironment("dev")).toBe("development");
+	});
+
+	it("treats an absent or blank NODE_ENV as unknown", () => {
+		expect(resolveEnvironment(undefined)).toBe("unknown");
+		expect(resolveEnvironment("")).toBe("unknown");
+		expect(resolveEnvironment("  ")).toBe("unknown");
 	});
 
 	it("refuses to guess at anything else", () => {
@@ -26,10 +35,12 @@ describe("buildHandshake", () => {
 	it("reports an unclassifiable environment as the strictest one", () => {
 		const handshake = buildHandshake({
 			connectorVersion: "0.0.0",
-			apiVersion: "2026-08-27",
+			apiVersion: "2026-11-26",
 			appName: "handshake-test",
 			nodeEnv: "staging",
 			readOnly: true,
+			testClocks: false,
+			billingTimeZone: "Africa/Nairobi",
 		});
 		expect(handshake.environment).toBe("production");
 	});
@@ -38,14 +49,16 @@ describe("buildHandshake", () => {
 		const of = (nodeEnv: string | undefined) =>
 			buildHandshake({
 				connectorVersion: "0.0.0",
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				appName: "handshake-test",
 				nodeEnv,
 				readOnly: false,
+				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}).environment;
 		expect(of("development")).toBe("development");
 		expect(of("test")).toBe("test");
 		expect(of("production")).toBe("production");
-		expect(of(undefined)).toBe("development");
+		expect(of(undefined)).toBe("production");
 	});
 });

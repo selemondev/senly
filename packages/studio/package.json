@@ -3,9 +3,20 @@
   "version": "0.0.0",
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
-  "bin": {
-    "senly-studio": "./src/cli.ts"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/studio"
   },
+  "bin": {
+    "studio": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "ui/dist",
+    "reference/dist",
+    "LICENSE"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -17,51 +28,86 @@
       "import": "./dist/server/launch.js",
       "default": "./dist/server/launch.js"
     },
+    "./runtime": {
+      "dev-source": {
+        "types": "./src/runtime.ts",
+        "default": "./dist/runtime.js"
+      },
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js",
+      "default": "./dist/runtime.js"
+    },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "lint": "oxlint .",
-    "build": "bun run build:ui",
+    "build": "bun run clean && bun run build:js && bun run build:types && bun run build:ui",
+    "build:js": "bun build ./src/cli.ts ./src/server/launch.ts ./src/runtime.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
+    "build:hosted": "bun run build:ui && bun run --cwd reference build && rm -rf hosted-dist && cp -r ui/dist hosted-dist && cp -r reference/dist hosted-dist/reference",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests"
+    "test": "bun --cwd=../.. test --parallel ./packages/studio/tests ./packages/studio/ui/tests",
+    "test:e2e": "e2e run",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "prepack": "bun run --cwd reference build && bun run build"
   },
   "dependencies": {
-    "@codemirror/autocomplete": "^6.20.3",
-    "@codemirror/commands": "^6.11.0",
-    "@codemirror/lang-sql": "^6.10.0",
-    "@codemirror/language": "^6.12.4",
-    "@codemirror/state": "^6.7.4",
-    "@codemirror/view": "^6.43.11",
-    "@lezer/common": "^1.5.2",
-    "@lezer/highlight": "^1.2.3",
     "@senly/core": "workspace:*",
     "@senly/logger": "workspace:*",
-    "@senly/ui": "workspace:*",
-    "@tanstack/react-hotkeys": "^0.10.0",
-    "@tanstack/react-query": "^5.102.8",
-    "@tanstack/react-router": "^1.170.34",
-    "@tanstack/react-table": "^9.2.4",
-    "@tanstack/react-virtual": "^3.14.11",
-    "lucide-react": "^1.44.0",
-    "motion": "^13.2.0",
-    "nuqs": "^2.10.1",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "sql-formatter": "^15.8.2",
-    "zod": "^4.4.3"
+    "@senly/machines": "workspace:*",
+    "@senly/shared": "workspace:*",
+    "@senly/telemetry": "workspace:*",
+    "jiti": "^2.7.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@base-ui/react": "^1.9.0",
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@electric-sql/pglite": "^0.5.15",
+    "@lezer/common": "^1.5.5",
+    "@lezer/highlight": "^1.2.5",
+    "@senly/billing-core": "workspace:*",
     "@senly/redis": "workspace:*",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^4.4.1",
-    "ioredis": "^5.10.1",
+    "@senly/ui": "workspace:*",
+    "@tanstack/react-hotkeys": "^0.26.0",
+    "@tanstack/react-pacer": "^0.24.1",
+    "@tanstack/react-query": "^5.106.1",
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-table": "^9.3.1",
+    "@tanstack/react-virtual": "^3.14.26",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@xstate/react": "^6.1.0",
+    "@xyflow/react": "12.12.1",
+    "embla-carousel": "^8.6.0",
+    "embla-carousel-react": "^8.6.0",
+    "ioredis": "^6.0.0",
+    "lucide-react": "^1.58.0",
+    "motion": "^14.9.1",
+    "react": "^19.3.1",
+    "react-day-picker": "^10.0.2",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.18.1",
+    "recharts": "^3.10.1",
+    "sql-formatter": "^15.9.0",
     "typescript": "7.0.2",
-    "vite": "^6.3.5",
-    "vitest": "^4.1.11",
-    "wrangler": "^4"
+    "vite": "^8.3.8",
+    "wrangler": "^4.158.0",
+    "xstate": "^5.33.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

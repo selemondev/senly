@@ -1,0 +1,139 @@
+---
+title: "Dropdown Menu"
+description: "Action menu anchored to a button with groups, shortcuts, checkboxes, radio items, and destructive actions."
+---
+
+Dropdown Menu opens a list of actions from a button trigger. It supports grouped items, keyboard shortcut hints, checkbox items, radio groups, and destructive styling.
+
+<ComponentPreview name="dropdown-menu" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/invoice-actions-menu.tsx"
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@senlys/ui/react/dropdown-menu";
+
+export function InvoiceActionsMenu() {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuLabel>Invoice</DropdownMenuLabel>
+				<DropdownMenuItem>Send email</DropdownMenuItem>
+				<DropdownMenuItem>Issue credit note</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem variant="destructive">Void invoice</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/InvoiceActionsMenu.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@senlys/ui/vue/dropdown-menu";
+</script>
+
+<template>
+	<DropdownMenu>
+		<DropdownMenuTrigger as-child>
+			<Button variant="outline" size="sm">Actions</Button>
+		</DropdownMenuTrigger>
+		<DropdownMenuContent align="end">
+			<DropdownMenuLabel>Invoice</DropdownMenuLabel>
+			<DropdownMenuItem>Send email</DropdownMenuItem>
+			<DropdownMenuItem>Issue credit note</DropdownMenuItem>
+			<DropdownMenuSeparator />
+			<DropdownMenuItem variant="destructive">Void invoice</DropdownMenuItem>
+		</DropdownMenuContent>
+	</DropdownMenu>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/InvoiceActionsMenu.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		DropdownMenu,
+		DropdownMenuContent,
+		DropdownMenuItem,
+		DropdownMenuLabel,
+		DropdownMenuSeparator,
+		DropdownMenuTrigger,
+	} from "@senlys/ui/svelte/dropdown-menu";
+</script>
+
+<DropdownMenu>
+	<DropdownMenuTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="outline" size="sm">Actions</Button>
+		{/snippet}
+	</DropdownMenuTrigger>
+	<DropdownMenuContent align="end">
+		<DropdownMenuLabel>Invoice</DropdownMenuLabel>
+		<DropdownMenuItem>Send email</DropdownMenuItem>
+		<DropdownMenuItem>Issue credit note</DropdownMenuItem>
+		<DropdownMenuSeparator />
+		<DropdownMenuItem variant="destructive">Void invoice</DropdownMenuItem>
+	</DropdownMenuContent>
+</DropdownMenu>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="dropdown-menu"
+		label="Action menu"
+		hint="Grouped invoice actions"
+	/>
+	<PreviewTile
+		name="dropdown-menu-compact"
+		label="Export menu"
+		hint="Compact trigger button"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-invoice-header"
+	pattern
+	title="Invoice action bar"
+	description="DropdownMenu combined with CopyButton inside a CardHeader."
+/>
+
+## Exports
+
+- `DropdownMenu`, `DropdownMenuTrigger`, `DropdownMenuContent`, `DropdownMenuGroup`, `DropdownMenuLabel`, `DropdownMenuItem`, `DropdownMenuCheckboxItem`, `DropdownMenuRadioGroup`, `DropdownMenuRadioItem`, `DropdownMenuSeparator`, `DropdownMenuShortcut`.

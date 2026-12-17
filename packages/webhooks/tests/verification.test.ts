@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { WebhookVerificationError } from "../src/index.js";
 import {
+	WebhookVerificationError,
 	STANDARD_HEADERS,
 	sign,
 	verify,
@@ -15,14 +15,27 @@ const body = JSON.stringify({
 	data: { id: "pi_123" },
 });
 
-const signedHeaders = async (
+async function signedHeaders(
+	overrides?: Record<string, string>,
+): Promise<Record<string, string>>;
+async function signedHeaders(
+	overrides: Record<string, string | undefined>,
+): Promise<Record<string, string | undefined>>;
+async function signedHeaders(
 	overrides: Record<string, string | undefined> = {},
-): Promise<Record<string, string | undefined>> => ({
-	[STANDARD_HEADERS.ID]: "whd_123",
-	[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
-	[STANDARD_HEADERS.SIGNATURE]: await sign("whd_123", timestamp, body, secret),
-	...overrides,
-});
+): Promise<Record<string, string | undefined>> {
+	return {
+		[STANDARD_HEADERS.ID]: "whd_123",
+		[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
+		[STANDARD_HEADERS.SIGNATURE]: await sign(
+			"whd_123",
+			timestamp,
+			body,
+			secret,
+		),
+		...overrides,
+	};
+}
 
 const expectVerificationError = async (
 	callback: () => Promise<void>,
@@ -103,6 +116,39 @@ describe("verify", () => {
 			"SIGNATURE_MISMATCH",
 		);
 	});
+
+	it.each([
+		["a trailing extra part", (signature: string) => `${signature},junk`],
+		["a trailing comma", (signature: string) => `${signature},`],
+		[
+			"an empty part before the hash",
+			(signature: string) => signature.replace("v1,", "v1,,"),
+		],
+		[
+			"whitespace inside the hash",
+			(signature: string) => signature.replace("v1,", "v1,\t"),
+		],
+		["unpadded base64", (signature: string) => signature.replace(/=+$/, "")],
+	])("rejects a signature entry with %s", async (_label, mangle) => {
+		const validSignature = await sign("whd_123", timestamp, body, secret);
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: mangle(validSignature),
+		});
+
+		await expectVerificationError(
+			() => verify(body, headers, secret),
+			"SIGNATURE_MISMATCH",
+		);
+	});
+
+	it("accepts a valid signature listed after malformed entries", async () => {
+		const validSignature = await sign("whd_123", timestamp, body, secret);
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: `${validSignature},junk v1a,abc ${validSignature}`,
+		});
+
+		await expect(verify(body, headers, secret)).resolves.toBeUndefined();
+	});
 });
 
 describe("verifyWebhookFromRequest", () => {
@@ -110,7 +156,7 @@ describe("verifyWebhookFromRequest", () => {
 		const headers = await signedHeaders();
 		const request = new Request("https://receiver.example/webhooks", {
 			method: "POST",
-			headers: headers as Record<string, string>,
+			headers,
 			body,
 		});
 
@@ -137,7 +183,7 @@ describe("verifyWebhookFromRequest", () => {
 		const result = await verifyWebhookFromRequest(
 			new Request("https://receiver.example/webhooks", {
 				method: "POST",
-				headers: headers as Record<string, string>,
+				headers,
 				body,
 			}),
 			{ secret },
@@ -162,13 +208,43 @@ describe("verifyWebhookFromRequest", () => {
 		const result = await verifyWebhookFromRequest(
 			new Request("https://receiver.example/webhooks", {
 				method: "POST",
-				headers: headers as Record<string, string>,
+				headers,
 				body: invalidBody,
 			}),
 			{ secret },
 		);
 
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toBeInstanceOf(SyntaxError);
+		if (!result.ok) {
+			expect(result.error).toBeInstanceOf(WebhookVerificationError);
+			expect(result.error.code).toBe("INVALID_JSON");
+		}
+	});
+
+	it("returns a typed error when the request body was already consumed", async () => {
+		const request = new Request("https://receiver.example/webhooks", {
+			method: "POST",
+			headers: await signedHeaders(),
+			body,
+		});
+		await request.text();
+		const result = await verifyWebhookFromRequest(request, { secret });
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.error).toBeInstanceOf(WebhookVerificationError);
+			expect(result.error.code).toBe("BODY_UNREADABLE");
+		}
+	});
+
+	it("verifies the signature before reporting invalid JSON", async () => {
+		const request = new Request("https://receiver.example/webhooks", {
+			method: "POST",
+			headers: await signedHeaders(),
+			body: "not-json",
+		});
+		expect(await verifyWebhookFromRequest(request, { secret })).toMatchObject({
+			ok: false,
+			error: { code: "SIGNATURE_MISMATCH" },
+		});
 	});
 });

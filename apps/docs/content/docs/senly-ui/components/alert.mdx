@@ -1,0 +1,88 @@
+---
+title: "Alert"
+description: "Inline status callout for notices, warnings, and errors with three semantic variants."
+---
+
+Alert displays an inline message that calls attention to a status change, warning, or error without blocking the page.
+
+<ComponentPlayground name="alert" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/past-due-alert.tsx"
+import { Alert, AlertDescription, AlertTitle } from "@senlys/ui/react/alert";
+
+export function PastDueAlert() {
+	return (
+		<Alert variant="warning">
+			<AlertTitle>Payment retry scheduled</AlertTitle>
+			<AlertDescription>
+				The next renewal attempt runs tomorrow at 09:00 local time.
+			</AlertDescription>
+		</Alert>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/PastDueAlert.vue"
+<script setup lang="ts">
+import { Alert, AlertDescription, AlertTitle } from "@senlys/ui/vue/alert";
+</script>
+
+<template>
+	<Alert variant="warning">
+		<AlertTitle>Payment retry scheduled</AlertTitle>
+		<AlertDescription>
+			The next renewal attempt runs tomorrow at 09:00 local time.
+		</AlertDescription>
+	</Alert>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/PastDueAlert.svelte"
+<script lang="ts">
+	import { Alert, AlertDescription, AlertTitle } from "@senlys/ui/svelte/alert";
+</script>
+
+<Alert variant="warning">
+	<AlertTitle>Payment retry scheduled</AlertTitle>
+	<AlertDescription>
+		The next renewal attempt runs tomorrow at 09:00 local time.
+	</AlertDescription>
+</Alert>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="alert-variants"
+	title="Variants"
+	description="Default, destructive, and warning alert banners."
+/>
+
+## Props
+
+| Prop      | Type                                      | Default     | Description                   |
+| --------- | ----------------------------------------- | ----------- | ----------------------------- |
+| `variant` | `"default" \| "warning" \| "destructive"` | `"default"` | Visual tone and border color. |
+
+## Exports
+
+- `Alert`, `AlertTitle`, `AlertDescription`, `alertVariants`.

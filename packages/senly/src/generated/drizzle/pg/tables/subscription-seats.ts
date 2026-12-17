@@ -17,6 +17,7 @@ import {
 import { uuidv7 } from "uuidv7";
 
 import { seatStatus } from "../enums";
+import { customerSchema } from "./customers";
 import { subscriptionItemSchema } from "./subscription-items";
 
 export const subscriptionSeatSchema: any = pgTable(
@@ -28,6 +29,7 @@ export const subscriptionSeatSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		subscriptionItemId: uuid("subscription_item_id").notNull(),
 		externalSeatId: varchar("external_seat_id", { length: 255 }).notNull(),
+		customerId: uuid("customer_id"),
 		status: seatStatus("status").notNull().default("ASSIGNED"),
 		assignedAt: timestamp("assigned_at", {
 			precision: 6,
@@ -53,7 +55,9 @@ export const subscriptionSeatSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -61,6 +65,11 @@ export const subscriptionSeatSchema: any = pgTable(
 			foreignColumns: [subscriptionItemSchema.id],
 			name: "subscription_seats_subscription_item_id_fk",
 		}).onDelete("cascade"),
+		foreignKey({
+			columns: [table.customerId],
+			foreignColumns: [customerSchema.id],
+			name: "subscription_seats_customer_id_customers_id_fk_1",
+		}).onDelete("restrict"),
 		index("subscription_seats_item_status_idx").on(
 			table.subscriptionItemId,
 			table.status,
@@ -68,6 +77,12 @@ export const subscriptionSeatSchema: any = pgTable(
 		uniqueIndex("subscription_seats_assigned_idx")
 			.on(table.subscriptionItemId, table.externalSeatId)
 			.where(sql.raw("\"status\" = 'ASSIGNED'")),
+		uniqueIndex("subscription_seats_assigned_customer_idx")
+			.on(table.subscriptionItemId, table.customerId)
+			.where(
+				sql.raw('("status" = \'ASSIGNED\') AND ("customer_id" IS NOT NULL)'),
+			),
+		index("subscription_seats_customer_idx").on(table.customerId),
 		check(
 			"subscription_seats_revoked_at_check",
 			sql.raw(

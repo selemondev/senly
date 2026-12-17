@@ -1,15 +1,10 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: invoice_line_items
- *
- * Source of truth for `invoiceLineItemSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
 	index,
-	positive,
+	nonNegative,
 } from "@senly/schema";
 
 export const invoiceLineItemSchema = defineTable(
@@ -19,23 +14,25 @@ export const invoiceLineItemSchema = defineTable(
 		invoiceId: column.uuid("invoice_id").notNull(),
 		subscriptionItemId: column.uuid("subscription_item_id"),
 		priceId: column.uuid("price_id"),
+		meterId: column.uuid("meter_id"),
 		discountId: column.uuid("discount_id"),
 		description: column.text("description").notNull(),
-		quantity: column.integer("quantity").notNull(),
-		unitAmount: column.integer("unit_amount").notNull(),
-		amount: column.integer("amount").notNull(),
-		discountAmount: column.integer("discount_amount").default(0).notNull(),
-		taxAmount: column.integer("tax_amount").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		quantity: column.bigint("quantity").notNull(),
+		unitAmount: column.bigint("unit_amount").notNull(),
+		amount: column.bigint("amount").notNull(),
+		discountAmount: column.bigint("discount_amount").default(0n).notNull(),
+		taxAmount: column.bigint("tax_amount").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		periodStart: column.timestamptz("period_start"),
 		periodEnd: column.timestamptz("period_end"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		invoiceLineItemsCurrencyCheck: check(
+			"invoice_line_items_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		invoiceLineItemsInvoiceIdxIndex: index("invoice_line_items_invoice_idx").on(
 			table.invoiceId,
 		),
@@ -45,7 +42,7 @@ export const invoiceLineItemSchema = defineTable(
 		invoiceLineItemsPriceIdxIndex: index("invoice_line_items_price_idx").on(
 			table.priceId,
 		),
-		invoiceLineItemsQuantityCheck: positive(
+		invoiceLineItemsQuantityCheck: nonNegative(
 			"invoice_line_items_quantity_check",
 			table.quantity,
 		),
@@ -71,6 +68,12 @@ export const invoiceLineItemSchema = defineTable(
 		)
 			.columns(table.discountId)
 			.references((schema) => schema.discountSchema!.id!)
+			.onDelete("set_null"),
+		invoiceLineItemsMeterIdMetersIdFk4ForeignKey: foreignKey(
+			"invoice_line_items_meter_id_meters_id_fk_4",
+		)
+			.columns(table.meterId)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

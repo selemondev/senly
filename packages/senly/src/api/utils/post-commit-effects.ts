@@ -5,9 +5,7 @@ import type { PaymentContext } from "@/core/types/context";
 
 import { enqueueWebhookDeliveriesForEvent } from "./dispatch-webhooks";
 
-// STRUCTURAL: `task` is a caller-supplied post-commit side effect that is
-// awaited only for completion and failure — its resolved value is discarded, and
-// `Promise<void>` would reject the callers whose task happens to resolve a value.
+// STRUCTURAL: `task` is awaited only for completion, and `Promise<void>` would reject tasks that resolve a value.
 export const runPostCommitEffects = async (
 	ctx: {
 		context: PaymentContext & { requestId?: string };
@@ -19,15 +17,8 @@ export const runPostCommitEffects = async (
 		scope?: string;
 	},
 ) => {
-	try {
-		if (options.event) {
-			await enqueueWebhookDeliveriesForEvent(options.event, ctx.context);
-		}
-
-		if (options.task) {
-			await options.task();
-		}
-	} catch (error) {
+	// STRUCTURAL: either effect can reject with an arbitrary thrown value.
+	const report = (effect: "webhook" | "task", error: unknown) => {
 		const log = createLogContext({
 			domain: "post_commit",
 			action: options.scope ?? "general",
@@ -41,9 +32,24 @@ export const runPostCommitEffects = async (
 		});
 		log.error(error instanceof Error ? error : String(error), {
 			scope: options.scope ?? "general",
+			effect,
 			error: {
 				message: error instanceof Error ? error.message : String(error),
 			},
 		});
+	};
+	if (options.event) {
+		try {
+			await enqueueWebhookDeliveriesForEvent(options.event, ctx.context);
+		} catch (error) {
+			report("webhook", error);
+		}
+	}
+	if (options.task) {
+		try {
+			await options.task();
+		} catch (error) {
+			report("task", error);
+		}
 	}
 };

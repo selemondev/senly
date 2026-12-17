@@ -45,7 +45,6 @@ export const shouldPublishLog = (
 export interface LoggerOptions {
 	disabled?: boolean;
 	disableColors?: boolean;
-	/** Prefix shown in each log line. Defaults to "Senly". */
 	appName?: string;
 	level?: Exclude<LogLevel, "success">;
 	log?: (
@@ -108,8 +107,9 @@ export const createLogger = (options?: LoggerOptions): InternalLogger => {
 			return;
 		}
 
-		if (typeof options?.log === "function") {
-			options.log(level === "success" ? "info" : level, message, ...args);
+		const customLog = options?.log;
+		if (customLog instanceof Function) {
+			customLog(level === "success" ? "info" : level, message, ...args);
 			return;
 		}
 
@@ -128,16 +128,17 @@ export const createLogger = (options?: LoggerOptions): InternalLogger => {
 		}
 	};
 
-	const logger = Object.fromEntries(
-		levels.map((level) => [
-			level,
-			(...[message, ...args]: LogHandlerParams) =>
-				writeLog(level, message, args),
-		]),
-	) as Record<LogLevel, (...params: LogHandlerParams) => void>;
+	const createHandler =
+		(level: LogLevel) =>
+		(...[message, ...args]: LogHandlerParams) =>
+			writeLog(level, message, args);
 
 	return {
-		...logger,
+		debug: createHandler("debug"),
+		info: createHandler("info"),
+		success: createHandler("success"),
+		warn: createHandler("warn"),
+		error: createHandler("error"),
 		get level() {
 			return logLevel;
 		},

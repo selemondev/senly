@@ -1,10 +1,5 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: price_tiers
- *
- * Source of truth for `priceTierSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -17,18 +12,19 @@ import {
 export const priceTierSchema = defineTable(
 	"price_tiers",
 	{
-		id: column.bigint("id").primaryKey(),
+		id: column.bigint("id").primaryKey().autoIncrement(),
 		priceId: column.uuid("price_id").notNull(),
 		upTo: column.integer("up_to"),
-		unitAmount: column.integer("unit_amount").notNull(),
-		flatAmount: column.integer("flat_amount").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		unitAmount: column.bigint("unit_amount").notNull(),
+		flatAmount: column.bigint("flat_amount").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		priceTiersCurrencyCheck: check(
+			"price_tiers_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		priceTiersPriceIdxIndex: index("price_tiers_price_idx").on(table.priceId),
 		priceTiersPriceUpToIdxUnique: unique("price_tiers_price_up_to_idx").on(
 			table.priceId,

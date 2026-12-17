@@ -1,0 +1,205 @@
+---
+title: Grant access with benefits
+description: Deliver and revoke external access on onBenefitGranted and onBenefitRevoked, and test benefit properties with validateBenefit.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+A benefit plugin connects the grant lifecycle of Senly to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit. It also calls `validateBenefit` before saving a benefit create or properties update.
+
+The built-in [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord), and [Slack](/docs/benefits/slack) plugins follow this pattern.
+
+## Hook lifecycle and delivery guarantees
+
+| Hook               | When Senly calls it                                                                                                                                   | Payload                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `onBenefitGranted` | Immediately after a benefit grant commits as `GRANTED`, and when the fulfillment sweep dispatches stale `PENDING` or retriable `FAILED` fulfillments. | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+| `onBenefitRevoked` | Immediately after a benefit grant commits as `REVOKED`.                                                                                               | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+
+- Both hooks use direct dispatch rather than `plugin_hook_deliveries`, time out after `pluginHookTimeoutMs` (default `30000` ms), and are not retried inline.
+- Every hook must guard on `event.benefitType` so unrelated benefit types return immediately.
+- Slow or network work belongs in declared BullMQ jobs with retries, exponential backoff, and a deterministic `jobId` derived from `benefitGrantId`.
+
+## Deliver and revoke access in background jobs
+
+Follow the pattern from the built-in `github`, `discord`, and `slack` plugins. Keep `onBenefitGranted` and `onBenefitRevoked` fast by enqueuing `deliver` and `revoke` jobs. Reload the benefit, grant, and customer inside each job handler before calling the external API:
+
+```ts title="src/plugins/workspace-access.ts"
+// @filename: workspace-client.ts
+export declare const workspaceClient: {
+	inviteMember(input: { workspaceId: string; email: string }): Promise<void>;
+	removeMember(input: { workspaceId: string; email: string }): Promise<void>;
+};
+// @filename: workspace-access.ts
+// ---cut---
+import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
+
+import { workspaceClient } from "./workspace-client";
+
+type BenefitJobPayload = {
+	benefitGrantId: string;
+	benefitId: string;
+	customerId: string;
+};
+
+const deliver = defineSenlyJob<BenefitJobPayload>({
+	options: {
+		attempts: 5,
+		backoff: { type: "exponential", delay: 5_000 },
+		removeOnComplete: true,
+		removeOnFail: true,
+	},
+	async handler({ benefitGrantId, benefitId, customerId }, ctx) {
+		const benefit = await ctx.internalAdapter.findBenefitById(benefitId);
+		const workspaceId =
+			typeof benefit?.metadata?.workspace_id === "string"
+				? benefit.metadata.workspace_id
+				: null;
+		if (!benefit || !workspaceId) return;
+
+		const grant =
+			await ctx.internalAdapter.findBenefitGrantById(benefitGrantId);
+		if (grant?.status !== "GRANTED") return;
+
+		const customer = await ctx.internalAdapter.findCustomerById(customerId);
+		if (!customer?.email) {
+			ctx.logger.warn("Customer has no email for workspace invite", {
+				customerId,
+				benefitGrantId,
+			});
+			return;
+		}
+
+		await workspaceClient.inviteMember({
+			workspaceId,
+			email: customer.email,
+		});
+	},
+	async onFailed({ benefitGrantId }, error, ctx) {
+		ctx.logger.error("Workspace invite failed after retries", {
+			benefitGrantId,
+			error: error.message,
+		});
+	},
+});
+
+const revoke = defineSenlyJob<BenefitJobPayload>({
+	options: {
+		attempts: 5,
+		backoff: { type: "exponential", delay: 5_000 },
+		removeOnComplete: true,
+		removeOnFail: true,
+	},
+	async handler({ benefitId, customerId }, ctx) {
+		const benefit = await ctx.internalAdapter.findBenefitById(benefitId);
+		const workspaceId =
+			typeof benefit?.metadata?.workspace_id === "string"
+				? benefit.metadata.workspace_id
+				: null;
+		if (!benefit || !workspaceId) return;
+
+		const customer = await ctx.internalAdapter.findCustomerById(customerId);
+		if (!customer?.email) return;
+
+		await workspaceClient.removeMember({
+			workspaceId,
+			email: customer.email,
+		});
+	},
+});
+
+export const workspaceAccess = defineSenlyPlugin({
+	id: "workspace-access",
+	hooks: {
+		async onBenefitGranted(event, ctx) {
+			if (event.benefitType !== "CUSTOM") return;
+			await ctx.jobs.enqueue(
+				"deliver",
+				{
+					benefitGrantId: event.benefitGrantId,
+					benefitId: event.benefitId,
+					customerId: event.customerId,
+				},
+				{ jobId: `workspace-deliver-${event.benefitGrantId}` },
+			);
+		},
+		async onBenefitRevoked(event, ctx) {
+			if (event.benefitType !== "CUSTOM") return;
+			await ctx.jobs.enqueue(
+				"revoke",
+				{
+					benefitGrantId: event.benefitGrantId,
+					benefitId: event.benefitId,
+					customerId: event.customerId,
+				},
+				{ jobId: `workspace-revoke-${event.benefitGrantId}` },
+			);
+		},
+	},
+	jobs: () => ({ deliver, revoke }),
+});
+```
+
+- Inspect grant status inside `deliver`. A delayed retry can execute after a grant became revoked. Exit when `grant?.status !== "GRANTED"` to prevent provisioning revoked access.
+- Deduplicate with `jobId`. Key delivery jobs on `benefitGrantId` to prevent duplicate jobs if `onBenefitGranted` fires again during a sweep or reconnect flow.
+- Keep `CUSTOM` routing keys out of `properties`. Core enforces strict schemas on each benefit type `properties` object (for `CUSTOM`, only optional `note`). Store custom routing keys such as `workspace_id` in `benefit.metadata` or in a plugin-owned table.
+
+<Callout title="Fulfillment sweep">
+	For built-in providers (`GITHUB_REPOSITORY`, `DISCORD`, `SLACK_CONNECT`), a
+	background sweep dispatches `onBenefitGranted` again when a `PENDING` or
+	retriable `FAILED` fulfillment row stays stale for 15 minutes, up to 10
+	attempts or 30 days pending. Plugins reacting to `CUSTOM` grants rely on
+	BullMQ retries and `onFailed`.
+</Callout>
+
+## Validate benefit properties with `validateBenefit`
+
+Before creating a benefit (`POST /benefits`) or updating a benefit with `properties` (`PATCH /benefits/:id`), Senly tests `properties` against the benefit type schema. Senly then calls each plugin `validateBenefit({ type, properties }, ctx)` hook in plugin registration order. Throwing aborts the write before anything commits.
+
+- Return early for other benefit types. Inspect `input.type` first and return immediately when it does not match.
+- Stay read-only. Do not write database records inside `validateBenefit` because a later plugin can still reject the request.
+- Set an explicit timeout on external API calls. Senly awaits `validateBenefit` with no built-in timeout, so pass an `AbortSignal.timeout(...)` on any HTTP request.
+- Throw `SenlyPluginError` with a `4xx` status. Use `defineSenlyErrors()` so callers receive a `422` `plugin_error` instead of `500` `INTERNAL_SERVER_ERROR`.
+
+```ts title="src/plugins/validate-slack-channel.ts"
+// @filename: slack-admin.ts
+export declare const slackAdmin: {
+	hasChannelAccess(channelId: string, signal: AbortSignal): Promise<boolean>;
+};
+// @filename: validate-slack-channel.ts
+// ---cut---
+import { defineSenlyErrors, defineSenlyPlugin } from "@senlys/core";
+
+import { slackAdmin } from "./slack-admin";
+
+const channelErrors = defineSenlyErrors("slack-channel-guard", {
+	inaccessibleChannel: {
+		code: "SLACK_CHANNEL_INACCESSIBLE",
+		message: "The Slack bot cannot invite members to this channel.",
+		statusCode: 422,
+	},
+});
+
+export const slackChannelGuard = defineSenlyPlugin({
+	id: "slack-channel-guard",
+	async validateBenefit({ type, properties }) {
+		if (type !== "SLACK_CONNECT") return;
+		const channelId =
+			typeof properties.channel_id === "string" ? properties.channel_id : "";
+		const allowed = await slackAdmin.hasChannelAccess(
+			channelId,
+			AbortSignal.timeout(5_000),
+		);
+		if (!allowed) {
+			throw channelErrors.inaccessibleChannel();
+		}
+	},
+});
+```
+
+## Related pages
+
+- [Benefits](/docs/benefits): Core benefit types, grants, and revocation rules.
+- [GitHub](/docs/benefits/github), [Discord](/docs/benefits/discord), [Slack](/docs/benefits/slack): Built-in benefit delivery plugins.
+- [Rules](/docs/plugins/best-practices/rules): Runtime rules for hooks, jobs, and answer calls.
+- [Reference](/docs/plugins/reference): Exact `onBenefitGranted`, `onBenefitRevoked`, and `validateBenefit` signatures.

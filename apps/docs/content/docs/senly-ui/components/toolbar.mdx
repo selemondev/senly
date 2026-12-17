@@ -1,0 +1,113 @@
+---
+title: "Toolbar"
+description: "Single-tab-stop horizontal container for action buttons, links, and separators."
+---
+
+Toolbar groups related action controls with roving arrow-key navigation so keyboard users move through the toolbar as a single tab stop.
+
+<ComponentPreview name="toolbar" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/editor-toolbar.tsx"
+import {
+	Toolbar,
+	ToolbarButton,
+	ToolbarGroup,
+	ToolbarLink,
+	ToolbarSeparator,
+} from "@senlys/ui/react/toolbar";
+
+export function InvoiceToolbar() {
+	return (
+		<Toolbar aria-label="Invoice actions">
+			<ToolbarGroup>
+				<ToolbarButton>Send</ToolbarButton>
+				<ToolbarButton>Credit note</ToolbarButton>
+			</ToolbarGroup>
+			<ToolbarSeparator />
+			<ToolbarLink href="/docs/invoices">Docs</ToolbarLink>
+		</Toolbar>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/InvoiceToolbar.vue"
+<script setup lang="ts">
+import {
+	Toolbar,
+	ToolbarButton,
+	ToolbarGroup,
+	ToolbarLink,
+	ToolbarSeparator,
+} from "@senlys/ui/vue/toolbar";
+</script>
+
+<template>
+	<Toolbar aria-label="Invoice actions">
+		<ToolbarGroup>
+			<ToolbarButton>Send</ToolbarButton>
+			<ToolbarButton>Credit note</ToolbarButton>
+		</ToolbarGroup>
+		<ToolbarSeparator />
+		<ToolbarLink href="/docs/invoices">Docs</ToolbarLink>
+	</Toolbar>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/InvoiceToolbar.svelte"
+<script lang="ts">
+	import {
+		Toolbar,
+		ToolbarButton,
+		ToolbarGroup,
+		ToolbarLink,
+		ToolbarSeparator,
+	} from "@senlys/ui/svelte/toolbar";
+</script>
+
+<Toolbar aria-label="Invoice actions">
+	<ToolbarGroup>
+		<ToolbarButton>Send</ToolbarButton>
+		<ToolbarButton>Credit note</ToolbarButton>
+	</ToolbarGroup>
+	<ToolbarSeparator />
+	<ToolbarLink href="/docs/invoices">Docs</ToolbarLink>
+</Toolbar>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="toolbar"
+		label="Formatting toolbar"
+		hint="Grouped icon buttons"
+	/>
+	<PreviewTile
+		name="toolbar-actions"
+		label="Action toolbar"
+		hint="Send, Download, and Archive"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Toolbar`, `ToolbarGroup`, `ToolbarButton`, `ToolbarLink`, `ToolbarSeparator`.

@@ -14,7 +14,6 @@ type DatePickerProps = Omit<
 	value?: Date;
 	defaultValue?: Date;
 	onChange?: (date: Date | undefined) => void;
-	/** Earliest selectable day; days before it are disabled. */
 	minDate?: Date;
 	placeholder?: string;
 	locale?: string;

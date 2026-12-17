@@ -1,0 +1,111 @@
+---
+title: "Portal sessions"
+description: "Create scoped customer portal sessions and wire CustomerPortal to /customer_portal/:token routes."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Portal API"
+	headline="Grant scoped customer portal access without exposing admin keys"
+	summary="A customer portal session (`cps_...`) gives one customer temporary access to view invoices, pay open bills, manage payment methods, inspect usage, and cancel or resume subscriptions."
+/>
+
+## Create a session on your server
+
+Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessions`) for an authenticated customer, then redirect the customer to `session.url`:
+
+```ts title="src/portal.ts"
+const session = await billing.customerPortal.sessions.create({
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	portal: { base_url: "https://shop.example.com" },
+	expires_in: 3600, // 1 hour (300 to 86400 seconds)
+});
+```
+
+```json title="Response"
+{
+	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
+	"object": "customer_portal_session",
+	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"expires_at": 1762617600,
+	"revoked_at": null,
+	"created_at": 1762614000,
+	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n...",
+	"url": "https://shop.example.com/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_..."
+}
+```
+
+Sessions last one hour by default and accept `expires_in` values from 5 minutes (`300`) to 24 hours (`86400`).
+
+## Public portal routes
+
+Your portal page calls the endpoints under `/customer_portal/:token`:
+
+| Route                               | Result                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /`                             | Customer profile, default payment method, open invoice count, amount due, and balances |
+| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due`, and `pay_url` when due        |
+| `POST /invoices/:id/pay`            | Returns a pay token (`token`) and pay link (`pay_url`) for the amount due              |
+| `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                              |
+| `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                |
+| `POST /subscriptions/:id/resume`    | Reactivates renewal after a scheduled cancellation                                     |
+| `GET /payment_methods`              | Masked saved payment methods with the default marked                                   |
+| `POST /payment_methods`             | Saves a new payment method as the default                                              |
+| `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                             |
+| `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                |
+
+Setting a new default payment method updates every auto-charged subscription for that customer.
+
+## Render the portal page
+
+`session.url` opens `/portal/<token>` on your application origin, or on `portal.base_url` when you set it. `senly init` adds that page to Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start, and Waku applications.
+
+A custom page creates a `CustomerPortalClient` for the token and passes it to `CustomerPortal`:
+
+<include meta='tab="react" tab-group="senly-fw" title="src/portal-page.tsx"'>
+	../../../snippets/ui/react/portal-page.tsx
+</include>
+
+<include meta='tab="vue" title="src/pages/PortalPage.vue"'>
+	../../../snippets/ui/vue/PortalPage.vue
+</include>
+
+<include meta='tab="svelte" title="src/routes/portal/[token]/+page.svelte"'>
+	../../../snippets/ui/svelte/PortalPage.svelte
+</include>
+
+With `client`, `CustomerPortal` loads the routes above and needs no data props:
+
+| Topic                | Behavior                                                                                                                                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| States               | A loading message appears until data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a Try again button.                                                                                              |
+| Title                | The portal shows the merchant name from the session summary. A `title` prop replaces it.                                                                                                                                                                                   |
+| Next charge          | The plan card states the next charge. An automatic M-PESA plan reads "On 4 Feb 2027, M-Pesa sends a payment prompt for KES 4,500.00 to +254 7\*\* \*\*\* 678". A plan with `collection_method: SEND_INVOICE` reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued". |
+| Add an M-PESA number | Add M-Pesa number opens a phone field. A new number triggers an M-Pesa prompt (KES 1.00 by default) and becomes the default after approval. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.   |
+| Actions              | Cancel plan, Resume plan, and Set default call the portal routes and reload data. Pay now opens `Checkout` in a drawer for the invoice pay token. View opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.                        |
+| Money and dates      | `createCustomerPortalClient` formats amounts and dates with its `locales` and `timeZone` options. It keeps each currency separate.                                                                                                                                         |
+
+## Session management and security
+
+| Action                      | Endpoint and behavior                                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inspect a session           | `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.                                                                                         |
+| Revoke one session          | `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and `CUSTOMER_PORTAL_SESSION_EXPIRED`.                     |
+| Revoke all billing sessions | `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions. |
+| Audit trail                 | Every mutation with a portal token writes an audit log entry that records the session ID as the actor.                                                                           |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Customer portal"
+		description="Configure CustomerPortal sections, balances, and inline invoice checkout."
+		href="/docs/ui/customer-portal"
+	/>
+	<Card
+		title="Customer Portal (Benefits)"
+		description="Manage separate bps_ sessions for downloads, license keys, and OAuth links."
+		href="/docs/customer-portal"
+	/>
+</Cards>

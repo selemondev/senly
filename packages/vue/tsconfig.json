@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "./src",
+    "./tests",
+    "./scripts",
+    "./*.ts",
+    "../ui/src/styles.d.ts"
+  ],
+  "compilerOptions": {
+    "composite": false,
+    "rootDir": "../..",
+    "jsx": "preserve",
+    "paths": {
+      "@senly/billing-core/test-support": [
+        "../billing-core/tests/support/wallet-simulation.ts"
+      ]
+    }
+  }
+}

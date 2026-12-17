@@ -1,0 +1,162 @@
+---
+title: Chart
+description: Themed container, tooltip, and legend primitives for data visualizations.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`ChartContainer` maps a `ChartConfig` object to `--color-<key>` CSS custom properties so series colors match your theme tokens in light and dark modes. `ChartTooltipContent` and `ChartLegendContent` format series labels and values in the same visual style as the rest of Senly UI.
+
+<Callout type="info">
+	React projects require `recharts` as a peer dependency for `ChartContainer`,
+	`ChartTooltip`, and `ChartLegend`. Vue and Svelte export `ChartContainer`,
+	`ChartTooltipContent`, and `ChartLegendContent` for use with any charting
+	library.
+</Callout>
+
+<ComponentPreview name="chart" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import {
+	ChartContainer,
+	ChartLegend,
+	ChartLegendContent,
+	ChartTooltip,
+	ChartTooltipContent,
+	type ChartConfig,
+} from "@senlys/ui/react/chart";
+import { Bar, BarChart, XAxis } from "recharts";
+
+const data = [
+	{ month: "Jan", usd: 14200, eur: 8900 },
+	{ month: "Feb", usd: 16800, eur: 9400 },
+	{ month: "Mar", usd: 19100, eur: 11200 },
+];
+
+const config: ChartConfig = {
+	usd: { label: "USD volume", color: "var(--senly-primary)" },
+	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+};
+
+export function VolumeChart() {
+	return (
+		<ChartContainer config={config}>
+			<BarChart data={data}>
+				<XAxis dataKey="month" />
+				<ChartTooltip content={<ChartTooltipContent />} />
+				<ChartLegend content={<ChartLegendContent />} />
+				<Bar dataKey="usd" fill="var(--color-usd)" radius={4} />
+				<Bar dataKey="eur" fill="var(--color-eur)" radius={4} />
+			</BarChart>
+		</ChartContainer>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import {
+	ChartContainer,
+	ChartLegendContent,
+	type ChartConfig,
+} from "@senlys/ui/vue/chart";
+
+const config: ChartConfig = {
+	usd: { label: "USD volume", color: "var(--senly-primary)" },
+	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+};
+
+const legendItems = [
+	{ dataKey: "usd", value: "USD volume", color: "var(--color-usd)" },
+	{ dataKey: "eur", value: "EUR volume", color: "var(--color-eur)" },
+];
+</script>
+
+<template>
+	<ChartContainer :config="config">
+		<ChartLegendContent :payload="legendItems" />
+	</ChartContainer>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import {
+	ChartContainer,
+	ChartLegendContent,
+	type ChartConfig,
+} from "@senlys/ui/svelte/chart";
+
+const config: ChartConfig = {
+	usd: { label: "USD volume", color: "var(--senly-primary)" },
+	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+};
+
+const legendItems = [
+	{ dataKey: "usd", value: "USD volume", color: "var(--color-usd)" },
+	{ dataKey: "eur", value: "EUR volume", color: "var(--color-eur)" },
+];
+</script>
+
+<ChartContainer {config}>
+	<ChartLegendContent payload={legendItems} />
+</ChartContainer>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="chart-area"
+	title="Area chart"
+	description="Smooth recurring revenue trend inside a Card."
+/>
+
+<ComponentPreview
+	name="chart-line"
+	title="Line chart"
+	description="Multi-series USD and EUR volume tracked per currency."
+/>
+
+<ComponentPreview
+	name="chart-stacked"
+	title="Stacked bar chart"
+	description="Base subscriptions stacked with metered usage."
+/>
+
+## Exports
+
+| Export                | Role                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `ChartContainer`      | Sets `--color-<key>` CSS variables from `config` and wraps the chart in a responsive container. |
+| `ChartTooltip`        | Re-export of Recharts `Tooltip` (React).                                                        |
+| `ChartTooltipContent` | Styled tooltip card showing the hovered label and each series swatch and value.                 |
+| `ChartLegend`         | Re-export of Recharts `Legend` (React).                                                         |
+| `ChartLegendContent`  | Horizontal legend list matching the series keys in `ChartConfig`.                               |
+
+## Props
+
+### ChartContainer
+
+| Prop                  | Type          | Default     | Description                                                   |
+| --------------------- | ------------- | ----------- | ------------------------------------------------------------- |
+| `config`              | `ChartConfig` | Required    | Map of series keys to `{ label, color }` entries.             |
+| `className` / `class` | `string`      | `undefined` | Extra classes for sizing the chart container, such as height. |

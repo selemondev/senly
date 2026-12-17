@@ -1,0 +1,68 @@
+---
+title: "Overview"
+description: "Build portable SQL predicates for CHECK constraints and partial unique indexes using structured expression helpers."
+---
+
+Expressions in Senly Schema build `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. Every node is a structured object instead of raw SQL. `buildSchema()` inspects column references, operand types, and cross-dialect rules before it emits SQL.
+
+## Two ways to write expressions
+
+Inside a `defineTable()` extras callback, each `table.<column>` reference provides chainable methods such as `eq`, `ne`, `isNotNull`, `in`, `like`, and `matches`. Numeric and temporal columns also provide ordering methods. `@senlys/schema` exports standalone functions (`eq`, `and`, `or`, `not`, `isNull`, `inArray`, and others) with identical behavior.
+
+```ts title="src/schema.ts"
+import {
+	and,
+	check,
+	column,
+	defineTable,
+	eq,
+	gt,
+	unique,
+} from "@senlys/schema";
+
+export const invoices = defineTable(
+	"invoices",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		status: column
+			.enum("status", ["draft", "open", "paid"])
+			.notNull()
+			.default("draft"),
+		amountDue: column.bigint("amount_due").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		externalRef: column.string("external_ref", { length: 128 }),
+		deleted: column.boolean("deleted").notNull().default(false),
+	},
+	(table) => [
+		check("invoices_amount_due_non_negative", gt(table.amountDue, -1n)),
+		unique("invoices_active_external_ref_key")
+			.on(table.externalRef)
+			.where(and(eq(table.deleted, false), table.externalRef.isNotNull())),
+	],
+);
+```
+
+## Available helpers
+
+| Category        | Helpers                              | Guide                                                        |
+| --------------- | ------------------------------------ | ------------------------------------------------------------ |
+| Comparison      | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | [Comparison operators](/docs/schema/expressions/comparison)  |
+| Logical         | `and`, `or`, `not`                   | [`and`, `or` and `not`](/docs/schema/expressions/logical)    |
+| Null predicates | `isNull`, `isNotNull`                | [`isNull` and `isNotNull`](/docs/schema/expressions/null)    |
+| Patterns        | `like`, `matches`                    | [`like` and `matches`](/docs/schema/expressions/patterns)    |
+| Lists           | `inArray`, `notInArray`              | [`inArray` and `notInArray`](/docs/schema/expressions/lists) |
+| Explicit nodes  | `col`, `val`                         | [`col` and `val`](/docs/schema/expressions/col-val)          |
+
+## Portability restrictions
+
+| Restriction            | Behavior                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No raw SQL             | Raw expression nodes fail with `unsupported_raw_expression`.                                                                                                                |
+| No SQL arithmetic      | Operators `+`, `-`, `*`, and `/` fail with `unportable_arithmetic_expression`. PostgreSQL and MySQL differ on overflow and division rules.                                  |
+| Own-table columns only | `CHECK` constraints and index predicates cannot reference columns from another table (`cross_table_expression_reference`) or missing columns (`unknown_expression_column`). |
+| Depth limit            | Expression trees deeper than 64 nodes or with cycles fail with `invalid_expression_graph`.                                                                                  |
+
+## Next steps
+
+- [Table `check()` constraints](/docs/schema/tables/checks) documents adding `check()` constraints to tables.
+- [Partial indexes](/docs/schema/tables/partial-indexes) documents predicates on `unique().where(...)`.

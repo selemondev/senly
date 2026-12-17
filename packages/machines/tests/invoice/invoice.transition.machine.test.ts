@@ -23,7 +23,9 @@ describe("transitionInvoice", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVOICE_ALREADY_PAID");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVOICE_ALREADY_PAID");
+			}
 		}
 	});
 
@@ -33,17 +35,22 @@ describe("transitionInvoice", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVOICE_ALREADY_FINALIZED");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVOICE_ALREADY_FINALIZED");
+			}
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
 		try {
+			// SAFETY: intentionally passing an invalid status value to verify the runtime INVALID_STATUS guard.
 			transitionInvoice("bogus" as InvoiceStatus, { type: "PAY" });
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS");
+			}
 		}
 	});
 });

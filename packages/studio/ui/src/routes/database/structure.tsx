@@ -1,10 +1,5 @@
-/**
- * The table's shape, read straight off the schema snapshot the lane already
- * sent for the sidebar — so switching to this view costs no request. Every
- * cell here is a field of `TableMeta`; nothing is inferred or invented, and a
- * column the contract does not carry simply has no column on screen.
- */
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
+import { buttonVariants } from "@senly/ui/react/button";
 import {
 	Table,
 	TableBody,
@@ -12,11 +7,13 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
+} from "@senly/ui/react/table";
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, KeyRound } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
+import { columnType } from "./column-type";
 
 const Flags = ({
 	column,
@@ -26,7 +23,7 @@ const Flags = ({
 	<span className="db-structure__flags">
 		{column.isPrimaryKey ? (
 			<Badge variant="secondary">
-				<KeyRound aria-hidden="true" />
+				<KeyRound data-icon="inline-start" aria-hidden="true" />
 				pk
 			</Badge>
 		) : null}
@@ -42,7 +39,6 @@ const Flags = ({
 	</span>
 );
 
-/** One titled block of the view: a heading with its count, then the body. */
 const Section = ({
 	title,
 	count,
@@ -63,6 +59,15 @@ const Section = ({
 
 export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 	<div className="db-structure">
+		<div>
+			<Link
+				className={buttonVariants({ variant: "outline", size: "sm" })}
+				to="/database/schema/map"
+				search={{ schema: meta.schema, focus: meta.name }}
+			>
+				View schema diagram
+			</Link>
+		</div>
 		<Section title="Columns" count={meta.columns.length}>
 			<Table className="db-structure__table" data-section="columns">
 				<TableHeader>
@@ -87,10 +92,7 @@ export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 								</span>
 							</TableCell>
 							<TableCell>
-								<span className="db-structure__type">
-									{column.dataType}
-									{column.maxLength === null ? "" : `(${column.maxLength})`}
-								</span>
+								<span className="db-structure__type">{columnType(column)}</span>
 							</TableCell>
 							<TableCell>
 								<span className="db-structure__muted">
@@ -192,7 +194,6 @@ export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 											{key.columns.join(", ")}
 										</span>
 										<ArrowRight
-											size={12}
 											aria-hidden="true"
 											className="db-structure__arrow"
 										/>

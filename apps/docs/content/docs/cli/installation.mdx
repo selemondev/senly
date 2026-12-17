@@ -1,0 +1,214 @@
+---
+title: "Installation"
+description: Invoke the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, configure shell completions, and manage telemetry.
+---
+
+The Senly CLI supports Node.js 24 or later and Bun. Invoke `@senlys/cli` on demand with a package manager runner, add it to a repository as a dev dependency, or install it globally.
+
+## Use without installing
+
+Invoking the CLI through a package manager runner uses the release tagged `next` without changing `package.json`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next --version
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next --version
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next --version
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next --version
+```
+
+Generated fix commands and coding agent instructions match the package manager detected in the repository or the runner that started the CLI.
+
+## Install in a project
+
+Install `@senlys/cli` as a dev dependency to pin the CLI version across a team and CI pipelines:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install -D @senlys/cli@next
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add -D @senlys/cli@next
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add -D @senlys/cli@next
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add -D @senlys/cli@next
+```
+
+Invoke local commands with `npx senly <command>` or `bunx senly <command>`, or add scripts to `package.json`:
+
+```json title="package.json"
+{
+	"scripts": {
+		"billing:migrate": "senly migrate",
+		"billing:doctor": "senly doctor"
+	}
+}
+```
+
+## Install globally
+
+Install `@senlys/cli` globally to invoke `senly` across multiple repositories:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install -g @senlys/cli@next
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add -g @senlys/cli@next
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn global add @senlys/cli@next
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add -g @senlys/cli@next
+```
+
+Test the binary after you install it:
+
+```bash title="Terminal"
+senly --version
+```
+
+## Runtime selection
+
+Commands that load the billing file execute in the same JavaScript runtime as the application (`node` or `bun`). The CLI selects the target runtime in this order:
+
+| Priority | Source                          | Behavior                                              |
+| -------- | ------------------------------- | ----------------------------------------------------- |
+| `1`      | `--runtime <node\|bun>`         | Overrides all other runtime settings for one command. |
+| `2`      | `SENLY_RUNTIME`                 | Sets `node` or `bun` from the environment.            |
+| `3`      | `runtime` field in `senly.json` | Uses the saved project runtime setting.               |
+| `4`      | `bun.lock` or `bun.lockb`       | Selects `bun` when a Bun lockfile exists in `--cwd`.  |
+| `5`      | Default                         | Falls back to `node`.                                 |
+
+When the selected runtime differs from the process that started the command, the CLI re-executes itself in the target runtime before importing the billing file.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next doctor --runtime bun
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor --runtime bun
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor --runtime bun
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor --runtime bun
+```
+
+## Shell completions
+
+Generate completion scripts for Bash, Zsh, or Fish with `completion`:
+
+```bash tab="bash"
+npx @senlys/cli@next completion bash >> ~/.bashrc
+```
+
+```bash tab="zsh"
+npx @senlys/cli@next completion zsh >> ~/.zshrc
+```
+
+```bash tab="fish"
+npx @senlys/cli@next completion fish > ~/.config/fish/completions/senly.fish
+```
+
+Completions register for the `senly` binary when `@senlys/cli` is installed locally or globally.
+
+## Telemetry
+
+The CLI sends anonymous command usage events by default. Each event records the command name, flags, framework, database, Redis client, package manager, runtime, exit outcome, and duration. The CLI never collects customer or payment records.
+
+Inspect status or toggle telemetry for the current machine with `telemetry status`, `telemetry enable`, or `telemetry disable`. You can also override it with `SENLY_TELEMETRY=0` or `DO_NOT_TRACK=1`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next telemetry status
+npx @senlys/cli@next telemetry disable
+npx @senlys/cli@next telemetry enable
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next telemetry status
+pnpm dlx @senlys/cli@next telemetry disable
+pnpm dlx @senlys/cli@next telemetry enable
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next telemetry status
+yarn dlx @senlys/cli@next telemetry disable
+yarn dlx @senlys/cli@next telemetry enable
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next telemetry status
+bunx @senlys/cli@next telemetry disable
+bunx @senlys/cli@next telemetry enable
+```
+
+### Telemetry JSON output
+
+With `--json`, `telemetry status` returns the active state, the decision reason, the stored anonymous ID (or `null` before first use), and the target endpoint:
+
+```json title="JSON output"
+{
+	"telemetry": {
+		"enabled": true,
+		"reason": "default",
+		"anonymousId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+		"endpoint": "https://telemetry.senly.dev"
+	}
+}
+```
+
+Valid `reason` values are `do-not-track`, `env-disabled`, `option-disabled`, `user-disabled`, `env-enabled`, `test-environment`, and `default`.
+
+With `--json`, `telemetry enable` and `telemetry disable` return the resolved state alongside `outcome` (`"updated"` or `"unchanged"`):
+
+```json title="JSON output"
+{
+	"telemetry": {
+		"enabled": false,
+		"reason": "user-disabled"
+	},
+	"outcome": "updated"
+}
+```
+
+An environment variable such as `DO_NOT_TRACK=1` or `SENLY_TELEMETRY=0` can override your saved machine preference. For example, if you invoke `telemetry enable` while `DO_NOT_TRACK=1` is set, the CLI still writes the configuration file and emits a `telemetry_overridden` warning:
+
+```json title="JSON output"
+{
+	"telemetry": {
+		"enabled": false,
+		"reason": "do-not-track"
+	},
+	"outcome": "unchanged",
+	"warnings": [
+		{
+			"reason": "telemetry_overridden",
+			"message": "Telemetry is off: DO_NOT_TRACK is set."
+		}
+	]
+}
+```
+
+If the user settings file is not writable, `telemetry enable` and `telemetry disable` exit with code `1` and reason `settings_not_saved`.
+
+Read [Telemetry](/docs/telemetry) for full details.

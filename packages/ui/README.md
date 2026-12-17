@@ -1,128 +1,71 @@
-# @senly/ui
+<p align="center">
+  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+</p>
 
-`@senly/ui` provides accessible React components with automatic, scoped styles for Senly applications.
+<h1 align="center">Senly UI</h1>
 
-The package uses shadcn component structures and Base UI primitives. Engineers import one component without importing a global stylesheet.
+<p align="center">
+  Render accessible interface primitives for React, Vue, and Svelte applications.
+</p>
 
-## Style delivery
+<p align="center">
+  <a href="https://beta.senly.dev/docs/senly-ui"><strong>Documentation</strong></a>
+  ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/ui">Source</a>
+  ·
+  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+</p>
 
-Each component entry imports its own static CSS. The application bundler includes that CSS when it includes the component.
+## Quick start
 
-Component subpaths keep the package tree-shakeable. An application that does not import a component does not receive that component CSS.
+UI supports React, Vue, and Svelte with shared markup and CSS custom properties.
 
-The styles have these properties:
+| Package manager | Install                       |
+| --------------- | ----------------------------- |
+| `npm`           | `npm install @senlys/ui@next` |
+| `pnpm`          | `pnpm add @senlys/ui@next`    |
+| `Yarn`          | `yarn add @senlys/ui@next`    |
+| `Bun`           | `bun add @senlys/ui@next`     |
 
-- No runtime style injector
-- No global reset or body styles
-- Namespaced `senly-*` selectors
-- Zero-specificity defaults through `:where()`
-- CSS custom properties for theme overrides
-- Component-level CSS files instead of one package stylesheet
+## Render a button
 
-## Install
-
-Install the package and its React peer dependency:
-
-```sh
-bun add @senly/ui react
-```
-
-The package requires React 18.2 or a later version.
-
-## Use
-
-Import each component from its subpath:
+Import the React button component to render a submit action.
 
 ```tsx
-import type { ButtonProps } from "@senly/ui/button";
-import { Button } from "@senly/ui/button";
+import { Button } from "@senlys/ui/react/button";
 
-const saveButtonProps: ButtonProps = {
-	variant: "default",
-};
-
-export function SaveAction() {
-	return <Button {...saveButtonProps}>Save</Button>;
+export function SaveButton() {
+	return <Button type="submit">Save</Button>;
 }
 ```
 
-No stylesheet import is necessary.
+Each component loads scoped styles with no separate stylesheet import. Import only the entry point that matches the active framework. If an application uses Vite server-side rendering, add the UI package to `ssr.noExternal` so Vite processes component stylesheets during server builds.
 
-## Override the theme
+## Framework entry points
 
-Set Senly custom properties on any ancestor. The values apply only to Senly components inside that ancestor.
+| Import                     | Framework |
+| -------------------------- | --------- |
+| `@senlys/ui/react/button`  | React     |
+| `@senlys/ui/vue/button`    | Vue       |
+| `@senlys/ui/svelte/button` | Svelte    |
+
+## Theme overrides
 
 ```css
-.checkout {
-	--senly-color-primary: #0f766e;
-	--senly-color-primary-border: #115e59;
-	--senly-color-primary-hover: #0d5f59;
-	--senly-color-primary-foreground: #ffffff;
+.billing-form {
 	--senly-radius-control: 0.75rem;
+	--senly-color-primary: #0f766e;
+	--senly-color-primary-foreground: #ffffff;
 }
 ```
 
-The brand accent is `#FF5800`; primary fills use the one-step-deeper `#E04E00` so white text meets WCAG AA. Importing `@senly/ui/tokens.css` also loads Inter Variable (via `@fontsource-variable/inter`).
+## Documentation
 
-## Override one component
+- [Senly UI overview](https://beta.senly.dev/docs/senly-ui)
+- [Theming](https://beta.senly.dev/docs/ui/theming)
+- [Stylesheets](https://beta.senly.dev/docs/ui/styles)
+- [Server rendering](https://beta.senly.dev/docs/ui/server-rendering)
 
-Pass a class through `className`:
+## License
 
-```tsx
-<Button className="checkout-button">Pay now</Button>
-```
-
-```css
-.checkout-button {
-	min-height: 2.75rem;
-	padding-inline: 1.25rem;
-}
-```
-
-Senly selectors have zero specificity. A consumer class overrides them without `!important`.
-
-## Dark theme
-
-Add `dark` or `data-senly-theme="dark"` to an ancestor:
-
-```tsx
-<section data-senly-theme="dark">
-	<Button>Continue</Button>
-</section>
-```
-
-Custom properties still take precedence over the dark fallback values.
-
-## Button
-
-`Button` uses the accessible Base UI button primitive. It uses `type="button"` by default to prevent an unintended form submission.
-
-Available variants are `default`, `secondary`, `outline`, `ghost`, `destructive`, and `link`.
-
-Available sizes are `xs`, `sm`, `default`, `lg`, `icon-xs`, `icon-sm`, `icon`, and `icon-lg`.
-
-Pass `type="submit"` when the button submits a form. Native button properties, events, disabled state, children, and refs pass to the primitive.
-
-## Add a shadcn component
-
-Run this command from the repository root:
-
-```sh
-bunx shadcn add dialog --cwd packages/ui
-```
-
-Keep the generated primitive and behavior. Move its visual rules into a namespaced, co-located CSS file.
-
-Add a component subpath that imports the CSS. Do not add the component to the package root barrel.
-
-## Development
-
-Run these commands from the repository root:
-
-```sh
-bun --filter @senly/ui check
-bun --filter @senly/ui build
-bun --filter @senly/ui pack:dry-run
-```
-
-The build creates separate ESM and CSS files for each public component entry.
+This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/ui/LICENSE). © 2026 Senly.

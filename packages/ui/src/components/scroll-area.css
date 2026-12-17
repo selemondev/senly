@@ -9,8 +9,6 @@
 	overscroll-behavior: contain;
 }
 
-/* A scrollable viewport is a tab stop. The root clips overflow, so the ring
- * insets. */
 :where(.senly-scroll-area__viewport:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
@@ -29,7 +27,7 @@
 	user-select: none;
 	opacity: 0;
 	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+		var(--senly-ease-surface, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 :where(.senly-scroll-area__scrollbar[data-orientation="vertical"]) {

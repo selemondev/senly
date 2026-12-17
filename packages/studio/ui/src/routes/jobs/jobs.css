@@ -1,0 +1,79 @@
+.jobs-layout__bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 12px;
+	min-width: 0;
+}
+
+.jobs-layout__tabs {
+	min-width: 0;
+}
+
+@container domain-list (width < 32rem) {
+	.jobs-layout__tabs {
+		order: 1;
+		flex-basis: calc(100% + 12px);
+		margin-inline-end: -12px;
+	}
+}
+
+.jobs-layout__tabs > .senly-tabs__list {
+	max-width: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+@supports (animation-timeline: scroll()) {
+	.jobs-layout__tabs > .senly-tabs__list {
+		animation: jobs-tabs-edge linear both;
+		animation-timeline: scroll(self inline);
+	}
+}
+
+@keyframes jobs-tabs-edge {
+	0% {
+		mask-image: linear-gradient(
+			to right,
+			var(--senly-color-foreground) calc(100% - 24px),
+			transparent
+		);
+	}
+
+	4%,
+	96% {
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			var(--senly-color-foreground) 24px,
+			var(--senly-color-foreground) calc(100% - 24px),
+			transparent
+		);
+	}
+
+	100% {
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			var(--senly-color-foreground) 24px
+		);
+	}
+}
+
+.jobs-layout__enqueue {
+	flex: none;
+	margin-inline-start: auto;
+}
+
+.jobs-layout__page {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+	min-height: 0;
+}
+
+.jobs-layout__page > .domain-list__tools {
+	flex: none;
+}

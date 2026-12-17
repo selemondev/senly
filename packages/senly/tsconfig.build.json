@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "package.json"],
   "compilerOptions": {
     "composite": false,
     "incremental": true,
@@ -8,9 +8,6 @@
     "declarationMap": false,
     "emitDeclarationOnly": true,
     "noEmitOnError": true,
-    // Emit against dependencies' shipped dist types, not their raw dev-source
-    // TS (better-auth's src imports optional packages like @opentelemetry/api
-    // that aren't installed here).
     "customConditions": [],
     "outDir": "./dist",
     "rootDir": "./src",

@@ -1,0 +1,33 @@
+{
+  "name": "@senly/studio-demo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Senly Studio and its API Reference running in the browser, backed by the real connector router and Senly core on PGlite, for the docs site.",
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "build:data": "bun scripts/build-data.ts",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@noble/ciphers": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "@senly/studio": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
+    "@vitejs/plugin-react": "^6.3.0",
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
+    "pg": "^8.23.1",
+    "tailwindcss": "^4.3.3",
+    "typescript": "7.0.2",
+    "vite": "^8.3.8"
+  }
+}

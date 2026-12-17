@@ -1,27 +1,20 @@
-/**
- * The explorer's single toolbar row: view tabs and query controls on the left,
- * the lane's own numbers on the right. Nothing here holds view state that a
- * link should carry — the tabs, sort and filters all round-trip through the
- * URL, and only column visibility is component-local (it changes nothing the
- * lane would have to re-run).
- */
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Checkbox } from "@senly/ui/checkbox";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Checkbox } from "@senly/ui/react/checkbox";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+} from "@senly/ui/react/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import {
 	ArrowDown,
 	ArrowUp,
@@ -34,7 +27,6 @@ import {
 	RefreshCw,
 	Sigma,
 } from "lucide-react";
-import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useContext, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -43,6 +35,9 @@ import type {
 	RowFilter,
 } from "../../../../src/lanes/database/contract";
 import type { DataGridSort } from "../../components/data-grid";
+import { ConnectorError } from "../../lib/connector";
+import { DatabaseLaneError } from "../../lib/database-client";
+import { explainDatabaseError } from "./errors";
 import { FilterPopover } from "./filter-bar";
 import { LeftPanelContext } from "./panel";
 import { PAGE_SIZES } from "./search";
@@ -50,57 +45,45 @@ import type { TableView } from "./search";
 
 const COUNT = new Intl.NumberFormat();
 
+const countFailureText = (error: Error): string => {
+	const copy = explainDatabaseError(error);
+	const retryHelps =
+		(error instanceof ConnectorError && error.kind === "unreachable") ||
+		(error instanceof DatabaseLaneError && error.code === "timeout");
+	const fix = retryHelps ? "Press Count to try again." : copy.body;
+	return `Couldn't count rows. ${copy.title}. ${fix}`;
+};
+
 const VIEWS: { value: TableView; label: string }[] = [
 	{ value: "data", label: "Data" },
 	{ value: "structure", label: "Structure" },
 ];
 
-/**
- * The tabs are the only writer of `view`, so the key belongs to the control
- * itself rather than to a whole-search patch. `history: "replace"` keeps
- * face switching out of the back stack the way the tab links' `replace`
- * did, and `clearOnDefault` drops the key on the way out — the route's
- * schema puts its own default straight back when it re-validates, so the
- * URL still spells `view=data` exactly as it did before.
- */
-const viewParser = parseAsStringLiteral(["data", "structure"] as const)
-	.withDefault("data")
-	.withOptions({ history: "replace", clearOnDefault: true });
-
 export type ExplorerToolbarProps = {
-	/**
-	 * The face on screen, read from the route's validated search — the tabs
-	 * write it back themselves, so the toolbar never has to carry the rest of
-	 * the search around just to flip one key.
-	 */
 	view: TableView;
-	/** Every column of the table, in order — the sort and columns pickers. */
+	onViewChange: (next: TableView) => void;
 	columns: string[];
-	/** Column metadata the filter form needs; empty while the schema loads. */
-	filterColumns: ColumnMeta[];
+	filterColumns: ColumnMeta[] | null;
 	filters: RowFilter[];
 	onFiltersChange: (next: RowFilter[]) => void;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
-	/** Columns the user folded away; absent keys are visible. */
 	hidden: Record<string, true>;
 	onHiddenChange: (next: Record<string, true>) => void;
-	/** `RowsPage.tookMs` for the page on screen. */
 	tookMs: number | null;
 	limit: number;
 	onLimitChange: (next: number) => void;
-	/** 1-based, and equal to 0 when the page is empty. */
 	rangeStart: number;
-	rangeEnd: number;
-	/** The exact total, once someone has asked for it. */
+	rangeEnd: number | null;
 	total: number | null;
 	counting: boolean;
+	countError: Error | null;
 	onCount: () => void;
 	canPrevious: boolean;
 	canNext: boolean;
 	onPrevious: () => void;
 	onNext: () => void;
-	isFetching: boolean;
+	refreshing: boolean;
 	onRefresh: () => void;
 };
 
@@ -112,8 +95,6 @@ const SortPopover = ({
 	ExplorerToolbarProps,
 	"columns" | "sort" | "onSortChange"
 >): ReactElement => {
-	// Derived, never seeded: the picker mounts before the schema resolves, so
-	// a column captured at mount time would pin an empty string forever.
 	const [draft, setDraft] = useState<string | null>(null);
 	const column = sort?.column ?? draft ?? columns[0] ?? "";
 	const direction = sort?.direction ?? "asc";
@@ -123,14 +104,14 @@ const SortPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant={sort === null ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={sort !== null}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
 			>
-				<ArrowUpDown aria-hidden="true" />
+				<ArrowUpDown aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Sort</span>
 				{sort === null ? null : <Badge variant="outline">1</Badge>}
 			</PopoverTrigger>
@@ -139,7 +120,7 @@ const SortPopover = ({
 				<div className="db-toolbar__popover-body">
 					<Select
 						value={column}
-						onValueChange={(next: unknown) => {
+						onValueChange={(next: string | null) => {
 							const name = String(next);
 							setDraft(name);
 							onSortChange({ column: name, direction });
@@ -159,23 +140,25 @@ const SortPopover = ({
 
 					<div className="db-toolbar__directions">
 						<Button
-							variant={direction === "asc" ? "secondary" : "ghost"}
+							variant="outline"
+							aria-pressed={direction === "asc"}
 							size="sm"
 							className="db-toolbar__direction"
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "asc" })}
 						>
-							<ArrowUp aria-hidden="true" />
+							<ArrowUp aria-hidden="true" data-icon="inline-start" />
 							Ascending
 						</Button>
 						<Button
-							variant={direction === "desc" ? "secondary" : "ghost"}
+							variant="outline"
+							aria-pressed={direction === "desc"}
 							size="sm"
 							className="db-toolbar__direction"
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "desc" })}
 						>
-							<ArrowDown aria-hidden="true" />
+							<ArrowDown aria-hidden="true" data-icon="inline-start" />
 							Descending
 						</Button>
 					</div>
@@ -210,14 +193,14 @@ const ColumnsPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant={hiddenCount === 0 ? "outline" : "secondary"}
+						variant="outline"
+						data-selected={hiddenCount > 0}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
 			>
-				<Columns3 aria-hidden="true" />
+				<Columns3 aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Columns</span>
 				{hiddenCount === 0 ? null : (
 					<Badge variant="outline">
@@ -258,6 +241,7 @@ const ColumnsPopover = ({
 
 export const ExplorerToolbar = ({
 	view,
+	onViewChange,
 	columns,
 	filterColumns,
 	filters,
@@ -273,18 +257,18 @@ export const ExplorerToolbar = ({
 	rangeEnd,
 	total,
 	counting,
+	countError,
 	onCount,
 	canPrevious,
 	canNext,
 	onPrevious,
 	onNext,
-	isFetching,
+	refreshing,
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
-	// The route's schema stays the reader of `view`; nuqs owns only the write,
-	// so a tab click is one replace navigation and touches no other key.
-	const [, setView] = useQueryState("view", viewParser);
+	const countFailure =
+		countError === null ? null : countFailureText(countError);
 
 	return (
 		<div className="db-toolbar db-toolbar--wrap">
@@ -292,7 +276,6 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
 					aria-label={panel.collapsed ? "Show table list" : "Hide table list"}
 					title={panel.collapsed ? "Show table list" : "Hide table list"}
 					onClick={panel.toggle}
@@ -306,9 +289,9 @@ export const ExplorerToolbar = ({
 
 				<Tabs
 					value={view}
-					onValueChange={(next: unknown) => {
+					onValueChange={(next: TableView) => {
 						const parsed = VIEWS.find((item) => item.value === next);
-						if (parsed !== undefined) void setView(parsed.value);
+						if (parsed !== undefined) onViewChange(parsed.value);
 					}}
 					className="db-toolbar__tabs"
 				>
@@ -342,30 +325,29 @@ export const ExplorerToolbar = ({
 				</div>
 			) : null}
 
-			{/* The lane's own numbers ride the far edge; when the row is too
-			    narrow for every group they wrap under the controls. */}
 			<div className="db-toolbar__group db-toolbar__group--end">
 				{view === "data" ? (
 					<>
 						{tookMs === null ? null : (
-							<span className="db-toolbar__took" title="Time the lane spent">
+							<span className="db-toolbar__took" title="Time the query took">
 								{Math.round(tookMs)}ms
 							</span>
 						)}
 
 						<Select
 							value={String(limit)}
-							onValueChange={(next: unknown) => {
+							onValueChange={(next: string | null) => {
 								const size = Number(next);
 								if (Number.isFinite(size)) onLimitChange(size);
 							}}
 						>
 							<SelectTrigger
+								size="sm"
 								className="db-toolbar__limit"
 								aria-label="Rows per page"
 							>
 								<SelectValue>
-									{(selected: unknown) => String(selected)}
+									{(selected: string | null) => String(selected)}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
@@ -377,38 +359,35 @@ export const ExplorerToolbar = ({
 							</SelectContent>
 						</Select>
 
-						{/* A polite status: paging, resizing and counting all change
-						    this line without moving focus, so it announces itself. */}
 						<span className="db-toolbar__range" role="status">
-							{rangeEnd === 0
-								? "No rows"
-								: `${COUNT.format(rangeStart)}–${COUNT.format(rangeEnd)}`}
+							{rangeEnd === null
+								? null
+								: rangeEnd === 0
+									? "No rows"
+									: `${COUNT.format(rangeStart)}–${COUNT.format(rangeEnd)}`}
 							{total === null ? null : ` of ${COUNT.format(total)}`}
 						</span>
 
-						{/* An exact total is a full scan, so it stays on demand: this
-						    button is the only thing that orders one. */}
 						{total === null ? (
 							<Button
 								variant="ghost"
 								size="xs"
-								className="db-toolbar__count"
 								title="Count every matching row"
-								disabled={counting}
+								pending={counting}
 								onClick={onCount}
 							>
-								<Sigma aria-hidden="true" />
-								{counting ? "Counting…" : "Count"}
+								<Sigma aria-hidden="true" data-icon="inline-start" />
+								Count
 							</Button>
 						) : null}
 
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Previous page"
 							title="Previous page"
 							disabled={!canPrevious}
+							focusableWhenDisabled
 							onClick={onPrevious}
 						>
 							<ChevronLeft aria-hidden="true" />
@@ -416,10 +395,10 @@ export const ExplorerToolbar = ({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Next page"
 							title="Next page"
 							disabled={!canNext}
+							focusableWhenDisabled
 							onClick={onNext}
 						>
 							<ChevronRight aria-hidden="true" />
@@ -430,16 +409,20 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
-					aria-label="Refresh rows"
-					title="Refresh"
-					data-busy={isFetching}
-					disabled={isFetching}
+					aria-label={view === "data" ? "Refresh rows" : "Refresh structure"}
+					title={view === "data" ? "Refresh rows" : "Refresh structure"}
+					pending={refreshing}
 					onClick={onRefresh}
 				>
 					<RefreshCw aria-hidden="true" />
 				</Button>
 			</div>
+
+			{view === "data" && countFailure !== null ? (
+				<p className="db-toolbar__count-error" role="alert">
+					{countFailure}
+				</p>
+			) : null}
 		</div>
 	);
 };

@@ -1,21 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	getTrustedRequestIp,
-	isAllowedDarajaCallbackIp,
-} from "@/core/providers/daraja/utils";
-
-/**
- * Daraja callbacks are unsigned; the Safaricom gateway IP allowlist is the
- * primary authenticity control. BOTH callback routes enforce it identically via
- * these two shared functions, so this guard is what actually protects them:
- *   - STK  callback: core/api/routes/payment-intents/index.ts:1812
- *   - C2B  callback: core/api/routes/providers/daraja-c2b.ts:219
- * Each resolves the source IP with getTrustedRequestIp then rejects with
- * DARAJA_CALLBACK_SOURCE_IP_MISSING / _FORBIDDEN (403) unless the IP is
- * allowlisted. These tests pin that behavior so a regression on the STK route's
- * enforcement (an unauthenticated payment-confirmation endpoint) fails loudly.
- */
+import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 const OFFICIAL_GATEWAY_IPS = [
 	"196.201.214.200",
@@ -48,8 +34,6 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 	});
 
 	it("the STK route guard passes an allowlisted caller and blocks a forged one", () => {
-		// Reproduces the route's resolve-then-check: a request from an allowlisted
-		// IP is accepted, a forged one is rejected exactly as the route 403s.
 		const settle = (sourceIp: string) => {
 			const ip = getTrustedRequestIp(
 				new Headers({ "x-senly-client-ip": sourceIp }),
@@ -58,7 +42,7 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 			return ip !== null && isAllowedDarajaCallbackIp(ip);
 		};
 		expect(settle("196.201.214.200")).toBe(true);
-		expect(settle("203.0.113.7")).toBe(false); // attacker-controlled host
+		expect(settle("203.0.113.7")).toBe(false);
 	});
 
 	it("treats an absent source IP as unresolved (route → SOURCE_IP_MISSING 403)", () => {
@@ -66,8 +50,6 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 	});
 
 	it("resists x-forwarded-for spoofing by trusting only the rightmost hop", () => {
-		// A client prepends a spoofed allowlisted IP; the real edge-proxy peer is
-		// the rightmost entry and must win, so the spoof is not honored.
 		const ip = getTrustedRequestIp(
 			new Headers({ "x-forwarded-for": "196.201.214.200, 203.0.113.7" }),
 			{ trustedIpHeaders: ["x-forwarded-for"] },

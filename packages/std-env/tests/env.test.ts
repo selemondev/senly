@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	ENV,
@@ -64,12 +64,34 @@ describe("environment helpers", () => {
 		expect(isTest()).toBe(true);
 	});
 
+	it.each([
+		[undefined, true],
+		["", true],
+		["staging", true],
+		["production", true],
+		["development ", true],
+		["dev", false],
+		["development", false],
+		["test", false],
+	])(
+		"reports production safeguards for NODE_ENV=%j as %s",
+		async (nodeEnv, production) => {
+			if (nodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
+			vi.resetModules();
+			const fresh = await import("../src/env.js");
+
+			expect(fresh.isProductionEnv()).toBe(production);
+			expect(fresh.isProduction).toBe(production);
+		},
+	);
+
 	it("exposes Senly defaults and live integration variables", () => {
 		delete process.env.NODE_ENV;
 		delete process.env.PACKAGE_VERSION;
 		process.env.SENLY_URL = "https://example.test";
 
-		expect(ENV.NODE_ENV).toBe("development");
+		expect(ENV.NODE_ENV).toBe("production");
 		expect(ENV.PACKAGE_VERSION).toBe("0.0.0");
 		expect(ENV.SENLY_URL).toBe("https://example.test");
 	});

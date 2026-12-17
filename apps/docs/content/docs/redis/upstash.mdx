@@ -1,0 +1,77 @@
+---
+title: "Upstash"
+description: "Connect Senly to Upstash Redis using the REST adapter alongside a TCP queueConnection."
+---
+
+Use `@senlys/redis/upstash-adapter` to connect Senly to Upstash Redis. `@upstash/redis` communicates over HTTP REST. Pass `queueConnection` alongside `redis` with a TCP connection to the same database.
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/redis@next @upstash/redis
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/redis@next @upstash/redis
+```
+
+```bash tab="yarn"
+yarn add @senlys/redis@next @upstash/redis
+```
+
+```bash tab="bun"
+bun add @senlys/redis@next @upstash/redis
+```
+
+## Configure
+
+Copy both the REST credentials and the `rediss://` TCP connection string from your Upstash console:
+
+```bash title=".env"
+UPSTASH_REDIS_REST_URL=https://eu1-example.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your_rest_token
+REDIS_URL=rediss://default:<password>@eu1-example.upstash.io:6379
+```
+
+Pass `upstashAdapter({ client })` and `queueConnection` to `createSenly()`:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { upstashAdapter } from "@senlys/redis/upstash-adapter";
+import { Redis } from "@upstash/redis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: upstashAdapter({
+		client: new Redis({
+			url: process.env.UPSTASH_REDIS_REST_URL!,
+			token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+		}),
+	}),
+	queueConnection: { url: process.env.REDIS_URL! },
+});
+```
+
+Without `queueConnection`, `createSenly()` stops at startup and names the missing option.
+
+## Options
+
+| Option            | Type     | Default    | Meaning                                                                           |
+| ----------------- | -------- | ---------- | --------------------------------------------------------------------------------- |
+| `client`          | `Redis`  | Required   | An `@upstash/redis` client instance.                                              |
+| `keyPrefix`       | `string` | `"senly:"` | Prefix added to every Redis key that Senly writes.                                |
+| `queueConnection` | object   | Required   | Top-level `createSenly()` option that supplies `{ url: process.env.REDIS_URL! }`. |
+
+## Verify with doctor
+
+Run `npx @senlys/cli@next doctor` to test `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `REDIS_URL`, along with the eviction policy and persistence settings.
+
+## Next steps
+
+- [ioredis](/docs/redis/ioredis): Configure the direct TCP adapter for self-hosted or managed Redis.
+- [Redis overview](/docs/redis): Review production requirements and SQL storage boundaries.
+- [Rate limits](/docs/concepts/rate-limits): Configure distributed request rate limits.

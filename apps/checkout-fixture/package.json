@@ -1,0 +1,35 @@
+{
+  "name": "@senly/checkout-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixture app hosting the Senly Checkout component in React, Vue, and Svelte.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --project tsconfig.json",
+    "test:e2e": "e2e run"
+  },
+  "dependencies": {
+    "@senly/billing-core": "workspace:*",
+    "@senly/react": "workspace:*",
+    "@senly/svelte": "workspace:*",
+    "@senly/vue": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svelte": "^5.57.3",
+    "vue": "^3.5.45"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "jsqr": "1.4.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.8"
+  }
+}

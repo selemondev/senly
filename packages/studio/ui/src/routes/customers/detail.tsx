@@ -1,601 +1,466 @@
-import { Badge } from "@senly/ui/badge";
-import { Button, buttonVariants } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { Pencil, Plus, Scale } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactElement } from "react";
 
-import { JsonCode } from "../../components/json-code";
+import { DetailActions } from "../../components/detail-actions";
+import { RawDataCard } from "../../components/detail-layout";
 import {
-	formatDate,
-	formatDateTime,
-	formatMoney,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import {
+	EVENT_TABLE_COLUMNS,
+	PAYMENT_INTENT_TABLE_COLUMNS,
+	TRANSACTION_TABLE_COLUMNS,
+} from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
+import { TimeCell } from "../../components/time-cell";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import {
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { useCustomer } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { encodeFilter, initialTableSearch } from "../database/search";
+import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
+import {
+	CREDIT_NOTE_OUTCOME_LABELS,
+	CREDIT_NOTE_STATUS_LABELS,
+} from "../credit-notes/format";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
+import { PaymentMethodCreateSheet } from "../payment-methods/write";
+import { PAYOUT_STATUS_LABELS } from "../payouts/format";
+import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
+import { BalanceAdjustSheet, BalanceHistoryCard } from "./balance";
 import { useDomainClient } from "./client";
-import { CopyIcon, IdChip, useCopy } from "./copy";
 
 import "../domain.css";
-import { DomainErrorPanel } from "./errors";
+import "./customer-detail.css";
+import { BenefitsCard } from "./current-benefits";
 import { customerName } from "./format";
+import {
+	CREDIT_NOTE_TABLE_COLUMNS,
+	INVOICE_TABLE_COLUMNS,
+	PAYOUT_TABLE_COLUMNS,
+} from "./related-columns";
+import {
+	PAYMENT_METHOD_LIST_TABLE_COLUMNS,
+	SUBSCRIPTION_LIST_TABLE_COLUMNS,
+} from "./related-table-columns";
 import { initialCustomersSearch } from "./search";
+import { UsageLimitsCard } from "./usage-limits";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
 const route = getRouteApi("/customers/$id");
 
-/** Rows a related-table skeleton stands in for while the read is in flight. */
-const SKELETON_ROWS = 3;
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
-const RELATED_TITLES = [
-	"Subscriptions",
-	"Payment intents",
-	"Transactions",
-	"Invoices",
-];
-
-/**
- * Headers whose column carries money, and so is right-aligned: a reader
- * compares amounts by their last digit, not their first.
- */
-const AMOUNT_HEADERS = ["Amount", "Total", "Amount due"];
-
-/**
- * The domain lane speaks the SDK's public ids (`cus_<uuid>`), while the
- * explorer filters the physical column, which is a `uuid` — so the prefix has
- * to come off or Postgres rejects the value outright.
- */
-const physicalId = (id: string): string => {
-	const underscore = id.indexOf("_");
-	return underscore === -1 ? id : id.slice(underscore + 1);
+const SUBSCRIPTION_FILTER_LABELS = {
+	status: SUBSCRIPTION_STATUS_LABELS,
 };
 
-/**
- * Where a related record's id points. Payment intents and transactions have
- * their own screens as of Phase 3, so those ids navigate straight to the page;
- * subscriptions and invoices do not yet (Phase 5), so their ids still deep-link
- * into the database explorer, filtered to the one physical row.
- */
-export type RelatedTarget =
-	| { kind: "route"; to: "/payment-intents/$id" | "/transactions/$id" }
-	| { kind: "explorer"; table: string; rowId: string };
-
-export const relatedTarget = (table: string, id: string): RelatedTarget => {
-	if (table === "payment_intents") {
-		return { kind: "route", to: "/payment-intents/$id" };
-	}
-	if (table === "transactions") {
-		return { kind: "route", to: "/transactions/$id" };
-	}
-	return { kind: "explorer", table, rowId: physicalId(id) };
+const CREDIT_NOTE_FILTER_LABELS = {
+	status: CREDIT_NOTE_STATUS_LABELS,
+	outcome: CREDIT_NOTE_OUTCOME_LABELS,
 };
 
-/**
- * A related record's id. Payment intents and transactions link to their own
- * screen; the rest have no screen yet, so their id links into the database
- * explorer filtered to that one row — a real destination that already exists,
- * rather than a dead link or an inert cell. Either way the label keeps the
- * public id, because that is the id the reader knows.
- */
-const RowLink = ({
-	table,
-	id,
-}: {
-	table: string;
-	id: string;
-}): ReactElement => {
-	const target = relatedTarget(table, id);
-	if (target.kind === "route") {
-		// A concrete `to` per branch: TanStack derives the params shape from the
-		// literal route, and both of these carry the same `$id`.
-		return target.to === "/transactions/$id" ? (
-			<Link
-				to="/transactions/$id"
-				params={{ id }}
-				className="domain-row-link"
-				title={`Open ${id}`}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(id)}
-				</span>
-			</Link>
-		) : (
-			<Link
-				to="/payment-intents/$id"
-				params={{ id }}
-				className="domain-row-link"
-				title={`Open ${id}`}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(id)}
-				</span>
-			</Link>
-		);
-	}
-	return (
-		<Link
-			to="/database/$table"
-			params={{ table: target.table }}
-			search={{
-				...initialTableSearch("public"),
-				filter: [
-					encodeFilter({ column: "id", operator: "eq", value: target.rowId }),
-				],
-			}}
-			className="domain-row-link"
-			title={`Open ${target.table} row ${target.rowId}`}
-		>
-			<span className="domain-row-link__id" translate="no">
-				{shortId(id)}
-			</span>
-			<ExternalLink size={11} aria-hidden="true" />
-		</Link>
-	);
+const PAYMENT_INTENT_FILTER_LABELS = {
+	status: PAYMENT_INTENT_STATUS_LABELS,
 };
 
-/**
- * Metadata is arbitrary JSON: it can be two keys or two hundred. The block is
- * therefore bounded and scrollable by default, expands to a taller bound when
- * the reader wants to read it, and can be copied out whole — clipping it mid
- * value with no way to see the rest is what it did before.
- */
-const MetadataBlock = ({ json }: { json: string }): ReactElement => {
-	const [expanded, setExpanded] = useState(false);
-	const [copied, copy] = useCopy();
-	return (
-		<div className="domain-metadata">
-			<div className="domain-metadata__head">
-				<span className="domain-field__label">Metadata</span>
-				<div className="domain-metadata__actions">
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-expanded={expanded}
-						onClick={() => setExpanded(!expanded)}
-					>
-						{expanded ? "Collapse" : "Expand"}
-					</Button>
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-label="Copy metadata"
-						onClick={() => copy(json)}
-					>
-						<CopyIcon copied={copied} />
-						{copied ? "Copied" : "Copy"}
-					</Button>
-				</div>
-			</div>
-			<pre className="domain-metadata__json" data-expanded={expanded}>
-				<JsonCode value={json} />
-			</pre>
-		</div>
-	);
+const TRANSACTION_FILTER_LABELS = {
+	status: TRANSACTION_STATUS_LABELS,
+	type: TRANSACTION_TYPE_LABELS,
 };
 
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		{children}
-	</div>
-);
+const PAYOUT_FILTER_LABELS = {
+	status: PAYOUT_STATUS_LABELS,
+};
 
-const RelatedCard = ({
-	title,
-	count,
-	headers,
-	children,
-}: {
-	title: string;
-	count: number;
-	headers: string[];
-	children: ReactNode;
-}): ReactElement => (
-	<Card className="domain-panel">
-		<div className="domain-panel__head">
-			<h2 className="domain-panel__title">{title}</h2>
-			<Badge variant="secondary">{count}</Badge>
-		</div>
-		{count === 0 ? (
-			<p className="domain-panel__empty">{`No ${title.toLowerCase()} for this customer.`}</p>
-		) : (
-			<Table className="domain-related-table">
-				<TableHeader>
-					<TableRow>
-						{headers.map((header) => (
-							<TableHead
-								key={header}
-								className={
-									AMOUNT_HEADERS.includes(header)
-										? "domain-cell--amount"
-										: undefined
-								}
-							>
-								{header}
-							</TableHead>
-						))}
-					</TableRow>
-				</TableHeader>
-				<TableBody>{children}</TableBody>
-			</Table>
-		)}
-	</Card>
-);
+const SKELETON: SkeletonLayout = {
+	main: [
+		{ kind: "table", title: "Balance", rows: 2 },
+		{ kind: "table", title: "Benefits", rows: 2 },
+		{ kind: "table", title: "Usage limits", rows: 2 },
+		{ kind: "table", title: "Subscriptions", rows: 3 },
+		{ kind: "table", title: "Invoices", rows: 3 },
+		{ kind: "table", title: "Credit notes", rows: 2 },
+		{ kind: "table", title: "Payment intents", rows: 3 },
+		{ kind: "table", title: "Payment methods", rows: 2 },
+		{ kind: "table", title: "Transactions", rows: 3 },
+		{ kind: "table", title: "Payouts", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 export const CustomerDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
+	const { tab } = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Once the delete lands, this page's read is switched off before the
-	// invalidation reaches it: a disabled query is marked stale without being
-	// refetched, so the reader never sees a flash of "No such customer" on
-	// their way back to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useCustomer(client, id, !deleted);
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
+	const [addingMethod, setAddingMethod] = useState(false);
+	const [adjusting, setAdjusting] = useState(false);
+	const heading = useRef<HTMLHeadingElement>(null);
+	const writable =
+		detail.error === null && detail.data !== undefined && !handshake.readOnly;
+	const hasBalance = Object.values(detail.data?.customer.balances ?? {}).some(
+		(amount) => amount > 0,
+	);
+	const deletable = !hasBalance;
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			writable
+				? [
+						{
+							id: "customer.edit",
+							label: "Edit customer",
+							group: "This page",
+							hotkey: EDIT_HOTKEY,
+							keywords: ["update", "change"],
+							run: () => setEditing(true),
+						},
+						{
+							id: "customer.balance",
+							label: "Grant or debit balance…",
+							group: "This page",
+							keywords: ["credit", "balance", "adjust"],
+							run: () => setAdjusting(true),
+						},
+						...(deletable
+							? [
+									{
+										id: "customer.delete",
+										label: "Delete customer…",
+										group: "This page",
+										keywords: ["remove"],
+										run: () => setRemoving(true),
+									},
+								]
+							: []),
+					]
+				: [],
+		[writable, deletable],
+	);
+	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: "customers",
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
 	const back = (
-		<Link
-			to="/customers"
-			search={initialCustomersSearch}
-			className="domain-detail__back"
-		>
-			<ArrowLeft size={14} aria-hidden="true" />
+		<DetailBackLink to="/customers" search={initialCustomersSearch}>
 			Customers
-		</Link>
+		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<div className="domain-detail">
-				{back}
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			</div>
+			<DetailError
+				back={back}
+				section="Customers"
+				notFound="unknown_customer"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
 		);
 	}
-
-	// The loading state keeps the page's frame — heading, identity block and
-	// the three related sections — so the layout does not jump when the read
-	// lands, and the reader can already see what is coming.
 	if (detail.data === undefined) {
-		return (
-			<div className="domain-detail" aria-busy="true">
-				{back}
-				<div className="domain-detail__head">
-					<div className="domain-detail__heading">
-						<Skeleton className="domain-line domain-line--title" />
-						<Skeleton className="domain-line domain-line--id" />
-					</div>
-				</div>
-				<Card className="domain-panel">
-					<div className="domain-fields">
-						{["Email", "Phone", "External ID", "Created"].map((label) => (
-							<Field label={label} key={label}>
-								<Skeleton className="domain-line domain-line--email" />
-							</Field>
-						))}
-					</div>
-				</Card>
-				{RELATED_TITLES.map((title) => (
-					<Card className="domain-panel" key={title}>
-						<div className="domain-panel__head">
-							<h2 className="domain-panel__title">{title}</h2>
-						</div>
-						<div className="domain-panel__skeleton">
-							{Array.from({ length: SKELETON_ROWS }, (_, row) => (
-								<Skeleton key={row} className="domain-line domain-line--row" />
-							))}
-						</div>
-					</Card>
-				))}
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { customer, subscriptions, paymentIntents, transactions, invoices } =
-		detail.data;
-	const metadata =
-		customer.metadata === null || customer.metadata === undefined
-			? null
-			: JSON.stringify(customer.metadata, null, 2);
+	const { customer, usageAlerts, testClock } = detail.data;
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const name = customerName(customer);
 
 	return (
-		<div className="domain-detail">
-			{back}
-
-			<div className="domain-detail__head">
-				<div className="domain-detail__heading">
-					<h1 className="domain-detail__title">{customerName(customer)}</h1>
-					<div className="domain-detail__meta">
-						<IdChip id={customer.id} label="Copy customer id" />
-						<span
-							className="domain-detail__stamp"
-							title={customer.createdAt}
-						>{`Customer since ${formatDate(customer.createdAt)}`}</span>
-					</div>
-				</div>
-				<div className="domain-detail__actions">
-					<Link
-						to="/database/$table"
-						params={{ table: "customers" }}
-						search={{
-							...initialTableSearch("public"),
-							filter: [
-								encodeFilter({
-									column: "id",
-									operator: "eq",
-									value: physicalId(customer.id),
-								}),
-							],
+		<DetailPage
+			title={name}
+			section="Customers"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Customer"
+					title={name}
+					testClock={
+						testClock === null
+							? null
+							: { id: testClock.id, name: testClock.name }
+					}
+					meta={
+						testClock === null
+							? []
+							: [
+									<DetailStamp
+										key="clock"
+										title="Time on this customer's test clock"
+									>
+										Clock time <TimeCell iso={testClock.frozenTime} />
+									</DetailStamp>,
+								]
+					}
+					id={customer.id}
+					idSubject="customer ID"
+					actions={
+						<DetailActions
+							menuLabel="More customer actions"
+							primary={{
+								id: "edit",
+								tone: "info",
+								label: "Edit",
+								name: "Edit customer",
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+								disabledReason: readOnly,
+								onSelect: () => setEditing(true),
+							}}
+							menu={[
+								openInDatabaseMenuItem({ table: "customers", id: customer.id }),
+								{
+									id: "checkout",
+									label: "View all checkout sessions",
+									render: (
+										<Link
+											to="/checkout-sessions"
+											search={{
+												...initialCheckoutSessionsSearch,
+												customer: customer.id,
+											}}
+										/>
+									),
+								},
+								{
+									id: "delete",
+									label: "Delete customer…",
+									destructive: true,
+									disabledReason:
+										readOnly ??
+										(hasBalance
+											? "A customer with a non-zero balance cannot be deleted. Debit every currency balance to zero first."
+											: null),
+									onSelect: () => setRemoving(true),
+								},
+							]}
+						/>
+					}
+				/>
+			}
+			main={
+				<>
+					<Tabs
+						value={tab ?? "overview"}
+						onValueChange={(next) => {
+							const value = String(next);
+							void navigate({
+								search:
+									value === "payments" ||
+									value === "benefits" ||
+									value === "activity"
+										? { tab: value }
+										: {},
+								replace: true,
+							});
 						}}
-						className={buttonVariants({
-							variant: "outline",
-							size: "sm",
-							className: "domain-detail__database",
-						})}
+						className="domain-tabs"
 					>
-						Open in database
-						<ExternalLink size={12} aria-hidden="true" />
-					</Link>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={handshake.readOnly}
-						aria-label={
-							handshake.readOnly
-								? "Edit — unavailable, this connector is read-only"
-								: "Edit"
-						}
-						onClick={() => setEditing(true)}
-					>
-						<Pencil size={13} aria-hidden="true" />
-						Edit
-					</Button>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={handshake.readOnly}
-						aria-label={
-							handshake.readOnly
-								? "Delete — unavailable, this connector is read-only"
-								: "Delete"
-						}
-						onClick={() => setRemoving(true)}
-					>
-						<Trash2 size={13} aria-hidden="true" />
-						Delete
-					</Button>
-				</div>
-			</div>
+						<TabsList className="domain-tabs__list">
+							<TabsTrigger value="overview">Overview</TabsTrigger>
+							<TabsTrigger value="payments">Payments</TabsTrigger>
+							<TabsTrigger value="benefits">Benefits & usage</TabsTrigger>
+							<TabsTrigger value="activity">Activity</TabsTrigger>
+						</TabsList>
 
-			<Card className="domain-panel">
-				<div className="domain-fields">
-					<Field label="Email">
-						{customer.email === null || customer.email === "" ? (
-							<span className="domain-field__value domain-field__value--empty">
-								—
-							</span>
-						) : (
-							<a
-								className="domain-field__link"
-								href={`mailto:${customer.email}`}
-							>
-								{customer.email}
-							</a>
-						)}
-					</Field>
-					<Field label="Phone">
-						{customer.phoneNumber === null || customer.phoneNumber === "" ? (
-							<span className="domain-field__value domain-field__value--empty">
-								—
-							</span>
-						) : (
-							<a
-								className="domain-field__link"
-								href={`tel:${customer.phoneNumber}`}
-							>
-								{customer.phoneNumber}
-							</a>
-						)}
-					</Field>
-					<Field label="External ID">
-						<span
-							className="domain-field__value domain-field__value--mono"
-							translate="no"
-						>
-							{orDash(customer.externalId)}
-						</span>
-					</Field>
-					<Field label="Created">
-						<span className="domain-field__value" title={customer.createdAt}>
-							{formatDateTime(customer.createdAt)}
-						</span>
-					</Field>
-				</div>
-				{metadata === null ? null : <MetadataBlock json={metadata} />}
-			</Card>
+						<TabsContent value="overview" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.subscriptions"
+								parentId={customer.id}
+								title="Subscriptions"
+								noun="subscriptions"
+								columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
+								filterLabels={SUBSCRIPTION_FILTER_LABELS}
+							/>
 
-			<RelatedCard
-				title="Subscriptions"
-				count={subscriptions.length}
-				headers={["Subscription", "Status", "Period ends", "Created"]}
-			>
-				{subscriptions.map((subscription) => (
-					<TableRow key={subscription.id}>
-						<TableCell>
-							<RowLink table="subscriptions" id={subscription.id} />
-						</TableCell>
-						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(subscription.status)}
-							>
-								{subscription.status}
-							</Badge>
-							{subscription.cancelAtPeriodEnd ? (
-								<span className="domain-note">cancels at period end</span>
-							) : null}
-						</TableCell>
-						<TableCell title={subscription.currentPeriodEnd}>
-							{formatDate(subscription.currentPeriodEnd)}
-						</TableCell>
-						<TableCell title={subscription.createdAt}>
-							{formatDate(subscription.createdAt)}
-						</TableCell>
-					</TableRow>
-				))}
-			</RelatedCard>
+							<RelatedPagedTable
+								relation="customers.invoices"
+								parentId={customer.id}
+								title="Invoices"
+								noun="invoices"
+								columns={INVOICE_TABLE_COLUMNS}
+							/>
 
-			<RelatedCard
-				title="Payment intents"
-				count={paymentIntents.length}
-				headers={["Payment intent", "Status", "Provider", "Amount", "Created"]}
-			>
-				{paymentIntents.map((intent) => (
-					<TableRow key={intent.id}>
-						<TableCell>
-							<RowLink table="payment_intents" id={intent.id} />
-						</TableCell>
-						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(intent.status)}
-							>
-								{intent.status}
-							</Badge>
-						</TableCell>
-						<TableCell className="domain-cell--muted">
-							{intent.provider}
-						</TableCell>
-						<TableCell className="domain-cell--amount">
-							{formatMoney(intent.amount, intent.currency)}
-						</TableCell>
-						<TableCell title={intent.createdAt}>
-							{formatDate(intent.createdAt)}
-						</TableCell>
-					</TableRow>
-				))}
-			</RelatedCard>
+							<RelatedPagedTable
+								relation="customers.payment-methods"
+								parentId={customer.id}
+								title="Payment methods"
+								noun="payment methods"
+								columns={PAYMENT_METHOD_LIST_TABLE_COLUMNS}
+								actions={
+									<DetailActions
+										menuLabel="More payment method actions"
+										secondary={[
+											{
+												id: "add-payment-method",
+												label: "Add payment method",
+												icon: (
+													<Plus aria-hidden="true" data-icon="inline-start" />
+												),
+												disabledReason: readOnly,
+												onSelect: () => setAddingMethod(true),
+											},
+										]}
+									/>
+								}
+							/>
 
-			<RelatedCard
-				title="Transactions"
-				count={transactions.length}
-				headers={["Transaction", "Type", "Status", "Amount", "Created"]}
-			>
-				{transactions.map((transaction) => (
-					<TableRow key={transaction.id}>
-						<TableCell>
-							<RowLink table="transactions" id={transaction.id} />
-						</TableCell>
-						<TableCell className="domain-cell--muted">
-							{transaction.type}
-						</TableCell>
-						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(transaction.status)}
-							>
-								{transaction.status}
-							</Badge>
-						</TableCell>
-						<TableCell className="domain-cell--amount">
-							{formatMoney(transaction.amount, transaction.currency)}
-						</TableCell>
-						<TableCell title={transaction.createdAt}>
-							{formatDate(transaction.createdAt)}
-						</TableCell>
-					</TableRow>
-				))}
-			</RelatedCard>
+							<BalanceHistoryCard
+								client={client}
+								customerId={customer.id}
+								balances={customer.balances}
+								enabled={!deleted}
+								actions={
+									<DetailActions
+										menuLabel="More balance actions"
+										secondary={[
+											{
+												id: "adjust-balance",
+												label: "Grant or debit",
+												name: "Grant or debit balance",
+												icon: (
+													<Scale aria-hidden="true" data-icon="inline-start" />
+												),
+												disabledReason: readOnly,
+												onSelect: () => setAdjusting(true),
+											},
+										]}
+									/>
+								}
+							/>
+						</TabsContent>
 
-			<RelatedCard
-				title="Invoices"
-				count={invoices.length}
-				headers={[
-					"Invoice",
-					"Status",
-					"Total",
-					"Amount due",
-					"Due date",
-					"Created",
-				]}
-			>
-				{invoices.map((invoice) => (
-					<TableRow key={invoice.id}>
-						<TableCell>
-							<div className="domain-cell__stack">
-								<span className="domain-cell__lead">{invoice.number}</span>
-								<RowLink table="invoices" id={invoice.id} />
-							</div>
-						</TableCell>
-						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(invoice.status)}
-							>
-								{invoice.status}
-							</Badge>
-						</TableCell>
-						<TableCell className="domain-cell--amount">
-							{formatMoney(invoice.total, invoice.currency)}
-						</TableCell>
-						<TableCell className="domain-cell--amount">
-							{formatMoney(invoice.amountDue, invoice.currency)}
-						</TableCell>
-						<TableCell title={invoice.dueDate ?? undefined}>
-							{formatDate(invoice.dueDate)}
-						</TableCell>
-						<TableCell title={invoice.createdAt}>
-							{formatDate(invoice.createdAt)}
-						</TableCell>
-					</TableRow>
-				))}
-			</RelatedCard>
-			<CustomerEditDialog
-				customer={customer}
-				open={editing}
-				onOpenChange={setEditing}
-			/>
-			<CustomerDeleteDialog
-				customer={customer}
-				open={removing}
-				onOpenChange={setRemoving}
-				onDeleted={() => {
-					setDeleted(true);
-					void navigate({ to: "/customers", search: initialCustomersSearch });
-				}}
-			/>
-		</div>
+						<TabsContent value="payments" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.payment-intents"
+								parentId={customer.id}
+								title="Payment intents"
+								noun="payment intents"
+								columns={PAYMENT_INTENT_TABLE_COLUMNS}
+								filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+							/>
+
+							<RelatedPagedTable
+								relation="customers.transactions"
+								parentId={customer.id}
+								title="Transactions"
+								noun="transactions"
+								columns={TRANSACTION_TABLE_COLUMNS}
+								filterLabels={TRANSACTION_FILTER_LABELS}
+							/>
+
+							<RelatedPagedTable
+								relation="customers.credit-notes"
+								parentId={customer.id}
+								title="Credit notes"
+								noun="credit notes"
+								columns={CREDIT_NOTE_TABLE_COLUMNS}
+								filterLabels={CREDIT_NOTE_FILTER_LABELS}
+							/>
+
+							<RelatedPagedTable
+								relation="customers.payouts"
+								parentId={customer.id}
+								title="Payouts"
+								noun="payouts"
+								columns={PAYOUT_TABLE_COLUMNS}
+								filterLabels={PAYOUT_FILTER_LABELS}
+							/>
+						</TabsContent>
+
+						<TabsContent value="benefits" className="domain-tabs__panel">
+							<BenefitsCard
+								client={client}
+								customerId={customer.id}
+								enabled={!deleted}
+							/>
+
+							<UsageLimitsCard
+								client={client}
+								customerId={customer.id}
+								alerts={usageAlerts}
+								enabled={!deleted}
+							/>
+						</TabsContent>
+
+						<TabsContent value="activity" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.events"
+								parentId={customer.id}
+								title="Events"
+								noun="events"
+								columns={EVENT_TABLE_COLUMNS}
+							/>
+
+							<RawDataCard
+								record={customer}
+								table="customers"
+								id={customer.id}
+							/>
+						</TabsContent>
+					</Tabs>
+
+					<CustomerEditDialog
+						customer={customer}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
+
+					<CustomerDeleteDialog
+						customer={customer}
+						open={removing}
+						onOpenChange={setRemoving}
+						onDeleted={() => {
+							setDeleted(true);
+							void navigate({
+								to: "/customers",
+								search: initialCustomersSearch,
+							});
+						}}
+					/>
+
+					<PaymentMethodCreateSheet
+						customerId={customer.id}
+						open={addingMethod}
+						onOpenChange={setAddingMethod}
+					/>
+
+					<BalanceAdjustSheet
+						customerId={customer.id}
+						customerName={name}
+						balances={customer.balances}
+						open={adjusting}
+						onOpenChange={setAdjusting}
+					/>
+				</>
+			}
+		/>
 	);
 };

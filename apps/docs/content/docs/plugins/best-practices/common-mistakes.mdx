@@ -1,0 +1,136 @@
+---
+title: Common mistakes
+description: Startup rejections and runtime plugin bugs with symptoms, causes, and fixes.
+---
+
+Each entry below describes a real failure enforced by Senly at startup, in runtime guards, or in queue workers, along with its symptom and fix.
+
+## Non-idempotent hook or missing deterministic `jobId`
+
+Symptom: After a server crash or restart during traffic, the plugin submits duplicate invoices, sends duplicate invites, or queues multiple copies of the same job.
+
+Cause: Senly persists event-backed hooks in `plugin_hook_deliveries` inside the same database transaction as the billing write. On startup, `startPluginHookReplay` replays any pending delivery that was unclaimed or whose lease expired (`max(30000, pluginHookTimeoutMs) + 30000` ms). The `benefit_fulfillment_sweep` job also dispatches `onBenefitGranted` again for stale pending or retriable failed fulfillments.
+
+Fix: Pass a deterministic `jobId` derived from the billing record ID (such as `sync-${invoiceId}` or `credit-${refund.id}`) to `ctx.jobs.enqueue()`. Inspect stored status inside the job handler before calling an external API.
+
+```ts title="src/plugins/idempotent-hook.ts"
+// @filename: jobs.ts
+import { defineSenlyJob } from "@senlys/core";
+export declare const syncPaidInvoice: ReturnType<
+	typeof defineSenlyJob<{ invoiceId: string }>
+>;
+// @filename: idempotent-hook.ts
+// ---cut---
+import { defineSenlyPlugin } from "@senlys/core";
+
+import { syncPaidInvoice } from "./jobs";
+
+export const erpSync = defineSenlyPlugin({
+	id: "erp-sync",
+	hooks: {
+		async onInvoicePaid({ invoiceId }, ctx) {
+			await ctx.jobs.enqueue(
+				"syncPaidInvoice",
+				{ invoiceId },
+				{ jobId: `sync-${invoiceId}` },
+			);
+		},
+	},
+	jobs: () => ({ syncPaidInvoice }),
+});
+```
+
+## Slow or network work directly in a lifecycle hook
+
+Symptom: Other plugin hooks fall behind and logs report `Plugin lifecycle hook '<name>' timed out after 30000ms.`. The `plugin_hook_deliveries` row flips to `FAILED` with no retries, and the hung promise stays pending in memory.
+
+Cause: Event-backed hooks execute one at a time in commit order on a single process-wide promise chain. Timing out logs the failure and starts the next hook without canceling the stalled promise or retrying the failed hook.
+
+Fix: Keep lifecycle hooks to fast local writes and `ctx.jobs.enqueue()`. Make all external HTTP calls inside a declared BullMQ job with `attempts`, exponential `backoff`, and `onFailed`.
+
+## Enqueuing an undeclared job or missing a queue connection
+
+Symptom: Calling `ctx.jobs.enqueue("syncInvoice", ...)` throws `SenlyError`:
+
+```txt title="Runtime error"
+Plugin 'erp-sync' enqueued undeclared job 'syncInvoice'. Declare it in the plugin's 'jobs'.
+```
+
+When you use a REST-only Redis client such as Upstash without `queueConnection`, `createSenly()` throws `SenlyError` at startup (`Background queues require a BullMQ-compatible Redis connection`). When linked without a queue connection in unit tests, `ctx.jobs.enqueue()` logs a warning and returns `null`.
+
+Fix: Return every job key from `jobs: (ctx) => ({ syncInvoice })` inside `defineSenlyPlugin()`. Install `bullmq`, then configure `ioRedisAdapter` or pass a TCP `queueConnection` to `createSenly()`.
+
+## Mixing currencies or using floating-point money
+
+Symptom: Reports sum `KES` and `USD` numbers into wrong totals. Decimal calculations fail with `400` `VALIDATION_ERROR` or `500` `INVALID_LINE_TAX`.
+
+Cause: Senly stores every amount as a safe integer in minor units paired with an ISO currency code. It never converts currencies or accepts a fixed exchange rate.
+
+Fix: Group all totals, caps, and balances strictly per currency with `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from `shared` on `@senlys/core`. Store second-currency reporting equivalents only through `ctx.reporting.set()`.
+
+## Relying on `ctx.internalAdapter` instead of stable `ctx` helpers
+
+Symptom: Writing `external_references` through `ctx.internalAdapter.setInvoiceExternalReference()` skips input tests, namespace isolation, `invoice.updated` webhook emission, and audit logging. Other `internalAdapter` calls can break across core updates with no deprecation notice.
+
+Cause: `ctx.internalAdapter`, `ctx.adapter`, and `ctx.options` are Senly internals exposed without a stability guarantee. Stable plugin helpers wrap input tests, transactions, events, and audit logs.
+
+Fix: Call `ctx.invoices.setExternalReference()`, `ctx.events.emit()`, `ctx.jobs.enqueue()`, `ctx.email.enqueue()`, and `ctx.reporting.set()` whenever a stable helper exists. Reserve `ctx.adapter` for plugin-owned tables and `ctx.internalAdapter` for read paths not yet on the stable `ctx` surface.
+
+## Emitting undeclared events or subscribing webhooks to internal events
+
+Symptom: Calling `ctx.events.emit("erp.synced", ...)` throws `SenlyError` (`Plugin '<id>' emitted undeclared event 'erp.synced'`). Creating a webhook endpoint subscribed to a declared event that omitted `webhook: true` fails with `400` `INVALID_EVENT_TYPE` (`'erp.synced' is not sent to webhooks`).
+
+Cause: Senly tests emitted events against the declared `events` map on the plugin. It allows webhook subscriptions only for core events and plugin events marked `webhook: true`.
+
+Fix: Declare every emitted event under `events` with `defineSenlyEvents()`, attach a schema parser, and set `webhook: true` on every event meant for webhook endpoints.
+
+## Misconfigured endpoint visibility or middleware scope
+
+Symptom: A plugin HTTP endpoint returns `404` on `billing.handler` in production, or a public route accepts unauthenticated requests. A guard in `plugin.middlewares` also never executes when the application calls `billing.<namespace>.<method>()`.
+
+Cause: `createSenlyEndpoint()` sets `SERVER_ONLY: true` unless `metadata: { public: true }` is set. `plugin.middlewares` wraps only HTTP-routed endpoints (`rpc` and `http` scopes). SDK calls and `server`-scoped calls bypass `plugin.middlewares`.
+
+Fix: Set `metadata: { scope: "http", public: true }` only on HTTP routes that authenticate their own caller and attach `ctx.rateLimit(...)`. Use `cloneRequest: true` when reading raw bodies for HMAC signatures. Keep internal cross-plugin methods on `scope: "server"`, and put guards for SDK calls inside the endpoint `use` array.
+
+## Colliding plugin ID, namespace, table name, or route
+
+Symptom: `createSenly()` aborts at startup with a `SenlyError`. The message names an invalid ID, duplicate ID, reserved namespace (`customers`, `invoices`, `logger`, `handler`, `options`, `close`, or `then`), table conflict, or endpoint collision (`<METHOD> <path>`).
+
+Cause: Every plugin ID, derived namespace, SQL table name, event name, and HTTP route must be unique across core and plugins.
+
+Fix: Pick a unique lowercase package-style `id` matching `^[a-z0-9@/._:-]+$`, prefix SQL table names with the plugin name, and mount HTTP routes under `/<plugin-id>/...`.
+
+## Throwing plain `Error` instead of `SenlyPluginError`
+
+Symptom: An HTTP endpoint or `validateBenefit` hook rejects invalid input, yet callers receive `500` `INTERNAL_SERVER_ERROR` with `"An unexpected error occurred"` instead of a `4xx` status and actionable code.
+
+Cause: The Senly HTTP error handler exposes `statusCode`, `code`, `message`, and `plugin_id` (`type: "plugin_error"`) only for `SenlyPluginError` instances (`isSenlyPluginError(error)`). It treats plain `Error` instances as unexpected server crashes.
+
+Fix: Define plugin errors with `defineSenlyErrors(pluginId, definitions)` and throw those error factories from endpoints, middlewares, and `validateBenefit`.
+
+## Network call or async function in `calculateLineTax`
+
+Symptom: Making `calculateLineTax` `async` fails TypeScript type compilation because the signature requires a synchronous `{ amount: number; taxAmount: number }` return value. Returning a `Promise` at runtime through a type cast, decimals, or an invalid split throws `500` `INVALID_LINE_TAX` before writing the line.
+
+Cause: `calculateLineTax` executes inside the database transaction that prices invoice and checkout lines. Senly requires `amount` and `taxAmount` to be safe integers with matching sign and `Math.abs(taxAmount) <= Math.abs(input.amount)`. Either `amount === input.amount` or `amount + taxAmount === input.amount` must also hold.
+
+Fix: Pre-load external rates during `init(ctx)` into an in-memory map, refresh them on an `.unref()` interval, and keep `calculateLineTax` synchronous and integer-only. Read [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
+
+## Registering a second `calculateLineTax` plugin
+
+Symptom: `createSenly()` aborts at startup with `SenlyError`:
+
+```txt title="Startup error"
+Plugin validation failed with 1 error(s):
+  - calculateLineTax is provided by more than one plugin (kenya-vat, tourism-levy); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/tax#tax-plugins
+```
+
+Cause: Two plugins splitting the same tax-inclusive price cannot agree on a single net amount. Startup rejects any configuration with more than one `calculateLineTax` implementation.
+
+Fix: Combine every tax rate or levy into a single plugin that computes one `{ amount, taxAmount }` split per line.
+
+## Next steps
+
+- [Rules](/docs/plugins/best-practices/rules): Recommended patterns with correct and incorrect examples.
+- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release review list.
+- [Reference](/docs/plugins/reference): Exact types and diagnostics.

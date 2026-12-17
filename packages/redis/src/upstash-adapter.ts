@@ -1,9 +1,19 @@
+import {
+	HEARTBEAT_ACTIVE_SCRIPT,
+	HEARTBEAT_DEL_SCRIPT,
+	HEARTBEAT_SET_SCRIPT,
+} from "./heartbeat-script.js";
 import type {
+	RateLimitBucket,
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
 } from "./index.js";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
+import {
+	parseRateLimitScriptResults,
+	RATE_LIMIT_CONSUME_SCRIPT,
+	RATE_LIMIT_RELEASE_SCRIPT,
+} from "./rate-limit-script.js";
 
 interface UpstashRedisClient {
 	get<T = unknown>(key: string): Promise<T | null>;
@@ -26,6 +36,27 @@ export const upstashAdapter = (
 	const { client, keyPrefix = "senly:" } = config;
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;
+
+	const consumeAll = async (
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]> => {
+		const now = Date.now();
+		const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
+		const reply = await client.eval<number[]>(
+			RATE_LIMIT_CONSUME_SCRIPT,
+			buckets.map(({ key }) => prefixKey(key)),
+			[
+				now,
+				member,
+				...buckets.flatMap(({ maxRequests, windowSeconds }) => [
+					windowSeconds * 1000,
+					maxRequests,
+				]),
+			],
+		);
+		return parseRateLimitScriptResults(reply, member);
+	};
+
 	return {
 		prefixKey,
 
@@ -76,20 +107,36 @@ export const upstashAdapter = (
 			maxRequests: number,
 			windowSeconds: number,
 		): Promise<RateLimitConsumeResult> {
-			const now = Date.now();
-			const windowMs = windowSeconds * 1000;
-			const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
-			const prefixedKey = prefixKey(key);
-
-			const [admitted, count, remaining, reset] = await client.eval<
-				[number, number, number, number]
-			>(
-				RATE_LIMIT_CONSUME_SCRIPT,
-				[prefixedKey],
-				[now, windowMs, maxRequests, member],
+			const [result] = await consumeAll([{ key, maxRequests, windowSeconds }]);
+			// SAFETY: consumeAll returns one result per bucket.
+			return result as RateLimitConsumeResult;
+		},
+		consumeAll,
+		async release(key: string, member: string): Promise<void> {
+			await client.eval(RATE_LIMIT_RELEASE_SCRIPT, [prefixKey(key)], [member]);
+		},
+		async heartbeatSet(
+			key: string,
+			instanceId: string,
+			expiresAtMs: number,
+			ttlMs: number,
+		): Promise<void> {
+			await client.eval(
+				HEARTBEAT_SET_SCRIPT,
+				[prefixKey(key)],
+				[instanceId, String(expiresAtMs), String(ttlMs)],
 			);
-
-			return { admitted: admitted === 1, count, remaining, reset };
+		},
+		async heartbeatDel(key: string, instanceId: string): Promise<void> {
+			await client.eval(HEARTBEAT_DEL_SCRIPT, [prefixKey(key)], [instanceId]);
+		},
+		async heartbeatActive(key: string, nowMs: number): Promise<boolean> {
+			const result = await client.eval<number>(
+				HEARTBEAT_ACTIVE_SCRIPT,
+				[prefixKey(key)],
+				[String(nowMs)],
+			);
+			return result === 1;
 		},
 		getRawClient: () => client,
 	};

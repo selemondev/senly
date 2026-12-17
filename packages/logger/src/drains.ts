@@ -3,7 +3,9 @@ import type { LogDrain, LogDrainRecord } from "./logger.js";
 const serializeEvent = (event: LogDrainRecord["event"]): string => {
 	try {
 		return JSON.stringify(event, (_key, value) =>
-			typeof value === "bigint" ? value.toString() : value,
+			Object.prototype.toString.call(value) === "[object BigInt]"
+				? String(value)
+				: value,
 		);
 	} catch {
 		return JSON.stringify({

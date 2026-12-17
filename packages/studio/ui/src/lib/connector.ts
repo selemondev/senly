@@ -2,7 +2,6 @@ import * as z from "zod";
 
 import type { Pairing } from "./pairing";
 
-/** The only connector protocol this UI build speaks. */
 export const PROTOCOL_VERSION = "1.0";
 
 export const handshakeSchema = z.object({
@@ -12,20 +11,12 @@ export const handshakeSchema = z.object({
 	appName: z.string(),
 	environment: z.enum(["development", "test", "production"]),
 	readOnly: z.boolean(),
+	testClocks: z.boolean().optional(),
+	billingTimeZone: z.string().optional(),
 });
 
 export type Handshake = z.infer<typeof handshakeSchema>;
 
-/**
- * Why the UI distinguishes these: each maps to a different recovery screen.
- * `unreachable` means no connector is listening (or the browser refused the
- * local-network request); `unauthorized` means the token is stale — the
- * connector rotates it every run; `forbidden` means this origin is not on the
- * connector's allowlist; `protocol` means we talked to something that is not
- * a connector of a version we understand.
- */
-// A schema rather than a bare union because the console's run trail persists
-// the kind of a failed run and parses it back out of `localStorage`.
 export const connectorFailureKindSchema = z.enum([
 	"unreachable",
 	"unauthorized",
@@ -47,25 +38,45 @@ export class ConnectorError extends Error {
 	}
 }
 
-// In dev the requests go through Vite's same-origin proxy (see vite.config.ts)
-// so the browser never treats them as local-network requests. `target` names
-// the connector itself either way — that is what a developer needs to see.
 export const connectorBaseUrl = (port: number): string =>
 	import.meta.env.DEV ? "/connector" : connectorTarget(port);
 
-export const connectorTarget = (port: number): string =>
-	`http://127.0.0.1:${port}`;
+export const connectorTarget = (port: number): string => {
+	const servedOverHttp =
+		typeof location !== "undefined" && location.protocol === "http:";
+	return `http://${servedOverHttp ? location.hostname : "127.0.0.1"}:${port}`;
+};
+
+export const readConnectorBody = async <T>(
+	response: Response,
+	schema: z.ZodType<T>,
+	path: string,
+	target: string,
+): Promise<T> => {
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "AbortError")
+			throw error;
+		throw new ConnectorError(
+			"unreachable",
+			`The response to ${path} from ${target} was not valid JSON.`,
+		);
+	}
+	const parsed = schema.safeParse(body);
+	if (!parsed.success) {
+		throw new ConnectorError(
+			"protocol",
+			`The connector's ${path} response did not match protocol ${PROTOCOL_VERSION}.`,
+		);
+	}
+	return parsed.data;
+};
 
 export type ConnectorClient = {
-	/**
-	 * Identifies this pairing for cache keys. A token prefix is enough to tell
-	 * two pairings apart (they are 32 random bytes) without spreading the
-	 * whole credential through query keys and devtools output.
-	 */
 	id: string;
-	/** URL prefix requests are sent to (a dev proxy path in development). */
 	baseUrl: string;
-	/** The connector's own address, for display. */
 	target: string;
 	handshake(signal?: AbortSignal): Promise<Handshake>;
 };
@@ -75,7 +86,6 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 	const target = connectorTarget(pairing.port);
 	const id = `${pairing.port}:${pairing.token.slice(0, 8)}`;
 
-	// Every response is parsed here, so no caller ever handles a raw payload.
 	const request = async <T>(
 		path: string,
 		schema: z.ZodType<T>,
@@ -96,8 +106,6 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection;
-		// in production the fetch above throws instead.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",
@@ -121,19 +129,12 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 		}
 		if (!response.ok) {
 			throw new ConnectorError(
-				"protocol",
-				`Connector returned ${response.status} for ${path}.`,
+				"unreachable",
+				`${target} answered ${response.status} for ${path}, so it is not a Senly connector.`,
 				response.status,
 			);
 		}
-		const parsed = schema.safeParse(await response.json());
-		if (!parsed.success) {
-			throw new ConnectorError(
-				"protocol",
-				`The connector's ${path} response did not match protocol ${PROTOCOL_VERSION}.`,
-			);
-		}
-		return parsed.data;
+		return readConnectorBody(response, schema, path, target);
 	};
 
 	return {

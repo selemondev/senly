@@ -7,8 +7,12 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
 	parseSenderAddress,
+	readErrorField,
+	readErrorNumber,
+	readErrorString,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
@@ -16,6 +20,17 @@ import {
 export interface MailerSendAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
 }
+
+const mailerSendFailure = (cause: unknown): Error => {
+	if (cause instanceof Error) return cause;
+	const statusCode = readErrorNumber(cause, "statusCode");
+	const message = readErrorString(readErrorField(cause, "body"), "message");
+	return new Error(
+		message
+			? message
+			: `MailerSend request failed${statusCode !== undefined ? ` with status ${statusCode}` : ""}`,
+	);
+};
 
 export const mailerSendAdapter = (
 	options: MailerSendAdapterOptions,
@@ -25,6 +40,8 @@ export const mailerSendAdapter = (
 	const client = new MailerSend({ apiKey: options.apiKey });
 
 	return {
+		provider: "mailersend",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("MailerSend", message);
@@ -57,7 +74,11 @@ export const mailerSendAdapter = (
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("mailersend", error);
+				return createEmailAdapterError(
+					"mailersend",
+					mailerSendFailure(error),
+					isRetryableHttpStatus(readErrorField(error, "statusCode")),
+				);
 			}
 		},
 	};

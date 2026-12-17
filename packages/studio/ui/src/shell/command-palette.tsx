@@ -1,11 +1,20 @@
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Input } from "@senly/ui/input";
-import { Kbd } from "@senly/ui/kbd";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
+import { Input } from "@senly/ui/react/input";
+import { Kbd } from "@senly/ui/react/kbd";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+	Fragment,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 import { useActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
+import { useRecordActions } from "./use-record-actions";
+import type { RecordSearchStatus } from "./use-record-actions";
 
 const matches = (action: StudioAction, query: string): boolean => {
 	if (query === "") return true;
@@ -26,6 +35,17 @@ const groupOrder = (actions: StudioAction[]): string[] => {
 	return seen;
 };
 
+const recordNoteFor = (
+	status: RecordSearchStatus,
+	term: string,
+): string | null => {
+	if (status === "loading") return "Searching provider records…";
+	if (status === "empty")
+		return `No record matches “${term}”. Paste a full record ID such as cus_… or pi_…, or a provider receipt or request ID.`;
+	if (status === "error") return "Provider record search failed.";
+	return null;
+};
+
 export const CommandPalette = ({
 	open,
 	onOpenChange,
@@ -39,38 +59,71 @@ export const CommandPalette = ({
 	const listId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
 
-	const visible: StudioAction[] = [];
+	const records = useRecordActions(query, open);
+	const matched: StudioAction[] = [];
 	for (const action of actions) {
-		if (matches(action, query)) visible.push(action);
+		if (matches(action, query)) matched.push(action);
 	}
+	const visible = [...matched, ...records.actions];
 	const active = visible[Math.min(activeIndex, visible.length - 1)];
+	const recordNote = recordNoteFor(records.status, query.trim());
+
+	const chosen = useRef<StudioAction | null>(null);
+
+	const opener = useRef<HTMLElement | null>(null);
+	useLayoutEffect(() => {
+		if (!open) return;
+		const focused = document.activeElement;
+		opener.current =
+			focused instanceof HTMLElement && focused !== document.body
+				? focused
+				: null;
+	}, [open]);
 
 	useEffect(() => {
 		if (!open) return;
+		chosen.current = null;
 		setQuery("");
 		setActiveIndex(0);
-		// The dialog mounts its content on open, so the ref is live here.
 		inputRef.current?.focus();
 	}, [open]);
 
-	const runActive = (): void => {
-		if (active === undefined) return;
+	const choose = (action: StudioAction): void => {
+		chosen.current = action;
 		onOpenChange(false);
-		active.run();
+	};
+
+	const runActive = (): void => {
+		if (active !== undefined) choose(active);
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="studio-palette" showClose={false}>
+		<Dialog
+			open={open}
+			onOpenChange={onOpenChange}
+			onOpenChangeComplete={(isOpen) => {
+				if (isOpen) return;
+				const returnTo = opener.current;
+				opener.current = null;
+				if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+				const action = chosen.current;
+				chosen.current = null;
+				action?.run();
+			}}
+		>
+			<DialogContent
+				instant
+				className="studio-palette"
+				showClose={false}
+				finalFocus={false}
+			>
 				<DialogTitle className="studio-visually-hidden">
 					Command palette
 				</DialogTitle>
 				<Input
 					ref={inputRef}
-					placeholder="Search actions…"
+					placeholder="Search pages, actions, record IDs or provider receipts…"
 					value={query}
-					// The palette owns arrow/enter so the roving highlight stays in
-					// sync with the rendered list; Escape is Base UI's to handle.
 					onChange={(event) => {
 						setQuery(event.target.value);
 						setActiveIndex(0);
@@ -93,15 +146,23 @@ export const CommandPalette = ({
 							runActive();
 						}
 					}}
+					role="combobox"
+					aria-expanded={visible.length > 0}
+					aria-autocomplete="list"
 					aria-controls={listId}
 					aria-activedescendant={
 						active === undefined ? undefined : `${listId}-${active.id}`
 					}
-					aria-label="Search actions"
+					aria-label="Search pages, actions, record IDs or provider receipts"
 				/>
 				<div className="studio-palette__list" id={listId} role="listbox">
 					{visible.length === 0 ? (
-						<p className="studio-palette__empty">No actions match “{query}”.</p>
+						recordNote === null ? (
+							<p className="studio-palette__empty">
+								No page or action matches “{query}”. Try a page name, an action,
+								a record ID such as cus_…, or a provider receipt.
+							</p>
+						) : null
 					) : (
 						groupOrder(visible).map((group) => (
 							<div className="studio-palette__group" key={group}>
@@ -121,20 +182,34 @@ export const CommandPalette = ({
 											onMouseMove={() =>
 												setActiveIndex(visible.indexOf(action))
 											}
-											onClick={() => {
-												onOpenChange(false);
-												action.run();
-											}}
+											onClick={() => choose(action)}
 										>
 											<span>{action.label}</span>
 											{action.hotkey === undefined ? null : (
-												<Kbd>{formatForDisplay(action.hotkey)}</Kbd>
+												<Kbd className="studio-shortcut">
+													{formatForDisplay(action.hotkey)}
+												</Kbd>
+											)}
+											{action.sequence === undefined ? null : (
+												<span className="studio-shortcut">
+													{action.sequence.map((step, index) => (
+														<Fragment key={step}>
+															{index > 0 ? " then " : null}
+															<Kbd>{formatForDisplay(step)}</Kbd>
+														</Fragment>
+													))}
+												</span>
 											)}
 										</button>
 									) : null,
 								)}
 							</div>
 						))
+					)}
+					{recordNote === null ? null : (
+						<p className="studio-palette__empty" role="status">
+							{recordNote}
+						</p>
 					)}
 				</div>
 			</DialogContent>

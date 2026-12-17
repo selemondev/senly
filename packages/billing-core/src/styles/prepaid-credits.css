@@ -1,0 +1,1115 @@
+:where(.senly-prepaid-credits) {
+	--senly-prepaid-ease-out: var(
+		--senly-ease-out,
+		cubic-bezier(0.23, 1, 0.32, 1)
+	);
+	--senly-prepaid-panel: var(--senly-color-card, #ffffff);
+	--senly-prepaid-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 6%,
+		var(--senly-prepaid-panel)
+	);
+	--senly-prepaid-tint-muted: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground, #5f5f6f) 72%,
+		var(--senly-color-foreground, #131316)
+	);
+	--senly-prepaid-field: var(--senly-color-background, #f7f7f8);
+	--senly-prepaid-track: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #131316) 9%,
+		transparent
+	);
+	--senly-prepaid-dash: var(--senly-color-input, rgb(19 19 22 / 12%));
+	--senly-prepaid-shadow:
+		0 0 0 1px var(--senly-color-border, rgb(19 19 22 / 8%)),
+		0 1px 2px rgb(19 19 22 / 4%), 0 12px 32px -12px rgb(19 19 22 / 14%);
+	--senly-prepaid-submit-shadow:
+		inset 0 0 0 1px rgb(19 19 22 / 10%), 0 2px 5px rgb(19 19 22 / 10%),
+		0 1px 1px rgb(19 19 22 / 7%);
+	--senly-prepaid-submit-shadow-hover:
+		inset 0 0 0 1px rgb(19 19 22 / 10%), 0 6px 15px -3px rgb(19 19 22 / 18%),
+		0 2px 2px rgb(19 19 22 / 8%);
+
+	box-sizing: border-box;
+	container: senly-prepaid-credits / inline-size;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	border-radius: var(--senly-radius-surface, 0.75rem);
+	background-color: var(--senly-prepaid-panel);
+	box-shadow: var(--senly-prepaid-shadow);
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+:where(.dark, [data-senly-theme="dark"]) :where(.senly-prepaid-credits) {
+	--senly-prepaid-panel: var(--senly-color-popover, #212126);
+	--senly-prepaid-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff6a1a) 8%,
+		var(--senly-prepaid-panel)
+	);
+	--senly-prepaid-field: var(--senly-color-card, #1b1b1f);
+	--senly-prepaid-shadow:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 12px 32px -12px rgb(0 0 0 / 60%);
+	--senly-prepaid-submit-shadow:
+		inset 0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-prepaid-submit-shadow-hover:
+		inset 0 0 0 1px rgb(255 255 255 / 14%), 0 6px 15px -3px rgb(0 0 0 / 50%);
+}
+
+:where(.senly-prepaid-credits *),
+:where(.senly-prepaid-credits *)::before,
+:where(.senly-prepaid-credits *)::after {
+	box-sizing: border-box;
+}
+
+:where(
+	.senly-prepaid-credits p,
+	.senly-prepaid-credits h2,
+	.senly-prepaid-credits h3,
+	.senly-prepaid-credits dl,
+	.senly-prepaid-credits dd,
+	.senly-prepaid-credits fieldset
+) {
+	margin: 0;
+}
+
+:where(.senly-prepaid-credits__layout) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+:where(.senly-prepaid-credits__balance) {
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	min-width: 0;
+	padding: 1.25rem;
+	background-color: var(--senly-prepaid-tint);
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-prepaid-credits__title) {
+	color: var(--senly-color-foreground, #131316);
+	font-size: 0.875rem;
+	font-weight: 600;
+	line-height: 1.375rem;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+}
+
+:where(.senly-prepaid-credits__figure) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+:where(.senly-prepaid-credits__balance-label) {
+	color: var(--senly-prepaid-tint-muted);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-prepaid-credits__amount) {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-foreground, #131316);
+	font-size: clamp(1.5rem, 11.5cqi, 1.75rem);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	line-height: 2.25rem;
+	letter-spacing: -0.02em;
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__gauge) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+:where(.senly-prepaid-credits__track) {
+	position: relative;
+	width: 100%;
+	height: 0.375rem;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--senly-prepaid-track);
+}
+
+:where(.senly-prepaid-credits__indicator) {
+	height: 100%;
+	border-radius: 999px;
+	background-color: var(--senly-color-foreground, #131316);
+	transition: width 600ms var(--senly-prepaid-ease-out);
+}
+
+:where(
+	.senly-prepaid-credits[data-tone="warning"] .senly-prepaid-credits__indicator
+) {
+	background-color: var(--senly-color-warning, #f5a420);
+}
+
+:where(
+	.senly-prepaid-credits[data-tone="critical"] .senly-prepaid-credits__indicator
+) {
+	background-color: var(--senly-color-destructive, #d02334);
+}
+
+:where(.senly-prepaid-credits__baseline, .senly-prepaid-credits__days) {
+	color: var(--senly-prepaid-tint-muted);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-prepaid-credits__days) {
+	color: var(--senly-color-foreground, #131316);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-base, 1.125rem);
+}
+
+:where(.senly-prepaid-credits__note) {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+	padding: 0.625rem 0.75rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	text-wrap: pretty;
+}
+
+:where(.senly-prepaid-credits__note > svg) {
+	flex-shrink: 0;
+	width: 1rem;
+	height: 1rem;
+}
+
+:where(
+	.senly-prepaid-credits[data-tone="warning"] .senly-prepaid-credits__note
+) {
+	background-color: var(--senly-color-warning-subtle, #fff6e0);
+	color: var(--senly-color-warning-subtle-foreground, #955816);
+}
+
+:where(
+	.senly-prepaid-credits[data-tone="critical"] .senly-prepaid-credits__note
+) {
+	background-color: var(--senly-color-destructive-subtle, #feedec);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	font-weight: 500;
+}
+
+:where(.senly-prepaid-credits__topup) {
+	container: senly-prepaid-topup / inline-size;
+	display: grid;
+	min-width: 0;
+	padding: 1.25rem;
+}
+
+:where(.senly-prepaid-credits__form) {
+	display: flex;
+	grid-area: 1 / 1;
+	flex-direction: column;
+	gap: 1rem;
+	min-width: 0;
+	transition:
+		opacity 200ms var(--senly-prepaid-ease-out),
+		filter 200ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__form[data-hidden]) {
+	filter: blur(4px);
+	opacity: 0;
+	pointer-events: none;
+}
+
+:where(.senly-prepaid-credits__heading) {
+	color: var(--senly-color-foreground, #131316);
+	font-size: 0.875rem;
+	font-weight: 600;
+	line-height: 1.375rem;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+}
+
+:where(.senly-prepaid-credits__amounts) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+}
+
+:where(.senly-prepaid-credits__amounts > legend) {
+	float: left;
+	width: 100%;
+	margin-bottom: -0.25rem;
+	padding: 0;
+}
+
+:where(.senly-prepaid-credits__field) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+:where(.senly-prepaid-credits__label) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-prepaid-credits__presets) {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+
+:where(.senly-prepaid-credits__preset) {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
+	height: 2.5rem;
+	padding: 0 0.5rem;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-prepaid-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-foreground, #131316);
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		box-shadow 150ms var(--senly-prepaid-ease-out),
+		background-color 150ms var(--senly-prepaid-ease-out),
+		transform 150ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__preset:has(:checked)) {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-primary, #d14800) 7%,
+		var(--senly-prepaid-panel)
+	);
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
+}
+
+:where(.senly-prepaid-credits__preset:has(:disabled)) {
+	cursor: default;
+}
+
+:where(.senly-prepaid-credits__preset:has(:focus-visible)) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color, transform;
+}
+
+:where(.senly-prepaid-credits__preset-radio) {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: inherit;
+}
+
+:where(.senly-prepaid-credits__preset-text) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__input-wrap) {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	height: 2.5rem;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-prepaid-field);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	transition:
+		box-shadow 150ms var(--senly-prepaid-ease-out),
+		background-color 150ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__input-wrap:has(:focus)) {
+	background-color: var(--senly-prepaid-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
+}
+
+:where(.senly-prepaid-credits__input-wrap:has([aria-invalid="true"])) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
+}
+
+:where(.senly-prepaid-credits__affix) {
+	flex-shrink: 0;
+	padding-left: 0.75rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+}
+
+:where(.senly-prepaid-credits__input) {
+	flex: 1;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	padding: 0 0.75rem;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	outline: none;
+	background: transparent;
+	color: var(--senly-color-foreground, #131316);
+	font: inherit;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-prepaid-credits__affix + .senly-prepaid-credits__input) {
+	padding-left: 0.5rem;
+}
+
+:where(.senly-prepaid-credits__input)::placeholder {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 1;
+}
+
+:where(.senly-prepaid-credits__input--boxed) {
+	flex: none;
+	height: 2.5rem;
+	background-color: var(--senly-prepaid-field);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	transition:
+		box-shadow 150ms var(--senly-prepaid-ease-out),
+		background-color 150ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__input--boxed:focus) {
+	background-color: var(--senly-prepaid-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
+}
+
+:where(.senly-prepaid-credits__input--boxed[aria-invalid="true"]) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
+}
+
+:where(.senly-prepaid-credits__input:disabled) {
+	cursor: default;
+}
+
+:where(.senly-prepaid-credits__field-error) {
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	animation: senly-prepaid-enter 180ms var(--senly-prepaid-ease-out) both;
+}
+
+.senly-prepaid-credits :where(.senly-prepaid-credits__select) {
+	height: 2.5rem;
+	padding: 0 0.625rem 0 0.75rem;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-prepaid-field);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-foreground, #131316);
+	transition:
+		box-shadow 150ms var(--senly-prepaid-ease-out),
+		background-color 150ms var(--senly-prepaid-ease-out);
+}
+
+.senly-prepaid-credits
+	:where(
+		.senly-prepaid-credits__select:focus,
+		.senly-prepaid-credits__select[data-popup-open]
+	) {
+	background-color: var(--senly-prepaid-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
+}
+
+.senly-prepaid-credits :where(.senly-prepaid-credits__select[data-disabled]) {
+	opacity: 1;
+	cursor: default;
+}
+
+:where(.senly-prepaid-credits__select-value) {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+:where(.senly-prepaid-credits__network-label) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.senly-prepaid-credits__select-item {
+	min-height: 2.25rem;
+}
+
+:where(.senly-prepaid-credits__actions) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding-top: 0.25rem;
+}
+
+:where(.senly-prepaid-credits__submit, .senly-prepaid-credits__done) {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: 2.75rem;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-color-primary, #d14800);
+	box-shadow: var(--senly-prepaid-submit-shadow);
+	color: var(--senly-color-primary-foreground, #ffffff);
+	font: inherit;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background-color 200ms var(--senly-prepaid-ease-out),
+		box-shadow 150ms var(--senly-prepaid-ease-out),
+		transform 150ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__done) {
+	height: 2.5rem;
+	padding: 0 1rem;
+}
+
+:where(.senly-prepaid-credits__submit[aria-disabled="true"]) {
+	cursor: progress;
+}
+
+:where(.senly-prepaid-credits__submit[data-phase="paid"]) {
+	background-color: var(--senly-color-success, #1d7d3e);
+	color: var(--senly-color-success-foreground, #ffffff);
+	cursor: default;
+}
+
+:where(.senly-prepaid-credits__submit-label) {
+	grid-area: 1 / 1;
+	max-width: 100%;
+	overflow: hidden;
+	padding-inline: 2.5rem;
+	filter: blur(2px);
+	opacity: 0;
+	text-overflow: ellipsis;
+	transform: translateX(1rem);
+	white-space: nowrap;
+	transition:
+		opacity 200ms var(--senly-prepaid-ease-out),
+		transform 200ms var(--senly-prepaid-ease-out),
+		filter 200ms var(--senly-prepaid-ease-out);
+}
+
+:where(
+	.senly-prepaid-credits__submit:not([data-phase="idle"]) > [data-label="idle"],
+	.senly-prepaid-credits__submit[data-phase="paid"] > [data-label="pending"]
+) {
+	transform: translateX(-1rem);
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="idle"] > [data-label="idle"],
+	.senly-prepaid-credits__submit[data-phase="pending"] > [data-label="pending"]
+) {
+	filter: blur(0);
+	opacity: 1;
+	transform: none;
+}
+
+:where(.senly-prepaid-credits__submit-icon) {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	padding-inline-end: 0.75rem;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 200ms var(--senly-prepaid-ease-out),
+		transform 300ms var(--senly-prepaid-ease-out);
+}
+
+:where(
+	.senly-prepaid-credits__submit:not([data-phase="idle"])
+		> .senly-prepaid-credits__submit-icon
+) {
+	opacity: 1;
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="paid"]
+		> .senly-prepaid-credits__submit-icon
+) {
+	transform: translateX(calc(-50% + 1.25rem));
+}
+
+:where(.senly-prepaid-credits__submit-icon-scale) {
+	display: grid;
+	transition: scale 300ms var(--senly-prepaid-ease-out);
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="paid"]
+		.senly-prepaid-credits__submit-icon-scale
+) {
+	scale: 1.25;
+}
+
+:where(
+	.senly-prepaid-credits__submit-ring,
+	.senly-prepaid-credits__submit-tick
+) {
+	grid-area: 1 / 1;
+	width: 1rem;
+	height: 1rem;
+	overflow: visible;
+}
+
+:where(
+	.senly-prepaid-credits__submit:not([data-phase="idle"])
+		.senly-prepaid-credits__submit-ring
+) {
+	animation: senly-prepaid-spin 0.6s linear infinite;
+}
+
+:where(.senly-prepaid-credits__submit-arc) {
+	stroke-dasharray: 44;
+	stroke-dashoffset: 30;
+	transition: stroke-dashoffset 300ms var(--senly-prepaid-ease-out);
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="pending"]
+		.senly-prepaid-credits__submit-arc
+) {
+	stroke-dashoffset: 14;
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="paid"]
+		.senly-prepaid-credits__submit-arc
+) {
+	stroke-dashoffset: 0;
+}
+
+:where(.senly-prepaid-credits__submit-check) {
+	stroke-dasharray: 10;
+	stroke-dashoffset: 10;
+	opacity: 0;
+}
+
+:where(
+	.senly-prepaid-credits__submit[data-phase="paid"]
+		.senly-prepaid-credits__submit-check
+) {
+	stroke-dashoffset: 0;
+	opacity: 1;
+	transition:
+		stroke-dashoffset 360ms var(--senly-prepaid-ease-out) 280ms,
+		opacity 1ms linear 280ms;
+}
+
+:where(.senly-prepaid-credits__message) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+:where(.senly-prepaid-credits__message > *) {
+	grid-area: 1 / 1;
+	align-self: start;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.125rem;
+	text-align: center;
+	text-wrap: pretty;
+	transition:
+		opacity 220ms var(--senly-prepaid-ease-out),
+		transform 220ms var(--senly-prepaid-ease-out),
+		filter 220ms var(--senly-prepaid-ease-out);
+}
+
+:where(.senly-prepaid-credits__approve) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(
+	.senly-prepaid-credits__message:not([data-state="approve"])
+		> .senly-prepaid-credits__approve,
+	.senly-prepaid-credits__message:not([data-state="hint"])
+		> .senly-prepaid-credits__hint
+) {
+	filter: blur(2px);
+	opacity: 0;
+	transform: translateY(4px);
+	pointer-events: none;
+}
+
+:where(.senly-prepaid-credits__failed) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1.125rem;
+	text-align: center;
+	text-wrap: pretty;
+	animation: senly-prepaid-enter 220ms var(--senly-prepaid-ease-out) both;
+}
+
+:where(.senly-prepaid-credits__retry) {
+	position: relative;
+	padding: 0;
+	border: 0;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: 500;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+:where(.senly-prepaid-credits__retry)::before {
+	content: "";
+	position: absolute;
+	inset: -0.1875rem 0;
+}
+
+:where(.senly-prepaid-credits__success) {
+	display: flex;
+	grid-area: 1 / 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.875rem;
+	min-width: 0;
+	text-align: center;
+}
+
+:where(.senly-prepaid-credits__success > *) {
+	animation: senly-prepaid-enter 320ms var(--senly-prepaid-ease-out) both;
+}
+
+:where(.senly-prepaid-credits__success > :nth-child(2)) {
+	animation-delay: 50ms;
+}
+
+:where(.senly-prepaid-credits__success > :nth-child(3)) {
+	animation-delay: 100ms;
+}
+
+:where(.senly-prepaid-credits__success > :nth-child(4)) {
+	animation-delay: 150ms;
+}
+
+:where(.senly-prepaid-credits__badge) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2.25rem;
+	height: 2.25rem;
+	border-radius: 9999px;
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-success, #1d7d3e);
+	color: var(--senly-color-success, #1d7d3e);
+}
+
+:where(.senly-prepaid-credits__badge > svg) {
+	width: 1.125rem;
+	height: 1.125rem;
+}
+
+:where(.senly-prepaid-credits__success-title) {
+	color: var(--senly-color-foreground, #131316);
+	font-size: 0.9375rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1.375rem;
+}
+
+:where(.senly-prepaid-credits__success-title:focus) {
+	outline: none;
+}
+
+:where(.senly-prepaid-credits__details) {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	padding: 0.25rem 0.875rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-prepaid-field);
+}
+
+:where(.senly-prepaid-credits__detail) {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+	padding-block: 0.5rem;
+}
+
+:where(.senly-prepaid-credits__detail + .senly-prepaid-credits__detail) {
+	border-top: 1px dashed var(--senly-prepaid-dash);
+}
+
+:where(.senly-prepaid-credits__detail > dt) {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__detail > dd) {
+	flex-shrink: 0;
+	min-width: min-content;
+	max-width: 60%;
+	color: var(--senly-color-foreground, #131316);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	text-align: right;
+	text-wrap: pretty;
+}
+
+:where(.senly-prepaid-credits__mono) {
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 0.75rem;
+}
+
+:where(.senly-prepaid-credits__history) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 1rem 1.25rem 0.5rem;
+	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-prepaid-credits__empty) {
+	padding: 1rem 0 1.25rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-prepaid-credits__scroll) {
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+
+:where(.senly-prepaid-credits__table) {
+	width: 100%;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-prepaid-credits__table th) {
+	padding: 0.375rem 0.75rem 0.5rem 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+	text-align: left;
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__table td) {
+	height: 2.75rem;
+	padding: 0 0.75rem 0 0;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	color: var(--senly-color-foreground, #131316);
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__table :is(th, td):last-child) {
+	padding-right: 0;
+}
+
+:where(.senly-prepaid-credits__table [data-align="end"]) {
+	text-align: right;
+}
+
+:where(.senly-prepaid-credits__date) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-prepaid-credits__money) {
+	font-weight: 500;
+}
+
+:where(.senly-prepaid-credits__status) {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	height: 1.25rem;
+	padding: 0 0.5rem;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+:where(.senly-prepaid-credits__status)::before {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	flex-shrink: 0;
+	border-radius: 999px;
+	background-color: currentColor;
+}
+
+:where(.senly-prepaid-credits__status[data-status="succeeded"]) {
+	background-color: var(--senly-color-success-subtle, #e6fae9);
+	color: var(--senly-color-success-subtle-foreground, #21763c);
+}
+
+:where(.senly-prepaid-credits__status[data-status="pending"]) {
+	background-color: var(--senly-color-warning-subtle, #fff6e0);
+	color: var(--senly-color-warning-subtle-foreground, #955816);
+}
+
+:where(.senly-prepaid-credits__status[data-status="failed"]) {
+	background-color: var(--senly-color-destructive-subtle, #feedec);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+}
+
+:where(.senly-prepaid-credits__sr-only) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+:where(
+	.senly-prepaid-credits__submit:active:not([aria-disabled="true"]),
+	.senly-prepaid-credits__done:active
+) {
+	transform: scale(0.99);
+}
+
+:where(.senly-prepaid-credits__preset:active:not(:has(:disabled))) {
+	transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:where(
+		.senly-prepaid-credits__submit:hover:not([aria-disabled="true"]),
+		.senly-prepaid-credits__done:hover
+	) {
+		background-color: var(--senly-color-primary-hover, #bc4100);
+		box-shadow: var(--senly-prepaid-submit-shadow-hover);
+	}
+
+	:where(
+		.senly-prepaid-credits__preset:hover:not(
+				:has(:checked, :disabled, :focus-visible)
+			)
+	) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 24%,
+				transparent
+			);
+	}
+
+	:where(
+		.senly-prepaid-credits__input-wrap:hover:not(
+				:has(:focus, :disabled, [aria-invalid="true"])
+			),
+		.senly-prepaid-credits__input--boxed:hover:not(
+				:focus,
+				:disabled,
+				[aria-invalid="true"]
+			)
+	) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 20%,
+				transparent
+			);
+	}
+
+	.senly-prepaid-credits
+		:where(
+			.senly-prepaid-credits__select:hover:not(
+					[data-disabled],
+					[data-popup-open],
+					:focus
+				)
+		) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 20%,
+				transparent
+			);
+	}
+}
+
+:where(
+	.senly-prepaid-credits__submit:focus-visible,
+	.senly-prepaid-credits__done:focus-visible,
+	.senly-prepaid-credits__retry:focus-visible
+) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(
+		.senly-prepaid-credits__preset:has(:focus-visible),
+		.senly-prepaid-credits__input-wrap:has(:focus),
+		.senly-prepaid-credits__input--boxed:focus
+	) {
+		outline-color: Highlight;
+	}
+
+	.senly-prepaid-credits
+		:where(
+			.senly-prepaid-credits__select:focus,
+			.senly-prepaid-credits__select[data-popup-open]
+		) {
+		outline-color: Highlight;
+	}
+}
+
+@keyframes senly-prepaid-enter {
+	from {
+		filter: blur(4px);
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+
+@keyframes senly-prepaid-spin {
+	to {
+		rotate: 360deg;
+	}
+}
+
+@keyframes senly-prepaid-fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(
+		.senly-prepaid-credits__form,
+		.senly-prepaid-credits__submit-label,
+		.senly-prepaid-credits__submit,
+		.senly-prepaid-credits__done,
+		.senly-prepaid-credits__preset
+	) {
+		filter: none !important;
+		transform: none !important;
+	}
+
+	:where(.senly-prepaid-credits__indicator) {
+		transition-duration: 0.01ms;
+	}
+
+	:where(.senly-prepaid-credits__submit-icon) {
+		transition: opacity 200ms var(--senly-prepaid-ease-out);
+	}
+
+	:where(.senly-prepaid-credits__submit-icon-scale) {
+		transition: none;
+	}
+
+	:where(
+		.senly-prepaid-credits__field-error,
+		.senly-prepaid-credits__failed,
+		.senly-prepaid-credits__success > *
+	) {
+		animation-name: senly-prepaid-fade;
+	}
+
+	:where(.senly-prepaid-credits__message > *) {
+		filter: none !important;
+		transform: none !important;
+	}
+
+	:where(.senly-prepaid-credits__submit-ring) {
+		animation-duration: 2.4s;
+	}
+}
+
+@container senly-prepaid-topup (min-width: 31rem) {
+	:where(.senly-prepaid-credits__presets) {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
+@container senly-prepaid-credits (min-width: 640px) {
+	:where(.senly-prepaid-credits__layout) {
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	}
+
+	:where(.senly-prepaid-credits__balance) {
+		padding: 1.5rem;
+		box-shadow: inset -1px 0 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	}
+
+	:where(.senly-prepaid-credits__topup) {
+		padding: 1.5rem;
+	}
+
+	:where(.senly-prepaid-credits__amount) {
+		font-size: clamp(1.5rem, 11.5cqi, 2.25rem);
+		line-height: 2.75rem;
+	}
+
+	:where(.senly-prepaid-credits__history) {
+		padding-inline: 1.5rem;
+	}
+}

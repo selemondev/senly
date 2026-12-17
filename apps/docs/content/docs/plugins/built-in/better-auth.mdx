@@ -1,0 +1,194 @@
+---
+title: "Better Auth"
+description: "Link Better Auth users to Senly customers, resolve sessions, and sync profile updates with webhooks."
+---
+
+The `betterAuth` plugin maps each Better Auth user to one Senly customer. Better Auth continues to manage sign-in, OAuth providers, and multi-factor authentication while Senly loads the session and keeps customer names and emails in sync.
+
+## Install
+
+Install `better-auth` in your project if it is not installed yet.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install better-auth
+```
+
+```bash tab="pnpm"
+pnpm add better-auth
+```
+
+```bash tab="yarn"
+yarn add better-auth
+```
+
+```bash tab="bun"
+bun add better-auth
+```
+
+## Configure
+
+Pass your Better Auth instance to `betterAuth` in your Senly `plugins` array.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { betterAuth } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { auth } from "./auth";
+import { pool, redis } from "./db";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [
+		betterAuth({
+			auth,
+			webhookSecret: process.env.SENLY_AUTH_WEBHOOK_SECRET,
+		}),
+	],
+});
+```
+
+| Option               | Type      | Default         | Description                                                                                   |
+| -------------------- | --------- | --------------- | --------------------------------------------------------------------------------------------- |
+| `auth`               | object    | Required        | Your Better Auth instance, which must expose `api.getSession`.                                |
+| `autoCreateCustomer` | `boolean` | `true`          | Creates or links a customer the first time a user resolves one.                               |
+| `syncProfile`        | `boolean` | `true`          | Copies name updates and email updates to the linked customer when `email_verified` is `true`. |
+| `webhookSecret`      | `string`  | None            | Standard Webhooks secret (`whsec_...`, 24 to 64 bytes) for subject sync webhooks.             |
+| `provider`           | `string`  | `"better-auth"` | Provider identifier stored on each customer link record.                                      |
+
+Run [`senly migrate`](/docs/cli/migrate) to create the plugin database table alongside the Better Auth migrations.
+
+## Link a customer
+
+The plugin mounts three routes under your Senly base path, each loading the Better Auth session from request cookies.
+
+| Route                                | Returns                                                           |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `GET /better-auth/session`           | `{ subject: { id, email, name }, session: { id, expires_at } }`   |
+| `GET /better-auth/customer`          | `{ customer, linked }`, with `customer: null` when no link exists |
+| `POST /better-auth/customer/resolve` | `{ customer, created }`, linking or creating a customer           |
+
+```ts title="src/lib/customer.ts"
+import type { CustomerResponse } from "@senlys/core/schemas";
+
+type ResolvedCustomer = { customer: CustomerResponse; created: boolean };
+
+export const resolveCustomer = async (): Promise<ResolvedCustomer> => {
+	const response = await fetch("/api/billing/better-auth/customer/resolve", {
+		method: "POST",
+		credentials: "include",
+	});
+	return response.json();
+};
+```
+
+`POST /better-auth/customer/resolve` evaluates rules in this order:
+
+1. If the user already has a link, return the linked customer.
+2. If the user does not have `email_verified` set to `true`, return `403` `BETTER_AUTH_EMAIL_NOT_VERIFIED`.
+3. If a single unlinked customer shares the same email (excluding checkout-created customers), link and return that customer.
+4. Otherwise, create a new customer from the user name and email.
+
+When `autoCreateCustomer` is `false`, an unlinked user receives `404` `BETTER_AUTH_CUSTOMER_NOT_LINKED`.
+
+## Sync user changes
+
+Two signed webhook routes keep Senly customers up to date when users update their profile or delete their account. Every request requires valid `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers signed with `webhookSecret` (timestamps older than 5 minutes are rejected).
+
+| Route                                        | Body                                                 |
+| -------------------------------------------- | ---------------------------------------------------- |
+| `POST /better-auth/webhooks/subject-updated` | `{ auth_subject_id, email, email_verified?, name? }` |
+| `POST /better-auth/webhooks/subject-deleted` | `{ auth_subject_id }`                                |
+
+```ts title="src/auth.ts"
+import { webhooks } from "@senlys/core";
+import { betterAuth } from "better-auth";
+
+import { pool } from "./db";
+
+const notifySenly = async (path: string, payload: object) => {
+	const body = JSON.stringify(payload);
+	const headers = await webhooks.signPayload(
+		crypto.randomUUID(),
+		body,
+		process.env.SENLY_AUTH_WEBHOOK_SECRET!,
+	);
+	await fetch(
+		`${process.env.SENLY_URL}/api/billing/better-auth/webhooks/${path}`,
+		{
+			method: "POST",
+			headers: { ...headers, "content-type": "application/json" },
+			body,
+		},
+	);
+};
+
+export const auth = betterAuth({
+	database: pool,
+	emailAndPassword: { enabled: true },
+	databaseHooks: {
+		user: {
+			update: {
+				after: (user) =>
+					notifySenly("subject-updated", {
+						auth_subject_id: user.id,
+						email: user.email,
+						email_verified: user.emailVerified,
+						name: user.name,
+					}),
+			},
+		},
+	},
+	user: {
+		deleteUser: {
+			enabled: true,
+			afterDelete: (user) =>
+				notifySenly("subject-deleted", { auth_subject_id: user.id }),
+		},
+	},
+});
+```
+
+Both routes respond immediately with `{ received: true }` and process the update asynchronously. Email changes apply only when `email_verified` is `true`. Deleting a subject removes the auth link and keeps the customer record for billing history. If `webhookSecret` is unset, both routes reject all incoming requests.
+
+## Events
+
+The plugin emits the following events to your configured [webhook](/docs/webhooks) endpoints:
+
+| Event                          | Data                                                                |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `better_auth.customer_linked`  | `customer_id`, `auth_provider`, `auth_subject_id`, `auto_created`   |
+| `better_auth.customer_synced`  | `customer_id`, `auth_provider`, `auth_subject_id`, `changed_fields` |
+| `better_auth.subject_unlinked` | `customer_id`, `auth_provider`, `auth_subject_id`                   |
+
+## Schema
+
+The plugin adds the `customer_auth_links` table to your database:
+
+| Column            | Type                     | Notes                                     |
+| ----------------- | ------------------------ | ----------------------------------------- |
+| `id`              | UUID                     | Primary key                               |
+| `auth_provider`   | string, 64               | Required                                  |
+| `auth_subject_id` | string, 255              | Required, unique with `auth_provider`     |
+| `customer_id`     | UUID                     | Required, references `customers`, indexed |
+| `organization_id` | string, 255              | Optional                                  |
+| `created_at`      | timestamp with time zone | Defaults to current timestamp             |
+
+## Errors
+
+| Code                               | Status | Cause                                                                |
+| ---------------------------------- | ------ | -------------------------------------------------------------------- |
+| `BETTER_AUTH_NO_SESSION`           | 401    | The request has no signed-in session.                                |
+| `BETTER_AUTH_EMAIL_NOT_VERIFIED`   | 403    | The user email address does not have `email_verified` set to `true`. |
+| `BETTER_AUTH_CUSTOMER_NOT_LINKED`  | 404    | No link exists and `autoCreateCustomer` is `false`.                  |
+| `BETTER_AUTH_CUSTOMER_MISSING`     | 404    | The link points to a deleted or missing customer.                    |
+| `BETTER_AUTH_WEBHOOK_UNAUTHORIZED` | 401    | A subject webhook has a missing or invalid signature.                |
+
+## Next steps
+
+- [Manual setup](/docs/manual-setup): Full manual wiring with Better Auth.
+- [Customers](/docs/concepts/customers): Managing customer records and metadata.
+- [Plugins](/docs/plugins): Building and configuring Senly plugins.
+- [Customer portal](/docs/customer-portal): Self-serve subscription management.

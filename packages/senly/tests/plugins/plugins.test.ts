@@ -13,14 +13,15 @@ import type { PluginNamespacesFromPlugins } from "@/core/plugins/types";
 import { defineSenlyEvents, defineSenlyPlugin } from "@/core/plugins/types";
 import { validatePluginGraph } from "@/core/plugins/validate";
 import type { RateLimiters } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 describe("pluginIdToNamespace", () => {
 	it("camelizes package-style ids", () => {
 		expect(pluginIdToNamespace("better-auth")).toBe("betterAuth");
@@ -62,7 +63,7 @@ describe("validatePluginGraph", () => {
 		try {
 			validatePluginGraph(graph, new Set(["customers"]));
 		} catch (error) {
-			message = (error as Error).message;
+			message = error instanceof Error ? error.message : String(error);
 		}
 
 		expect(message).toContain("4 error(s)");
@@ -88,7 +89,7 @@ describe("validatePluginGraph", () => {
 		try {
 			validatePluginGraph(graph, new Set());
 		} catch (error) {
-			message = (error as Error).message;
+			message = error instanceof Error ? error.message : String(error);
 		}
 
 		expect(message).toContain("Namespace 'customers' conflicts");
@@ -112,7 +113,7 @@ describe("validatePluginGraph", () => {
 		try {
 			validatePluginGraph(graph, new Set());
 		} catch (error) {
-			message = (error as Error).message;
+			message = error instanceof Error ? error.message : String(error);
 		}
 
 		for (const namespace of namespaceKeys) {
@@ -178,7 +179,6 @@ describe("SDK namespace inference", () => {
 		const check: Session = { subjectId: "sub_1" };
 		expect(check.subjectId).toBe("sub_1");
 
-		// A plugin without endpoints contributes no namespace.
 		const bare = defineSenlyPlugin({ id: "bare" });
 		type BareNamespaces = PluginNamespacesFromPlugins<[typeof bare]>;
 		const none: keyof BareNamespaces extends never ? true : false = true;

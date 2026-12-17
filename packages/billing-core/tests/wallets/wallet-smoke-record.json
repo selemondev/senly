@@ -1,0 +1,153 @@
+{
+  "desktop": [
+    {
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "browser": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "browser": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "browser": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    }
+  ],
+  "phone": [
+    {
+      "system": "iOS",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Open in MetaMask",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "iOS",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Send from a wallet on this phone",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "iOS",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Another wallet through WalletConnect by link, with MetaMask",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "iOS",
+      "systemVersion": null,
+      "browser": null,
+      "run": "WalletConnect by QR from a desktop browser with no extension",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "iOS",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Page reload while in the wallet, on a WalletConnect run",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "Android",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Open in MetaMask",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "Android",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Send from a wallet on this phone",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "Android",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Another wallet through WalletConnect by link, with MetaMask",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "Android",
+      "systemVersion": null,
+      "browser": null,
+      "run": "WalletConnect by QR from a desktop browser with no extension",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    },
+    {
+      "system": "Android",
+      "systemVersion": null,
+      "browser": null,
+      "run": "Page reload while in the wallet, on a WalletConnect run",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "network": null,
+      "date": null,
+      "result": null,
+      "notes": null
+    }
+  ]
+}

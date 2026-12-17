@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: events
- *
- * Source of truth for `eventSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, index, undeletable, unique } from "@senly/schema";
 
 export const eventSchema = defineTable(
@@ -25,6 +19,7 @@ export const eventSchema = defineTable(
 			.notNull(),
 		failedDeliveries: column.integer("failed_deliveries").default(0).notNull(),
 		requestId: column.string("request_id", { length: 255 }),
+		dataRedactedAt: column.timestamptz("data_redacted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
@@ -34,6 +29,10 @@ export const eventSchema = defineTable(
 			table.objectId,
 		),
 		eventsCreatedAtIdxIndex: index("events_created_at_idx").on(table.createdAt),
+		eventsRedactionIdxIndex: index("events_redaction_idx").on(
+			table.dataRedactedAt,
+			table.createdAt,
+		),
 		eventsIdempotencyKeyIdxUnique: unique("events_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),

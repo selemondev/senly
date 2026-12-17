@@ -1,10 +1,3 @@
-/**
- * Check tenant-payment IR and SQL lowering without starting containers.
- *
- * The IR assertions cover runtime defaults, compound foreign keys, partial
- * unique predicates, and checks. SQL assertions cover physical types and the
- * different mechanisms that preserve one conditional-uniqueness rule.
- */
 import { describe, expect, it } from "vitest";
 
 import { generateSQL } from "@/engine/generators/sql";
@@ -66,7 +59,7 @@ describe("tenant payments — IR (layer 1)", () => {
 		expect(mysql).toMatch(
 			"`id` varchar(36) character set ascii collate ascii_bin not null primary key",
 		);
-		// The id column itself must carry no DEFAULT; generation is adapter-owned.
+		// The id column must carry no DEFAULT because the adapter owns its generation.
 		expect(pg).not.toMatch(/"id" uuid not null primary key.*default/i);
 		expect(mysql).not.toMatch(
 			/`id` varchar\(36\) character set ascii collate ascii_bin not null primary key.*default/i,

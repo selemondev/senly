@@ -1,26 +1,5 @@
-/**
- * Record which verification layers cover each supported builder declaration.
- *
- * For every supported declaration in this package, record which verification
- * layers cover it:
- *
- *   - `ir`           IR structure/field assertions (offline)
- *   - `pgSnapshot`   PostgreSQL DDL generation snapshot
- *   - `mySnapshot`   MySQL DDL generation snapshot (incl. emulations)
- *   - `pgExec`       executed on a real PostgreSQL
- *   - `myExec`       executed on a real MySQL
- *   - `differential` the conformance differential oracle (plan vs oracle /
- *                    oracle vs IR), dialect-neutral agreement
- *   - `invalid`      rejection paths (validator / malformed-input tests)
- *   - `property`     the random property suite (`arbitrary`, `write-sequences`)
- *
- * Every declaration must have `pgExec`, `myExec`, or `differential` coverage,
- * or a `reason` that explains why executable coverage is unavailable.
- * `feature-manifest.test.ts` enforces this rule. Add the manifest row and its
- * coverage in the same change.
- */
+// Every declaration needs `pgExec`, `myExec` or `differential` coverage, or a `reason`; the manifest test enforces it.
 
-/** Where a declaration's behavior is established, at the coarsest useful grain. */
 export interface FeatureCoverage {
 	/** Offline IR field assertions (unit). */
 	ir: boolean;
@@ -43,9 +22,8 @@ export interface FeatureCoverage {
 export interface FeatureEntry {
 	/** Feature id: `<group>/<feature>` (the group is the builder module). */
 	id: string;
-	/** Coverage per layer. */
 	cov: FeatureCoverage;
-	/** Mandatory when no executable-semantic layer (`pgExec`/`myExec`/`differential`) is true — why it is declared but not executed. */
+	/** Required when no executable layer is true: why the declaration isn't executed. */
 	reason?: string;
 }
 
@@ -61,7 +39,6 @@ const EXEC = {
 	property: true,
 } as const satisfies FeatureCoverage;
 
-/** The feature manifest. Source of truth for "is this declaration exercised?". */
 export const FEATURE_MANIFEST: readonly FeatureEntry[] = [
 	{ id: "column/integer", cov: EXEC },
 	{ id: "column/bigint", cov: EXEC },
@@ -171,7 +148,6 @@ export const FEATURE_MANIFEST: readonly FeatureEntry[] = [
 	},
 ];
 
-/** Assert the manifest rule; surfaced for the test and for tooling. */
 export const manifestViolations = (
 	manifest: readonly FeatureEntry[],
 ): string[] => {

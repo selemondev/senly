@@ -1,0 +1,10 @@
+{
+  "title": "Guides",
+  "pages": [
+    "grant-access-with-benefits",
+    "sync-records",
+    "api-endpoints",
+    "plugin-tables",
+    "custom-line-tax"
+  ]
+}

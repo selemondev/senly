@@ -1,13 +1,5 @@
-/**
- * The system lane, against fake sources: the SSE frame shape, replay-then-live
- * ordering, Last-Event-ID slicing, filters applied to both halves, the
- * heartbeat comment, and the settle-once lifecycle. No database and no
- * socket — the route writes into a recording response, so the assertions
- * read exactly the bytes a client would.
- */
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { createSystemLane, resolveSystemRoute } from "../src/lanes/system";
 import type {
@@ -24,12 +16,21 @@ import {
 } from "../src/lanes/system/contract";
 import type { RuntimeEventFrame } from "../src/lanes/system/contract";
 import { serializeComment, serializeFrame } from "../src/lanes/system/stream";
+import type { StudioRequest, StudioResponse } from "../src/server/transport";
 
-const record = (
-	id: string,
-	level: string,
-	message: string,
-): Record<string, unknown> => ({
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type LogRecord = { [key: string]: JsonValue };
+
+const logEntrySchema = z.looseObject({ id: z.string() });
+
+const record = (id: string, level: string, message: string) => ({
 	id,
 	level,
 	domain: "billing",
@@ -37,54 +38,64 @@ const record = (
 	message,
 });
 
-const fakeRequest = (headers: Record<string, string> = {}): IncomingMessage =>
-	({ headers }) as unknown as IncomingMessage;
+const fakeRequest = (headers: Record<string, string> = {}): StudioRequest => ({
+	headers,
+	on() {},
+});
 
-/**
- * A ServerResponse stand-in: records what the route would put on the wire.
- * `writeHead` is recorded separately from `statusCode`/`setHeader` because
- * the lane reserves `writeHead` for opening a stream — "did it run" is the
- * observable difference between an answered error and an opened tail.
- */
 const fakeResponse = () => {
 	const written: string[] = [];
 	const bodies: string[] = [];
 	const headerCalls: Array<{
 		status: number;
-		headers: Record<string, string>;
+		headers: Record<string, string | number | string[]>;
 	}> = [];
 	const setHeaders = new Map<string, string>();
 	const listeners = new Map<string, Array<() => void>>();
-	const raw = {
+	const decodeChunk = (chunk: string | Uint8Array): string =>
+		chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk;
+	const raw: StudioResponse = {
 		statusCode: 200,
 		writableFinished: false,
-		writeHead(status: number, headers: Record<string, string> = {}) {
+		writeHead(
+			status: number,
+			headers: Record<string, string | number | string[]> = {},
+		) {
 			headerCalls.push({ status, headers: { ...headers } });
 			raw.statusCode = status;
 		},
 		flushHeaders() {},
-		setHeader(name: string, value: string) {
-			setHeaders.set(name.toLowerCase(), value);
+		setHeader(name: string, value: string | number | readonly string[]) {
+			setHeaders.set(
+				name.toLowerCase(),
+				Array.isArray(value) ? value.join(", ") : String(value),
+			);
 		},
-		write(chunk: string) {
-			written.push(chunk);
+		write(chunk: string | Uint8Array) {
+			written.push(decodeChunk(chunk));
 			return true;
 		},
-		end(chunk?: string) {
-			if (chunk !== undefined) bodies.push(chunk);
+		end(chunk?: string | Uint8Array) {
+			if (chunk !== undefined) bodies.push(decodeChunk(chunk));
 		},
-		on(event: string, listener: () => void) {
+		on(event: "close" | "finish", listener: () => void) {
 			const current = listeners.get(event) ?? [];
 			current.push(listener);
 			listeners.set(event, current);
 		},
+		off(event: "close", listener: () => void) {
+			const current = listeners.get(event);
+			if (current === undefined) return;
+			const at = current.indexOf(listener);
+			if (at >= 0) current.splice(at, 1);
+		},
 	};
 	const emit = (event: string): void => {
-		for (const listener of [...(listeners.get(event) ?? [])]) listener();
+		for (const listener of (listeners.get(event) ?? []).slice()) listener();
 	};
 	return {
 		raw,
-		response: raw as unknown as ServerResponse,
+		response: raw,
 		written,
 		bodies,
 		headerCalls,
@@ -93,51 +104,30 @@ const fakeResponse = () => {
 	};
 };
 
-const settleRecorder = (): {
-	settlements: Array<{ events: number; streamMs: number }>;
-	settle: StreamSettler;
-} => {
+const settleRecorder = () => {
 	const settlements: Array<{ events: number; streamMs: number }> = [];
-	return {
-		settlements,
-		settle: (info) => {
-			settlements.push(info);
-		},
+	const settle: StreamSettler = (info) => {
+		settlements.push(info);
 	};
+	return { settlements, settle };
 };
 
-/**
- * Fakes @senly/logger's default stream, filter semantics included: `recent`
- * takes a filter, `subscribe` applies its own options filter, exactly as the
- * real module does.
- */
-const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const subscriptions: Array<{
-		listener: (event: Record<string, unknown>) => void;
-		options?: { filter?: (event: Record<string, unknown>) => boolean };
-	}> = [];
+const fakeLogSource = (records: LogRecord[]) => {
+	const listeners: Array<(event: LogRecord) => void> = [];
 	const source: LogStreamSource = {
-		recent: (filter) =>
-			filter === undefined ? [...records] : records.filter(filter),
-		subscribe: (listener, options) => {
-			subscriptions.push({ listener, options });
+		recent: () => [...records],
+		subscribe: (listener) => {
+			listeners.push(listener);
 			return () => {
-				const at = subscriptions.findIndex(
-					(subscription) => subscription.listener === listener,
-				);
-				if (at >= 0) subscriptions.splice(at, 1);
+				const at = listeners.indexOf(listener);
+				if (at >= 0) listeners.splice(at, 1);
 			};
 		},
 	};
-	const push = (entry: Record<string, unknown>): void => {
-		for (const subscription of [...subscriptions]) {
-			if (subscription.options?.filter && !subscription.options.filter(entry)) {
-				continue;
-			}
-			subscription.listener(entry);
-		}
+	const push = (entry: LogRecord): void => {
+		for (const listener of listeners.slice()) listener(entry);
 	};
-	return { source, subscriptions, push };
+	return { source, listeners, push };
 };
 
 const fakeContext = () => {
@@ -154,7 +144,7 @@ const fakeContext = () => {
 		},
 	};
 	const emit = (frame: RuntimeEventFrame): void => {
-		for (const listener of [...listeners]) listener(frame);
+		for (const listener of listeners.slice()) listener(frame);
 	};
 	return { ctx, listeners, emit };
 };
@@ -303,7 +293,6 @@ describe("system lane streams", () => {
 		logs.push(record("log-5", "error", "fifth"));
 		expect(countFrames(harness.written, "log")).toBe(3);
 
-		expect(logs.subscriptions[0]?.options?.filter).toBeTypeOf("function");
 		harness.emit("close");
 	});
 
@@ -338,6 +327,73 @@ describe("system lane streams", () => {
 
 		logs.push(record("log-9", "error", "ninth"));
 		expect(countFrames(harness.written, "log")).toBe(3);
+	});
+
+	it("lifts a runtime-event record's domain, action, outcome and message to the fields the filters and the tail read", async () => {
+		const runtimeEvent = (id: string, type: string, domain: string) => ({
+			id,
+			level: "info",
+			method: "EVENT",
+			path: `/runtime/events/${type}`,
+			event: {
+				id: `evt-${id}`,
+				type,
+				data: { domain, action: "updated", outcome: "succeeded" },
+			},
+			requestLogs: [{ level: "info", message: type }],
+		});
+		const logs = fakeLogSource([
+			runtimeEvent("log-1", "customer.updated", "customer"),
+			record("log-2", "info", "second"),
+		]);
+		const route = routeFor(
+			laneRoutes(logs.source, fakeContext().ctx),
+			"logs.stream",
+		);
+		const { settle } = settleRecorder();
+		const logData = (written: string[]) =>
+			written.flatMap((chunk) =>
+				chunk.includes("event: log\n")
+					? [logEntrySchema.parse(JSON.parse(chunk.split("data: ")[1] ?? ""))]
+					: [],
+			);
+
+		const customer = fakeResponse();
+		await route.handle(
+			fakeRequest(),
+			customer.response,
+			local(LOGS_STREAM_PATH, "?domain=customer&outcome=succeeded"),
+			null,
+			settle,
+		);
+		logs.push(runtimeEvent("log-3", "customer.deleted", "customer"));
+		logs.push(runtimeEvent("log-4", "invoice.paid", "invoice"));
+		expect(logData(customer.written)).toMatchObject([
+			{
+				id: "log-1",
+				domain: "customer",
+				action: "updated",
+				outcome: "succeeded",
+				message: "customer.updated",
+			},
+			{ id: "log-3", domain: "customer", message: "customer.deleted" },
+		]);
+
+		const billing = fakeResponse();
+		await route.handle(
+			fakeRequest(),
+			billing.response,
+			local(LOGS_STREAM_PATH, "?domain=billing"),
+			null,
+			settle,
+		);
+		logs.push(runtimeEvent("log-5", "customer.updated", "customer"));
+		expect(logData(billing.written).map((entry) => entry.id)).toEqual([
+			"log-2",
+		]);
+
+		customer.emit("close");
+		billing.emit("close");
 	});
 
 	it("comments a keepalive on the heartbeat cadence, uncounted", async () => {
@@ -521,8 +577,6 @@ describe("system lane streams", () => {
 			"logs.stream",
 		);
 		const harness = fakeResponse();
-		// The client vanished between flushHeaders and the sentinel: the very
-		// first write throws, driving finish() before open() would run.
 		let writes = 0;
 		harness.raw.write = () => {
 			writes += 1;
@@ -539,9 +593,7 @@ describe("system lane streams", () => {
 			settle,
 		);
 
-		// No listener leaked onto the process-lifetime source, and the stream
-		// settled exactly once.
-		expect(logs.subscriptions).toHaveLength(0);
+		expect(logs.listeners).toHaveLength(0);
 		expect(settlements).toHaveLength(1);
 	});
 

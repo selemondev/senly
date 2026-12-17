@@ -12,6 +12,7 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isTransientHttpStatus,
 	normalizeSendParams,
 	validateEmailAdapterOptions,
 	validateEmailField,
@@ -27,12 +28,9 @@ const isRetryableResendError = (error: {
 	name: string;
 	statusCode: number | null;
 }): boolean =>
-	error.statusCode === 408 ||
-	error.statusCode === 429 ||
-	(error.statusCode !== null && error.statusCode >= 500) ||
+	(error.statusCode !== null && isTransientHttpStatus(error.statusCode)) ||
 	RETRYABLE_RESEND_ERRORS.has(error.name);
 
-/** Structural Resend client consumed by this adapter; satisfied by the real SDK client. */
 export interface ResendClient {
 	emails: {
 		send(
@@ -44,7 +42,6 @@ export interface ResendClient {
 
 export interface ResendAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
-	/** Pre-built Resend client; defaults to the real SDK client. */
 	client?: ResendClient;
 }
 
@@ -54,6 +51,8 @@ export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 	const client = options.client ?? new Resend(options.apiKey);
 
 	return {
+		provider: "resend",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Resend", message);

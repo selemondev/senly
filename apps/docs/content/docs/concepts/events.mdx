@@ -1,0 +1,105 @@
+---
+title: "Events"
+description: "Query the stored event log, filter event types, and subscribe to the live Server-Sent Events stream."
+---
+
+An event (`evt_...`) is a stored record written when a billing object changes. For example, Senly writes `invoice.paid` when a payment settles and `subscription.created` when a plan starts.
+
+Mobile money prompts, stablecoin transfers, renewals, and retries complete asynchronously. Events provide both an audit log and the source for [webhook deliveries](/docs/webhooks). Senly writes each event in the same database transaction as the state change so recorded history matches the database tables.
+
+Live streaming follows the Server-Sent Events (`text/event-stream`) protocol with 5-second keep-alive comments. Every stored event carries a unique `idempotency_key` to prevent duplicate rows. Webhook dispatch follows [Standard Webhooks](/docs/webhooks).
+
+## Event lifecycle
+
+1. A billing change commits inside a database transaction with a new `event` row. That row stores `type`, per-object `sequence`, `api_version`, and `idempotency_key`.
+2. After commit, Senly queues webhook deliveries for subscribed endpoints and sends the event to live in-process SSE subscribers.
+3. Applications query stored history with `billing.events` or subscribe to live process events with `billing.events.stream()`.
+4. After `retention.webhookPayloadDays` (default `30` days in `createSenly()`), Senly redacts `data` and sets `redacted_at`. The event metadata row stays stored. See [Data retention](/docs/data-retention).
+
+## Event object
+
+```json title="Event"
+{
+	"id": "evt_01923f3a-7c2e-7000-8000-000000000020",
+	"object": "event",
+	"type": "invoice.paid",
+	"object_type": "invoice",
+	"object_id": "in_01923f3a-7c2e-7000-8000-000000000021",
+	"sequence": 4,
+	"data": { "invoice": { "id": "in_01923f3a-7c2e-7000-8000-000000000021" } },
+	"api_version": "2026-11-26",
+	"idempotency_key": "invoice.paid:01923f3a-7c2e-7000-8000-000000000021",
+	"delivery_count": 1,
+	"successful_deliveries": 1,
+	"failed_deliveries": 0,
+	"last_delivered_at": 1795000000,
+	"last_delivery_status": "SUCCEEDED",
+	"request_id": "req_6f1c2e4a-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+	"created_at": 1795000000,
+	"redacted_at": null
+}
+```
+
+| Field                                                          | Meaning                                                                                 |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `type`                                                         | Event name formatted as `<object>.<action>`.                                            |
+| `object_type`, `object_id`                                     | Target billing object for the event.                                                    |
+| `sequence`                                                     | Monotonic counter per object. Value is `null` for events without a per-object sequence. |
+| `data`                                                         | Snapshot of the object when recorded. Shape varies by `type`.                           |
+| `delivery_count`, `successful_deliveries`, `failed_deliveries` | Webhook delivery counts for this event.                                                 |
+| `request_id`                                                   | Triggering API request ID when an HTTP request starts the change.                       |
+| `redacted_at`                                                  | Timestamp when Senly removed `data`. Value is `null` while retained.                    |
+
+## Event types
+
+Senly defines 146 core event types, and plugins can register additional types:
+
+| Object             | Examples                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `customer`         | `customer.created`, `customer.updated`, `customer.deleted`, `customer.state_changed`                                     |
+| `checkout_session` | `checkout_session.created`, `checkout_session.completed`, `checkout_session.expired`                                     |
+| `payment_intent`   | `payment_intent.succeeded`, `payment_intent.failed`, `payment_intent.canceled`, `payment_intent.requires_reconciliation` |
+| `subscription`     | `subscription.created`, `subscription.updated`, `subscription.canceled`, `subscription.trial_will_end`                   |
+| `invoice`          | `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`, `invoice.upcoming`, `invoice.voided`                      |
+
+Refunds, payouts, credit notes, discounts, benefits, payment receipts, and test clocks emit their own types. See the [webhook events reference](/docs/api/webhook-events) for every type and payload shape.
+
+## Querying events
+
+```ts title="src/audit.ts"
+const event = await billing.events.retrieve({
+	id: "evt_01923f3a-7c2e-7000-8000-000000000020",
+});
+
+const { data, has_more } = await billing.events.list({
+	object_type: "invoice",
+	object_id: "in_01923f3a-7c2e-7000-8000-000000000021",
+	limit: 50,
+});
+```
+
+- `events.list` returns events newest first (default `limit` `10`, maximum `100`) and filters by `type`, `object_type`, and `object_id`. See [Lists & pagination](/docs/concepts/pagination) for paging.
+- An unknown `type` fails with `400` `INVALID_EVENT_TYPE`. An unknown ID in `events.retrieve` fails with `404` `EVENT_NOT_FOUND`.
+- Use `events.list` as an audit log and to backfill events missed by a webhook endpoint. See [Idempotency](/docs/concepts/idempotency) and the [Events API](/docs/api/events).
+
+## Live event stream
+
+`events.stream` returns a `Response` carrying a Server-Sent Events stream of runtime events emitted inside the current server process. The initial event has type `stream.connected`. Senly sends a keep-alive comment every 5 seconds.
+
+```ts title="app/api/admin/events/route.ts"
+import { billing } from "@/billing";
+
+export async function GET() {
+	return billing.events.stream({ domain: "payment_intent", outcome: "failed" });
+}
+```
+
+| Filter                     | Matches events where                                        |
+| -------------------------- | ----------------------------------------------------------- |
+| `type`                     | Event `type` matches exactly, such as `customer.created`.   |
+| `domain`, `action`         | Domain or action matches, such as `customer` and `created`. |
+| `outcome`                  | Outcome is `started`, `succeeded`, `failed`, or `info`.     |
+| `object_type`, `object_id` | Event targets this object.                                  |
+| `payment_intent_id`        | Event belongs to this payment intent.                       |
+
+The stream emits only live events produced by that process after connection. It does not replay history. Query past events with `events.list`. Place streaming routes behind your application admin authentication.

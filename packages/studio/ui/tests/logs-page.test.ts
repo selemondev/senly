@@ -59,8 +59,37 @@ describe("logRowFrom", () => {
 			action: "charge",
 			outcome: "failed",
 			message: "card declined",
+			source: "payment",
+			method: null,
+			route: null,
+			statusCode: 402,
+			durationMs: null,
+			requestId: null,
 			rest: { service: "senly", request: { statusCode: 402 } },
 		});
+	});
+
+	it("reads the request columns of an API line and labels provider and job sources", () => {
+		const api = logRowFrom({
+			domain: "invoice",
+			request: {
+				method: "POST",
+				route: "/invoices/:id/finalize",
+				statusCode: 200,
+				durationMs: 42,
+				requestId: "req_1",
+			},
+		});
+		expect(api).toMatchObject({
+			source: "API",
+			method: "POST",
+			route: "/invoices/:id/finalize",
+			statusCode: 200,
+			durationMs: 42,
+			requestId: "req_1",
+		});
+		expect(logRowFrom({ domain: "provider" }).source).toBe("Provider");
+		expect(logRowFrom({ domain: "queue" }).source).toBe("Job");
 	});
 
 	it("reads defensively when a frame is missing or mis-typed fields", () => {
@@ -74,10 +103,12 @@ describe("logRowFrom", () => {
 });
 
 describe("levelTone", () => {
-	it("maps warnings amber, errors red, and everything else neutral", () => {
-		expect(levelTone("warn")).toBe("warn");
-		expect(levelTone("error")).toBe("destructive");
-		expect(levelTone("info")).toBe("secondary");
-		expect(levelTone("debug")).toBe("secondary");
+	it("maps errors red, warnings amber, info blue and debug grey", () => {
+		expect(levelTone("fatal")).toBe("negative");
+		expect(levelTone("error")).toBe("negative");
+		expect(levelTone("warn")).toBe("warning");
+		expect(levelTone("info")).toBe("info");
+		expect(levelTone("debug")).toBe("neutral");
+		expect(levelTone("trace")).toBe("neutral");
 	});
 });

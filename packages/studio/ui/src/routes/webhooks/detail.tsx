@@ -1,333 +1,290 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo } from "react";
-import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import { toast } from "@senly/ui/react/toast";
+import { getRouteApi } from "@tanstack/react-router";
+import { KeyRound, Power, Send } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactElement } from "react";
 
-import { JsonCode } from "../../components/json-code";
+import { DetailActions } from "../../components/detail-actions";
 import {
-	formatDateTime,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
-import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
+	ActivityCard,
+	AttentionBanner,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+} from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { RelatedPagedTable } from "../../components/related-table";
+import { TimeCell } from "../../components/time-cell";
+import type { ActivityRow } from "../../lib/detail-activity";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatDate } from "../../lib/domain-format";
+import { deliveryStatusLabel } from "../../lib/domain-labels";
+import {
+	useEnableWebhookEndpoint,
+	useSendWebhookEndpointTest,
+	useWebhookEndpoint,
+} from "../../lib/queries";
+import { useNow } from "../../lib/use-now";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-
-import "../domain.css";
-import { DomainErrorPanel } from "../customers/errors";
+import { EndpointStatusBadge, RotateSecretDialog } from "./endpoint";
 import {
-	deliveryQueryFromEndpointSearch,
-	hostOf,
-	initialWebhooksSearch,
-} from "./search";
-import type { EndpointDeliveriesSearch } from "./search";
+	DELIVERY_FILTER_LABELS,
+	ENDPOINT_DELIVERY_TABLE_COLUMNS,
+} from "./related-columns";
+import { hostOf, initialWebhooksSearch } from "./search";
 
 const route = getRouteApi("/webhooks/$id");
 
-/** Passthrough JSON the provider owns; the detail displays, never interprets. */
-const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
+const TABLE = "webhook_endpoints";
 
-/** A labelled field in the Details card; `—` when the value is absent. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
-
-/** The delivery table's headers, in the order a reader scans an attempt. */
-const DELIVERY_HEADERS = [
-	"Delivery",
-	"Status",
-	"Attempts",
-	"Status code",
-	"Delivered at",
-	"Trigger",
-];
+const SKELETON: SkeletonLayout = {
+	main: [{ kind: "table", title: "Deliveries", rows: 5 }],
+};
 
 export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
-	const search = route.useSearch();
-	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
 	const detail = useWebhookEndpoint(client, id);
+	const enable = useEnableWebhookEndpoint(client);
+	const sendTest = useSendWebhookEndpointTest(client);
+	const [rotating, setRotating] = useState(false);
+	const heading = useRef<HTMLHeadingElement>(null);
+	const now = useNow();
 
-	const deliveriesQuery = useMemo(
-		() => deliveryQueryFromEndpointSearch(id, search),
-		[id, search],
+	const loaded = detail.data?.endpoint;
+	const paletteSecret =
+		loaded === undefined || handshake.readOnly ? null : "Rotate secret…";
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			paletteSecret === null
+				? []
+				: [
+						{
+							id: "webhook-endpoint.secret",
+							label: paletteSecret,
+							group: "This page",
+							keywords: ["signing secret", "rotate", "whsec"],
+							run: () => setRotating(true),
+						},
+					],
+		[paletteSecret],
 	);
-	const deliveries = useDeliveryList(client, deliveriesQuery);
+	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
-	const setDeliveriesSearch = (
-		patch: Partial<EndpointDeliveriesSearch>,
-	): void => {
-		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-	};
-
-	const rows = deliveries.data?.data ?? [];
-	const hasMore = deliveries.data?.hasMore ?? false;
-	const first = rows[0];
-	const last = rows[rows.length - 1];
-	// One hop at a time: `hasMore` reports the page you paged into, so which
-	// button it enables flips with the direction of the last step.
-	const goingNewer = search.deliveriesDirection === "newer";
-	const canOlder = goingNewer ? rows.length > 0 : hasMore;
-	const canNewer = goingNewer ? hasMore : search.deliveriesCursor !== undefined;
-
-	const openDelivery = (deliveryId: string): void => {
-		void navigate({
-			to: "/webhook-deliveries/$id",
-			params: { id: deliveryId },
+	const enableEndpoint = (): void => {
+		if (enable.isPending) return;
+		enable.mutate(id, {
+			onSuccess: (updated) => {
+				heading.current?.focus({ preventScroll: true });
+				toast.success({
+					title: "Endpoint enabled",
+					description: hostOf(updated.url),
+				});
+			},
 		});
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		deliveryId: string,
-	): void => {
-		if (event.key !== "Enter") return;
-		event.preventDefault();
-		openDelivery(deliveryId);
+	const back = (
+		<DetailBackLink
+			to="/webhooks"
+			search={{ ...initialWebhooksSearch, view: "endpoints" }}
+		>
+			Webhooks
+		</DetailBackLink>
+	);
+
+	if (detail.error !== null) {
+		return (
+			<DetailError
+				back={back}
+				section="Webhooks"
+				notFound="unknown_webhook_endpoint"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	if (detail.data === undefined) {
+		return <DetailSkeleton back={back} cards={SKELETON} />;
+	}
+
+	const { endpoint } = detail.data;
+	const host = hostOf(endpoint.url);
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+
+	const testAction = {
+		id: "send-test",
+		label: "Send test event",
+		icon: <Send aria-hidden="true" data-icon="inline-start" />,
+		disabledReason:
+			readOnly ?? (endpoint.isActive ? null : "Endpoint is disabled"),
+		pending: sendTest.isPending,
+		onSelect: () =>
+			sendTest.mutate(endpoint.id, {
+				onSuccess: (delivery) =>
+					toast.success({
+						title: "Test event sent",
+						description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
+					}),
+			}),
 	};
 
+	const throttledUntil =
+		endpoint.throttledUntil !== null &&
+		Date.parse(endpoint.throttledUntil) > now.getTime()
+			? endpoint.throttledUntil
+			: null;
+
+	const disabledText = {
+		gone: `${host} answered 410 Gone`,
+		failing: `Deliveries kept failing${endpoint.failingSince === null ? "" : ` since ${formatDate(endpoint.failingSince)}`}`,
+		manual: "Disabled manually",
+	} satisfies Record<"gone" | "failing" | "manual", string>;
+	const activity: ActivityRow[] = [
+		{
+			id: `${endpoint.id}:created`,
+			kind: "timeline",
+			at: endpoint.createdAt,
+			title: "Endpoint created",
+			detail: endpoint.url,
+		},
+		...(endpoint.failingSince === null
+			? []
+			: [
+					{
+						id: `${endpoint.id}:failing`,
+						kind: "timeline" as const,
+						at: endpoint.failingSince,
+						title: "Deliveries started failing",
+						status: { label: "Failing", tone: "warning" as const },
+					},
+				]),
+		...(endpoint.disabledAt === null
+			? []
+			: [
+					{
+						id: `${endpoint.id}:disabled`,
+						kind: "timeline" as const,
+						at: endpoint.disabledAt,
+						title: "Endpoint disabled",
+						detail: disabledText[endpoint.disabledReason ?? "manual"],
+						status: { label: "Disabled", tone: "negative" as const },
+					},
+				]),
+	];
+
 	return (
-		<div className="domain-detail">
-			<div className="domain-detail__head">
-				<Link
-					to="/webhooks"
-					search={initialWebhooksSearch}
-					className="domain-detail__back"
-				>
-					<ArrowLeft size={14} aria-hidden="true" />
-					Webhook endpoints
-				</Link>
-			</div>
-
-			{detail.error !== null ? (
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
+		<DetailPage
+			title={host}
+			section="Webhooks"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Webhook endpoint"
+					title={host}
+					titleHint={endpoint.url}
+					status={
+						<EndpointStatusBadge endpoint={endpoint} form="detail" now={now} />
+					}
+					createdAt={endpoint.createdAt}
+					updatedAt={endpoint.updatedAt}
+					id={endpoint.id}
+					idSubject="webhook endpoint ID"
+					actions={
+						<DetailActions
+							menuLabel="More endpoint actions"
+							primary={
+								endpoint.isActive
+									? testAction
+									: {
+											id: "enable",
+											tone: "success",
+											label: "Enable endpoint",
+											icon: (
+												<Power aria-hidden="true" data-icon="inline-start" />
+											),
+											disabledReason: readOnly,
+											pending: enable.isPending,
+											onSelect: enableEndpoint,
+										}
+							}
+							secondary={[
+								{
+									id: "secret",
+									label: "Rotate secret…",
+									icon: (
+										<KeyRound aria-hidden="true" data-icon="inline-start" />
+									),
+									disabledReason: readOnly,
+									onSelect: () => setRotating(true),
+								},
+								...(endpoint.isActive ? [] : [testAction]),
+							]}
+							menu={[openInDatabaseMenuItem({ table: TABLE, id: endpoint.id })]}
+						/>
+					}
 				/>
-			) : detail.isPending ? (
-				<Skeleton className="domain-detail__skeleton" />
-			) : (
-				(() => {
-					const { endpoint } = detail.data;
-					return (
-						<>
-							<div className="domain-detail__title">
-								<h1 className="webhook-endpoint__host" title={endpoint.url}>
-									{hostOf(endpoint.url)}
-								</h1>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={endpoint.isActive ? "positive" : "neutral"}
-								>
-									{endpoint.isActive ? "Active" : "Inactive"}
-								</Badge>
-								<IdChip id={endpoint.id} label="Copy webhook endpoint id" />
-							</div>
+			}
+			attention={
+				!endpoint.isActive ? (
+					<AttentionBanner title="This endpoint is disabled">
+						{disabledText[endpoint.disabledReason ?? "manual"]}
+					</AttentionBanner>
+				) : throttledUntil === null ? (
+					endpoint.failingSince === null ? null : (
+						<AttentionBanner tone="warning" title="This endpoint is failing">
+							Deliveries to {host} have failed since{" "}
+							{formatDate(endpoint.failingSince)}
+						</AttentionBanner>
+					)
+				) : (
+					<AttentionBanner tone="warning" title="This endpoint is throttled">
+						Throttled until <TimeCell iso={throttledUntil} />
+					</AttentionBanner>
+				)
+			}
+			main={
+				<>
+					<RelatedPagedTable
+						relation="webhooks.deliveries"
+						parentId={endpoint.id}
+						title="Deliveries"
+						noun="deliveries"
+						columns={ENDPOINT_DELIVERY_TABLE_COLUMNS}
+						filterLabels={DELIVERY_FILTER_LABELS}
+					/>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Details</h2>
-								<div className="domain-fields">
-									<Field label="URL">{endpoint.url}</Field>
-									<Field label="Description">
-										{orDash(endpoint.description)}
-									</Field>
-									<Field label="Event shape">{endpoint.eventShape}</Field>
-									<Field label="API version">{endpoint.apiVersion}</Field>
-									<Field label="Created">
-										{formatDateTime(endpoint.createdAt)}
-									</Field>
-									<Field label="Updated">
-										{formatDateTime(endpoint.updatedAt)}
-									</Field>
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Enabled events</h3>
-									{endpoint.enabledEvents.length === 0 ? (
-										<p className="domain-panel__empty">
-											This endpoint subscribes to every event type.
-										</p>
-									) : (
-										<div className="domain-chip-group">
-											{endpoint.enabledEvents.map((eventType) => (
-												<Badge
-													key={eventType}
-													variant="outline"
-													className="domain-chip"
-												>
-													<span className="domain-chip__value">
-														{eventType}
-													</span>
-												</Badge>
-											))}
-										</div>
-									)}
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Metadata</h3>
-									<JsonCode value={toJson(endpoint.metadata)} />
-								</div>
-							</Card>
+					<ActivityCard rows={activity} record="endpoint" />
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Deliveries</h2>
-								{deliveries.error !== null ? (
-									<DomainErrorPanel
-										error={deliveries.error}
-										onRetry={() => {
-											void deliveries.refetch();
-										}}
-									/>
-								) : (
-									<>
-										<div
-											className="webhook-endpoint__deliveries"
-											data-busy={deliveries.isFetching}
-										>
-											<Table className="domain-related-table">
-												<TableHeader>
-													<TableRow>
-														{DELIVERY_HEADERS.map((header) => (
-															<TableHead key={header}>{header}</TableHead>
-														))}
-													</TableRow>
-												</TableHeader>
-												<TableBody>
-													{deliveries.isPending ? (
-														Array.from({ length: 6 }, (_, row) => (
-															<TableRow key={row} aria-busy>
-																{DELIVERY_HEADERS.map((header) => (
-																	<TableCell key={header}>
-																		<Skeleton className="domain-line" />
-																	</TableCell>
-																))}
-															</TableRow>
-														))
-													) : rows.length === 0 ? (
-														<TableRow className="domain-rows__row--empty">
-															<TableCell colSpan={DELIVERY_HEADERS.length}>
-																<p className="domain-panel__empty">
-																	No deliveries have been sent to this endpoint.
-																</p>
-															</TableCell>
-														</TableRow>
-													) : (
-														rows.map((delivery) => (
-															<TableRow
-																key={delivery.id}
-																className="domain-rows__row--link"
-																role="link"
-																tabIndex={0}
-																aria-label={`Open delivery ${delivery.id}`}
-																onClick={() => openDelivery(delivery.id)}
-																onKeyDown={(event) =>
-																	onRowKeyDown(event, delivery.id)
-																}
-															>
-																<TableCell
-																	className="domain-rows__id"
-																	title={delivery.id}
-																>
-																	{shortId(delivery.id)}
-																</TableCell>
-																<TableCell>
-																	<Badge
-																		variant="secondary"
-																		className="domain-status"
-																		data-tone={statusTone(delivery.status)}
-																	>
-																		{delivery.status}
-																	</Badge>
-																</TableCell>
-																<TableCell>{delivery.attempts}</TableCell>
-																<TableCell className="domain-cell--muted">
-																	{delivery.statusCode === null
-																		? "—"
-																		: delivery.statusCode}
-																</TableCell>
-																<TableCell
-																	className="domain-cell--muted"
-																	title={delivery.deliveredAt ?? undefined}
-																>
-																	{delivery.deliveredAt === null
-																		? "—"
-																		: formatDateTime(delivery.deliveredAt)}
-																</TableCell>
-																<TableCell className="domain-cell--muted">
-																	{delivery.trigger}
-																</TableCell>
-															</TableRow>
-														))
-													)}
-												</TableBody>
-											</Table>
-										</div>
+					<RawDataCard record={endpoint} table={TABLE} id={endpoint.id} />
 
-										<div className="domain-pager">
-											<span className="domain-pager__range" />
-											<div className="domain-pager__controls">
-												<Button
-													variant="outline"
-													size="icon-sm"
-													aria-label="Newer deliveries"
-													disabled={!canNewer || first === undefined}
-													onClick={() =>
-														setDeliveriesSearch({
-															deliveriesCursor: first?.id,
-															deliveriesDirection: "newer",
-														})
-													}
-												>
-													<ChevronLeft size={14} aria-hidden="true" />
-												</Button>
-												<Button
-													variant="outline"
-													size="icon-sm"
-													aria-label="Older deliveries"
-													disabled={!canOlder || last === undefined}
-													onClick={() =>
-														setDeliveriesSearch({
-															deliveriesCursor: last?.id,
-															deliveriesDirection: "older",
-														})
-													}
-												>
-													<ChevronRight size={14} aria-hidden="true" />
-												</Button>
-											</div>
-										</div>
-									</>
-								)}
-							</Card>
-						</>
-					);
-				})()
-			)}
-		</div>
+					<RotateSecretDialog
+						client={client}
+						endpoint={endpoint}
+						open={rotating}
+						onOpenChange={setRotating}
+					/>
+				</>
+			}
+		/>
 	);
 };

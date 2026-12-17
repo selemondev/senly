@@ -1,24 +1,13 @@
-/*
- * The confirm sheet: the save dialog's shell (`.senly-dialog` from
- * @senly/ui) with a statement list the save dialog never has. Every colour
- * is a token reference, so the sheet paints in
- * both themes without a second rule set.
- */
-
-/* Wide enough that a statement's text is read, not scrolled. */
 .console-confirm {
-	max-width: 36rem;
+	overflow-wrap: anywhere;
+	max-width: 32rem;
 }
 
-/* The list scrolls and the action row under it does not: a long document
-   never pushes Cancel or the confirm off the sheet. 18rem is the cap the
-   error panel's copy of this list already had; the `dvh` term keeps the
-   sheet inside a short window. */
 .console-confirm__statements {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	max-height: min(18rem, calc(100dvh - 18rem));
+	max-height: clamp(5rem, 100dvh - 18rem, 16rem);
 	margin: 12px 0 0;
 	padding: 0;
 	overflow-y: auto;
@@ -41,11 +30,6 @@
 	background-color: var(--senly-color-muted);
 }
 
-/*
- * The kind word reads as a keyword out of the editor's own code palette
- * (`code-palette.css`): the same word the reader typed, the same colour it
- * has in the editor, on a quiet chip.
- */
 .console-confirm__kind {
 	color: var(--senly-code-keyword);
 	font-family: var(--senly-font-mono);
@@ -59,11 +43,6 @@
 	overflow-wrap: anywhere;
 }
 
-/*
- * `pre` rather than a wrapping block: a confirmation is of exact text, and
- * a soft-wrapped statement is a different statement to the eye. The block
- * scrolls instead; the newline the reader typed is the newline they see.
- */
 .console-confirm__sql {
 	margin: 0;
 	padding: 8px 10px;
@@ -76,5 +55,10 @@
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
-	margin-top: 16px;
+	position: sticky;
+	bottom: -1.5rem;
+	margin-bottom: -1.5rem;
+	padding-block: 1rem 1.5rem;
+	background: var(--senly-color-card);
+	flex-wrap: wrap;
 }

@@ -1,0 +1,123 @@
+---
+title: "Field"
+description: "Groups a form label, control, helper description, and validation error with shared accessibility attributes."
+---
+
+Field wraps a form control together with its label, description, and validation error. It links `id`, `aria-describedby`, and `required` state automatically.
+
+<ComponentPreview name="field" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/price-field.tsx"
+import {
+	Field,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senlys/ui/react/field";
+import { Input } from "@senlys/ui/react/input";
+
+export function PriceField({ error }: { error?: string }) {
+	return (
+		<Field required invalid={Boolean(error)}>
+			<FieldLabel>Plan name</FieldLabel>
+			<Input placeholder="Pro Monthly" />
+			<FieldDescription>
+				Shown on customer invoices and receipts.
+			</FieldDescription>
+			{error ? <FieldError>{error}</FieldError> : null}
+		</Field>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/PriceField.vue"
+<script setup lang="ts">
+import {
+	Field,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senlys/ui/vue/field";
+import { Input } from "@senlys/ui/vue/input";
+
+defineProps<{ error?: string }>();
+</script>
+
+<template>
+	<Field required :invalid="Boolean(error)">
+		<FieldLabel>Plan name</FieldLabel>
+		<Input placeholder="Pro Monthly" />
+		<FieldDescription
+			>Shown on customer invoices and receipts.</FieldDescription
+		>
+		<FieldError v-if="error">{{ error }}</FieldError>
+	</Field>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/PriceField.svelte"
+<script lang="ts">
+	import {
+		Field,
+		FieldDescription,
+		FieldError,
+		FieldLabel,
+	} from "@senlys/ui/svelte/field";
+	import { Input } from "@senlys/ui/svelte/input";
+
+	let { error }: { error?: string } = $props();
+</script>
+
+<Field required invalid={Boolean(error)}>
+	<FieldLabel>Plan name</FieldLabel>
+	<Input placeholder="Pro Monthly" />
+	<FieldDescription>Shown on customer invoices and receipts.</FieldDescription>
+	{#if error}
+		<FieldError>{error}</FieldError>
+	{/if}
+</Field>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="field-error"
+	title="Validation error"
+	description="Field paired with FieldError and aria-invalid."
+/>
+
+## Props
+
+| Prop       | Component             | Type      | Default | Description                                                                   |
+| ---------- | --------------------- | --------- | ------- | ----------------------------------------------------------------------------- |
+| `required` | `Field`, `FieldLabel` | `boolean` | `false` | Marks the field required and displays the required indicator on `FieldLabel`. |
+| `invalid`  | `Field`               | `boolean` | `false` | Applies invalid styling and exposes error state to child controls.            |
+| `disabled` | `Field`               | `boolean` | `false` | Disables the field and its nested controls.                                   |
+
+## Exports
+
+- `Field`: Root wrapper that shares context between label, control, description, and error.
+- `FieldLabel`: Label linked to the control.
+- `FieldControl`: Base primitive control wrapper (React).
+- `FieldDescription`: Helper text linked via `aria-describedby`.
+- `FieldError`: Validation message rendered when invalid.
+- `useFieldRequired`: Hook for reading required state inside custom inputs (React).

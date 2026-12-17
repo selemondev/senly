@@ -1,3 +1,4 @@
+import type { LogFieldInput } from "@senly/logger";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -7,7 +8,7 @@ import {
 } from "@/core/redis/coordination";
 import type { RedisClient } from "@/core/types/redis";
 
-class FakeRedis implements RedisClient {
+class FakeRedis implements RedisClient<FakeRedis> {
 	values = new Map<string, unknown>();
 	fail = false;
 	releaseFail = false;
@@ -17,58 +18,78 @@ class FakeRedis implements RedisClient {
 	}
 
 	async get<T>(key: string): Promise<T | null> {
-		return (this.values.get(key) as T | undefined) ?? null;
+		// SAFETY: callers specify the same type they stored under this key in FakeRedis.
+		const value = this.values.get(key) as T | undefined;
+		return value ?? null;
 	}
 
 	async set<T>(key: string, value: T): Promise<void> {
 		this.values.set(key, value);
 	}
 
-	async setIfAbsent<T>(key: string, value: T): Promise<boolean> {
+	setIfAbsent?: <T>(key: string, value: T) => Promise<boolean> = async (
+		key,
+		value,
+	) => {
 		if (this.fail) throw new Error("redis down");
 		if (this.values.has(key)) return false;
 		this.values.set(key, value);
 		return true;
-	}
+	};
 
 	async del(key: string): Promise<void> {
 		this.values.delete(key);
 	}
 
-	async delIfValue<T>(key: string, value: T): Promise<boolean> {
+	delIfValue?: <T>(key: string, value: T) => Promise<boolean> = async (
+		key,
+		value,
+	) => {
 		if (this.releaseFail) throw new Error("release failed");
 		if (this.values.get(key) !== value) return false;
 		this.values.delete(key);
 		return true;
-	}
+	};
 
 	async consume(_key: string, _maxRequests: number, _windowSeconds: number) {
 		return { admitted: true, count: 1, remaining: 0, reset: 1 };
 	}
 
-	getRawClient(): unknown {
+	async consumeAll(buckets: readonly unknown[]) {
+		return buckets.map(() => ({
+			admitted: true,
+			count: 1,
+			remaining: 0,
+			reset: 1,
+		}));
+	}
+
+	getRawClient(): FakeRedis {
 		return this;
 	}
 }
 
 const createLogCollector = () => {
-	const events: Array<{ level: string; message: string; fields?: unknown }> =
-		[];
+	const events: Array<{
+		level: string;
+		message: string;
+		fields?: LogFieldInput;
+	}> = [];
 	return {
 		events,
 		logger: {
 			set() {},
 			flush: async () => {},
-			logWarning(message: string, fields?: unknown) {
+			logWarning(message: string, fields?: LogFieldInput) {
 				events.push({ level: "warn", message, fields });
 			},
-			info(message: string, fields?: unknown) {
+			info(message: string, fields?: LogFieldInput) {
 				events.push({ level: "info", message, fields });
 			},
-			warn(message: string, fields?: unknown) {
+			warn(message: string, fields?: LogFieldInput) {
 				events.push({ level: "warn", message, fields });
 			},
-			error(error: Error | string, fields?: unknown) {
+			error(error: Error | string, fields?: LogFieldInput) {
 				events.push({
 					level: "error",
 					message: error instanceof Error ? error.message : error,
@@ -88,7 +109,7 @@ describe("Redis duplicate-work coordination", () => {
 			ttlMs: 1_000,
 		});
 
-		expect(guard.acquired).toBe(true);
+		expect(guard.state).toBe("acquired");
 		expect(redis.values.has("coord:callback:event_1")).toBe(true);
 
 		await releaseDuplicateWorkGuard(
@@ -168,7 +189,7 @@ describe("Redis duplicate-work coordination", () => {
 			},
 			async (guard) => {
 				ran = true;
-				expect(guard.degraded).toBe(true);
+				expect(guard.state).toBe("degraded");
 				return "db-correctness";
 			},
 		);
@@ -239,6 +260,30 @@ describe("Redis duplicate-work coordination", () => {
 		]);
 	});
 
+	test("a guard is acquired, contended or degraded, and only an acquired guard releases its key", async () => {
+		const redis = new FakeRedis();
+		const options = { redis, key: "coord:callback:event_9", ttlMs: 1_000 };
+		const held = await acquireDuplicateWorkGuard(options);
+		const contended = await acquireDuplicateWorkGuard(options);
+		const withoutAtomicSet = await acquireDuplicateWorkGuard({
+			...options,
+			redis: Object.assign(new FakeRedis(), { setIfAbsent: undefined }),
+		});
+		redis.fail = true;
+		const unavailable = await acquireDuplicateWorkGuard(options);
+
+		expect(
+			[held, contended, withoutAtomicSet, unavailable].map(
+				(guard) => guard.state,
+			),
+		).toEqual(["acquired", "contended", "degraded", "degraded"]);
+
+		await releaseDuplicateWorkGuard(options, contended);
+		expect(await redis.get<string>(options.key)).toBe(held.token);
+		await releaseDuplicateWorkGuard(options, held);
+		expect(redis.values.has(options.key)).toBe(false);
+	});
+
 	test("Redis restart or eviction before release is tolerated", async () => {
 		const redis = new FakeRedis();
 		const guard = await acquireDuplicateWorkGuard({
@@ -301,7 +346,7 @@ describe("Redis duplicate-work coordination", () => {
 	test("missing atomic acquire support fails open to the DB path", async () => {
 		const redis = new FakeRedis();
 		const logs = createLogCollector();
-		(redis as Partial<RedisClient>).setIfAbsent = undefined;
+		redis.setIfAbsent = undefined;
 		let ran = false;
 
 		const result = await withDuplicateWorkGuard(
@@ -313,7 +358,7 @@ describe("Redis duplicate-work coordination", () => {
 			},
 			async (guard) => {
 				ran = true;
-				expect(guard.degraded).toBe(true);
+				expect(guard.state).toBe("degraded");
 				return "db-path";
 			},
 		);
@@ -337,7 +382,7 @@ describe("Redis duplicate-work coordination", () => {
 	test("missing atomic release support leaves the TTL lease in place", async () => {
 		const redis = new FakeRedis();
 		const logs = createLogCollector();
-		(redis as Partial<RedisClient>).delIfValue = undefined;
+		redis.delIfValue = undefined;
 
 		const guard = await acquireDuplicateWorkGuard({
 			redis,

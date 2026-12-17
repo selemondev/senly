@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["./src", "./tests", "./scripts", "../ui/src/styles.d.ts"],
+  "compilerOptions": {
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "rootDir": "../..",
+    "jsx": "react-jsx",
+    "types": ["node", "bun"],
+    "paths": {
+      "@senly/billing-core/test-support": [
+        "../billing-core/tests/support/wallet-simulation.ts"
+      ]
+    }
+  }
+}

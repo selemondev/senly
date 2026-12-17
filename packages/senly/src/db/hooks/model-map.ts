@@ -1,11 +1,8 @@
-// Model type map for Senly's persistence layer — PURE types derived from the
-// generated schema row types. Kept apart from `./index` (which carries the
-// runtime hooks + the adapter contract) so the adapter contract can import
-// ModelMap/ModelName without forming a cycle (adapter <-> db/hooks).
-
 import type {
 	DbAgentAuthorizationPolicy,
 	DbAgentAuthorizationPolicyInsert,
+	DbAgentAuthorizationPolicyLimit,
+	DbAgentAuthorizationPolicyLimitInsert,
 	DbAgentIdentity,
 	DbAgentIdentityInsert,
 	DbAgentOrder,
@@ -15,6 +12,8 @@ import type {
 	DbAgentQuote,
 	DbAgentQuoteInsert,
 	DbAuditLog,
+	DbEntitlementOverride,
+	DbEntitlementOverrideInsert,
 	DbAuditLogInsert,
 	DbBenefit,
 	DbBenefitFile,
@@ -30,15 +29,37 @@ import type {
 	DbCheckoutSessionInsert,
 	DbCheckoutSessionLineItem,
 	DbCheckoutSessionLineItemInsert,
+	DbCreditNote,
+	DbCreditNoteInsert,
+	DbPluginHookDelivery,
+	DbPluginHookDeliveryInsert,
+	DbPortalSession,
+	DbPortalSessionInsert,
+	DbLimitUsageChange,
+	DbLimitUsageChangeInsert,
+	DbLimitUsageCounter,
+	DbLimitUsageCounterInsert,
 	DbCustomer,
+	DbCustomerBalance,
+	DbCustomerBalanceInsert,
+	DbCustomerBalanceTransaction,
+	DbCustomerBalanceTransactionInsert,
 	DbCustomerInsert,
 	DbCustomerMeterCredit,
 	DbCustomerMeterCreditBalance,
 	DbCustomerMeterCreditBalanceInsert,
+	DbCustomerMeterCreditAdjustment,
+	DbCustomerMeterCreditAdjustmentInsert,
+	DbCustomerMeterCreditAllocation,
+	DbCustomerMeterCreditAllocationInsert,
 	DbCustomerMeterCreditConsumption,
 	DbCustomerMeterCreditConsumptionInsert,
 	DbCustomerMeterCreditInsert,
+	DbCustomerMeterCreditRemainder,
+	DbCustomerMeterCreditRemainderInsert,
 	DbDiscount,
+	DbDiscountCurrencyOption,
+	DbDiscountCurrencyOptionInsert,
 	DbDiscountCustomer,
 	DbDiscountCustomerInsert,
 	DbDiscountInsert,
@@ -46,6 +67,8 @@ import type {
 	DbDiscountPriceInsert,
 	DbDiscountProduct,
 	DbDiscountProductInsert,
+	DbDiscountCode,
+	DbDiscountCodeInsert,
 	DbDiscountRedemption,
 	DbDiscountRedemptionInsert,
 	DbEvent,
@@ -58,32 +81,70 @@ import type {
 	DbInvoiceLineItemInsert,
 	DbLedgerEntry,
 	DbLedgerEntryInsert,
+	DbLedgerFinding,
+	DbLedgerFindingInsert,
 	DbLicenseKey,
 	DbLicenseKeyActivation,
 	DbLicenseKeyActivationInsert,
 	DbLicenseKeyInsert,
 	DbMeter,
 	DbMeterInsert,
+	DbMeterUsageRollup,
+	DbOperatorApproval,
+	DbOperatorApprovalInsert,
+	DbMeterUsageRollupInsert,
+	DbPaymentAttempt,
+	DbPaymentAttemptInsert,
+	DbPaymentAttemptMatchKey,
+	DbPaymentAttemptMatchKeyInsert,
+	DbPaymentInstanceState,
+	DbPaymentInstanceStateInsert,
+	DbProviderNetworkAccount,
+	DbProviderNetworkAccountInsert,
+	DbProviderNetworkHealth,
+	DbProviderNetworkHealthInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentMethod,
 	DbPaymentMethodInsert,
 	DbPaymentReceipt,
+	DbPaymentReceiptAllocation,
+	DbPaymentReceiptAllocationInsert,
+	DbVatBadDebtRelief,
+	DbVatBadDebtReliefInsert,
 	DbPaymentReceiptInsert,
+	DbPaymentReservationGroup,
+	DbPaymentReservationGroupInsert,
+	DbPayout,
+	DbPayoutInsert,
+	DbPayoutLimitLock,
+	DbPayoutLimitLockInsert,
 	DbPrice,
+	DbPriceCurrencyOption,
+	DbPriceCurrencyOptionInsert,
 	DbPriceInsert,
 	DbPriceTier,
+	DbPriceTierCurrencyOption,
+	DbPriceTierCurrencyOptionInsert,
 	DbPriceTierInsert,
 	DbProduct,
 	DbProductBenefit,
 	DbProductBenefitInsert,
 	DbProductInsert,
+	DbProviderCallback,
+	DbProviderCallbackInsert,
 	DbProviderEventRecord,
 	DbProviderEventRecordInsert,
+	DbProviderWatchCursor,
+	DbProviderWatchCursorInsert,
 	DbRefund,
 	DbRefundInsert,
-	DbSessionEvent,
-	DbSessionEventInsert,
+	DbReportingValue,
+	DbReportingValueInsert,
+	DbRevenueRecognitionSlice,
+	DbRevenueRecognitionSliceInsert,
+	DbSequence,
+	DbSequenceInsert,
 	DbSubscription,
 	DbSubscriptionInsert,
 	DbSubscriptionItem,
@@ -92,8 +153,14 @@ import type {
 	DbSubscriptionScheduleInsert,
 	DbSubscriptionSeat,
 	DbSubscriptionSeatInsert,
+	DbTestClock,
+	DbTestClockInsert,
+	DbPaymentLink,
+	DbPaymentLinkInsert,
 	DbTransaction,
 	DbTransactionInsert,
+	DbUsageAlert,
+	DbUsageAlertInsert,
 	DbUsageEvent,
 	DbUsageEventInsert,
 	DbUsageRecord,
@@ -102,6 +169,8 @@ import type {
 	DbWebhookDeliveryInsert,
 	DbWebhookEndpoint,
 	DbWebhookEndpointInsert,
+	DbX402Payment,
+	DbX402PaymentInsert,
 } from "@/core/types/db/schema/db";
 
 type DefaultUpdate<TInsert extends Record<string, unknown>> = Partial<TInsert>;
@@ -116,6 +185,11 @@ export type ModelMap = {
 		select: DbAgentAuthorizationPolicy;
 		insert: DbAgentAuthorizationPolicyInsert;
 		update: DefaultUpdate<DbAgentAuthorizationPolicyInsert>;
+	};
+	agent_authorization_policy_limits: {
+		select: DbAgentAuthorizationPolicyLimit;
+		insert: DbAgentAuthorizationPolicyLimitInsert;
+		update: DefaultUpdate<DbAgentAuthorizationPolicyLimitInsert>;
 	};
 	agent_quotes: {
 		select: DbAgentQuote;
@@ -137,6 +211,21 @@ export type ModelMap = {
 		insert: DbCustomerInsert;
 		update: DefaultUpdate<DbCustomerInsert>;
 	};
+	customer_balances: {
+		select: DbCustomerBalance;
+		insert: DbCustomerBalanceInsert;
+		update: DefaultUpdate<DbCustomerBalanceInsert>;
+	};
+	customer_balance_transactions: {
+		select: DbCustomerBalanceTransaction;
+		insert: DbCustomerBalanceTransactionInsert;
+		update: DefaultUpdate<DbCustomerBalanceTransactionInsert>;
+	};
+	portal_sessions: {
+		select: DbPortalSession;
+		insert: DbPortalSessionInsert;
+		update: DefaultUpdate<DbPortalSessionInsert>;
+	};
 	products: {
 		select: DbProduct;
 		insert: DbProductInsert;
@@ -147,10 +236,20 @@ export type ModelMap = {
 		insert: DbPriceInsert;
 		update: DefaultUpdate<DbPriceInsert>;
 	};
+	price_currency_options: {
+		select: DbPriceCurrencyOption;
+		insert: DbPriceCurrencyOptionInsert;
+		update: DefaultUpdate<DbPriceCurrencyOptionInsert>;
+	};
 	price_tiers: {
 		select: DbPriceTier;
 		insert: DbPriceTierInsert;
 		update: DefaultUpdate<DbPriceTierInsert>;
+	};
+	price_tier_currency_options: {
+		select: DbPriceTierCurrencyOption;
+		insert: DbPriceTierCurrencyOptionInsert;
+		update: DefaultUpdate<DbPriceTierCurrencyOptionInsert>;
 	};
 	payment_methods: {
 		select: DbPaymentMethod;
@@ -161,6 +260,11 @@ export type ModelMap = {
 		select: DbDiscount;
 		insert: DbDiscountInsert;
 		update: DefaultUpdate<DbDiscountInsert>;
+	};
+	discount_currency_options: {
+		select: DbDiscountCurrencyOption;
+		insert: DbDiscountCurrencyOptionInsert;
+		update: DefaultUpdate<DbDiscountCurrencyOptionInsert>;
 	};
 	discount_products: {
 		select: DbDiscountProduct;
@@ -176,6 +280,11 @@ export type ModelMap = {
 		select: DbDiscountCustomer;
 		insert: DbDiscountCustomerInsert;
 		update: DefaultUpdate<DbDiscountCustomerInsert>;
+	};
+	discount_codes: {
+		select: DbDiscountCode;
+		insert: DbDiscountCodeInsert;
+		update: DefaultUpdate<DbDiscountCodeInsert>;
 	};
 	discount_redemptions: {
 		select: DbDiscountRedemption;
@@ -217,10 +326,35 @@ export type ModelMap = {
 		insert: DbInvoiceLineItemInsert;
 		update: DefaultUpdate<DbInvoiceLineItemInsert>;
 	};
+	credit_notes: {
+		select: DbCreditNote;
+		insert: DbCreditNoteInsert;
+		update: DefaultUpdate<DbCreditNoteInsert>;
+	};
+	plugin_hook_deliveries: {
+		select: DbPluginHookDelivery;
+		insert: DbPluginHookDeliveryInsert;
+		update: DefaultUpdate<DbPluginHookDeliveryInsert>;
+	};
+	limit_usage_counters: {
+		select: DbLimitUsageCounter;
+		insert: DbLimitUsageCounterInsert;
+		update: DefaultUpdate<DbLimitUsageCounterInsert>;
+	};
+	limit_usage_changes: {
+		select: DbLimitUsageChange;
+		insert: DbLimitUsageChangeInsert;
+		update: DefaultUpdate<DbLimitUsageChangeInsert>;
+	};
 	events: {
 		select: DbEvent;
 		insert: DbEventInsert;
 		update: DefaultUpdate<DbEventInsert>;
+	};
+	sequences: {
+		select: DbSequence;
+		insert: DbSequenceInsert;
+		update: DefaultUpdate<DbSequenceInsert>;
 	};
 	idempotency_records: {
 		select: DbIdempotencyRecord;
@@ -231,6 +365,11 @@ export type ModelMap = {
 		select: DbProviderEventRecord;
 		insert: DbProviderEventRecordInsert;
 		update: DefaultUpdate<DbProviderEventRecordInsert>;
+	};
+	provider_watch_cursors: {
+		select: DbProviderWatchCursor;
+		insert: DbProviderWatchCursorInsert;
+		update: DefaultUpdate<DbProviderWatchCursorInsert>;
 	};
 	webhook_endpoints: {
 		select: DbWebhookEndpoint;
@@ -252,20 +391,70 @@ export type ModelMap = {
 		insert: DbCheckoutSessionLineItemInsert;
 		update: DefaultUpdate<DbCheckoutSessionLineItemInsert>;
 	};
-	session_events: {
-		select: DbSessionEvent;
-		insert: DbSessionEventInsert;
-		update: DefaultUpdate<DbSessionEventInsert>;
-	};
 	payment_intents: {
 		select: DbPaymentIntent;
 		insert: DbPaymentIntentInsert;
 		update: DefaultUpdate<DbPaymentIntentInsert>;
 	};
+	payment_attempts: {
+		select: DbPaymentAttempt;
+		insert: DbPaymentAttemptInsert;
+		update: DefaultUpdate<DbPaymentAttemptInsert>;
+	};
+	payment_attempt_match_keys: {
+		select: DbPaymentAttemptMatchKey;
+		insert: DbPaymentAttemptMatchKeyInsert;
+		update: DefaultUpdate<DbPaymentAttemptMatchKeyInsert>;
+	};
+	payment_reservation_groups: {
+		select: DbPaymentReservationGroup;
+		insert: DbPaymentReservationGroupInsert;
+		update: DefaultUpdate<DbPaymentReservationGroupInsert>;
+	};
+	payment_instance_state: {
+		select: DbPaymentInstanceState;
+		insert: DbPaymentInstanceStateInsert;
+		update: DefaultUpdate<DbPaymentInstanceStateInsert>;
+	};
+	provider_network_accounts: {
+		select: DbProviderNetworkAccount;
+		insert: DbProviderNetworkAccountInsert;
+		update: DefaultUpdate<DbProviderNetworkAccountInsert>;
+	};
+	provider_network_health: {
+		select: DbProviderNetworkHealth;
+		insert: DbProviderNetworkHealthInsert;
+		update: DefaultUpdate<DbProviderNetworkHealthInsert>;
+	};
+	operator_approvals: {
+		select: DbOperatorApproval;
+		insert: DbOperatorApprovalInsert;
+		update: DefaultUpdate<DbOperatorApprovalInsert>;
+	};
+	x402_payments: {
+		select: DbX402Payment;
+		insert: DbX402PaymentInsert;
+		update: DefaultUpdate<DbX402PaymentInsert>;
+	};
 	refunds: {
 		select: DbRefund;
 		insert: DbRefundInsert;
 		update: DefaultUpdate<DbRefundInsert>;
+	};
+	reporting_values: {
+		select: DbReportingValue;
+		insert: DbReportingValueInsert;
+		update: DefaultUpdate<DbReportingValueInsert>;
+	};
+	payouts: {
+		select: DbPayout;
+		insert: DbPayoutInsert;
+		update: DefaultUpdate<DbPayoutInsert>;
+	};
+	payout_limit_locks: {
+		select: DbPayoutLimitLock;
+		insert: DbPayoutLimitLockInsert;
+		update: DefaultUpdate<DbPayoutLimitLockInsert>;
 	};
 	benefits: {
 		select: DbBenefit;
@@ -317,6 +506,11 @@ export type ModelMap = {
 		insert: DbMeterInsert;
 		update: DefaultUpdate<DbMeterInsert>;
 	};
+	meter_usage_rollups: {
+		select: DbMeterUsageRollup;
+		insert: DbMeterUsageRollupInsert;
+		update: DefaultUpdate<DbMeterUsageRollupInsert>;
+	};
 	customer_meter_credit_balances: {
 		select: DbCustomerMeterCreditBalance;
 		insert: DbCustomerMeterCreditBalanceInsert;
@@ -327,10 +521,30 @@ export type ModelMap = {
 		insert: DbUsageEventInsert;
 		update: DefaultUpdate<DbUsageEventInsert>;
 	};
+	usage_alerts: {
+		select: DbUsageAlert;
+		insert: DbUsageAlertInsert;
+		update: DefaultUpdate<DbUsageAlertInsert>;
+	};
 	customer_meter_credit_consumptions: {
 		select: DbCustomerMeterCreditConsumption;
 		insert: DbCustomerMeterCreditConsumptionInsert;
 		update: DefaultUpdate<DbCustomerMeterCreditConsumptionInsert>;
+	};
+	customer_meter_credit_adjustments: {
+		select: DbCustomerMeterCreditAdjustment;
+		insert: DbCustomerMeterCreditAdjustmentInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditAdjustmentInsert>;
+	};
+	customer_meter_credit_allocations: {
+		select: DbCustomerMeterCreditAllocation;
+		insert: DbCustomerMeterCreditAllocationInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditAllocationInsert>;
+	};
+	customer_meter_credit_remainders: {
+		select: DbCustomerMeterCreditRemainder;
+		insert: DbCustomerMeterCreditRemainderInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditRemainderInsert>;
 	};
 	transactions: {
 		select: DbTransaction;
@@ -342,15 +556,55 @@ export type ModelMap = {
 		insert: DbLedgerEntryInsert;
 		update: DefaultUpdate<DbLedgerEntryInsert>;
 	};
+	ledger_findings: {
+		select: DbLedgerFinding;
+		insert: DbLedgerFindingInsert;
+		update: DefaultUpdate<DbLedgerFindingInsert>;
+	};
+	revenue_recognition_slices: {
+		select: DbRevenueRecognitionSlice;
+		insert: DbRevenueRecognitionSliceInsert;
+		update: DefaultUpdate<DbRevenueRecognitionSliceInsert>;
+	};
 	payment_receipts: {
 		select: DbPaymentReceipt;
 		insert: DbPaymentReceiptInsert;
 		update: DefaultUpdate<DbPaymentReceiptInsert>;
 	};
+	payment_receipt_allocations: {
+		select: DbPaymentReceiptAllocation;
+		insert: DbPaymentReceiptAllocationInsert;
+		update: DefaultUpdate<DbPaymentReceiptAllocationInsert>;
+	};
+	vat_bad_debt_reliefs: {
+		select: DbVatBadDebtRelief;
+		insert: DbVatBadDebtReliefInsert;
+		update: DefaultUpdate<DbVatBadDebtReliefInsert>;
+	};
+	provider_callbacks: {
+		select: DbProviderCallback;
+		insert: DbProviderCallbackInsert;
+		update: DefaultUpdate<DbProviderCallbackInsert>;
+	};
 	audit_logs: {
 		select: DbAuditLog;
 		insert: DbAuditLogInsert;
 		update: DefaultUpdate<DbAuditLogInsert>;
+	};
+	test_clocks: {
+		select: DbTestClock;
+		insert: DbTestClockInsert;
+		update: DefaultUpdate<DbTestClockInsert>;
+	};
+	entitlement_overrides: {
+		select: DbEntitlementOverride;
+		insert: DbEntitlementOverrideInsert;
+		update: DefaultUpdate<DbEntitlementOverrideInsert>;
+	};
+	payment_links: {
+		select: DbPaymentLink;
+		insert: DbPaymentLinkInsert;
+		update: DefaultUpdate<DbPaymentLinkInsert>;
 	};
 };
 

@@ -1,0 +1,47 @@
+export const DEMO_TOKEN = "senly-studio-docs-demo-in-browser-connector";
+
+export const DEMO_PORT = 4983;
+
+export const DEMO_APP_NAME = "Senly demo";
+
+export const DEMO_DATA_URL = "/studio/data/fixture.tar.gz";
+
+export const DEMO_API_ORIGIN = "https://billing.example.com";
+
+export const PARENT_MESSAGE_SOURCE = "senly-studio-demo";
+
+export type ParentMessage =
+	| { source: typeof PARENT_MESSAGE_SOURCE; state: "loading"; progress: number }
+	| { source: typeof PARENT_MESSAGE_SOURCE; state: "ready" }
+	| { source: typeof PARENT_MESSAGE_SOURCE; state: "error"; message: string };
+
+export type BootTimings = {
+	downloadMs: number;
+	databaseMs: number;
+	senlyMs: number;
+	totalMs: number;
+	downloadedBytes: number;
+};
+
+export type BootMessage =
+	| { type: "boot"; state: "loading"; progress: number }
+	| { type: "boot"; state: "ready"; timings: BootTimings }
+	| { type: "boot"; state: "error"; message: string };
+
+export type RequestMessage = {
+	type: "request";
+	target: "studio" | "api";
+	method: string;
+	url: string;
+	headers: Record<string, string>;
+	body: Uint8Array<ArrayBuffer> | null;
+	port: MessagePort;
+};
+
+export type ResponseMessage =
+	| { type: "head"; status: number; headers: Array<[string, string]> }
+	| { type: "chunk"; data: Uint8Array }
+	| { type: "end" }
+	| { type: "error"; message: string };
+
+export type AbortMessage = { type: "abort" };

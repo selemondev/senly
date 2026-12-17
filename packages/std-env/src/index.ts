@@ -12,6 +12,8 @@ export {
 	isTest,
 	nodeENV,
 } from "./env.js";
+export type { SenlyEnvEncryptedReason } from "./errors.js";
+export { SenlyEnvEncryptedError } from "./errors.js";
 export type {
 	InternalLogger,
 	LoggerOptions,

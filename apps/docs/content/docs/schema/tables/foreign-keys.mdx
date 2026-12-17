@@ -1,0 +1,84 @@
+---
+title: "Foreign keys"
+description: "Declare single-column and composite foreign keys with deferred schema resolution and referential actions."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Use `foreignKey(name).columns(...local).references(resolver)` inside `defineTable` to enforce referential integrity across tables.
+
+## Single-column and composite foreign keys
+
+Foreign keys resolve against the complete schema graph when `buildSchema` compiles the schema. Tables can reference tables defined later or added by plugins:
+
+```ts title="src/schema.ts"
+import { column, defineTable, foreignKey, unique } from "@senlys/schema";
+
+export const workspaces = defineTable("workspaces", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+});
+
+export const members = defineTable(
+	"members",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+	},
+	(table) => [
+		foreignKey("members_workspace_fk")
+			.columns(table.workspaceId)
+			.references((schema) => schema.workspaces!.id!)
+			.onDelete("restrict"),
+		unique("members_workspace_id_key").on(table.workspaceId, table.id),
+	],
+);
+
+export const documents = defineTable(
+	"documents",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		authorId: column.uuid("author_id").notNull(),
+	},
+	(table) => [
+		foreignKey("documents_author_fk")
+			.columns(table.workspaceId, table.authorId)
+			.references((schema) => [
+				schema.members!.workspaceId!,
+				schema.members!.id!,
+			])
+			.onDelete("restrict"),
+	],
+);
+```
+
+## Referential actions
+
+Chain `.onDelete(action)` and `.onUpdate(action)` after `.references(...)`:
+
+| Action        | Behavior                                              | Requirement                         |
+| ------------- | ----------------------------------------------------- | ----------------------------------- |
+| `"restrict"`  | Rejects parent delete or update when child rows exist | Any local column                    |
+| `"no_action"` | Same enforcement timing as SQL `NO ACTION`            | Any local column                    |
+| `"cascade"`   | Deletes or updates matching child rows                | Any local column                    |
+| `"set_null"`  | Sets local foreign-key columns to `NULL`              | Every local column must be nullable |
+
+The API omits `"set_default"` because MySQL InnoDB rejects `ON DELETE SET DEFAULT` and `ON UPDATE SET DEFAULT`.
+
+If any local column uses `.notNull()`, TypeScript rejects `"set_null"` and `buildSchema` fails with `invalid_foreign_key_set_null`.
+
+## Portability and validation rules
+
+| Rule                               | Details                                                                                                                                                                                                                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unique target required             | Referenced columns must match a primary key or an unconditional `unique` constraint on the target table (`foreign_key_target_not_unique`).                                                                                                                                                   |
+| Exact type and integer width match | Local and referenced columns must match in type, string length, decimal precision and scale, enum definition, and integer width. Mismatches fail with `incompatible_foreign_key_column` or `unportable_foreign_key_width` (`column.id()` matches `column.bigint()`, not `column.integer()`). |
+| No all-`NOT NULL` cycles           | The compiler rejects a foreign-key cycle where every edge is `NOT NULL` (`uninsertable_foreign_key_cycle`). Neither database can insert the first row without deferred constraints.                                                                                                          |
+| MySQL referential triggers         | For cross-table `cascade` or `set_null` actions, MySQL DDL emits the foreign key with `NO ACTION`. It attaches parent `BEFORE DELETE` and `BEFORE UPDATE` triggers (`senly_fk_...`) so child CHECK constraints, generated columns, and mutation guards still fire.                           |
+| Self-referential limits            | A self-referential `cascade` or `set_null` cannot target a table with a mutation guard (`unportable_self_referential_guard_action`). It also cannot target columns inspected by a `CHECK` or partial-unique predicate (`unportable_self_referential_check_action`).                          |
+
+<Callout type="info">
+	`generateSQL` emits all `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY`
+	statements after all `CREATE TABLE` statements. Mutually referencing tables
+	(with at least one nullable edge) apply in a single pass.
+</Callout>

@@ -1,10 +1,11 @@
-import { ApiError } from "@senly/errors";
+import { isDeepStrictEqual } from "node:util";
+
 import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	SubscriptionStatus,
-} from "@senly/shared";
+	ApiError,
+	InvalidTimeZoneError,
+	TestClockCustomerImmutableError,
+} from "@senly/errors";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -19,30 +20,36 @@ import {
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { buildCustomerState } from "@/core/benefits/customer-state";
+import { realClock } from "@/core/context/clock";
+import {
+	isUniqueConstraintViolation,
+	violatesConstraint,
+} from "@/core/idempotency";
 import type {
 	CustomerCreate,
 	CustomerDeleteResponse,
 	CustomerList,
-	CustomerListResponse,
 	CustomerResponse,
 	CustomerUpdate,
 } from "@/core/schemas";
 import {
 	customerCreateSchema,
 	customerListSchema,
+	customerRetrieveSchema,
 	customerUpdateSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
+import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
+import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
+import { assertTestClocksEnabled } from "@/core/test-clocks/limits";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -77,9 +84,32 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			nullable: true,
 			description: "Customer identifier in an external system",
 		},
+		time_zone: {
+			type: "string",
+			nullable: true,
+			description:
+				"The customer's IANA time zone, or null for the default zone",
+		},
+		account_reference: {
+			type: "string",
+			nullable: true,
+			description:
+				"Stable account number the customer types as the paybill account to top up the balance, such as ACC-7KQ4M2XD",
+		},
 		default_payment_method: {
 			type: "string",
 			nullable: true,
+		},
+		test_clock_id: {
+			type: "string",
+			nullable: true,
+			description: "The test clock the customer is on, or null for real time",
+		},
+		balances: {
+			type: "object",
+			additionalProperties: { type: "integer" },
+			description:
+				"Credit the customer holds per ISO currency code, in minor units",
 		},
 		deleted: {
 			type: "boolean",
@@ -111,6 +141,7 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 		"first_name",
 		"default_payment_method",
 		"external_id",
+		"balances",
 		"deleted",
 		"deleted_at",
 		"created_at",
@@ -140,29 +171,32 @@ const getCustomerEventRequestMeta = (
 
 const isCustomerUniqueConflict = (
 	cause: unknown,
-	key?: "id" | "email" | "phone_number" | "external_id",
+	key?: "id" | "phone_number" | "external_id",
 ) => {
-	if (!(cause instanceof Error)) {
-		return false;
-	}
-
-	const message = cause.message.toLowerCase();
-
-	if (key === "id") {
-		return (
-			message.includes("customers_pkey") ||
-			(message.includes("duplicate key") && message.includes("(id)"))
-		);
-	}
-	if (key === "email") return message.includes("customer_email_idx");
+	if (key === "id") return violatesConstraint(cause, "customers_pkey");
 	if (key === "phone_number")
-		return message.includes("customer_phone_number_idx");
+		return violatesConstraint(cause, "customer_phone_number_idx");
 	if (key === "external_id")
-		return message.includes("customer_external_id_idx");
+		return violatesConstraint(cause, "customer_external_id_idx");
 
-	return (
-		message.includes("duplicate key") || message.includes("unique constraint")
-	);
+	return isUniqueConstraintViolation(cause);
+};
+
+type CustomerFailureInput = {
+	id?: string | null;
+	email?: string | null;
+	first_name?: string | null;
+	last_name?: string | null;
+	time_zone?: string | null;
+	phone_number?: string | null;
+	default_payment_method?: string | null;
+	external_id?: string | null;
+	metadata?: CustomerCreate["metadata"] | null;
+	limit?: number | null;
+	starting_after?: string | null;
+	ending_before?: string | null;
+	balance_gt?: number | null;
+	test_clock_id?: string | null;
 };
 
 const emitCustomerFailure = (
@@ -176,7 +210,7 @@ const emitCustomerFailure = (
 		startedAt: number;
 		error: unknown;
 		customerId?: string | null;
-		input?: Record<string, unknown>;
+		input?: CustomerFailureInput;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -210,7 +244,11 @@ const customerExample = {
 	last_name: "Wanjiru",
 	phone_number: "+254712345678",
 	external_id: "crm_8842",
+	time_zone: "Africa/Nairobi",
+	account_reference: "ACC-7KQ4M2XD",
 	default_payment_method: null,
+	test_clock_id: null,
+	balances: { [PUBLISHED_CURRENCY]: 5000 },
 	deleted: false,
 	deleted_at: null,
 	metadata: {
@@ -219,6 +257,121 @@ const customerExample = {
 	created_at: 1756290000,
 	updated_at: null,
 };
+
+const customerStateExample = {
+	object: "customer_state",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	version: 4,
+	generated_at: 1756290600,
+	benefits: [
+		{
+			benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000010",
+			slug: "api-credits",
+			name: "API credits",
+			type: "CREDITS",
+			meter_slug: "api-calls",
+			units: 1000,
+			available: 640,
+			credits: [
+				{
+					grant_id: "bgr_01923f3a-7c2e-7000-8000-000000000020",
+					remaining: 640,
+					expires_at: null,
+				},
+			],
+			grants: [
+				{
+					id: "bgr_01923f3a-7c2e-7000-8000-000000000020",
+					granted_at: 1756290000,
+					properties: { meter_slug: "api-calls", units: 1000 },
+					source: {
+						kind: "subscription",
+						subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+						status: "ACTIVE",
+						current_period_end: 1758968400,
+						cancel_at_period_end: false,
+					},
+				},
+			],
+		},
+		{
+			benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000011",
+			slug: "team-seats",
+			name: "Team seats",
+			type: "LIMIT",
+			key: "seats",
+			limit: 10,
+			grants: [
+				{
+					id: "bgr_01923f3a-7c2e-7000-8000-000000000021",
+					granted_at: 1756290000,
+					properties: { key: "seats", limit: 10 },
+					source: {
+						kind: "subscription",
+						subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+						status: "ACTIVE",
+						current_period_end: 1758968400,
+						cancel_at_period_end: false,
+					},
+				},
+			],
+		},
+	],
+	limits: [
+		{
+			key: "seats",
+			limit: 10,
+			used: 4,
+			remaining: 6,
+			source: {
+				kind: "benefit",
+				benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000011",
+			},
+		},
+	],
+	usage_limits: [
+		{
+			usage_alert_id: "ua_01923f3a-7c2e-7000-8000-000000000040",
+			meter_id: "mtr_01923f3a-7c2e-7000-8000-000000000041",
+			meter_slug: "api-calls",
+			subscription_item_id: null,
+			limit: 5000,
+			usage: 5000,
+			period_start: 1756252800,
+			blocked: true,
+		},
+	],
+};
+
+const customerStateDescription =
+	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides, with the `used` count kept through POST /customers/:id/limit_usage and `remaining` (limit minus used, negative when used passes the limit); `limit(state, key)` returns it. `usage_limits` lists each usage alert limit with the period's usage; `checkUsage` returns `allowed: false` while a limit blocks the meter. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
+
+const customerStateResponses = {
+	"200": {
+		description: "Customer state retrieved successfully",
+		headers: { ...commonHeaders },
+		content: {
+			"application/json": {
+				schema: { $ref: "#/components/schemas/CustomerState" },
+				example: customerStateExample,
+			},
+		},
+	},
+	"404": errorResponseOpenApi(404, "Customer not found", [
+		"CUSTOMER_NOT_FOUND",
+	]),
+};
+
+const decodePathParam = (value: string): string => {
+	try {
+		return decodeURIComponent(value);
+	} catch (error) {
+		if (error instanceof URIError) return value;
+		throw error;
+	}
+};
+
+export { anonymizeCustomer, exportCustomer } from "./privacy";
 
 export const createCustomer = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -230,72 +383,22 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 			body: customerCreateSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as CustomerCreate,
 				},
 				openapi: openapi({
 					summary: "Create a customer",
 					tags: ["Customers"],
 					description: "Create a new customer",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										id: {
-											type: "string",
-											format: "uuid",
-											description: "Optional custom ID (UUIDv7)",
-										},
-										email: {
-											type: "string",
-											format: "email",
-											description: "Customer's email address",
-										},
-										first_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's first name",
-										},
-										last_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's last name",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description: "Kenyan phone number in E.164 format",
-										},
-										external_id: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											description: "Customer identifier in an external system",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												type: "string",
-											},
-											description: "Arbitrary key-value pairs",
-										},
-									},
-									required: ["email", "first_name"],
-								},
-								example: {
-									email: "amina.wanjiru@example.co.ke",
-									first_name: "Amina",
-									last_name: "Wanjiru",
-									phone_number: "+254712345678",
-									external_id: "crm_8842",
-									metadata: {
-										plan_tier: "growth",
-									},
-								},
-							},
+					requestBodyExample: {
+						email: "amina.wanjiru@example.co.ke",
+						first_name: "Amina",
+						last_name: "Wanjiru",
+						phone_number: "+254712345678",
+						time_zone: "Africa/Nairobi",
+						external_id: "crm_8842",
+						metadata: {
+							plan_tier: "growth",
 						},
 					},
 					responses: {
@@ -309,58 +412,27 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Customer with this email, ID, phone number, or external ID already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_ALREADY_EXISTS",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_EMAIL",
-											"INVALID_PHONE_NUMBER",
-											"FIRST_NAME_REQUIRED",
-											"FIRST_NAME_TOO_LONG",
-											"INVALID_UUID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or time zone, or the test clock is full",
+							["INVALID_TIME_ZONE", "TEST_CLOCK_CUSTOMER_LIMIT"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the test clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Customer with this ID, phone number, or external ID already exists",
+							["CUSTOMER_ALREADY_EXISTS"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				id,
 				email,
@@ -368,10 +440,21 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 				last_name,
 				phone_number,
 				external_id,
+				time_zone,
 				metadata,
+				test_clock_id,
 			} = ctx.body;
 
 			try {
+				let billingTimeZone: string | undefined;
+				if (time_zone !== undefined) {
+					const zone = canonicalTimeZone(time_zone);
+					if (zone === null) throw new InvalidTimeZoneError(time_zone);
+					billingTimeZone = zone;
+				}
+				if (test_clock_id !== undefined) {
+					assertTestClocksEnabled(ctx.context);
+				}
 				const { result, event } = await atomicStateChange<CustomerResponse>(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
@@ -384,7 +467,9 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								last_name,
 								phone_number,
 								external_id,
+								time_zone: billingTimeZone,
 								metadata,
+								test_clock_id,
 							});
 						},
 						event: (customer) => ({
@@ -407,10 +492,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								object_id: customer.id,
 								changes: { after: customer },
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: {
 									request_id: ctx.context.requestId,
@@ -444,13 +526,6 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				if (isCustomerUniqueConflict(error, "email")) {
-					throw new ApiError(
-						"Customer with this email already exists",
-						"CUSTOMER_ALREADY_EXISTS",
-						409,
-					);
-				}
 				if (isCustomerUniqueConflict(error, "id")) {
 					throw new ApiError(
 						"Customer with this ID already exists",
@@ -482,6 +557,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 						email,
 						first_name,
 						last_name: last_name ?? null,
+						time_zone: time_zone ?? null,
 						phone_number: phone_number ?? null,
 						external_id: external_id ?? null,
 						metadata: metadata ?? {},
@@ -499,6 +575,7 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -511,10 +588,6 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-							},
 							description: "The customer's identifier",
 						},
 					],
@@ -529,26 +602,15 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -577,7 +639,10 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 					}),
 				});
 
-				return ctx.json(customer, { status: 200 });
+				return ctx.json(customer, {
+					status: 200,
+					headers: { "Senly-Payout-Precondition": "recipient-v1" },
+				});
 			} catch (error) {
 				emitCustomerFailure(ctx, {
 					type: "customer.retrieve_failed",
@@ -591,6 +656,98 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/:id/state",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerState",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerRetrieveSchema,
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Retrieve a customer's state",
+					tags: ["Customers"],
+					description: customerStateDescription,
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							description: "The customer's identifier",
+						},
+					],
+					responses: customerStateResponses,
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			const state = await buildCustomerState(ctx.context.internalAdapter, id);
+
+			if (!state) {
+				throw new ApiError(
+					`No customer found with id: '${id}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+
+			return ctx.json(state, { status: 200 });
+		},
+	);
+
+export const retrieveCustomerStateByExternalId = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/external/:external_id/state",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerStateByExternalId",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Retrieve a customer's state by external id",
+					tags: ["Customers"],
+					description: customerStateDescription,
+					parameters: [
+						{
+							name: "external_id",
+							in: "path",
+							description:
+								"The customer's identifier in an external system, percent-encoded",
+						},
+					],
+					responses: customerStateResponses,
+				}),
+			},
+		},
+		async (ctx) => {
+			const externalId = ctx.request
+				? decodePathParam(ctx.params.external_id)
+				: ctx.params.external_id;
+			const customer =
+				await ctx.context.internalAdapter.findCustomerByExternalId(externalId);
+			const state = customer
+				? await buildCustomerState(ctx.context.internalAdapter, customer.id)
+				: null;
+
+			if (!state) {
+				throw new ApiError(
+					`No customer found with external_id: '${externalId}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+
+			return ctx.json(state, { status: 200 });
+		},
+	);
+
 export const updateCustomer = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/customers/:id",
@@ -598,9 +755,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: customerRetrieveSchema,
 			body: customerUpdateSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as CustomerUpdate,
 				},
 				openapi: openapi({
@@ -608,73 +767,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"Update an existing customer. Only the provided fields will be updated.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								description: "The identifier of the customer",
-							},
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										email: {
-											type: "string",
-											format: "email",
-											description: "Customer's email address",
-										},
-										first_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's first name",
-										},
-										last_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's last name",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description: "Kenyan phone number in E.164 format",
-										},
-										external_id: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											nullable: true,
-											description:
-												"Customer identifier in an external system; set null to clear it",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												type: "string",
-											},
-											description: "Arbitrary key-value pairs",
-										},
-										default_payment_method: {
-											type: "string",
-											description: "Default payment method for the customer",
-										},
-									},
-								},
-								example: {
-									phone_number: "+254722334455",
-									metadata: {
-										plan_tier: "scale",
-									},
-								},
-							},
+					requestBodyExample: {
+						phone_number: "+254722334455",
+						time_zone: "Europe/London",
+						metadata: {
+							plan_tier: "scale",
 						},
 					},
 					responses: {
@@ -687,6 +784,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 									example: {
 										...customerExample,
 										phone_number: "+254722334455",
+										time_zone: "Europe/London",
 										metadata: {
 											plan_tier: "scale",
 										},
@@ -695,58 +793,24 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Email, phone number, or external ID already in use by another customer",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"EMAIL_ALREADY_IN_USE",
-										"PHONE_NUMBER_ALREADY_IN_USE",
-										"EXTERNAL_ID_ALREADY_IN_USE",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_EMAIL",
-											"INVALID_PHONE_NUMBER",
-											"FIRST_NAME_TOO_LONG",
-											"INVALID_UUID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"INVALID_TIME_ZONE",
+							"TEST_CLOCK_CUSTOMER_IMMUTABLE",
+						]),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Phone number or external ID already in use by another customer",
+							["EXTERNAL_ID_ALREADY_IN_USE", "PHONE_NUMBER_ALREADY_IN_USE"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const {
 				email,
@@ -755,10 +819,23 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 				phone_number,
 				default_payment_method,
 				external_id,
+				time_zone,
 				metadata,
 			} = ctx.body;
 
 			try {
+				const billingTimeZone =
+					time_zone === undefined || time_zone === null
+						? time_zone
+						: canonicalTimeZone(time_zone);
+				if (
+					time_zone !== undefined &&
+					time_zone !== null &&
+					billingTimeZone === null
+				) {
+					throw new InvalidTimeZoneError(time_zone);
+				}
+
 				const existing = await ctx.context.internalAdapter.findCustomerById(id);
 
 				if (!existing) {
@@ -769,7 +846,43 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const previous_attributes: Record<string, unknown> = {};
+				if (ctx.body.test_clock_id !== undefined) {
+					throw new TestClockCustomerImmutableError({
+						customerId: existing.id,
+						testClockId: existing.test_clock_id,
+					});
+				}
+
+				if (
+					(email === undefined || email.toLowerCase() === existing.email) &&
+					(first_name === undefined || first_name === existing.first_name) &&
+					(last_name === undefined || last_name === existing.last_name) &&
+					(phone_number === undefined ||
+						phone_number === existing.phone_number) &&
+					(default_payment_method === undefined ||
+						default_payment_method === existing.default_payment_method) &&
+					(external_id === undefined || external_id === existing.external_id) &&
+					(billingTimeZone === undefined ||
+						billingTimeZone === existing.time_zone) &&
+					(metadata === undefined ||
+						isDeepStrictEqual(metadata, existing.metadata))
+				) {
+					return ctx.json(existing, { status: 200 });
+				}
+
+				const previous_attributes: Partial<
+					Pick<
+						typeof existing,
+						| "email"
+						| "first_name"
+						| "last_name"
+						| "phone_number"
+						| "default_payment_method"
+						| "external_id"
+						| "time_zone"
+						| "metadata"
+					>
+				> = {};
 				if (email !== undefined && email !== existing.email)
 					previous_attributes.email = existing.email;
 				if (first_name !== undefined && first_name !== existing.first_name)
@@ -789,6 +902,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						existing.default_payment_method;
 				if (external_id !== undefined && external_id !== existing.external_id)
 					previous_attributes.external_id = existing.external_id;
+				if (
+					billingTimeZone !== undefined &&
+					billingTimeZone !== existing.time_zone
+				)
+					previous_attributes.time_zone = existing.time_zone;
 				if (metadata !== undefined)
 					previous_attributes.metadata = existing.metadata;
 
@@ -805,6 +923,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								default_payment_method,
 								external_id,
 								metadata,
+								time_zone: billingTimeZone,
 							});
 						},
 
@@ -819,10 +938,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 									after: customer,
 								},
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: {
 									request_id: ctx.context.requestId,
@@ -845,46 +961,33 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					},
 				);
 
-				await runPostCommitEffects(
-					ctx as {
-						context: PaymentContext & { requestId?: string };
-						request?: Request;
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "customer.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "customer.updated",
+							data: buildEventData({
+								domain: "customer",
+								action: "updated",
+								resource: result,
+								request: getCustomerEventRequestMeta(
+									ctx,
+									"/customers/:id",
+									startedAt,
+									200,
+								),
+								apiEvent: getApiEventMeta(event),
+								details: {
+									previousAttributes: previous_attributes,
+								},
+							}),
+						});
 					},
-					{
-						event,
-						scope: "customer.update",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "customer.updated",
-								data: buildEventData({
-									domain: "customer",
-									action: "updated",
-									resource: result,
-									request: getCustomerEventRequestMeta(
-										ctx,
-										"/customers/:id",
-										startedAt,
-										200,
-									),
-									apiEvent: getApiEventMeta(event),
-									details: {
-										previousAttributes: previous_attributes,
-									},
-								}),
-							});
-						},
-					},
-				);
+				});
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
-				if (isCustomerUniqueConflict(error, "email")) {
-					throw new ApiError(
-						"A customer with this email already exists",
-						"EMAIL_ALREADY_IN_USE",
-						409,
-					);
-				}
 				if (isCustomerUniqueConflict(error, "phone_number")) {
 					throw new ApiError(
 						"A customer with this phone number already exists",
@@ -912,6 +1015,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						phone_number: phone_number ?? null,
 						default_payment_method: default_payment_method ?? null,
 						external_id: external_id ?? null,
+						time_zone: time_zone ?? null,
 						metadata: metadata ?? null,
 					},
 				});
@@ -927,6 +1031,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: customerRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -935,18 +1040,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					summary: "Delete a customer",
 					tags: ["Customers"],
 					description:
-						"Permanently delete a customer. This cannot be undone. Any active subscriptions on the customer must be canceled first.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								description: "The unique identifier of the customer",
-							},
-						},
-					],
+						"Permanently delete a customer. This cannot be undone. Subscriptions that have not ended must be canceled first, and any remaining balance must be refunded or debited.",
 					responses: {
 						"200": {
 							description: "Customer deleted successfully",
@@ -978,38 +1072,20 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Customer has active subscriptions that must be canceled first",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Customer has subscriptions that have not ended and must be canceled first, or holds a balance that must be refunded or debited first",
+							["CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS", "CUSTOMER_HAS_BALANCE"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1023,15 +1099,15 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const activeSubscriptions =
-					await ctx.context.internalAdapter.findSubscriptionsByCustomer(
-						id,
-						SubscriptionStatus.ACTIVE,
-					);
+				const liveSubscriptions = (
+					await ctx.context.internalAdapter.findSubscriptionsByCustomer(id)
+				).filter((subscription) =>
+					canApplySubscriptionEvent(subscription.status, { type: "CANCEL" }),
+				);
 
-				if (activeSubscriptions && activeSubscriptions.length > 0) {
+				if (liveSubscriptions.length > 0) {
 					throw new ApiError(
-						"Cannot delete a customer with active subscriptions. Cancel all subscriptions first.",
+						"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
 						"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
 						409,
 					);
@@ -1073,10 +1149,10 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 									object_id: id,
 									changes: { before: existing },
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {
@@ -1087,41 +1163,35 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 						},
 					);
 
-				await runPostCommitEffects(
-					ctx as {
-						context: PaymentContext & { requestId?: string };
-						request?: Request;
-					},
-					{
-						event,
-						scope: "customer.delete",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "customer.deleted",
-								data: buildEventData({
-									domain: "customer",
-									action: "deleted",
-									resource: existing,
-									request: getCustomerEventRequestMeta(
-										ctx,
-										"/customers/:id",
-										startedAt,
-										200,
-									),
-									apiEvent: getApiEventMeta(event),
-									related: {
-										deletion: result,
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "customer.delete",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "customer.deleted",
+							data: buildEventData({
+								domain: "customer",
+								action: "deleted",
+								resource: existing,
+								request: getCustomerEventRequestMeta(
+									ctx,
+									"/customers/:id",
+									startedAt,
+									200,
+								),
+								apiEvent: getApiEventMeta(event),
+								related: {
+									deletion: result,
+								},
+								details: {
+									subscriptions: {
+										activeCount: liveSubscriptions.length,
 									},
-									details: {
-										subscriptions: {
-											activeCount: activeSubscriptions?.length ?? 0,
-										},
-									},
-								}),
-							});
-						},
+								},
+							}),
+						});
 					},
-				);
+				});
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
@@ -1147,6 +1217,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 			query: customerListSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as CustomerList,
 				},
 				openapi: openapi({
@@ -1154,71 +1225,6 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"List all customers, with optional filtering and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-								description:
-									"Number of customers to return. Between 1 and 100.",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description:
-									"A cursor for pagination. Returns customers created after the given customer ID.",
-							},
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description:
-									"A cursor for pagination. Returns customers created before the given customer ID.",
-							},
-						},
-						{
-							name: "email",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								format: "email",
-								description: "Filter by exact email address.",
-							},
-						},
-						{
-							name: "phone_number",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description: "Filter by exact phone number.",
-							},
-						},
-						{
-							name: "external_id",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								minLength: 1,
-								maxLength: 255,
-								description: "Filter by exact external identifier.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of customers",
@@ -1252,32 +1258,17 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [customerExample],
 										has_more: false,
-										url: "/v1/customers",
+										url: "/api/billing/customers",
 									},
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_CURSOR",
-										"MUTUALLY_EXCLUSIVE_PARAMS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				limit,
 				starting_after,
@@ -1285,20 +1276,25 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 				email,
 				phone_number,
 				external_id,
+				balance_gt,
+				currency,
+				test_clock_id,
 			} = ctx.query;
 
 			try {
-				const customers: CustomerListResponse =
-					await ctx.context.internalAdapter.listCustomers(
-						limit,
-						starting_after,
-						ending_before,
-						{
-							email,
-							phone_number,
-							external_id,
-						},
-					);
+				const customers = await ctx.context.internalAdapter.listCustomers(
+					limit,
+					starting_after,
+					ending_before,
+					{
+						email,
+						phone_number,
+						external_id,
+						balance_gt,
+						currency,
+						test_clock_id,
+					},
+				);
 
 				emitEvent(ctx.context, {
 					type: "customer.listed",
@@ -1324,6 +1320,8 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								email: email ?? null,
 								phone_number: phone_number ?? null,
 								external_id: external_id ?? null,
+								balance_gt: balance_gt ?? null,
+								test_clock_id: test_clock_id ?? null,
 							},
 						},
 					}),
@@ -1343,6 +1341,8 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						email: email ?? null,
 						phone_number: phone_number ?? null,
 						external_id: external_id ?? null,
+						balance_gt: balance_gt ?? null,
+						test_clock_id: test_clock_id ?? null,
 					},
 				});
 				throw error;

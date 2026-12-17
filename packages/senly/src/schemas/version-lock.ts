@@ -1,25 +1,16 @@
-/**
- * Schema-version immutability lock (finding F10 / invariant I8).
- *
- * A released schema version is frozen: its resolved table set must never change again —
- * later changes go into a NEW version, never by editing a frozen layer in place. The
- * existing equivalence test catches a version layer drifting from the live schema, but a
- * *coordinated* edit to both would slip through. This records a content hash per version;
- * the guard test fails if a locked version's hash ever changes, making a frozen layer
- * truly immutable. When a new version is legitimately released, regenerate the lock with
- * `pnpm --filter senly schema:lock`.
- */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compileSenlySchemaAtVersion } from "@/core/schema-registry";
+import * as z from "zod";
 
-import type { RegisteredSchemaVersion } from "./registry";
-import { SCHEMA_VERSION_REGISTRY } from "./registry";
+import {
+	compileSchemaAtVersion,
+	TABLE_VERSION_LAYERS,
+	type TableVersionLayer,
+} from "@/core/schema-registry";
 
-/** version → sha256 of its resolved, canonically-serialized schema. */
 export type SchemaVersionLock = Record<string, string>;
 
 export const SCHEMA_VERSION_LOCK_PATH = join(
@@ -27,47 +18,67 @@ export const SCHEMA_VERSION_LOCK_PATH = join(
 	"schema-version-lock.json",
 );
 
-/** Deterministic serialization: object keys sorted recursively, arrays preserved. */
-const canonicalize = (value: unknown): unknown => {
+type CanonicalValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| CanonicalValue[]
+	| { [key: string]: CanonicalValue };
+
+const canonicalPrimitiveSchema = z.union([
+	z.string(),
+	z.number(),
+	z.boolean(),
+	z.null(),
+	z.undefined(),
+]);
+
+const canonicalize = (value: unknown): CanonicalValue => {
 	if (Array.isArray(value)) {
 		return value.map(canonicalize);
 	}
-	if (value && typeof value === "object") {
+	const bigintValue = z.bigint().safeParse(value);
+	if (bigintValue.success) {
+		return `${bigintValue.data}n`;
+	}
+	if (value instanceof Object && !(value instanceof Function)) {
 		return Object.fromEntries(
-			Object.keys(value as Record<string, unknown>)
-				.sort()
-				.map((key) => [
+			Object.entries(value)
+				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+				.map(([key, entryValue]): [string, CanonicalValue] => [
 					key,
-					canonicalize((value as Record<string, unknown>)[key]),
+					canonicalize(entryValue),
 				]),
 		);
 	}
-	return value;
+	const primitive = canonicalPrimitiveSchema.safeParse(value);
+	return primitive.success ? primitive.data : undefined;
 };
 
-/** sha256 of a version's resolved schema (tables sorted by name, canonically serialized). */
-export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
-	const compiled = compileSenlySchemaAtVersion(version);
+export const hashSchemaVersion = (
+	version: string,
+	layers: readonly TableVersionLayer[] = TABLE_VERSION_LAYERS,
+): string => {
+	const compiled = compileSchemaAtVersion(layers, version);
 	const tables = [...compiled.tables].sort((a, b) =>
-		a.name.localeCompare(b.name),
+		a.name.localeCompare(b.name, "en"),
 	);
 	return createHash("sha256")
 		.update(JSON.stringify(canonicalize(tables)))
 		.digest("hex");
 };
 
-/** Compute the lock for every registered version. */
-export const computeSchemaVersionLock = (): SchemaVersionLock => {
-	const lock: SchemaVersionLock = {};
-	for (const version of Object.keys(
-		SCHEMA_VERSION_REGISTRY,
-	) as RegisteredSchemaVersion[]) {
-		lock[version] = hashSchemaVersion(version);
-	}
-	return lock;
+export const computeSchemaVersionLock = (
+	layers: readonly TableVersionLayer[] = TABLE_VERSION_LAYERS,
+): SchemaVersionLock => {
+	const versions = layers.map(({ manifest }) => manifest.version).sort();
+	return Object.fromEntries(
+		versions.map((version) => [version, hashSchemaVersion(version, layers)]),
+	);
 };
 
-/** Read the committed lock file, or null if it does not exist yet. */
 export const readSchemaVersionLock = (): SchemaVersionLock | null => {
 	try {
 		return JSON.parse(readFileSync(SCHEMA_VERSION_LOCK_PATH, "utf8"));

@@ -1,0 +1,109 @@
+---
+title: Progress
+description: Linear progress bar for quotas, uploads, and multi-step workflows.
+---
+
+`Progress` displays completion along a horizontal track. It uses `--senly-muted` for the track and `--senly-primary` for the indicator fill.
+
+<ComponentPlayground name="progress" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { Field, FieldDescription, FieldLabel } from "@senlys/ui/react/field";
+import { Progress } from "@senlys/ui/react/progress";
+
+export function QuotaUsage() {
+	return (
+		<Field>
+			<FieldLabel>Monthly API quota</FieldLabel>
+			<Progress value={68} max={100} aria-label="Monthly API quota" />
+			<FieldDescription>
+				68,000 of 100,000 metered events used.
+			</FieldDescription>
+		</Field>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Field, FieldDescription, FieldLabel } from "@senlys/ui/vue/field";
+import { Progress } from "@senlys/ui/vue/progress";
+</script>
+
+<template>
+	<Field>
+		<FieldLabel>Monthly API quota</FieldLabel>
+		<Progress :model-value="68" :max="100" aria-label="Monthly API quota" />
+		<FieldDescription>68,000 of 100,000 metered events used.</FieldDescription>
+	</Field>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Field, FieldDescription, FieldLabel } from "@senlys/ui/svelte/field";
+import { Progress } from "@senlys/ui/svelte/progress";
+</script>
+
+<Field>
+	<FieldLabel>Monthly API quota</FieldLabel>
+	<Progress value={68} max={100} aria-label="Monthly API quota" />
+	<FieldDescription>68,000 of 100,000 metered events used.</FieldDescription>
+</Field>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="progress"
+		label="Labeled quota"
+		hint="Progress bar with percentage"
+	/>
+	<PreviewTile
+		name="progress-states"
+		label="Determinate and indeterminate"
+		hint="25%, 75%, and loading"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-usage-quota"
+	pattern
+	title="Metered usage card"
+	description="Multiple Progress bars inside a Card with Separator and Badge."
+/>
+
+## Props
+
+| Prop                   | Type             | Default     | Description                                                   |
+| ---------------------- | ---------------- | ----------- | ------------------------------------------------------------- |
+| `value` / `modelValue` | `number \| null` | `null`      | Current progress value. Pass `null` for an indeterminate bar. |
+| `max`                  | `number`         | `100`       | Maximum value corresponding to 100% completion.               |
+| `aria-label`           | `string`         | `undefined` | Accessible name that describes what progresses.               |
+
+## Accessibility
+
+- Renders `role="progressbar"` with `aria-valuenow`, `aria-valuemin`, and `aria-valuemax`.
+- Provide an `aria-label` or `aria-labelledby` so assistive technologies announce what the bar measures.

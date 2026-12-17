@@ -1,0 +1,49 @@
+---
+title: "boolean"
+description: "Store strict true and false values across PostgreSQL and MySQL with column.boolean()."
+---
+
+`column.boolean()` stores a boolean value (`true` or `false`). PostgreSQL uses its native `boolean` type. MySQL uses `boolean` (`tinyint(1)`) with a domain `CHECK` constraint that rejects values other than `false` and `true` (`0` and `1`).
+
+## Signature
+
+```ts title="Signature"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function boolean(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+```
+
+| Property                      | Value                                          |
+| ----------------------------- | ---------------------------------------------- |
+| PostgreSQL type               | `boolean`                                      |
+| MySQL type                    | `boolean` (`tinyint(1)` in catalog)            |
+| MySQL domain CHECK constraint | `is null or col in (false, true)`              |
+| TypeScript type               | `boolean` (or `boolean \| null` when nullable) |
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senlys/schema";
+
+export const apiKeys = defineTable("api_keys", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	revoked: column.boolean("revoked").notNull().default(false),
+	testMode: column.boolean("test_mode").notNull().default(false),
+});
+```
+
+## MySQL driver behavior
+
+MySQL stores `boolean` columns as `tinyint(1)`. Raw `mysql2` rows return `0` or `1` unless your query layer or Senly's adapter converts them. Generated DDL defaults and expressions always emit `true` and `false`, which both PostgreSQL and MySQL accept.
+
+## Modifiers and expressions
+
+`column.boolean()` supports `.notNull()`, `.nullable()`, `.primaryKey()`, `.unique()`, `.index()`, and `.default(value)`. In expressions, boolean columns support `eq()`, `ne()`, `isNull()`, `isNotNull()`, `in()`, and `notIn()`. You can also pass boolean columns directly to [`and()` and `or()`](/docs/schema/expressions/logical).
+
+## Next steps
+
+- [Logical operators](/docs/schema/expressions/logical) shows how to combine boolean columns in `CHECK` constraints and partial unique indexes.
+- [Partial indexes](/docs/schema/tables/partial-indexes) shows how to index active rows with a boolean flag.

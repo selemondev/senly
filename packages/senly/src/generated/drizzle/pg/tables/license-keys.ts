@@ -4,12 +4,14 @@
 
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
 	integer,
 	jsonb,
 	pgTable,
+	text,
 	timestamp,
 	uniqueIndex,
 	uuid,
@@ -32,6 +34,7 @@ export const licenseKeySchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		key: varchar("key", { length: 255 }).notNull(),
 		displayKey: varchar("display_key", { length: 64 }).notNull(),
+		keySealed: text("key_sealed"),
 		status: licenseKeyStatus("status").notNull().default("GRANTED"),
 		limitActivations: integer("limit_activations"),
 		usage: integer("usage").notNull().default(0),
@@ -48,6 +51,7 @@ export const licenseKeySchema: any = pgTable(
 			mode: "date",
 		}),
 		metadata: jsonb("metadata"),
+		revokedByGrant: boolean("revoked_by_grant").notNull().default(false),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -59,7 +63,9 @@ export const licenseKeySchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({

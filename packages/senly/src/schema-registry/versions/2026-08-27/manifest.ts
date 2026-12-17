@@ -1,28 +1,14 @@
-/**
- * Version manifest: 2026-08-27 — the base (and current) release.
- *
- * A single complete layer: nothing has shipped yet, so there is no history to
- * preserve and every table is declared under `added`. This pin compiles under
- * CURRENT portability rules — the baseline repairs it carries (identifier
- * lengths, partial-index predicates, arithmetic-free invoice checks) are part
- * of that contract, not grandfathered exceptions.
- *
- * Billing-correctness fixes included here:
- * - prices: price_recurring_fields_check gains its METERED branch (the
- *   previous definition made METERED prices uninsertable).
- * - refunds: terminal freeze on SUCCEEDED, matching payment_intents.
- * - customer_meter_credits: immutable() — granted credits are never revised.
- * - payment_intents / transactions / subscriptions / payment_receipts:
- *   updatedAt is runtime-maintained like the rest of the schema.
- */
 import { defineTableVersionManifest } from "../../versioning.js";
 
 export default defineTableVersionManifest({
 	version: "2026-08-27",
 	added: [
 		"customers",
+		"customer_balances",
+		"customer_balance_transactions",
 		"agent_identities",
 		"agent_authorization_policies",
+		"agent_authorization_policy_limits",
 		"products",
 		"prices",
 		"price_tiers",
@@ -31,12 +17,14 @@ export default defineTableVersionManifest({
 		"discount_products",
 		"discount_prices",
 		"discount_customers",
+		"discount_codes",
 		"discount_redemptions",
 		"subscriptions",
 		"subscription_items",
 		"usage_records",
 		"meters",
 		"usage_events",
+		"meter_usage_rollups",
 		"invoices",
 		"invoice_line_items",
 		"events",
@@ -45,10 +33,10 @@ export default defineTableVersionManifest({
 		"webhook_deliveries",
 		"checkout_sessions",
 		"checkout_session_line_items",
-		"session_events",
 		"payment_intents",
 		"transactions",
 		"payment_receipts",
+		"payment_receipt_allocations",
 		"provider_event_records",
 		"agent_quotes",
 		"agent_orders",
@@ -56,7 +44,11 @@ export default defineTableVersionManifest({
 		"audit_logs",
 		"subscription_schedules",
 		"refunds",
+		"payouts",
+		"payout_limit_locks",
 		"ledger_entries",
+		"ledger_findings",
+		"revenue_recognition_slices",
 		"benefits",
 		"product_benefits",
 		"benefit_grants",
@@ -65,9 +57,32 @@ export default defineTableVersionManifest({
 		"customer_meter_credits",
 		"customer_meter_credit_balances",
 		"customer_meter_credit_consumptions",
+		"customer_meter_credit_adjustments",
+		"customer_meter_credit_allocations",
+		"customer_meter_credit_remainders",
 		"subscription_seats",
 		"benefit_fulfillments",
 		"benefit_oauth_links",
 		"benefit_files",
+		"test_clocks",
+		"provider_callbacks",
+		"entitlement_overrides",
+		"portal_sessions",
+		"usage_alerts",
+		"payment_links",
+		"credit_notes",
+		"limit_usage_counters",
+		"limit_usage_changes",
+		"plugin_hook_deliveries",
+		"payment_attempts",
+		"payment_reservation_groups",
+		"payment_attempt_match_keys",
+		"payment_instance_state",
+		"provider_network_accounts",
+		"provider_watch_cursors",
+		"reporting_values",
+		"discount_currency_options",
+		"price_currency_options",
+		"price_tier_currency_options",
 	],
 });

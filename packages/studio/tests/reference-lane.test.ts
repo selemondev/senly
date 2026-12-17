@@ -1,10 +1,3 @@
-/**
- * The reference lane's own behaviour, against an injected generator: what the
- * connector routes rely on but cannot observe through HTTP — one generation
- * per version per run, a failed generation that does not stick, an explicit
- * refresh, and validation against a registry that (unlike today's real one)
- * has more than a single version in it.
- */
 import { describe, expect, it } from "vitest";
 
 import { createReferenceLane } from "../src/lanes/reference";
@@ -36,11 +29,11 @@ const document = (version: string): OpenApiDocument => ({
 	servers: [{ url: "http://127.0.0.1:3000/api/senly" }],
 	tags: [],
 	paths: {},
+	webhooks: {},
 	components: { schemas: {} },
 });
 
-// SAFETY: the generator below is the only thing that ever reads a context,
-// and it reads nothing but this object's identity.
+// SAFETY: the recorder generator only checks reference identity on input.ctx and never dereferences its fields.
 const context = {} as ReferenceContext;
 
 type Recorded = {
@@ -119,8 +112,6 @@ describe("reference lane", () => {
 		]);
 		await reference.schema("2027-01-15");
 
-		// Two versions asked for, two generations — the concurrent pair shared
-		// one, and it handed back the very same document.
 		expect(calls.map((call) => call.version)).toEqual([
 			"2026-08-27",
 			"2027-01-15",
@@ -143,7 +134,6 @@ describe("reference lane", () => {
 
 		await expect(reference.schema("2026-08-27")).rejects.toMatchObject({
 			code: "generation_failed",
-			// Only the first line of the failure crosses the wire.
 			message: "boom",
 		});
 		await expect(reference.schema("2026-08-27")).resolves.toMatchObject({
@@ -177,5 +167,48 @@ describe("reference lane", () => {
 			message: expect.stringContaining("database url missing"),
 		});
 		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("reference lane playground token", () => {
+	const ISSUED_AT = new Date("2026-11-12T09:00:00.000Z");
+	const withSecret = (
+		options?: { readOnly?: boolean },
+		secret: string | null = "whsec_test_playground",
+	) =>
+		createReferenceLane({
+			// SAFETY: reference lane playground() only reads ctx.secret from the resolved ReferenceContext.
+			ctxPromise: Promise.resolve({
+				secret: secret ?? undefined,
+			} as ReferenceContext),
+			options,
+			now: () => ISSUED_AT,
+		});
+
+	it("hands out a bearer token that expires 10 minutes after issue", async () => {
+		const access = await withSecret().playground();
+
+		expect(access.authorization).toMatch(/^Bearer sp1\.\d+\.[\w-]+$/);
+		expect(access.expiresAt).toBe(ISSUED_AT.getTime() + 10 * 60 * 1000);
+	});
+
+	it("never hands out the long-lived tunnel events token", async () => {
+		const { tunnelEventsToken } = await import("@senly/core/security");
+		const access = await withSecret().playground();
+
+		expect(access.authorization).not.toContain(
+			tunnelEventsToken("whsec_test_playground"),
+		);
+	});
+
+	it("hands out nothing for a read-only instance or one without a secret", async () => {
+		expect(await withSecret({ readOnly: true }).playground()).toEqual({
+			authorization: null,
+			expiresAt: null,
+		});
+		expect(await withSecret(undefined, null).playground()).toEqual({
+			authorization: null,
+			expiresAt: null,
+		});
 	});
 });

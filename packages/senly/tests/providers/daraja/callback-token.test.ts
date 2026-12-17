@@ -1,6 +1,9 @@
+import { createHmac } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import {
+	CALLBACK_TOKEN_TTL_SECONDS,
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
 	isStkCallbackBody,
@@ -9,6 +12,8 @@ import {
 } from "@/core/providers/daraja/callback-token";
 
 const SECRET = "test-callback-secret";
+const NOW = new Date("2026-11-13T09:00:00.000Z");
+const after = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 const stkBody = () => ({
 	Body: { stkCallback: { CheckoutRequestID: "ws_CO_1", ResultCode: 0 } },
@@ -16,12 +21,12 @@ const stkBody = () => ({
 
 describe("callback token (per-transaction defense-in-depth)", () => {
 	it("round-trips: a signed token verifies to its intent id", () => {
-		const token = signCallbackToken("pi_123", SECRET);
-		expect(verifyCallbackToken(token, SECRET)).toBe("pi_123");
+		const token = signCallbackToken("pi_123", SECRET, NOW);
+		expect(verifyCallbackToken(token, SECRET, NOW)).toBe("pi_123");
 	});
 
 	it("is url/path-safe and free of Daraja-banned substrings", () => {
-		const token = signCallbackToken("pi_abc", SECRET);
+		const token = signCallbackToken("pi_abc", SECRET, NOW);
 		expect(token).toMatch(/^[A-Za-z0-9_.]+$/);
 		for (const banned of ["mpesa", "safaricom", "sql", "exe", "cmd", "query"]) {
 			expect(token.toLowerCase()).not.toContain(banned);
@@ -29,26 +34,90 @@ describe("callback token (per-transaction defense-in-depth)", () => {
 	});
 
 	it("rejects a forged signature", () => {
-		const token = signCallbackToken("pi_123", SECRET);
-		const forged = `${token.split(".")[0]}.${"0".repeat(64)}`;
-		expect(verifyCallbackToken(forged, SECRET)).toBeNull();
+		const token = signCallbackToken("pi_123", SECRET, NOW);
+		const forged = `${token.split(".").slice(0, 2).join(".")}.${"0".repeat(64)}`;
+		expect(verifyCallbackToken(forged, SECRET, NOW)).toBeNull();
+	});
+
+	it("rejects a multi-byte signature of the right length without throwing", () => {
+		const [intentId, expiresAt] = signCallbackToken(
+			"pi_123",
+			SECRET,
+			NOW,
+		).split(".");
+		const multiByte = `${intentId}.${expiresAt}.${"é".repeat(64)}`;
+
+		expect(verifyCallbackToken(multiByte, SECRET, NOW)).toBeNull();
 	});
 
 	it("rejects a token signed with a different secret", () => {
-		const token = signCallbackToken("pi_123", "other-secret");
-		expect(verifyCallbackToken(token, SECRET)).toBeNull();
+		const token = signCallbackToken("pi_123", "other-secret", NOW);
+		expect(verifyCallbackToken(token, SECRET, NOW)).toBeNull();
 	});
 
 	it("rejects malformed / missing tokens", () => {
-		expect(verifyCallbackToken(undefined, SECRET)).toBeNull();
-		expect(verifyCallbackToken("", SECRET)).toBeNull();
-		expect(verifyCallbackToken("no-separator", SECRET)).toBeNull();
-		expect(verifyCallbackToken(".onlysig", SECRET)).toBeNull();
+		expect(verifyCallbackToken(undefined, SECRET, NOW)).toBeNull();
+		expect(verifyCallbackToken("", SECRET, NOW)).toBeNull();
+		expect(verifyCallbackToken("no-separator", SECRET, NOW)).toBeNull();
+		expect(verifyCallbackToken(".onlysig", SECRET, NOW)).toBeNull();
 	});
 
 	it("returns null when no secret is configured (never silently accept)", () => {
-		const token = signCallbackToken("pi_123", SECRET);
-		expect(verifyCallbackToken(token, "")).toBeNull();
+		const token = signCallbackToken("pi_123", SECRET, NOW);
+		expect(verifyCallbackToken(token, "", NOW)).toBeNull();
+	});
+});
+
+describe("callback token expiry", () => {
+	it("verifies until the token's lifetime ends and not after", () => {
+		const token = signCallbackToken("pi_123", SECRET, NOW);
+
+		expect(
+			verifyCallbackToken(token, SECRET, after(CALLBACK_TOKEN_TTL_SECONDS - 1)),
+		).toBe("pi_123");
+		expect(
+			verifyCallbackToken(token, SECRET, after(CALLBACK_TOKEN_TTL_SECONDS)),
+		).toBeNull();
+		expect(
+			verifyCallbackToken(token, SECRET, after(CALLBACK_TOKEN_TTL_SECONDS * 7)),
+		).toBeNull();
+	});
+
+	it("lives for 24 hours", () => {
+		expect(CALLBACK_TOKEN_TTL_SECONDS).toBe(24 * 60 * 60);
+	});
+
+	it("rejects a token whose expiry was moved later", () => {
+		const [intentId, , signature] = signCallbackToken(
+			"pi_123",
+			SECRET,
+			NOW,
+		).split(".");
+		const extended = `${intentId}.${Math.floor(NOW.getTime() / 1000) + 10 * CALLBACK_TOKEN_TTL_SECONDS}.${signature}`;
+
+		expect(
+			verifyCallbackToken(extended, SECRET, after(CALLBACK_TOKEN_TTL_SECONDS)),
+		).toBeNull();
+	});
+
+	it("rejects a token with no expiry, as issued before tokens expired", () => {
+		const legacy = `pi_123.${createHmac("sha256", SECRET).update("pi_123").digest("hex")}`;
+
+		expect(verifyCallbackToken(legacy, SECRET, NOW)).toBeNull();
+	});
+
+	it("rejects an expired token at the STK check", () => {
+		const token = signCallbackToken("pi_123", SECRET, NOW);
+
+		expect(
+			checkStkCallbackToken(
+				stkBody(),
+				token,
+				SECRET,
+				"pi_123",
+				after(CALLBACK_TOKEN_TTL_SECONDS),
+			),
+		).toBe("missing_or_invalid_token");
 	});
 });
 
@@ -81,51 +150,55 @@ describe("extractStkCheckoutRequestId", () => {
 });
 
 describe("checkStkCallbackToken (STK-scoped, opt-in, per-intent bound)", () => {
-	const validToken = signCallbackToken("pi_123", SECRET);
+	const validToken = signCallbackToken("pi_123", SECRET, NOW);
 
 	it("is inactive when no secret is configured (opt-in)", () => {
 		expect(
-			checkStkCallbackToken(stkBody(), undefined, "", "pi_123"),
+			checkStkCallbackToken(stkBody(), undefined, "", "pi_123", NOW),
 		).toBeNull();
 	});
 
 	it("passes an STK callback whose valid token attests to the named intent", () => {
 		expect(
-			checkStkCallbackToken(stkBody(), validToken, SECRET, "pi_123"),
+			checkStkCallbackToken(stkBody(), validToken, SECRET, "pi_123", NOW),
 		).toBeNull();
 	});
 
 	it("rejects STK callbacks with a missing or invalid token", () => {
-		expect(checkStkCallbackToken(stkBody(), undefined, SECRET, "pi_123")).toBe(
-			"missing_or_invalid_token",
-		);
 		expect(
-			checkStkCallbackToken(stkBody(), "pi_123.deadbeef", SECRET, "pi_123"),
+			checkStkCallbackToken(stkBody(), undefined, SECRET, "pi_123", NOW),
+		).toBe("missing_or_invalid_token");
+		expect(
+			checkStkCallbackToken(
+				stkBody(),
+				"pi_123.deadbeef",
+				SECRET,
+				"pi_123",
+				NOW,
+			),
 		).toBe("missing_or_invalid_token");
 	});
 
 	it("rejects a valid token minted for a DIFFERENT intent (cross-intent replay)", () => {
-		// Token is signed for pi_123 but the body resolves to pi_999 — the exact
-		// replay this binding closes.
-		expect(checkStkCallbackToken(stkBody(), validToken, SECRET, "pi_999")).toBe(
-			"intent_mismatch",
-		);
+		expect(
+			checkStkCallbackToken(stkBody(), validToken, SECRET, "pi_999", NOW),
+		).toBe("intent_mismatch");
 	});
 
 	it("rejects when the body's intent cannot be resolved (no binding possible)", () => {
-		expect(checkStkCallbackToken(stkBody(), validToken, SECRET, null)).toBe(
-			"intent_mismatch",
-		);
+		expect(
+			checkStkCallbackToken(stkBody(), validToken, SECRET, null, NOW),
+		).toBe("intent_mismatch");
 	});
 
 	it("does NOT scope non-STK results (reversal/status/c2b pass untouched)", () => {
-		// These share the route but never carry a token — must not be rejected.
 		expect(
 			checkStkCallbackToken(
 				{ Result: { ResultCode: 0 } },
 				undefined,
 				SECRET,
 				null,
+				NOW,
 			),
 		).toBeNull();
 		expect(
@@ -134,6 +207,7 @@ describe("checkStkCallbackToken (STK-scoped, opt-in, per-intent bound)", () => {
 				undefined,
 				SECRET,
 				null,
+				NOW,
 			),
 		).toBeNull();
 	});

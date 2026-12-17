@@ -1,0 +1,140 @@
+{
+  "api/middlewares/rate-limit.ts": ["providers/daraja/simulator/deliver"],
+  "api/routes/invoices/index.ts": ["providers/daraja/idempotency"],
+  "api/routes/payment-intents/index.ts": [
+    "providers/daraja/callback-replay",
+    "providers/daraja/callback-token",
+    "providers/daraja/process"
+  ],
+  "api/routes/payouts/index.ts": [
+    "providers/daraja",
+    "providers/daraja/constant",
+    "providers/daraja/issued-requests",
+    "providers/daraja/last-account-balance",
+    "providers/daraja/utils"
+  ],
+  "api/routes/providers/daraja-c2b.ts": [
+    "providers/daraja/contracts",
+    "providers/daraja/idempotency",
+    "providers/daraja/process",
+    "providers/daraja/simulator/deliver",
+    "providers/daraja/status-query",
+    "providers/daraja/utils",
+    "type:providers/daraja/types"
+  ],
+  "api/routes/refunds/index.ts": [
+    "providers/daraja/last-account-balance",
+    "providers/daraja/reversal-requests",
+    "providers/daraja/settings",
+    "providers/daraja/utils"
+  ],
+  "api/routes/test-clocks/index.ts": ["providers/daraja/simulator"],
+  "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
+  "init/base.ts": ["providers/daraja/simulator/deliver"],
+  "payments/c2b-status-verification.ts": ["type:providers/daraja/status-query"],
+  "payments/credit-payment-receipt.ts": ["providers/daraja/status-query"],
+  "payments/provider-metadata.ts": ["type:providers/daraja/types"],
+  "payments/pull-sweeper.ts": [
+    "providers/daraja/time",
+    "type:providers/daraja/types"
+  ],
+  "payments/receipt-payer-phone.ts": ["providers/daraja/utils"],
+  "payments/refund-reversal-claim.ts": [
+    "providers/daraja/idempotency",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/reversal-requests"
+  ],
+  "payments/refund-reversal-status-check.ts": [
+    "providers/daraja/constant",
+    "providers/daraja/status-query",
+    "type:providers/daraja"
+  ],
+  "payments/stk-receipt-verification.ts": [
+    "providers/daraja/constant",
+    "providers/daraja/status-query",
+    "type:providers/daraja/types"
+  ],
+  "payments/stk-receipt.ts": ["providers/daraja/contracts"],
+  "payouts/account-balance-event.ts": [
+    "type:providers/daraja/last-account-balance"
+  ],
+  "payouts/initiation.ts": [
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/issued-requests",
+    "type:providers/daraja/types"
+  ],
+  "payouts/initiator.ts": [
+    "providers/daraja/apps",
+    "providers/daraja/settings"
+  ],
+  "payouts/send-state.ts": ["providers/daraja/initiation-outcome"],
+  "payouts/status.ts": [
+    "providers/daraja/constant",
+    "providers/daraja/idempotency",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/status-query",
+    "type:providers/daraja"
+  ],
+  "plugins/tunnel/index.ts": ["providers/daraja/settings"],
+  "plugins/tunnel/reconcile.ts": [
+    "providers/daraja/callback-paths",
+    "providers/daraja/utils"
+  ],
+  "providers/catalog.ts": [
+    "providers/daraja/twin",
+    "providers/stablecoins/catalog",
+    "providers/stablecoins/evm/twin",
+    "providers/stablecoins/solana/twin",
+    "providers/stablecoins/tron/twin"
+  ],
+  "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
+  "providers/daraja/simulator/deliver.ts": ["db/utils"],
+  "providers/daraja/status-query.ts": ["db/utils"],
+  "queue/workers/callback-intake.ts": [
+    "providers/daraja/callback-paths",
+    "providers/daraja/callback-replay"
+  ],
+  "queue/workers/invoices.ts": ["providers/daraja/idempotency"],
+  "queue/workers/payments.ts": [
+    "providers/daraja",
+    "providers/daraja/callback-token",
+    "providers/daraja/constant",
+    "providers/daraja/idempotency",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/stk-result-codes",
+    "providers/daraja/utils",
+    "type:providers/daraja/types"
+  ],
+  "queue/workers/provider-calls.ts": ["providers/daraja"],
+  "queue/workers/refunds.ts": [
+    "providers/daraja",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/process",
+    "providers/daraja/reversal-requests",
+    "type:providers/daraja/types"
+  ],
+  "queue/workers/worker.config.ts": [
+    "providers/daraja/constant",
+    "providers/daraja/idempotency",
+    "providers/daraja/status-query",
+    "type:providers/daraja"
+  ],
+  "runtime/intake.ts": [
+    "providers/daraja/callback-paths",
+    "providers/daraja/callback-replay",
+    "providers/daraja/contracts",
+    "providers/daraja/utils"
+  ],
+  "test-clocks/advance.ts": [
+    "providers/daraja/constant",
+    "providers/daraja/idempotency",
+    "providers/daraja/status-query"
+  ],
+  "test-clocks/drain.ts": ["providers/daraja/simulator"],
+  "types/queues.interface.ts": ["type:providers/daraja/status-query"],
+  "utils/fetch.ts": ["type:providers/daraja/apps"],
+  "utils/request-ip.ts": [
+    "providers/daraja/callback-replay",
+    "providers/daraja/simulator/deliver"
+  ]
+}

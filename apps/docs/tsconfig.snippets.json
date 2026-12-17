@@ -1,0 +1,103 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "dom"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "paths": {
+      "@senlys/core": ["../../packages/senly/dist/index.d.ts"],
+      "@senlys/core/redis": ["../../packages/senly/dist/redis/index.d.ts"],
+      "@senlys/core/storage": ["../../packages/senly/dist/storage/index.d.ts"],
+      "@senlys/core/plugins": [
+        "../../packages/senly/dist/plugins/builtin.d.ts"
+      ],
+      "@senlys/core/schemas": ["../../packages/senly/dist/schemas/index.d.ts"],
+      "@senlys/core/openapi": [
+        "../../packages/senly/dist/api/openapi/generate.d.ts"
+      ],
+      "@senlys/core/errors": ["../../packages/senly/dist/errors/index.d.ts"],
+      "@senlys/core/logger": ["../../packages/senly/dist/logger/index.d.ts"],
+      "@senlys/core/daraja": [
+        "../../packages/senly/dist/providers/daraja/register-paybill-urls.d.ts"
+      ],
+      "@senlys/core/dev-chains": [
+        "../../packages/senly/dist/providers/stablecoins/solana/local.d.ts"
+      ],
+      "@senlys/core/security": [
+        "../../packages/senly/dist/security/index.d.ts"
+      ],
+      "@senlys/email": ["../../packages/email/dist/index.d.ts"],
+      "@senlys/email/aws-ses-adapter": [
+        "../../packages/email/dist/aws-ses-adapter/index.d.ts"
+      ],
+      "@senlys/email/mailersend-adapter": [
+        "../../packages/email/dist/mailersend-adapter/index.d.ts"
+      ],
+      "@senlys/email/nodemailer-adapter": [
+        "../../packages/email/dist/nodemailer-adapter/index.d.ts"
+      ],
+      "@senlys/email/postmark-adapter": [
+        "../../packages/email/dist/postmark-adapter/index.d.ts"
+      ],
+      "@senlys/email/resend-adapter": [
+        "../../packages/email/dist/resend-adapter/index.d.ts"
+      ],
+      "@senlys/email/sendgrid-adapter": [
+        "../../packages/email/dist/sendgrid-adapter/index.d.ts"
+      ],
+      "@senlys/ingestion": ["../../packages/ingestion/dist/index.d.ts"],
+      "@senlys/ingestion/mqtt": ["../../packages/ingestion/dist/mqtt.d.ts"],
+      "@senlys/ingestion/s3": [
+        "../../packages/ingestion/dist/strategies/s3.d.ts"
+      ],
+      "@senlys/ingestion/llm": [
+        "../../packages/ingestion/dist/strategies/llm/index.d.ts"
+      ],
+      "@senlys/ingestion/opentelemetry": [
+        "../../packages/ingestion/dist/opentelemetry.d.ts"
+      ],
+      "@senlys/logger": ["../../packages/logger/dist/index.d.ts"],
+      "@senlys/logger/drains": ["../../packages/logger/dist/drains.d.ts"],
+      "@senlys/logger/enrichers": ["../../packages/logger/dist/enrichers.d.ts"],
+      "@senlys/logger/fields": ["../../packages/logger/dist/fields.d.ts"],
+      "@senlys/logger/redact": ["../../packages/logger/dist/redact.d.ts"],
+      "@senlys/logger/runtime": ["../../packages/logger/dist/logger.d.ts"],
+      "@senlys/logger/sampling": ["../../packages/logger/dist/sampling.d.ts"],
+      "@senlys/logger/stream": ["../../packages/logger/dist/stream.d.ts"],
+      "@senlys/mcp": ["../../packages/mcp/dist/index.d.ts"],
+      "@senlys/react": ["../../packages/react/dist/index.d.ts"],
+      "@senlys/react/wallets/*": ["../../packages/react/dist/wallets/*.d.ts"],
+      "@senlys/redis": ["../../packages/redis/dist/index.d.ts"],
+      "@senlys/redis/ioredis-adapter": [
+        "../../packages/redis/dist/ioredis-adapter.d.ts"
+      ],
+      "@senlys/redis/upstash-adapter": [
+        "../../packages/redis/dist/upstash-adapter.d.ts"
+      ],
+      "@senlys/sandbox": ["../../packages/sandbox/dist/index.d.ts"],
+      "@senlys/sandbox/daraja": ["../../packages/sandbox/dist/index.d.ts"],
+      "@senlys/sandbox/server": ["../../packages/sandbox/dist/server.d.ts"],
+      "@senlys/schema": ["../../packages/schema/dist/index.d.ts"],
+      "@senlys/schema/engine": ["../../packages/schema/dist/engine/index.d.ts"],
+      "@senlys/studio": ["../../packages/studio/dist/server/launch.d.ts"],
+      "@senlys/studio/runtime": ["../../packages/studio/dist/runtime.d.ts"],
+      "@senlys/svelte": ["../../packages/svelte/dist/index.d.ts"],
+      "@senlys/svelte/wallets/*": ["../../packages/svelte/dist/wallets/*.d.ts"],
+      "@senlys/ui/react": ["../../packages/ui/dist/index.d.ts"],
+      "@senlys/ui/vue": ["../../packages/ui/dist/vue/index.d.ts"],
+      "@senlys/ui/svelte": ["../../packages/ui/dist/svelte/index.d.ts"],
+      "@senlys/vue": ["../../packages/vue/dist/index.d.ts"],
+      "@senlys/vue/wallets/*": ["../../packages/vue/dist/wallets/*.d.ts"],
+      "@senlys/webhooks": ["../../packages/webhooks/dist/index.d.ts"],
+      "@senlys/ui/vue/*": ["../../packages/ui/dist/vue/*.d.ts"],
+      "@senlys/ui/svelte/*": ["../../packages/ui/dist/svelte/*.d.ts"],
+      "@senlys/ui/react/*": ["../../packages/ui/dist/components/*.d.ts"]
+    }
+  },
+  "include": ["snippets/**/*.ts"]
+}

@@ -1,23 +1,25 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-interface BenchmarkResult {
+interface BenchmarkTask {
 	name: string;
-	median: number;
+	latency: { p50: number; p99: number; samplesCount: number };
 }
 
-interface BenchmarkGroup {
-	fullName: string;
-	benchmarks: BenchmarkResult[];
+interface TestCase {
+	ancestorTitles: string[];
+	benchmarks: Array<{ tasks: BenchmarkTask[] }>;
 }
 
 interface BenchmarkReport {
-	files: Array<{ groups: BenchmarkGroup[] }>;
+	testResults: Array<{ assertionResults: TestCase[] }>;
 }
 
 interface Point {
 	tables: number;
 	duration: number;
+	p99: number;
+	samples: number;
 }
 
 type ModelName = "linear" | "n log n" | "quadratic" | "exponential";
@@ -27,22 +29,46 @@ interface Fit {
 	normalizedRmse: number;
 }
 
+interface LinearRegressionResult {
+	intercept: number;
+	slope: number;
+}
+
 const reportPath = resolve(
 	process.argv[2] ?? "benchmark-results/schema-core.json",
 );
+// SAFETY: Vitest's JSON benchmark reporter emits the BenchmarkReport structure produced by `bench:json`.
 const report = JSON.parse(readFileSync(reportPath, "utf8")) as BenchmarkReport;
 const byOperation = new Map<string, Point[]>();
 
-for (const file of report.files) {
-	for (const group of file.groups) {
-		const match = /\((\d+) tables\)$/.exec(group.fullName);
-		if (!match?.[1]) continue;
-		const tables = Number(match[1]);
+for (const file of report.testResults) {
+	for (const testCase of file.assertionResults) {
+		const title = testCase.ancestorTitles.at(-1) ?? "";
+		const match = /^(.+) schema \((\d+) tables\)$/.exec(title);
+		if (!match) continue;
+		const family = match[1]!.endsWith("-table") ? "chain" : match[1]!;
+		const tables = Number(match[2]);
 
-		for (const benchmark of group.benchmarks) {
-			const points = byOperation.get(benchmark.name) ?? [];
-			points.push({ tables, duration: benchmark.median });
-			byOperation.set(benchmark.name, points);
+		for (const benchmark of testCase.benchmarks) {
+			for (const task of benchmark.tasks) {
+				const operation = family + " / " + task.name;
+				const points = byOperation.get(operation) ?? [];
+				if (points.some((point) => point.tables === tables))
+					throw new Error(
+						"Duplicate measurement for " +
+							operation +
+							" at " +
+							tables +
+							" tables",
+					);
+				points.push({
+					tables,
+					duration: task.latency.p50,
+					p99: task.latency.p99,
+					samples: task.latency.samplesCount,
+				});
+				byOperation.set(operation, points);
+			}
 		}
 	}
 }
@@ -50,7 +76,7 @@ for (const file of report.files) {
 const linearRegression = (
 	xs: readonly number[],
 	ys: readonly number[],
-): { intercept: number; slope: number } => {
+): LinearRegressionResult => {
 	const xMean = xs.reduce((sum, value) => sum + value, 0) / xs.length;
 	const yMean = ys.reduce((sum, value) => sum + value, 0) / ys.length;
 	let numerator = 0;
@@ -154,22 +180,11 @@ const fitExponential = (points: readonly Point[]): Fit => {
 const percent = (value: number): string => `${(value * 100).toFixed(2)}%`;
 const decimal = (value: number): string => value.toFixed(3);
 
-const tableCounts = [
-	...new Set(
-		[...byOperation.values()].flatMap((points) =>
-			points.map((point) => point.tables),
-		),
-	),
-].sort((left, right) => left - right);
-const firstTableCount = tableCounts[0];
-const lastTableCount = tableCounts.at(-1);
-if (firstTableCount === undefined || lastTableCount === undefined) {
-	throw new Error("benchmark report contains no table counts");
-}
-
-console.log(`Scaling analysis: ${reportPath}`);
+if (!byOperation.size)
+	throw new Error("Benchmark report contains no measurements");
+console.log("Empirical fits for " + reportPath);
 console.log(
-	`Table range: ${firstTableCount} to ${lastTableCount} (${(lastTableCount / firstTableCount).toFixed(2)}x)`,
+	"These fits describe the sampled sizes only. They cannot establish asymptotic complexity.",
 );
 console.log("");
 console.log(
@@ -187,29 +202,29 @@ for (const [operation, unsorted] of byOperation) {
 		points.map((point) => Math.log(point.tables)),
 		points.map((point) => Math.log(point.duration)),
 	).slope;
-	const fits = [
-		fitBasis("linear", points, (tables) => tables),
-		fitBasis("n log n", points, (tables) => tables * Math.log2(tables)),
-		fitBasis("quadratic", points, (tables) => tables ** 2),
-		fitExponential(points),
-	];
+	const linear = fitBasis("linear", points, (tables) => tables);
+	const nLogN = fitBasis(
+		"n log n",
+		points,
+		(tables) => tables * Math.log2(tables),
+	);
+	const quadratic = fitBasis("quadratic", points, (tables) => tables ** 2);
+	const exponential = fitExponential(points);
+	const fits = [linear, nLogN, quadratic, exponential];
 	const best = [...fits].sort(
 		(left, right) => left.normalizedRmse - right.normalizedRmse,
 	)[0]!;
-	const errors = Object.fromEntries(
-		fits.map((fit) => [fit.name, fit.normalizedRmse]),
-	) as Record<ModelName, number>;
 
 	console.log(
-		`| ${operation} | ${power.toFixed(3)} | ${best.name} | ${percent(errors.linear)} | ${percent(errors["n log n"])} | ${percent(errors.quadratic)} | ${percent(errors.exponential)} |`,
+		`| ${operation} | ${power.toFixed(3)} | ${best.name} | ${percent(linear.normalizedRmse)} | ${percent(nLogN.normalizedRmse)} | ${percent(quadratic.normalizedRmse)} | ${percent(exponential.normalizedRmse)} |`,
 	);
 }
 
 console.log("");
 console.log(
-	"| Operation | First median | Last median | Growth | Last ms/table |",
+	"| Family / operation | Tables | First median | Last median | Last p99 | Last samples | Growth | Last ms/table |",
 );
-console.log("| --- | ---: | ---: | ---: | ---: |");
+console.log("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
 
 for (const [operation, unsorted] of byOperation) {
 	const points = [...unsorted].sort(
@@ -220,6 +235,6 @@ for (const [operation, unsorted] of byOperation) {
 	if (!first || !last) continue;
 
 	console.log(
-		`| ${operation} | ${decimal(first.duration)} ms | ${decimal(last.duration)} ms | ${(last.duration / first.duration).toFixed(2)}x | ${decimal(last.duration / last.tables)} |`,
+		`| ${operation} | ${first.tables}–${last.tables} | ${decimal(first.duration)} ms | ${decimal(last.duration)} ms | ${decimal(last.p99)} ms | ${last.samples} | ${(last.duration / first.duration).toFixed(2)}x | ${decimal(last.duration / last.tables)} |`,
 	);
 }

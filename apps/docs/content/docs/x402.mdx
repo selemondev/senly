@@ -1,0 +1,109 @@
+---
+title: x402 paid routes
+description: Charge an agent per request on your own HTTP route with x402 version 2 and USDC on Base.
+---
+
+<DocsHero
+	eyebrow="x402"
+	headline="Charge agents per HTTP request with USDC on Base"
+	summary="`senly.x402.protect` wraps a route handler so agents pay per call with a signed EIP-3009 USDC authorization, and your handler executes once per settled payment."
+/>
+
+## Try an x402 request
+
+Switch between the four request scenarios below to inspect the exact headers, status codes, and execution trace returned by `senly.x402.protect`:
+
+<X402RouteDemo />
+
+## Set up
+
+1. Configure the EVM network for Base or Base Sepolia with USDC. See [Manual setup](/docs/manual-setup).
+2. Set `SENLY_X402_FACILITATOR_URL` to your facilitator URL. Set `SENLY_X402_FACILITATOR_TOKEN` when the facilitator requires a bearer token.
+3. Create a one-off price in `USD`, from `USD 0.01` to `USD 10.00`, on a product with no tax.
+
+While `SENLY_X402_FACILITATOR_URL` is unset, protected routes answer `503` `PAYMENT_NETWORK_UNAVAILABLE` and Senly sends no facilitator request. Unset the variable to disable x402.
+
+## Protect a route
+
+```ts title="src/routes/quote.ts"
+declare const senly: typeof billing;
+declare function quote(
+	request: Request,
+	options: { signal: AbortSignal },
+): Promise<{ price: string; currency: string }>;
+// ---cut---
+export const GET = senly.x402.protect({
+	price: "price_01923f3a-7c2e-7000-8000-000000000020",
+	identify: async (request) => ({
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000070",
+		authorization_policy_id: "agp_01923f3a-7c2e-7000-8000-000000000071",
+	}),
+	handler: async (request, { signal, payment }) =>
+		Response.json(await quote(request, { signal })),
+});
+```
+
+| Option     | Required | Meaning                                                                                 |
+| ---------- | -------- | --------------------------------------------------------------------------------------- |
+| `price`    | Yes      | A one-off, untiered, tax-free price with an amount in `USD`.                            |
+| `identify` | Yes      | Returns the customer, the agent identity, and the authorization policy that pay.        |
+| `handler`  | Yes      | Answers the paid request. Receives `signal` and `payment`.                              |
+| `resource` | No       | Returns the URL the payment is bound to. Defaults to the request URL without its query. |
+
+The policy must include `EVM` in `allowed_providers` and a `USD` limit that fits the price. Otherwise the route answers `AGENT_CURRENCY_NOT_AUTHORIZED`, `AGENT_POLICY_PROVIDER_NOT_ALLOWED`, or `AGENT_POLICY_MAX_AMOUNT_EXCEEDED` before calling the facilitator.
+
+## Request lifecycle
+
+1. With no `PAYMENT-SIGNATURE` header, the route answers `402` `X402_PAYMENT_REQUIRED` with a `PAYMENT-REQUIRED` header and writes nothing.
+2. Senly inspects the payment against the price. A new payment must be valid now, with `validBefore` more than 5 seconds and at most 120 seconds away.
+3. Senly enforces the agent's policy and rate limits: 300 requests per minute per IP on each route, and 60 paid requests per minute per payer.
+4. The facilitator's `/verify` endpoint inspects the signature. Senly then records a payment intent, a payment attempt, and the x402 payment in one transaction.
+5. The handler executes. Responses with status `400` or above return unchanged, and the payment does not settle.
+6. Senly calls the facilitator's `/settle` endpoint once, then polls for the transfer on its own RPC at 0, 1, 2, and 4 seconds.
+7. The response returns with a `PAYMENT-RESPONSE` header only when that transaction moves the exact USDC amount to your address and carries the payment nonce.
+
+If Senly does not detect the transfer in time, the route answers `503` `X402_SETTLEMENT_UNCONFIRMED`. The agent retries the same request with the same payment, and Senly never charges a payment twice.
+
+Retries for a recorded payment skip the expiry window test, even after `validBefore`. When `/settle` was already called, Senly inspects the transaction first and keeps answering `503` until the transfer lands. The handler never executes for an unsettled payment. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
+
+## Payment identifier
+
+Senly accepts the `payment-identifier` extension, forwards it to the facilitator, and drops all other extensions. Reusing an identifier on the same resource with a different request answers `409` `X402_PAYMENT_IDENTIFIER_REUSE`.
+
+## Errors
+
+| Code                            | Status | Meaning                                                                         |
+| ------------------------------- | ------ | ------------------------------------------------------------------------------- |
+| `X402_PAYMENT_REQUIRED`         | 402    | The request has no `PAYMENT-SIGNATURE` header.                                  |
+| `X402_PAYMENT_INVALID`          | 400    | The payment does not match the price, or its validity window is wrong.          |
+| `X402_PAYMENT_REJECTED`         | 402    | The facilitator's `/verify` or `/settle` refused the payment.                   |
+| `X402_PAYMENT_ALREADY_USED`     | 409    | The payment was delivered or voided, or belongs to another request.             |
+| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | The `payment-identifier` was reused on this resource for another request.       |
+| `X402_SETTLEMENT_UNCONFIRMED`   | 503    | The transfer was not detected in time, or another request locked it.            |
+| `X402_PRICE_NOT_SUPPORTED`      | 400    | The price is recurring, tiered, or taxed, or outside `USD 0.01` to `USD 10.00`. |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Protect a route"
+		description="Configure route options, headers, rate limits, and retries."
+		href="/docs/x402/routes"
+	/>
+	<Card
+		title="Time budget"
+		description="See how abort signals, claim renewal, and unsettled payment voiding work."
+		href="/docs/x402/time-budget"
+	/>
+	<Card
+		title="Undelivered payments"
+		description="Keep as revenue or refund settled payments whose response failed to deliver."
+		href="/docs/x402/undelivered-payments"
+	/>
+	<Card
+		title="Facilitator checks"
+		description="Configure facilitator environment variables, circuit breaking, and senly doctor."
+		href="/docs/x402/facilitator"
+	/>
+</Cards>

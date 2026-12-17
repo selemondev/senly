@@ -1,0 +1,107 @@
+---
+title: "Troubleshooting"
+description: "Common Senly CLI error codes, root causes, and the exact commands or configuration edits that resolve them."
+---
+
+Every Senly CLI error prints what failed, why it stopped, and a suggested fix command. When multiple diagnostics fail or the root cause is unclear, start with [`doctor`](/docs/cli/doctor):
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next doctor
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor
+```
+
+## Billing file and environment errors
+
+### `config_not_found` or `invalid_config`
+
+The CLI did not find a billing file in the [default candidate paths](/docs/cli/global-flags#billing-file-discovery). The file also fails if it throws while loading or exports no `createSenly(...)` instance.
+
+- When the billing file lives outside the default paths, pass `--config <path>`.
+- If you did not initialize billing yet, run [`init`](/docs/cli/init).
+- Export the `createSenly(...)` instance as `billing` or `default`.
+
+### `env_not_decrypted` or `unexpanded_reference`
+
+| Code                   | Cause and fix                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env_not_decrypted`    | One or more `.env` values start with `encrypted:`, and no `DOTENV_PRIVATE_KEY*` key decrypted them. Prefix the command with `dotenvx run --` or set the private key in the environment. See [Encrypted env files](/docs/encrypted-env). |
+| `unexpanded_reference` | An `.env` value contains `${VAR}` or `$(cmd)`. The CLI never expands shell expressions in `.env` files. Replace the reference with the literal value.                                                                                   |
+
+### `missing_secret`, `app_secret_missing`, or `secret_rejected`
+
+| Code                                    | Cause and fix                                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_secret` / `app_secret_missing` | `SENLY_SECRET` is missing from `.env` and the process environment. Generate a 24-to-64-byte secret (for example `openssl rand -hex 32`) and add it to `.env`. |
+| `secret_rejected`                       | The local `.env` `SENLY_SECRET` differs from the secret on the active dev server. Update `.env` and restart the dev server so both match.                     |
+
+## Migration and database errors
+
+### `confirmation_required`
+
+In non-interactive mode (CI, piped output, or `--json`), the CLI exits `2` instead of writing files or applying destructive changes without approval flags:
+
+- For `init`, `upgrade`, `agents add`, `agents remove`, `generate`, or `clocks delete`: pass `--yes`.
+- For `providers accept-account`: pass both `--yes` and `--account <ADDRESS>`.
+- For destructive `migrate` changes: pass `--database <name> --yes --effects-digest <digest>`.
+
+### `migration_blocked`, `migration_running`, or `effects_changed`
+
+| Code                | Cause and fix                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migration_blocked` | `migrate` detected a required column without a default, an enum reorder or removal, a name collision, or an unapproved table rename. Apply the printed manual SQL or pass `--rename old_table=new_table`. |
+| `migration_running` | Another `migrate` or `rehash` process owns the migration lock. Wait for it to finish before retrying.                                                                                                     |
+| `effects_changed`   | The live database diff changed after you captured `--effects-digest`. Invoke `migrate --dry-run` again to inspect the updated digest.                                                                     |
+
+### `database_unreachable`
+
+The `migrate`, `generate`, or `doctor` command failed to connect with `DATABASE_URL` or the pool in `createSenly(...)`. Make sure that PostgreSQL or MySQL accepts connections and `DATABASE_URL` in `.env` points to a reachable database.
+
+## Dev server, tunnel, and test clock errors
+
+### `app_unreachable` or `app_not_local`
+
+| Code              | Cause and fix                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_unreachable` | No server answered at `baseURL`, `SENLY_URL`, or `--url`. Start the dev server or pass `--url http://localhost:<port>`.                                                |
+| `app_not_local`   | `trigger` refuses non-local hosts by default so test data never hits staging or production. Pass `--allow-remote` only when targeting an intentional remote test host. |
+
+### `production_app`, `events_unavailable`, or `test_clocks_disabled`
+
+| Code                   | Cause and fix                                                                                                                                                                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `production_app`       | `trigger`, `clocks`, and `studio` refuse non-development environments before calling the application. `trigger` accepts `NODE_ENV` values `development`, `dev`, or `test`. `clocks` and `studio` accept only `development` or `dev`. Start the server and CLI with `NODE_ENV=development`. |
+| `events_unavailable`   | `listen` exits `1` (`events_unavailable`) when the application returns `404` on `/tunnel/events`. The server exposes `/tunnel/events` only with `NODE_ENV=development`. Restart the dev server with `NODE_ENV=development`, then run `listen` again.                                       |
+| `test_clocks_disabled` | Set `testClocks: true` in `createSenly(...)` in development and restart the server.                                                                                                                                                                                                        |
+
+### `tunnel_disabled`, `tunnel_connecting`, or `tunnel_error`
+
+| Code                | Cause and fix                                                                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tunnel_disabled`   | Add the tunnel plugin with `init --tunnel`. Set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`, then restart the dev server. |
+| `tunnel_connecting` | Wait a few seconds for the tunnel connection to finish establishing, then repeat the command.                                                                                                         |
+| `tunnel_error`      | Inspect the Cloudflare permission or DNS message reported by `doctor`.                                                                                                                                |
+
+### `timeout`
+
+The `trigger` command waits up to 60 seconds for a simulated payment or billing event to settle before exiting `1` (`timeout`). Make sure that dev server workers are active, Redis responds in `doctor`, and `testClocks: true` is set for subscription, invoice, and refund fixtures.
+
+## Diagnostic check failures
+
+### `STABLECOIN_CONTRACT_CODE_MISMATCH`
+
+The `doctor` command found a shared receiving address across multiple EVM networks whose deployed contract code differs. Inspect the RPC URLs and contract addresses in `.env`, then invoke `doctor` again.
+
+### `checks_failed`
+
+The `doctor` command exits `1` (`checks_failed`) when any diagnostic reports status `fail`. Follow the `Fix:` line under the first failing diagnostic. Downstream diagnostics marked `skip` clear once upstream prerequisites pass.

@@ -1,0 +1,365 @@
+import { describe, expect, test } from "vitest";
+
+import {
+	CounterStrategy,
+	Ingestion,
+	type IngestionError,
+	memoryStore,
+} from "../src/index";
+import { fakeBilling } from "./fake-billing";
+
+const T0 = Date.UTC(2026, 11, 1);
+const minutes = (count: number) => T0 + count * 60_000;
+
+const setup = (options: ConstructorParameters<typeof CounterStrategy>[0]) => {
+	const fake = fakeBilling();
+	const errors: IngestionError[] = [];
+	const ingestion = Ingestion({
+		billing: fake.billing,
+		onError: (error) => errors.push(error),
+	});
+	const solar = ingestion
+		.strategy(new CounterStrategy(options))
+		.ingest("solar.energy")
+		.client({ externalCustomerId: "site_42", device: "inverter-7" });
+	return { fake, errors, ingestion, solar };
+};
+
+describe("CounterStrategy", () => {
+	test("bills register growth in whole scaled units and carries the remainder", async () => {
+		const { fake, ingestion, solar } = setup({
+			property: "wh",
+			scale: 1000,
+			interval: 0,
+		});
+		await solar.record(1234.5674, { at: minutes(0) });
+		await solar.record(1234.9, { at: minutes(1) });
+		await solar.record(1235.7676, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.events().map((event) => event.properties.wh)).toEqual([
+			332, 868,
+		]);
+		expect(fake.events()[0]).toMatchObject({
+			external_customer_id: "site_42",
+			event_name: "solar.energy",
+			properties: { device: "inverter-7", strategy: "counter" },
+			timestamp: new Date(minutes(1)),
+		});
+	});
+
+	test("gathers readings inside one interval into a single event", async () => {
+		const { fake, ingestion, solar } = setup({
+			property: "wh",
+			interval: 60_000,
+		});
+		for (const [index, value] of [100, 110, 125, 140].entries()) {
+			await solar.record(value, { at: minutes(index) });
+		}
+		await ingestion.close();
+
+		expect(fake.events().map((event) => event.properties.wh)).toEqual([40]);
+	});
+
+	test("skips a lower reading instead of billing the register again", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "wh",
+			interval: 0,
+		});
+		await solar.record(10_000, { at: minutes(0) });
+		await solar.record(5, { at: minutes(1) });
+		await solar.record(10_003, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(3);
+		expect(errors.map((error) => error.code)).toEqual(["COUNTER_DECREASED"]);
+	});
+
+	test("drops a reading older than the last one", async () => {
+		const { fake, ingestion, solar } = setup({ property: "wh", interval: 0 });
+		await solar.record(100, { at: minutes(5) });
+		await solar.record(90, { at: minutes(4) });
+		await solar.record(120, { at: minutes(6) });
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(20);
+	});
+
+	test.each([
+		{ options: { onDecrease: "reset" as const }, billed: 50 + 30 },
+		{ options: { wrap: 2 ** 32 }, billed: 50 + 2 ** 32 - 4_294_967_000 + 30 },
+	])(
+		"bills a counter that restarted with $options",
+		async ({ options, billed }) => {
+			const { fake, ingestion, solar } = setup({
+				property: "bytes",
+				interval: 0,
+				...options,
+			});
+			await solar.record(4_294_966_950, { at: minutes(0) });
+			await solar.record(4_294_967_000, { at: minutes(1) });
+			await solar.record(30, { at: minutes(2) });
+			await ingestion.close();
+
+			expect(fake.total("bytes")).toBe(billed);
+		},
+	);
+
+	test("treats a large drop on a wrapping counter as a reboot, not a rollover", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 2 ** 32,
+		});
+		await solar.record(1_000_000, { at: minutes(0) });
+		await solar.record(1_000_500, { at: minutes(1) });
+		await solar.record(2_000, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(500);
+		expect(errors.map((error) => error.code)).toEqual(["COUNTER_DECREASED"]);
+	});
+
+	test("refuses a reading dated more than 5 minutes ahead so later readings still bill", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "wh",
+			interval: 0,
+		});
+		await solar.record(100, { at: minutes(0) });
+		await solar.record(110, { at: Date.now() * 1000 });
+		await solar.record(900, { at: minutes(1) });
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(800);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	});
+
+	test("a failed checkpoint load skips the reading without replacing the stored checkpoint", async () => {
+		const store = memoryStore();
+		const down = fakeBilling();
+		down.fail({ status: 503, when: () => true });
+		const first = Ingestion({
+			billing: down.billing,
+			store,
+			onError: () => {},
+		});
+		const before = first
+			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await before.record(1000, { at: minutes(0) });
+		await before.record(1100, { at: minutes(1) });
+		await first.close();
+
+		let failNextGet = true;
+		const flaky = {
+			get: async (key: string) => {
+				if (failNextGet) {
+					failNextGet = false;
+					throw new Error("ECONNRESET");
+				}
+				return store.get(key);
+			},
+			set: store.set,
+		};
+		const up = fakeBilling();
+		const errors: IngestionError[] = [];
+		const second = Ingestion({
+			billing: up.billing,
+			store: flaky,
+			onError: (error) => errors.push(error),
+		});
+		const after = second
+			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await after.record(1250, { at: minutes(2) });
+		await after.record(1300, { at: minutes(3) });
+		await second.close();
+
+		expect(up.total("wh")).toBe(300);
+		expect(errors.map((error) => error.code)).toEqual(["STORE_FAILED"]);
+	});
+
+	test("holds events back until their checkpoint is saved", async () => {
+		const fake = fakeBilling();
+		const values = new Map<string, string>();
+		let storeUp = false;
+		const ingestion = Ingestion({
+			billing: fake.billing,
+			onError: () => {},
+			store: {
+				get: async (key) => values.get(key),
+				set: async (key, value) => {
+					if (!storeUp) throw new Error("store down");
+					values.set(key, value);
+				},
+			},
+		});
+		const solar = ingestion
+			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await solar.record(100, { at: minutes(0) });
+		await solar.record(110, { at: minutes(1) });
+		await ingestion.flush();
+		expect(fake.calls).toHaveLength(0);
+
+		storeUp = true;
+		await solar.record(125, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.events().map((event) => event.properties.wh)).toEqual([10, 15]);
+	});
+
+	test("splits usage above the meter's integer limit across events", async () => {
+		const { fake, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+		});
+		await solar.record(0, { at: minutes(0) });
+		await solar.record(5_000_000_000, { at: minutes(1) });
+		await ingestion.close();
+
+		expect(fake.events().map((event) => event.properties.bytes)).toEqual([
+			2_147_483_647, 2_147_483_647, 705_032_706,
+		]);
+	});
+
+	test("after a restart, resends unsent usage under the same key and bills the gap from the checkpoint", async () => {
+		const store = memoryStore();
+		const down = fakeBilling();
+		down.fail({ status: 503, when: () => true });
+		const first = Ingestion({
+			billing: down.billing,
+			store,
+			onError: () => {},
+		});
+		const before = first
+			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await before.record(1000, { at: minutes(0) });
+		await before.record(1100, { at: minutes(1) });
+		await first.close();
+		const unsentKey = down.calls[0]?.[0]?.idempotency_key;
+
+		const up = fakeBilling();
+		const second = Ingestion({ billing: up.billing, store, onError: () => {} });
+		const after = second
+			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+			.ingest("solar.energy")
+			.client({ externalCustomerId: "site_42", device: "inverter-7" });
+		await after.record(1250, { at: minutes(5) });
+		await second.close();
+
+		expect(up.events().map((event) => event.properties.wh)).toEqual([100, 150]);
+		expect(up.events()[0]?.idempotency_key).toBe(unsentKey);
+	});
+
+	test("a reading delivered twice after a restart bills nothing extra", async () => {
+		const store = memoryStore();
+		const fake = fakeBilling();
+		const run = async (value: number, at: number) => {
+			const ingestion = Ingestion({ billing: fake.billing, store });
+			await ingestion
+				.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-7" })
+				.record(value, { at });
+			await ingestion.close();
+		};
+		await run(500, minutes(0));
+		await run(560, minutes(1));
+		await run(560, minutes(1));
+		await run(600, minutes(2));
+
+		expect(fake.total("wh")).toBe(100);
+	});
+
+	test("refuses a reading at or above the register size instead of billing it", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(50, { at: minutes(0) });
+		await solar.record(105, { at: minutes(1) });
+		await solar.record(70, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(20);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	});
+
+	test("bills a drop of exactly half the register as a rollover", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(60, { at: minutes(0) });
+		await solar.record(10, { at: minutes(1) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(50);
+		expect(errors).toEqual([]);
+	});
+
+	test("saves the first reading at close after its save failed, so a restart bills from it", async () => {
+		const values = memoryStore();
+		let storeUp = false;
+		const store = {
+			get: values.get,
+			set: async (key: string, value: string) => {
+				if (!storeUp) throw new Error("store down");
+				return values.set(key, value);
+			},
+		};
+		const fake = fakeBilling();
+		const run = (value: number, at: number) => {
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: () => {},
+			});
+			const solar = ingestion
+				.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-7" });
+			return { ingestion, recorded: solar.record(value, { at }) };
+		};
+		const first = run(100, minutes(0));
+		await first.recorded;
+		storeUp = true;
+		await first.ingestion.close();
+		const second = run(150, minutes(1));
+		await second.recorded;
+		await second.ingestion.close();
+
+		expect(fake.total("wh")).toBe(50);
+	});
+
+	test("pays back a rounded-up unit instead of billing it again", async () => {
+		const { fake, ingestion, solar } = setup({ property: "wh", interval: 0 });
+		for (let index = 0; index <= 1000; index += 1) {
+			await solar.record(index * 0.9999991, { at: minutes(index) });
+		}
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(999);
+	});
+
+	test.each([
+		["scale 0", { scale: 0 }],
+		["scale -1", { scale: -1 }],
+		["scale NaN", { scale: Number.NaN }],
+		["interval -1", { interval: -1 }],
+		["interval Infinity", { interval: Number.POSITIVE_INFINITY }],
+		["wrap 0", { wrap: 0 }],
+	])("refuses %s when the strategy is made", (_name, options) => {
+		expect(() => new CounterStrategy({ property: "wh", ...options })).toThrow(
+			RangeError,
+		);
+	});
+});

@@ -1,0 +1,156 @@
+---
+title: "Drawer"
+description: "Bottom sheet overlay suited for mobile menus, filters, and quick confirmation panels."
+---
+
+Drawer slides up from the bottom edge of the viewport with a drag handle, focus trap, and backdrop scrim.
+
+<ComponentPreview name="drawer" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/filter-drawer.tsx"
+import { Button } from "@senlys/ui/react/button";
+import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerDescription,
+	DrawerFooter,
+	DrawerHeader,
+	DrawerTitle,
+	DrawerTrigger,
+} from "@senlys/ui/react/drawer";
+
+export function FilterDrawer() {
+	return (
+		<Drawer>
+			<DrawerTrigger>Filter invoices</DrawerTrigger>
+			<DrawerContent>
+				<DrawerHeader>
+					<DrawerTitle>Filter invoices</DrawerTitle>
+					<DrawerDescription>
+						Narrow results by status or currency.
+					</DrawerDescription>
+				</DrawerHeader>
+				<DrawerFooter>
+					<DrawerClose>Cancel</DrawerClose>
+					<Button variant="default">Apply filters</Button>
+				</DrawerFooter>
+			</DrawerContent>
+		</Drawer>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/FilterDrawer.vue"
+<script setup lang="ts">
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerDescription,
+	DrawerFooter,
+	DrawerHeader,
+	DrawerTitle,
+	DrawerTrigger,
+} from "@senlys/ui/vue/drawer";
+</script>
+
+<template>
+	<Drawer>
+		<DrawerTrigger as-child>
+			<Button variant="outline">Filter invoices</Button>
+		</DrawerTrigger>
+		<DrawerContent>
+			<DrawerHeader>
+				<DrawerTitle>Filter invoices</DrawerTitle>
+				<DrawerDescription
+					>Narrow results by status or currency.</DrawerDescription
+				>
+			</DrawerHeader>
+			<DrawerFooter>
+				<DrawerClose as-child>
+					<Button variant="outline">Cancel</Button>
+				</DrawerClose>
+				<Button variant="default">Apply filters</Button>
+			</DrawerFooter>
+		</DrawerContent>
+	</Drawer>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/FilterDrawer.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		Drawer,
+		DrawerClose,
+		DrawerContent,
+		DrawerDescription,
+		DrawerFooter,
+		DrawerHeader,
+		DrawerTitle,
+		DrawerTrigger,
+	} from "@senlys/ui/svelte/drawer";
+</script>
+
+<Drawer>
+	<DrawerTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="outline">Filter invoices</Button>
+		{/snippet}
+	</DrawerTrigger>
+	<DrawerContent>
+		<DrawerHeader>
+			<DrawerTitle>Filter invoices</DrawerTitle>
+			<DrawerDescription>Narrow results by status or currency.</DrawerDescription>
+		</DrawerHeader>
+		<DrawerFooter>
+			<DrawerClose>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Cancel</Button>
+				{/snippet}
+			</DrawerClose>
+			<Button variant="default">Apply filters</Button>
+		</DrawerFooter>
+	</DrawerContent>
+</Drawer>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="drawer"
+		label="Receipt summary"
+		hint="Read-only bottom sheet"
+	/>
+	<PreviewTile
+		name="drawer-form"
+		label="Credit note form"
+		hint="Interactive input inside drawer"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Drawer`, `DrawerTrigger`, `DrawerContent`, `DrawerHeader`, `DrawerTitle`, `DrawerDescription`, `DrawerFooter`, `DrawerClose`.

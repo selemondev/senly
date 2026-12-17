@@ -1,36 +1,44 @@
-/**
- * Discord benefit plugin.
- *
- * Delivers a Discord guild membership (plus optional role) when a `DISCORD`
- * benefit is granted. The Discord API is flaky, so the side-effect runs in its
- * own BullMQ jobs — never inside a DB transaction — where it can be retried
- * without touching billing correctness.
- *
- * Identity goes through the shared OAuth primitives: the customer opens
- * `/discord/connect?token=<portal token>`, approves on Discord with an
- * HMAC-signed `state`, and the callback seals both tokens (AES-256-GCM) before
- * storing the `benefit_oauth_link`. `guilds.join` runs with the *user's* token,
- * so we must be able to read it back at delivery time — sealed, never plaintext.
- *
- * SECURITY (owner directive): tokens are sealed before any write; only
- * `identify guilds.join` is requested; no token or bot secret is ever logged.
- */
-
 import { ApiError } from "@senly/errors";
-import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
-import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
+import {
+	benefitFulfillmentLifecycle,
+	transitionBenefitFulfillment,
+} from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
+	BenefitType,
+} from "@senly/shared";
 import * as z from "zod";
 
-import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
-import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import {
+	FIRST_FAILURE_FULFILLMENT_STATUSES,
+	recordFulfillmentTransition,
+} from "@/core/benefits/fulfillment-events";
+import {
+	clearOAuthNonceCookie,
+	startOAuthFlow,
+	verifyOAuthState,
+} from "@/core/benefits/oauth-state";
+import { findBenefitPortalCustomerId } from "@/core/benefits/portal-session";
+import {
+	ManualRevocationRequired,
+	revokeProviderAccess,
+} from "@/core/benefits/provider-revocation";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
+import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 
 import { createDiscordClient } from "./client";
-import type { DiscordJobPayload, DiscordPluginOptions } from "./types";
+import type {
+	DiscordJobPayload,
+	DiscordPluginOptions,
+	DiscordTokenResponse,
+} from "./types";
 
 export { createDiscordClient } from "./client";
 export { discordErrors } from "./errors";
@@ -41,18 +49,26 @@ export type {
 	DiscordUser,
 } from "./types";
 
-// Least privilege: `identify` gives us the Discord id/username to target;
-// `guilds.join` is the only write we need. Nothing broader.
 const SCOPES = "identify guilds.join";
 const PROVIDER = "DISCORD" as const;
 const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
+const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "DELIVER_SUCCEEDED",
+});
 
-const redirect = (location: string): Response =>
-	new Response(null, { status: 302, headers: { Location: location } });
+const REFRESH_SKEW_SECONDS = 60;
 
-// Assumes the portal shares the API's origin (API at `https://host/api/billing`,
-// portal at `https://host/benefits/:token`). If the portal ever moves to its own
-// origin, thread it through the factory options.
+const discordBenefitPropertiesSchema = z.object({
+	guild_id: z.string().optional(),
+	role_id: z.string().optional(),
+});
+
+const redirect = (location: string, setCookie: string): Response =>
+	new Response(null, {
+		status: 302,
+		headers: { Location: location, "Set-Cookie": setCookie },
+	});
+
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=discord`;
 
@@ -62,9 +78,6 @@ const buildRedirectUri = (baseURL: string): string =>
 export const discord = (options: DiscordPluginOptions) => {
 	const client = options.client ?? createDiscordClient();
 
-	// Runs from the OAuth callback as soon as the customer's identity lands, so
-	// benefits granted BEFORE they connected (parked at PENDING with no link)
-	// get delivered without waiting for another grant event.
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
 		customerId: string,
@@ -74,15 +87,12 @@ export const discord = (options: DiscordPluginOptions) => {
 
 		for (const fulfillment of fulfillments) {
 			if (fulfillment.provider !== PROVIDER) continue;
-			// FAILED is included on purpose: this IS the retry path. A hard-failed
-			// delivery would otherwise have no recovery route (the sweep only scans
-			// PENDING, and the exhausted BullMQ job is removed).
 			if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) continue;
 
 			const grant = await ctx.internalAdapter.findBenefitGrantById(
 				fulfillment.benefit_grant_id,
 			);
-			if (!grant) continue;
+			if (grant?.status !== BenefitGrantStatus.GRANTED) continue;
 
 			await ctx.jobs.enqueue(
 				"deliver",
@@ -92,7 +102,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					customerId,
 				} satisfies DiscordJobPayload,
 				{
-					jobId: `discord-deliver:${grant.id}`,
+					jobId: benefitDeliveryJobId("discord", grant.id),
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
 				},
@@ -105,31 +115,32 @@ export const discord = (options: DiscordPluginOptions) => {
 		version: "1.0.0",
 
 		endpoints: (ctx) => ({
-			/**
-			 * Portal entry: verify the portal token, then send the browser to
-			 * Discord's consent screen. The signed `state` binds the flow to this
-			 * customer.
-			 */
+			/** Portal entry: verifies the portal token and redirects to Discord's consent screen. */
 			connect: createSenlyEndpoint(
 				"/discord/connect",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({ token: z.string().min(1) }),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
-					const customerId = verifyBenefitPortalToken(query.token, secret);
+					const secret = ctx.secret ?? "";
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
+						query.token,
+					);
 					if (!customerId) {
 						return new Response("Not found", { status: 404 });
 					}
 
-					const state = signOAuthState(
+					const redirectUri = buildRedirectUri(ctx.baseURL);
+					const { state, nonceCookie } = startOAuthFlow(
 						{
 							portalToken: query.token,
 							provider: PROVIDER,
-							nowSeconds: Math.floor(Date.now() / 1000),
+							nowSeconds: Math.floor(realClock.now().getTime() / 1000),
+							redirectUri,
 						},
 						secret,
 					);
@@ -138,52 +149,60 @@ export const discord = (options: DiscordPluginOptions) => {
 					authorizeUrl.searchParams.set("client_id", options.clientId);
 					authorizeUrl.searchParams.set("response_type", "code");
 					authorizeUrl.searchParams.set("scope", SCOPES);
-					authorizeUrl.searchParams.set(
-						"redirect_uri",
-						buildRedirectUri(ctx.baseURL),
-					);
+					authorizeUrl.searchParams.set("redirect_uri", redirectUri);
 					authorizeUrl.searchParams.set("state", state);
 
-					return redirect(authorizeUrl.toString());
+					return redirect(authorizeUrl.toString(), nonceCookie);
 				},
 			),
 
-			/**
-			 * OAuth landing: verify the state, exchange the code, seal the tokens,
-			 * store the link, re-drive pending deliveries, then send the browser
-			 * back to the portal.
-			 */
 			oauthCallback: createSenlyEndpoint(
 				"/discord/oauth/callback",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({
-						code: z.string().min(1),
+						code: z.string().min(1).optional(),
 						state: z.string().min(1),
 					}),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
-				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
-					const nowSeconds = Math.floor(Date.now() / 1000);
+				async ({ query, headers }) => {
+					const secret = ctx.secret ?? "";
+					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
+					const clearNonce = clearOAuthNonceCookie(
+						PROVIDER,
+						buildRedirectUri(ctx.baseURL),
+					);
 
-					const state = verifyOAuthState(query.state, secret, nowSeconds);
+					const state = verifyOAuthState(
+						query.state,
+						secret,
+						nowSeconds,
+						headers?.get("cookie"),
+					);
 					if (!state || state.provider !== PROVIDER) {
 						return new Response("Invalid OAuth state", { status: 400 });
 					}
 
-					const customerId = verifyBenefitPortalToken(
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
 						state.portalToken,
-						secret,
 					);
 					if (!customerId) {
-						return new Response("Invalid portal token", { status: 400 });
+						return new Response("Invalid portal token", {
+							status: 400,
+							headers: { "Set-Cookie": clearNonce },
+						});
 					}
 
-					// The token exchange hits Discord and can fail (bad/expired code,
-					// Discord 5xx). Don't give the customer a raw 500 mid-connect —
-					// bounce back to the portal with an error flag so it can retry.
+					if (!query.code) {
+						return redirect(
+							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=discord_connect_failed`,
+							clearNonce,
+						);
+					}
+
 					try {
 						const tokens = await client.exchangeCode({
 							code: query.code,
@@ -194,30 +213,34 @@ export const discord = (options: DiscordPluginOptions) => {
 
 						const user = await client.getCurrentUser(tokens.access_token);
 
-						// Seal BOTH tokens before they touch the DB: a dump of
-						// `benefit_oauth_links` must never yield a usable token.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 						const sealedRefresh = tokens.refresh_token
 							? sealSecret(tokens.refresh_token, secret)
 							: null;
 
-						await ctx.internalAdapter.upsertBenefitOauthLink({
-							customer_id: customerId,
-							provider: PROVIDER,
-							external_id: user.id,
-							external_username: user.username,
-							access_token: sealedAccess,
-							refresh_token: sealedRefresh,
-							scopes: tokens.scope ?? SCOPES,
-							expires_at: tokens.expires_in
-								? new Date(Date.now() + tokens.expires_in * 1000)
-								: null,
+						await runWithTransaction(ctx.adapter, async () => {
+							await emitCustomerStateChanged(ctx, customerId);
+							await ctx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: customerId,
+								provider: PROVIDER,
+								external_id: user.id,
+								external_username: user.username,
+								access_token: sealedAccess,
+								refresh_token: sealedRefresh,
+								scopes: tokens.scope ?? SCOPES,
+								expires_at: tokens.expires_in
+									? new Date(
+											realClock.now().getTime() + tokens.expires_in * 1000,
+										)
+									: null,
+							});
 						});
 
 						await enqueuePendingDeliveries(ctx, customerId);
 
 						return redirect(
 							buildPortalReturnUrl(ctx.baseURL, state.portalToken),
+							clearNonce,
 						);
 					} catch (error) {
 						ctx.logger.error("discord oauth callback failed", {
@@ -225,6 +248,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						});
 						return redirect(
 							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=discord_connect_failed`,
+							clearNonce,
 						);
 					}
 				},
@@ -256,7 +280,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						customerId: event.customerId,
 					} satisfies DiscordJobPayload,
 					{
-						jobId: `discord-deliver:${event.benefitGrantId}`,
+						jobId: benefitDeliveryJobId("discord", event.benefitGrantId),
 						attempts: 5,
 						backoff: { type: "exponential", delay: 5_000 },
 					},
@@ -266,24 +290,26 @@ export const discord = (options: DiscordPluginOptions) => {
 			onBenefitRevoked: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.DISCORD) return;
 
-				await ctx.jobs.enqueue("revoke", {
-					benefitGrantId: event.benefitGrantId,
-					benefitId: event.benefitId,
-					customerId: event.customerId,
-				} satisfies DiscordJobPayload);
+				await ctx.jobs.enqueue(
+					"revoke",
+					{
+						benefitGrantId: event.benefitGrantId,
+						benefitId: event.benefitId,
+						customerId: event.customerId,
+					} satisfies DiscordJobPayload,
+					{
+						jobId: `discord-revoke-${event.benefitGrantId}`,
+						removeOnComplete: true,
+						removeOnFail: true,
+					},
+				);
 			},
 		},
 
 		jobs: () => ({
-			/**
-			 * Deliver the membership. Idempotent + retry-safe: DELIVERED is a no-op,
-			 * a missing OAuth link stays PENDING (the callback re-enqueues on
-			 * connect), and any API failure records FAILED then rethrows so BullMQ
-			 * retries with backoff.
-			 */
 			deliver: defineSenlyJob<DiscordJobPayload>({
 				handler: async (payload, jobCtx) => {
-					const secret = jobCtx.options.secret ?? "";
+					const secret = jobCtx.secret ?? "";
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
 						payload.benefitId,
 					);
@@ -294,12 +320,15 @@ export const discord = (options: DiscordPluginOptions) => {
 						return;
 					}
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const guildId = properties.guild_id as string | undefined;
-					const roleId = properties.role_id as string | undefined;
+					const parsedProperties = discordBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const guildId = parsedProperties.success
+						? parsedProperties.data.guild_id
+						: undefined;
+					const roleId = parsedProperties.success
+						? parsedProperties.data.role_id
+						: undefined;
 
 					const fulfillment =
 						await jobCtx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
@@ -314,16 +343,21 @@ export const discord = (options: DiscordPluginOptions) => {
 					}
 					if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) return;
 
+					const grant = await jobCtx.internalAdapter.findBenefitGrantById(
+						payload.benefitGrantId,
+					);
+					if (grant?.status !== BenefitGrantStatus.GRANTED) return;
+
 					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
 						payload.customerId,
 						PROVIDER,
 					);
-					// Not connected yet: stay PENDING. The callback re-enqueues as
-					// soon as the customer links Discord.
 					if (!link) {
 						jobCtx.logger.debug(
 							"discord deliver: customer not linked, leaving PENDING",
-							{ customerId: payload.customerId },
+							{
+								customerId: payload.customerId,
+							},
 						);
 						return;
 					}
@@ -344,7 +378,58 @@ export const discord = (options: DiscordPluginOptions) => {
 							);
 						}
 
-						const accessToken = openSecret(link.access_token, secret);
+						let accessToken = openSecret(link.access_token, secret);
+
+						const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
+						if (
+							link.expires_at != null &&
+							link.expires_at - REFRESH_SKEW_SECONDS <= nowSeconds
+						) {
+							const expiredLinkMessage =
+								"Discord link expired; the customer must reconnect Discord";
+							if (!link.refresh_token) {
+								throw new ApiError(
+									`${expiredLinkMessage} (no refresh token stored)`,
+									"DISCORD_LINK_EXPIRED",
+									400,
+								);
+							}
+							let refreshed: DiscordTokenResponse;
+							try {
+								refreshed = await client.refreshToken({
+									refreshToken: openSecret(link.refresh_token, secret),
+									clientId: options.clientId,
+									clientSecret: options.clientSecret,
+								});
+							} catch (refreshError) {
+								const detail =
+									refreshError instanceof Error
+										? refreshError.message
+										: String(refreshError);
+								throw new ApiError(
+									`${expiredLinkMessage}: ${detail}`,
+									"DISCORD_LINK_EXPIRED",
+									400,
+								);
+							}
+							accessToken = refreshed.access_token;
+							await jobCtx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: payload.customerId,
+								provider: PROVIDER,
+								external_id: link.external_id,
+								external_username: link.external_username,
+								access_token: sealSecret(refreshed.access_token, secret),
+								refresh_token: refreshed.refresh_token
+									? sealSecret(refreshed.refresh_token, secret)
+									: link.refresh_token,
+								scopes: refreshed.scope ?? link.scopes,
+								expires_at: refreshed.expires_in
+									? new Date(
+											realClock.now().getTime() + refreshed.expires_in * 1000,
+										)
+									: null,
+							});
+						}
 
 						await client.addGuildMember({
 							guildId,
@@ -354,8 +439,6 @@ export const discord = (options: DiscordPluginOptions) => {
 							roles: roleId ? [roleId] : undefined,
 						});
 
-						// `roles` on the member-create call only applies on 201. For an
-						// already-present member (204) the role must be set explicitly.
 						if (roleId) {
 							await client.addGuildMemberRole({
 								guildId,
@@ -365,115 +448,99 @@ export const discord = (options: DiscordPluginOptions) => {
 							});
 						}
 
-						// Guard the transition before the CAS. `status` is a string
-						// union; the values match the enum and DELIVERED is excluded
-						// above.
-						transitionBenefitFulfillment(
-							fulfillment.status as BenefitFulfillmentStatus,
-							{ type: "DELIVER_SUCCEEDED" },
-						);
-						const delivered =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[
-									BenefitFulfillmentStatus.PENDING,
-									BenefitFulfillmentStatus.FAILED,
-								],
-								{
-									status: BenefitFulfillmentStatus.DELIVERED,
-									external_ref: link.external_id,
-								},
-							);
-						// Emit only when THIS run won the CAS; a lost race must not
-						// re-emit.
-						if (delivered) {
-							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
-						}
+						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+						const currentStatus =
+							fulfillment.status as BenefitFulfillmentStatus;
+						transitionBenefitFulfillment(currentStatus, {
+							type: "DELIVER_SUCCEEDED",
+						});
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
+							fulfillmentId: fulfillment.id,
+							from: DELIVERABLE_FULFILLMENT_STATUSES,
+							patch: {
+								status: BenefitFulfillmentStatus.DELIVERED,
+								external_ref: link.external_id,
+								metadata: { guild_id: guildId, role_id: roleId ?? null },
+							},
+							event: { kind: "delivered" },
+						});
 					} catch (error) {
 						const message =
 							error instanceof Error ? error.message : String(error);
-						const failed =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
+						try {
+							await recordFulfillmentTransition(jobCtx, {
+								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
+								fulfillmentId: fulfillment.id,
+								from: FIRST_FAILURE_FULFILLMENT_STATUSES,
+								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
+								event: { kind: "failed", extra: { error: { message } } },
+							});
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"discord deliver: recording FAILED did not commit",
+								{
+									error: writeError,
+								},
 							);
-						// Emit only on a winning CAS, best-effort: the emit must never
-						// mask the real delivery error we rethrow below.
-						if (failed) {
-							try {
-								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
-									error: { message },
-								});
-							} catch {
-								// swallow: the original error still propagates.
-							}
 						}
-						// Rethrow so BullMQ retries with backoff.
 						throw error;
 					}
 				},
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs. The callback and the sweep BOTH re-enqueue
-					// `deliver` with the same stable jobId, and BullMQ dedupes a
-					// re-add against any retained job of that id — a completed
-					// pre-connect run would otherwise swallow every later re-drive.
-					// Double-delivery is prevented by the fulfillment-status CAS, so
-					// dropping is safe.
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
 			}),
 
-			/**
-			 * Revoke: remove only the role, not the guild membership — the customer
-			 * may be in the guild for other reasons. Errors are logged, not thrown:
-			 * an unreachable Discord must not wedge the queue.
-			 */
 			revoke: defineSenlyJob<DiscordJobPayload>({
-				handler: async (payload, jobCtx) => {
-					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
-						payload.customerId,
+				handler: async (payload, jobCtx) =>
+					revokeProviderAccess(
+						jobCtx,
+						payload.benefitGrantId,
 						PROVIDER,
-					);
-					if (!link) return;
-
-					const benefit = await jobCtx.internalAdapter.findBenefitById(
-						payload.benefitId,
-					);
-					if (!benefit) return;
-
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const guildId = properties.guild_id as string | undefined;
-					const roleId = properties.role_id as string | undefined;
-					if (!guildId || !roleId) return;
-
-					try {
-						await client.removeGuildMemberRole({
-							guildId,
-							userId: link.external_id,
-							roleId,
-							botToken: options.botToken,
-						});
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						jobCtx.logger.warn("discord revoke: role removal failed", {
-							benefitGrantId: payload.benefitGrantId,
-							error: message,
-						});
-					}
+						async (receipt) => {
+							const target = discordBenefitPropertiesSchema.safeParse(
+								receipt.metadata,
+							);
+							if (
+								!target.success ||
+								!target.data.guild_id ||
+								!target.data.role_id ||
+								!receipt.external_ref
+							)
+								throw new ManualRevocationRequired(
+									"No recorded Discord guild, role and member. Check access manually.",
+								);
+							await client.removeGuildMemberRole({
+								guildId: target.data.guild_id,
+								roleId: target.data.role_id,
+								userId: receipt.external_ref,
+								botToken: options.botToken,
+							});
+							return "removed";
+						},
+					),
+				options: {
+					attempts: 5,
+					backoff: { type: "exponential", delay: 5000 },
+					removeOnComplete: true,
+					removeOnFail: true,
 				},
-				options: { attempts: 3 },
 			}),
 		}),
 
@@ -483,7 +550,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					"discord plugin requires clientId, clientSecret and botToken.",
 				);
 			}
-			if (!ctx.options.secret) {
+			if (!ctx.secret) {
 				ctx.logger.warn(
 					"discord plugin: no instance secret configured; OAuth state signing and token sealing will fail.",
 				);

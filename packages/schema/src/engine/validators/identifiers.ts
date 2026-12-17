@@ -21,14 +21,7 @@ const reserved = new Set([
 	"user",
 ]);
 
-/**
- * The strictest identifier length across the dialects we generate for.
- *
- * Postgres truncates at 63 bytes SILENTLY — the object is created under a name
- * nobody wrote, behind drizzle-kit's back. MySQL's limit is 64 and it ERRORS
- * (1059). 63 is therefore the only length that is safe everywhere, and the one
- * a name must be checked against before it reaches either.
- */
+/** 63 is safe on both targets: PostgreSQL silently truncates past it and MySQL errors past 64. */
 export const IDENTIFIER_MAX_LENGTH = 63;
 
 export const truncateIdentifier = (value: string): string =>
@@ -37,8 +30,11 @@ export const truncateIdentifier = (value: string): string =>
 export const isDangerousObjectKey = (value: string): boolean =>
 	value === "__proto__" || value === "constructor" || value === "prototype";
 
-export const isValidIdentifier = (value: unknown): value is string =>
-	typeof value === "string" &&
+const isString = (value: unknown): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isValidIdentifierName = (value: string): boolean =>
 	value.length > 0 &&
 	value.trim() === value &&
 	!value.includes("\0") &&
@@ -47,8 +43,11 @@ export const isValidIdentifier = (value: unknown): value is string =>
 	!unsafeIdentifierPattern.test(value) &&
 	!reserved.has(value.toLowerCase());
 
+export const isValidIdentifier = (value: unknown): value is string =>
+	isString(value) && isValidIdentifierName(value);
+
 export const quoteIdentifier = (dialect: Dialect, value: string): string => {
-	if (!isValidIdentifier(value)) {
+	if (!isValidIdentifierName(value)) {
 		throw new Error(
 			`Invalid identifier "${value}". Use letters, numbers, and underscores, starting with a letter.`,
 		);
@@ -57,9 +56,7 @@ export const quoteIdentifier = (dialect: Dialect, value: string): string => {
 	return `${quote}${truncateIdentifier(value)}${quote}`;
 };
 
-// STRUCTURAL: names reach here off objects that only claim to be IR — the
-// compiler's `toTableIR` checks a table's own name and nothing below it — so
-// `string` is the claim this call exists to check.
+// STRUCTURAL: names come off objects that only claim to be IR, so `string` is the claim this checks.
 export const validateIdentifier = (
 	issues: SchemaIssue[],
 	value: unknown,

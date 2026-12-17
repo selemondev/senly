@@ -1,0 +1,133 @@
+---
+title: "Payouts"
+description: "Send payouts to a customer's phone with per-currency limits, authorization rules, and balance queries."
+---
+
+A payout (`po_...`) sends funds from the merchant's disbursement account to the `phone_number` on a customer record. For example, a marketplace can pay out KES 2,500 (`250_000` minor units) of seller earnings to a customer's mobile money phone number. The payout can pull from the merchant's disbursement account directly or from the [customer balance](/docs/customer-balance). For automatic revenue splitting across sellers or partners with recipient ledgers, release delays, and refund offsets, see the built-in [Splits plugin](/docs/plugins/built-in/splits).
+
+Disbursements settle asynchronously through the payment provider and move money out of the merchant's disbursement float. Splitting each payout into create and process gives your application a pause before money moves. During that pause, your application can run authorization rules, enforce single and rolling 24-hour limits, read float balance, or cancel the payout.
+
+Every payout amount, fee, and per-currency limit (`maxAmount`, `dailyLimit`) uses an integer in minor units paired with an ISO 4217 currency code. Senly never converts across currencies. Creating a payout requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`). Whole-unit currencies require amounts in multiples of `100` minor units (`400` `PAYOUT_AMOUNT_OFF_STEP`).
+
+## Payout lifecycle
+
+1. `billing.payouts.create()` inspects the recipient, limits, and `authorize`, then creates the payout in `PENDING` (`payout.created`).
+2. `billing.payouts.process()` inspects disbursement credentials, provider float, and `authorize`. It then moves the payout to `PROCESSING` (`payout.processing`) and queues the provider request.
+3. Provider settlement moves the payout to `SUCCEEDED`, a final state (`payout.succeeded`). Provider rejection or failure moves it to `FAILED` (`payout.failed`). A late settlement notice can still move `FAILED` to `SUCCEEDED`.
+4. Senly never retries a `FAILED` payout. Create a new payout instead. A `PENDING` or `FAILED` payout can move to `CANCELED`, a final state (`payout.canceled`).
+
+## Configuration
+
+Payouts require an active payout provider (see [Payment Providers](/docs/payments) and [Manual Setup](/docs/manual-setup)). You also need disbursement initiator credentials in the environment and a `phone_number` on the customer record (`400` `PAYOUT_RECIPIENT_MISSING`).
+
+The `payouts` option in `createSenly()` sets the fee, per-currency limits, and an authorization callback:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	payouts: {
+		fee: (amount) => (amount.amount <= 150_000 ? 1_500 : 2_200),
+		maxAmount: [{ amount: 5_000_000, currency: "KES" }],
+		dailyLimit: [{ amount: 20_000_000, currency: "KES" }],
+		authorize: ({ action, amount }) =>
+			action !== "create" || amount.amount <= 1_000_000,
+	},
+});
+```
+
+| Option       | Type                                       | Default    | Meaning                                                                                                                               |
+| ------------ | ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `fee`        | `(amount) => number`                       | No fee     | The provider charge for a payout of `amount`, in minor units.                                                                         |
+| `maxAmount`  | `{ amount, currency }[]`                   | No limit   | The largest single payout per currency. A larger request fails with `400` `PAYOUT_AMOUNT_ABOVE_LIMIT`.                                |
+| `dailyLimit` | `{ amount, currency }[]`                   | No limit   | The largest total of payouts created in a rolling 24 hours per currency. Exceeding it fails with `409` `PAYOUT_DAILY_LIMIT_EXCEEDED`. |
+| `authorize`  | `(request) => boolean \| Promise<boolean>` | Allows all | Senly calls this function before create, process, and cancel. A falsy result fails with `403` `PAYOUT_NOT_AUTHORIZED`.                |
+
+`authorize` receives `action` (`create`, `process`, or `cancel`), `customerId`, `amount` as `{ amount, currency }`, `payoutId` for process and cancel, and `actor`.
+
+## Create, process, and cancel
+
+Create a `PENDING` payout with an `idempotencyKey`:
+
+```ts title="src/payouts.ts"
+import { billing } from "./billing";
+
+const payout = await billing.payouts.create(
+	{
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		amount: 250_000,
+		currency: "KES",
+		description: "Seller earnings for November",
+	},
+	{ idempotencyKey: "payout-seller-0001-2026-11" },
+);
+```
+
+| Field          | Required | Meaning                                                                      |
+| -------------- | -------- | ---------------------------------------------------------------------------- |
+| `customer_id`  | Yes      | The customer whose `phone_number` receives the money.                        |
+| `amount`       | Yes      | Minor units, a positive multiple of `100` on whole-unit currencies.          |
+| `currency`     | Yes      | Three-letter ISO 4217 currency code (`KES`).                                 |
+| `from_balance` | No       | `true` pays out funds from the customer's [balance](/docs/customer-balance). |
+| `description`  | No       | 2 to 100 characters.                                                         |
+| `metadata`     | No       | Key-value pairs stored on the payout.                                        |
+
+With `from_balance: true`, `create` debits the customer balance immediately. If the balance is lower than the amount, `create` fails with `409` `CUSTOMER_BALANCE_INSUFFICIENT`. A failed or canceled payout returns the amount to the balance.
+
+Process a `PENDING` payout to move it to `PROCESSING` and submit it to the provider:
+
+```ts title="src/payouts.ts"
+await billing.payouts.process({ id: payout.id });
+```
+
+If the latest balance reading of the disbursement account holds less than the payout, `process` fails with `409` `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT`. The error `context` carries `account`, `available_amount`, and `balance_read_at`.
+
+Cancel a `PENDING` or `FAILED` payout with an optional `cancellation_reason`:
+
+```ts title="src/payouts.ts"
+await billing.payouts.cancel({
+	id: payout.id,
+	cancellation_reason: "Seller closed the account",
+});
+```
+
+Canceling a `PROCESSING` payout fails with `409` `PAYOUT_ALREADY_PROCESSING`.
+
+`billing.payouts.retrieve({ id })` returns one payout. `billing.payouts.list()` returns payouts newest first. You can filter by `customer_id`, `status`, and `created[gt]`, `created[gte]`, `created[lt]`, or `created[lte]` in Unix seconds. `limit` accepts `1` to `100` (default `10`).
+
+## Provider account balance
+
+`billing.accountBalance()` queries the provider for the balance of the `b2c` disbursement account (default) or the `primary` account. The provider answers asynchronously and emits `account_balance.updated`:
+
+```ts title="src/payouts.ts"
+await billing.accountBalance({ app: "b2c" });
+
+const balance = await billing.latestAccountBalance({ app: "b2c" });
+```
+
+`latestAccountBalance()` returns `read_at`, `completed_at`, and `accounts`. Each account entry contains `name`, `currency`, and `available` in minor units. Before any response arrives, `accounts` is empty and both timestamps are `null`.
+
+## Events and errors
+
+Payout transitions emit [webhook](/docs/webhooks) events:
+
+| Event                    | Sent when                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `payout.created`         | You create the payout.                                                                                                      |
+| `payout.processing`      | Senly submits the payout to the provider.                                                                                   |
+| `payout.succeeded`       | The provider reports that the money reached the recipient.                                                                  |
+| `payout.failed`          | The provider refuses the payout or reports a failure.                                                                       |
+| `payout.canceled`        | You cancel the payout.                                                                                                      |
+| `payout.review_required` | The provider reports a result that needs a team member decision, such as a different paid amount or a payment after cancel. |
+
+| Code                                   | Status | Cause                                              |
+| -------------------------------------- | ------ | -------------------------------------------------- |
+| `PAYOUT_AMOUNT_OFF_STEP`               | `400`  | The amount is not a multiple of `100`.             |
+| `PAYOUT_AMOUNT_ABOVE_LIMIT`            | `400`  | The amount is above `maxAmount`.                   |
+| `PAYOUT_RECIPIENT_MISSING`             | `400`  | The customer has no phone number.                  |
+| `PAYOUT_NOT_AUTHORIZED`                | `403`  | `authorize` returned a falsy value.                |
+| `PAYOUT_DAILY_LIMIT_EXCEEDED`          | `409`  | The payout exceeds `dailyLimit`.                   |
+| `PAYOUT_ALREADY_PROCESSING`            | `409`  | The payout is already processing.                  |
+| `PAYMENT_CAPABILITY_UNSUPPORTED`       | `409`  | No payout initiator is active in the environment.  |
+| `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT` | `409`  | The last balance reading is lower than the payout. |

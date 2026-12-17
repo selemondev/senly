@@ -5,7 +5,7 @@ const BLOCKED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
 export type HostnameResolver = (hostname: string) => Promise<readonly string[]>;
 
 export interface WebhookDestinationValidationOptions {
-	/** Must return every resolved address. Validation rejects the destination when any address is blocked. */
+	/** Resolves a hostname to every address it maps to. */
 	resolveHostname?: HostnameResolver;
 }
 
@@ -36,36 +36,107 @@ const getIpFamily = (address: string) => {
 	return 0;
 };
 
-const isIPv4Private = (address: string) => {
-	const [a, b] = address.split(".").map(Number);
-	if (a === undefined || b === undefined) return false;
+const parseIPv4 = (address: string) =>
+	address
+		.split(".")
+		.reduce((value, octet) => (value << 8n) | BigInt(octet), 0n);
 
-	return (
-		a === 10 ||
-		a === 127 ||
-		a === 0 ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168)
+const parseIPv6 = (normalized: string) => {
+	const [head = "", tail] = normalized.split("::");
+	const headHextets = head ? head.split(":") : [];
+	const tailHextets = tail ? tail.split(":") : [];
+	const hextets =
+		tail === undefined
+			? headHextets
+			: [
+					...headHextets,
+					...Array<string>(8 - headHextets.length - tailHextets.length).fill(
+						"0",
+					),
+					...tailHextets,
+				];
+	return hextets.reduce(
+		(value, hextet) => (value << 16n) | BigInt(Number.parseInt(hextet, 16)),
+		0n,
 	);
 };
+
+type Cidr = readonly [base: bigint, prefixLength: number];
+
+const ipv4Cidr = (base: string, prefixLength: number): Cidr => [
+	parseIPv4(base),
+	prefixLength,
+];
+
+const ipv6Cidr = (base: string, prefixLength: number): Cidr => [
+	parseIPv6(base),
+	prefixLength,
+];
+
+const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
+	ipv4Cidr("0.0.0.0", 8),
+	ipv4Cidr("10.0.0.0", 8),
+	ipv4Cidr("100.64.0.0", 10),
+	ipv4Cidr("127.0.0.0", 8),
+	ipv4Cidr("169.254.0.0", 16),
+	ipv4Cidr("172.16.0.0", 12),
+	ipv4Cidr("192.0.0.0", 24),
+	ipv4Cidr("192.0.2.0", 24),
+	ipv4Cidr("192.88.99.0", 24),
+	ipv4Cidr("192.168.0.0", 16),
+	ipv4Cidr("168.63.129.16", 32),
+	ipv4Cidr("198.18.0.0", 15),
+	ipv4Cidr("198.51.100.0", 24),
+	ipv4Cidr("203.0.113.0", 24),
+	ipv4Cidr("224.0.0.0", 4),
+	ipv4Cidr("240.0.0.0", 4),
+];
+
+const IPV4_EMBEDDING_IPV6_RANGES: readonly Cidr[] = [
+	ipv6Cidr("::ffff:0:0", 96),
+	ipv6Cidr("::ffff:0:0:0", 96),
+	ipv6Cidr("64:ff9b::", 96),
+];
+
+const BLOCKED_IPV6_RANGES: readonly Cidr[] = [
+	ipv6Cidr("::", 96),
+	ipv6Cidr("64:ff9b:1::", 48),
+	ipv6Cidr("100::", 64),
+	ipv6Cidr("2001::", 23),
+	ipv6Cidr("2001:db8::", 32),
+	ipv6Cidr("2002::", 16),
+	ipv6Cidr("3fff::", 20),
+	ipv6Cidr("fc00::", 7),
+	ipv6Cidr("fe80::", 10),
+	ipv6Cidr("fec0::", 10),
+	ipv6Cidr("ff00::", 8),
+];
+
+const inRanges = (
+	value: bigint,
+	bits: number,
+	ranges: readonly Cidr[],
+): boolean =>
+	ranges.some(
+		([base, prefixLength]) =>
+			value >> BigInt(bits - prefixLength) ===
+			base >> BigInt(bits - prefixLength),
+	);
+
+const isIPv4Private = (address: string) =>
+	inRanges(parseIPv4(address), 32, BLOCKED_IPV4_RANGES);
 
 const isIPv6Private = (address: string) => {
 	const normalized = normalizeIpv6Address(address);
 	if (!normalized) return false;
-
-	const firstHextet = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
-	return (
-		normalized === "::1" ||
-		normalized === "::" ||
-		normalized.startsWith("::ffff:") ||
-		normalized.startsWith("fc") ||
-		normalized.startsWith("fd") ||
-		(firstHextet & 0xffc0) === 0xfe80
-	);
+	const value = parseIPv6(normalized);
+	if (inRanges(value, 128, IPV4_EMBEDDING_IPV6_RANGES)) {
+		return inRanges(value & 0xffff_ffffn, 32, BLOCKED_IPV4_RANGES);
+	}
+	return inRanges(value, 128, BLOCKED_IPV6_RANGES);
 };
 
-const assertAllowedIp = (address: string) => {
+export const assertAllowedWebhookAddress = (address: string): void => {
 	const family = getIpFamily(address);
 	if (family === 0) {
 		throw new WebhookDeliveryError(
@@ -87,6 +158,80 @@ const assertAllowedIp = (address: string) => {
 			false,
 		);
 	}
+};
+
+export const resolveAllowedWebhookAddresses = async (
+	hostname: string,
+	resolveHostname: HostnameResolver,
+): Promise<readonly string[]> => {
+	let addresses: readonly string[];
+	try {
+		addresses = await resolveHostname(hostname);
+	} catch {
+		throw new WebhookDeliveryError(
+			`Failed to resolve webhook destination hostname: ${hostname}`,
+			true,
+		);
+	}
+
+	if (addresses.length === 0) {
+		throw new WebhookDeliveryError(
+			`Webhook destination hostname resolved to no addresses: ${hostname}`,
+			true,
+		);
+	}
+
+	for (const address of addresses) {
+		assertAllowedWebhookAddress(address);
+	}
+	return addresses;
+};
+
+const destinationHostname = (url: URL): string => {
+	const parsedHostname = url.hostname.toLowerCase();
+	const unwrappedHostname =
+		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
+			? parsedHostname.slice(1, -1)
+			: parsedHostname;
+	return unwrappedHostname.endsWith(".")
+		? unwrappedHostname.slice(0, -1)
+		: unwrappedHostname;
+};
+
+const isLocalHostname = (hostname: string) =>
+	BLOCKED_HOSTNAMES.has(hostname) ||
+	hostname.endsWith(".localhost") ||
+	hostname.endsWith(".local");
+
+const isBlockedIpLiteral = (hostname: string) => {
+	const family = getIpFamily(hostname);
+	if (family === 4) return isIPv4Private(hostname);
+	if (family === 6) return isIPv6Private(hostname);
+	return false;
+};
+
+/** Returns why a webhook URL breaks the destination rules, without resolving its hostname. */
+export const findWebhookUrlProblem = (rawUrl: string): string | undefined => {
+	let url: URL;
+	try {
+		url = new URL(rawUrl);
+	} catch {
+		return "URL is not a valid URL.";
+	}
+
+	if (url.protocol !== "https:") return "URL must use HTTPS.";
+	if (url.username || url.password) {
+		return "URL must not include a username or password.";
+	}
+
+	const hostname = destinationHostname(url);
+	if (isBlockedIpLiteral(hostname)) {
+		return `URL host ${hostname} is a private or reserved IP address. Use a public HTTPS host.`;
+	}
+	if (isLocalHostname(hostname)) {
+		return `URL host ${hostname} is a local address. Use a public HTTPS host.`;
+	}
+	return undefined;
 };
 
 export const validateWebhookDestinationUrl = async (
@@ -115,20 +260,9 @@ export const validateWebhookDestinationUrl = async (
 		);
 	}
 
-	const parsedHostname = url.hostname.toLowerCase();
-	const unwrappedHostname =
-		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
-			? parsedHostname.slice(1, -1)
-			: parsedHostname;
-	const hostname = unwrappedHostname.endsWith(".")
-		? unwrappedHostname.slice(0, -1)
-		: unwrappedHostname;
+	const hostname = destinationHostname(url);
 
-	if (
-		BLOCKED_HOSTNAMES.has(hostname) ||
-		hostname.endsWith(".localhost") ||
-		hostname.endsWith(".local")
-	) {
+	if (isLocalHostname(hostname)) {
 		throw new WebhookDeliveryError(
 			`Webhook destination hostname is blocked: ${hostname}`,
 			false,
@@ -136,7 +270,7 @@ export const validateWebhookDestinationUrl = async (
 	}
 
 	if (getIpFamily(hostname) !== 0) {
-		assertAllowedIp(hostname);
+		assertAllowedWebhookAddress(hostname);
 		return;
 	}
 
@@ -147,24 +281,5 @@ export const validateWebhookDestinationUrl = async (
 		);
 	}
 
-	let addresses: readonly string[];
-	try {
-		addresses = await options.resolveHostname(hostname);
-	} catch {
-		throw new WebhookDeliveryError(
-			`Failed to resolve webhook destination hostname: ${hostname}`,
-			true,
-		);
-	}
-
-	if (addresses.length === 0) {
-		throw new WebhookDeliveryError(
-			`Webhook destination hostname resolved to no addresses: ${hostname}`,
-			true,
-		);
-	}
-
-	for (const address of addresses) {
-		assertAllowedIp(address);
-	}
+	await resolveAllowedWebhookAddresses(hostname, options.resolveHostname);
 };

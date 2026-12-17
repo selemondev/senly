@@ -1,17 +1,5 @@
-/**
- * Exercise structural equivalence, round-tripping, and violating write
- * sequences against live PostgreSQL and MySQL databases.
- *
- * Everything else in the harness reasons about emitted text. This file is the
- * only part that asks the databases, which is why it is the only part that can
- * settle the central question: does the enforcement the package emits actually
- * enforce anything, and does it enforce the same thing on both targets?
- *
- *   pnpm test:integration
- *
- * Skips with a stated reason when docker is unavailable, rather than passing
- * silently — a quietly skipped oracle looks exactly like a passing one.
- */
+// The only harness part that asks real databases whether emitted enforcement works the same on both targets.
+// Skips with a stated reason without docker, since a quietly skipped oracle looks like a passing one.
 
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,7 +28,10 @@ import {
 	expectedFromIR,
 	formatDifferences,
 } from "@/harness/oracle/observed";
-import type { PostgresOracle } from "@/harness/oracle/postgres";
+import type {
+	PostgresOracle,
+	StatementResult,
+} from "@/harness/oracle/postgres";
 import {
 	applyPostgres,
 	introspectPostgres,
@@ -55,10 +46,7 @@ import { planWriteSequences, renderStatement } from "@/harness/write-sequences";
 
 const skip = oracleUnavailableReason();
 
-/**
- * Render a statement for a target, substituting the placeholders the sequence
- * generator leaves for values it cannot know until the rows exist.
- */
+/** Fills in placeholders for values the sequence generator can't know until the rows exist. */
 const render = (
 	dialect: "postgres" | "mysql",
 	statement: Parameters<typeof renderStatement>[1],
@@ -101,7 +89,6 @@ const ddl = (spec: SchemaSpec, dialect: "postgres" | "mysql"): string[] => {
 	];
 };
 
-/** Apply a spec to both servers from a clean slate. */
 const applyBoth = async (spec: SchemaSpec) => {
 	await postgres.reset();
 	await mysql.reset();
@@ -177,10 +164,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 
 				const plan = planWriteSequences(compiled.schema);
 				const wrong: string[] = [];
-				// A setup that cannot be established says nothing about the invariant —
-				// but a SKIPPED attack is information, and a suite that silently attacks
-				// less than it planned is the failure mode the unattackable report
-				// exists to prevent. Collected here and printed after the assertion.
+				// Skipped attacks are collected and printed, since silently attacking less than planned hides gaps.
 				const skipped: string[] = [];
 
 				for (const sequence of plan.sequences) {
@@ -189,21 +173,25 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 					await applyPostgres(postgres, ddl(spec, "postgres"));
 					await applyMysql(mysql, ddl(spec, "mysql"));
 
-					for (const [dialect, run, apply] of [
-						["postgres", runPostgres, postgres],
-						["mysql", runMysql, mysql],
-					] as const) {
-						const setupFailed = await runSetup(sequence, dialect, run, apply);
+					const targets = [
+						{
+							dialect: "postgres" as const,
+							exec: (statement: string) => runPostgres(postgres, statement),
+						},
+						{
+							dialect: "mysql" as const,
+							exec: (statement: string) => runMysql(mysql, statement),
+						},
+					];
+					for (const { dialect, exec } of targets) {
+						const setupFailed = await runSetup(sequence, dialect, exec);
 						if (setupFailed) {
 							skipped.push(
 								`${sequence.id} on ${dialect}: setup could not be established — the attack was not run`,
 							);
 							continue;
 						}
-						const result = await (run as typeof runPostgres)(
-							apply as PostgresOracle,
-							render(dialect, sequence.attack),
-						);
+						const result = await exec(render(dialect, sequence.attack));
 						const outcome = result.ok ? "accept" : "reject";
 						const expected = sequence.expect[dialect];
 						if (outcome !== expected) {
@@ -220,8 +208,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 							expected === "reject" &&
 							!result.ok
 						) {
-							// The violation contract: one dedicated SQLSTATE, not an ordinary
-							// constraint error (`triggers.ts:19-22`).
+							// Guards must raise their dedicated SQLSTATE, not an ordinary constraint error.
 							if (result.sqlstate !== MUTATION_GUARD_SQLSTATE) {
 								wrong.push(
 									`${sequence.id} on ${dialect}: rejected with SQLSTATE ${result.sqlstate}, not the documented ${MUTATION_GUARD_SQLSTATE}`,
@@ -247,9 +234,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 
 	describe("cross-database divergence cases match live behavior", () => {
 		it("guarded cascades activate mutation guards on both targets", async () => {
-			// PostgreSQL uses the native cascade, whose child write fires its guard.
-			// MySQL lowers the action through parent-trigger DML so the same child
-			// guard sees and rejects the delete.
+			// MySQL lowers the action through parent-trigger DML so the child guard rejects the delete, as on PostgreSQL.
 			const spec: SchemaSpec = {
 				tables: [
 					{
@@ -315,7 +300,6 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 			expect(pgDelete.sqlstate).toBe(MUTATION_GUARD_SQLSTATE);
 			expect(myDelete.sqlstate).toBe(MUTATION_GUARD_SQLSTATE);
 
-			// And the guarded rows survive on both.
 			for (const [label, count] of [
 				[
 					"postgres",
@@ -329,12 +313,10 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 					"mysql",
 					Number(
 						(
-							(
-								await mysql.connection.query<RowDataPacket[]>(
-									"select count(*) as n from `order_lines`",
-								)
-							)[0][0] as { n: number } | undefined
-						)?.n,
+							await mysql.connection.query<(RowDataPacket & { n: number })[]>(
+								"select count(*) as n from `order_lines`",
+							)
+						)[0][0]?.n,
 					),
 				],
 			] as const) {
@@ -390,10 +372,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 				for (let limit = 1; limit <= statements.length; limit += 1) {
 					await postgres.reset();
 					await applyPostgres(postgres, statements, limit);
-					// Recovery: run the WHOLE script over the partial state. The trigger
-					// half is written to be idempotent (`CREATE OR REPLACE FUNCTION`,
-					// `DROP TRIGGER IF EXISTS`); the DDL half is not, and the failure
-					// this records is exactly that asymmetry.
+					// Only the trigger half is idempotent; rerunning the whole script records that asymmetry.
 					const recovery = await applyPostgres(postgres, statements);
 					if (recovery.error && limit < statements.length) {
 						problems.push(
@@ -402,10 +381,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 						break;
 					}
 				}
-				// The DDL artifact is NOT idempotent and is not claimed to be — it is
-				// consumed by drizzle-kit, which owns migration state. What is asserted
-				// is that the failure is a clean, reported one rather than a corrupt
-				// half-schema, so the first observed problem is recorded and shown.
+				// The DDL isn't idempotent since drizzle-kit owns migration state; the check is a clean failure, not a corrupt half-schema.
 				console.log(
 					problems.length === 0
 						? "  DDL re-application was idempotent for every prefix"
@@ -440,14 +416,10 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 const runSetup = async (
 	sequence: WriteSequence,
 	dialect: "postgres" | "mysql",
-	run: typeof runPostgres | typeof runMysql,
-	oracle: PostgresOracle | MysqlOracle,
+	exec: (statement: string) => Promise<StatementResult>,
 ): Promise<boolean> => {
 	for (const statement of sequence.setup) {
-		const result = await (run as typeof runPostgres)(
-			oracle as PostgresOracle,
-			render(dialect, statement),
-		);
+		const result = await exec(render(dialect, statement));
 		if (!result.ok) return true;
 	}
 	return false;

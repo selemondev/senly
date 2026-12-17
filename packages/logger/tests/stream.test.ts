@@ -5,6 +5,7 @@ import {
 	createLogStream,
 	getDefaultLogStream,
 	getRecentLogs,
+	normalizeLogRecord,
 	setDefaultLogStream,
 	subscribeToLogs,
 } from "../src/stream.js";
@@ -92,5 +93,80 @@ describe("default log stream", () => {
 
 		expect(actions).toEqual(["default"]);
 		expect(getRecentLogs()).toEqual([event("default")]);
+	});
+});
+
+describe("normalizeLogRecord", () => {
+	interface RuntimeEventOverrides {
+		domain?: string;
+		outcome?: string;
+		message?: string;
+		requestLogs?: Array<{ level?: string; message?: string }> | undefined;
+	}
+
+	const runtimeEvent = (overrides: RuntimeEventOverrides = {}) => ({
+		id: "log-1",
+		level: "info",
+		event: {
+			type: "customer.updated",
+			data: { domain: "customer", action: "updated", outcome: "succeeded" },
+		},
+		requestLogs: [
+			{ level: "info", message: "first" },
+			{ level: "info", message: "customer.updated" },
+		],
+		...overrides,
+	});
+
+	it("lifts the nested facets and the last request-log message", () => {
+		const record = runtimeEvent();
+		expect(normalizeLogRecord(record)).toEqual({
+			...record,
+			domain: "customer",
+			action: "updated",
+			outcome: "succeeded",
+			message: "customer.updated",
+		});
+		expect(record).not.toHaveProperty("domain");
+	});
+
+	it("keeps fields the record already carries at the top level", () => {
+		expect(
+			normalizeLogRecord(
+				runtimeEvent({ domain: "payment", outcome: "failed", message: "top" }),
+			),
+		).toMatchObject({
+			domain: "payment",
+			action: "updated",
+			outcome: "failed",
+			message: "top",
+		});
+	});
+
+	it("falls back to the event type when the last request log has no message", () => {
+		expect(
+			normalizeLogRecord(
+				runtimeEvent({ requestLogs: [{ message: "old" }, {}] }),
+			).message,
+		).toBe("customer.updated");
+		expect(
+			normalizeLogRecord(runtimeEvent({ requestLogs: undefined })).message,
+		).toBe("customer.updated");
+	});
+
+	it("ignores values that are not strings", () => {
+		const record = {
+			id: "log-1",
+			event: { type: 7, data: { domain: 1, action: null, outcome: {} } },
+			requestLogs: [{ message: ["nope"] }],
+		};
+		expect(normalizeLogRecord(record)).toBe(record);
+		const junkPayload = { id: "log-2", event: { data: [] }, requestLogs: "x" };
+		expect(normalizeLogRecord(junkPayload)).toBe(junkPayload);
+	});
+
+	it("returns a record with nothing to lift as is", () => {
+		const record = { ...event("plain"), message: "plain", domain: "queue" };
+		expect(normalizeLogRecord(record)).toBe(record);
 	});
 });

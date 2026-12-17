@@ -1,0 +1,101 @@
+---
+title: "Hover Card"
+description: "Preview card shown when hovering or focusing a link or identifier."
+---
+
+Hover Card displays supplementary preview information when a user hovers over or focuses a trigger. Keep critical actions out of Hover Card so touch users never lose access to them.
+
+<ComponentPreview name="hover-card" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/customer-hover-card.tsx"
+import {
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+} from "@senlys/ui/react/hover-card";
+
+export function CustomerHoverCard() {
+	return (
+		<HoverCard>
+			<HoverCardTrigger href="/customers/cus_0192">cus_0192</HoverCardTrigger>
+			<HoverCardContent>
+				Acme Ltd. Active on Pro Monthly (KES 2,500 / 20 USDC per mo).
+			</HoverCardContent>
+		</HoverCard>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CustomerHoverCard.vue"
+<script setup lang="ts">
+import {
+	HoverCard,
+	HoverCardContent,
+	HoverCardTrigger,
+} from "@senlys/ui/vue/hover-card";
+</script>
+
+<template>
+	<HoverCard>
+		<HoverCardTrigger href="/customers/cus_0192">cus_0192</HoverCardTrigger>
+		<HoverCardContent>
+			Acme Ltd. Active on Pro Monthly (KES 2,500 / 20 USDC per mo).
+		</HoverCardContent>
+	</HoverCard>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CustomerHoverCard.svelte"
+<script lang="ts">
+	import {
+		HoverCard,
+		HoverCardContent,
+		HoverCardTrigger,
+	} from "@senlys/ui/svelte/hover-card";
+</script>
+
+<HoverCard>
+	<HoverCardTrigger href="/customers/cus_0192">cus_0192</HoverCardTrigger>
+	<HoverCardContent>
+		Acme Ltd. Active on Pro Monthly (KES 2,500 / 20 USDC per mo).
+	</HoverCardContent>
+</HoverCard>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="hover-card"
+		label="Customer profile"
+		hint="Avatar and billing history"
+	/>
+	<PreviewTile
+		name="hover-card-invoice"
+		label="Invoice preview"
+		hint="Amount and payment method"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (`side`, `align`, `sideOffset`).

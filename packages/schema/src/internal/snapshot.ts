@@ -1,12 +1,21 @@
-// STRUCTURAL: the deep-clone primitive every snapshot is built on, and its
-// contract genuinely is "any value": the package's `JsonValue` cannot stand in,
-// because it rejects `{ a: undefined }` and the functions and foreign class
-// instances this walker deliberately passes through by identity.
+const isNonNullObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
+// STRUCTURAL: reads an own property of an arbitrary plain object or array during snapshot traversal.
+const readOwnProperty = (target: unknown, key: PropertyKey): unknown => {
+	const descriptor = Object.getOwnPropertyDescriptor(target, key);
+	if (descriptor === undefined) return undefined;
+	return descriptor.get !== undefined
+		? descriptor.get.call(target)
+		: descriptor.value;
+};
+
+// STRUCTURAL: clones any value; `JsonValue` rejects `{ a: undefined }` and the functions kept by identity.
 const cloneAndFreeze = (
 	value: unknown,
 	seen: Map<object, unknown>,
 ): unknown => {
-	if (typeof value !== "object" || value === null) return value;
+	if (!isNonNullObject(value)) return value;
 
 	const existing = seen.get(value);
 	if (existing !== undefined) return existing;
@@ -27,19 +36,15 @@ const cloneAndFreeze = (
 	const prototype = Object.getPrototypeOf(value);
 	if (prototype !== Object.prototype && prototype !== null) return value;
 
-	const copy = Object.create(prototype) as Record<PropertyKey, unknown>;
+	const copy: object = Object.create(prototype);
 	seen.set(value, copy);
 	for (const key of Reflect.ownKeys(value)) {
-		copy[key] = cloneAndFreeze(
-			(value as Record<PropertyKey, unknown>)[key],
-			seen,
-		);
+		Reflect.set(copy, key, cloneAndFreeze(readOwnProperty(value, key), seen));
 	}
 	return Object.freeze(copy);
 };
 
-// STRUCTURAL: the deep-equal half of that primitive — it decides whether two
-// arbitrary snapshot values match, so neither side is known to share a type.
+// STRUCTURAL: compares two arbitrary snapshot values, so neither side has a known type.
 const sameSnapshotValueInner = (
 	left: unknown,
 	right: unknown,
@@ -47,12 +52,7 @@ const sameSnapshotValueInner = (
 	rightSeen: Map<object, object>,
 ): boolean => {
 	if (Object.is(left, right)) return true;
-	if (
-		typeof left !== "object" ||
-		left === null ||
-		typeof right !== "object" ||
-		right === null
-	) {
+	if (!isNonNullObject(left) || !isNonNullObject(right)) {
 		return false;
 	}
 
@@ -98,8 +98,6 @@ const sameSnapshotValueInner = (
 		return true;
 	}
 
-	const leftRecord = left as Record<PropertyKey, unknown>;
-	const rightRecord = right as Record<PropertyKey, unknown>;
 	const leftKeys = Reflect.ownKeys(left);
 	const rightKeys = Reflect.ownKeys(right);
 	if (leftKeys.length !== rightKeys.length) return false;
@@ -107,8 +105,8 @@ const sameSnapshotValueInner = (
 		if (!Object.hasOwn(right, key)) return false;
 		if (
 			!sameSnapshotValueInner(
-				leftRecord[key],
-				rightRecord[key],
+				readOwnProperty(left, key),
+				readOwnProperty(right, key),
 				leftSeen,
 				rightSeen,
 			)
@@ -119,33 +117,23 @@ const sameSnapshotValueInner = (
 	return true;
 };
 
-/**
- * Compare values by the semantics of `immutableSnapshot`.
- *
- * Arrays, dates, and plain objects compare by value. Functions and opaque
- * objects compare by identity because snapshots retain them by identity.
- *
- * STRUCTURAL: both sides are arbitrary snapshot values, and the functions and
- * opaque objects compared by identity here are exactly what no domain type of
- * this package describes.
- */
+/** STRUCTURAL: compares arbitrary snapshot values; functions and opaque objects compare by identity. */
 export const sameSnapshotValue = (left: unknown, right: unknown): boolean =>
 	sameSnapshotValueInner(left, right, new Map(), new Map());
 
 /** Returns a detached, deeply frozen snapshot of arrays and plain IR objects. */
-export const immutableSnapshot = <T>(value: T): T =>
-	cloneAndFreeze(value, new Map()) as T;
+export const immutableSnapshot = <T>(value: T): T => {
+	// SAFETY: `cloneAndFreeze` preserves the runtime structure and type of `value` across primitives, dates, arrays, plain objects, and opaque values.
+	return cloneAndFreeze(value, new Map()) as T;
+};
 
-// STRUCTURAL: asks whether an arbitrary object graph is frozen the way
-// `immutableSnapshot` freezes it; the question is about the graph, not about
-// any one domain type.
+// STRUCTURAL: checks whether an arbitrary object graph is frozen the way `immutableSnapshot` freezes it.
 export const isImmutableSnapshot = (root: unknown): boolean => {
 	const pending = [root];
 	const seen = new WeakSet<object>();
 	while (pending.length > 0) {
 		const value = pending.pop();
-		if (typeof value !== "object" || value === null || seen.has(value))
-			continue;
+		if (!isNonNullObject(value) || seen.has(value)) continue;
 		seen.add(value);
 		const prototype = Object.getPrototypeOf(value);
 		if (
@@ -157,7 +145,7 @@ export const isImmutableSnapshot = (root: unknown): boolean => {
 		}
 		if (!Object.isFrozen(value)) return false;
 		for (const key of Reflect.ownKeys(value)) {
-			pending.push((value as Record<PropertyKey, unknown>)[key]);
+			pending.push(readOwnProperty(value, key));
 		}
 	}
 	return true;

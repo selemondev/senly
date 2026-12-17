@@ -1,32 +1,92 @@
-import { SenlyError } from "@senly/errors";
+import {
+	API_ERROR_GUIDANCE,
+	InvalidInstanceSecretError,
+	SenlyError,
+	TestClocksNotAllowedInProductionError,
+} from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
-import { env, isProductionEnv } from "@senly/std-env";
+import {
+	getEnvVar,
+	isDevelopment,
+	isProductionEnv,
+	isStudioRun,
+} from "@senly/std-env";
+import { findWebhookSecretProblem } from "@senly/webhooks";
 
-import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
-import { getEndpoints, router } from "../api";
+import { getEndpoints, router, toCallError } from "../api";
+import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
 import { runWithAdapter } from "../context";
+import { realClock } from "../context/clock";
+import { SCHEMA_CHECK_INTERVAL_MS } from "../context/schema-guard";
+import {
+	answerNotReady,
+	answerUnlessServing,
+	evaluateReadinessBlockers,
+	type NotReadyReason,
+	notServingError,
+	schemaHoldReport,
+	startOnceSchemaServes,
+} from "../context/serving-gate";
+import { validateDiscountStacking } from "../discounts/stack";
+import type { ApiErrorEnvelope } from "../errors";
+import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
+import {
+	createX402Protect,
+	type X402ProtectOptions,
+} from "../payments/x402/protect";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
-import type { SenlyWrappedEndpoint } from "../plugins/types";
+import type {
+	SenlyWrappedEndpoint,
+	SenlyWrappedEndpointTree,
+} from "../plugins/types";
+import { PROVIDER_CATALOG } from "../providers/catalog";
+import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
+import {
+	isDevelopmentEnvironment,
+	readProviderEnvironment,
+} from "../providers/load";
+import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
-import { createServiceAppLogger } from "../runtime/logging";
+import { resolveRetentionOptions } from "../retention";
+import { logStartupWarning } from "../runtime/instance";
+import { answerIntakeRequest } from "../runtime/intake";
+import {
+	createServiceAppLogger,
+	initRuntimeLogging,
+	registerInstanceSecrets,
+} from "../runtime/logging";
+import { devApiAccess } from "../security/instance-key";
+import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
+import { validateReminderLeadDays } from "../subscriptions/reminders";
+import { resolveDunningConfig } from "../subscriptions/retry-policy";
+import { canonicalTimeZone } from "../subscriptions/zoned-time";
+import { waitForTestClockAdvance } from "../test-clocks/wait";
+import { noopTracing, traceRequest } from "../tracing";
 import type { PaymentContext } from "../types/context";
+import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
-import type { Payment } from "../types/payment";
-import { getBaseURL, getOrigin } from "../utils/url";
-import { formatEnvironmentIssues, validateEnvironment } from "./environment";
+import type {
+	Payment,
+	SenlyCallOptions,
+	TestClockAdvanceAndWait,
+} from "../types/payment";
+import {
+	clientIpSourceProblem,
+	rememberSocketAddress,
+} from "../utils/request-ip";
+import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
+import { assertSupportedApiVersion } from "../utils/version";
+import { validateMoneyOptions } from "./money-options";
+import { guardSenlyOptions } from "./option-guard";
 import { assessPerimeterExposure } from "./perimeter";
 
-// STRUCTURAL: the structural view of an endpoint as the SDK reaches it — after
-// `getEndpoints` has erased per-route types into a `Record`. Each endpoint
-// declares and parses its own body/query schema, and this wrapper is generic
-// over every route in the router, so no single payload or result type exists
-// at this layer.
+// STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
 type WrappedEndpoint = {
-	(data?: unknown): Promise<unknown>;
+	(data?: unknown, options?: SenlyCallOptions): Promise<unknown>;
 	path?: string | undefined;
 	options?:
 		| {
@@ -54,63 +114,124 @@ interface WrappedEndpointTree {
 	[key: string]: WrappedEndpoint | WrappedEndpointTree;
 }
 
-const wrapEndpoints = (
-	endpoints: Record<string, EndpointLike>,
-): WrappedEndpointTree => {
+type RuntimePaymentContext<Options extends SenlyOptions> = Omit<
+	PaymentContext<Options>,
+	"adapter"
+> & { adapter: DBAdapter };
+
+const widenContext = <Options extends SenlyOptions>(
+	ctx: PaymentContext<Options>,
+): PaymentContext => {
+	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which runtime consumers do not invoke with widened options.
+	return ctx as RuntimePaymentContext<Options>;
+};
+
+const isNotReadyReason = <Options extends SenlyOptions>(
+	value: PaymentContext<Options> | NotReadyReason,
+): value is NotReadyReason =>
+	value === "schema_version_mismatch" || value === "migrating";
+
+const isStringProperty = (prop: string | symbol): prop is string =>
+	Object.prototype.toString.call(prop) === "[object String]";
+
+// STRUCTURAL: splits path parameters out of an opaque SDK call payload before forwarding it to the endpoint's own schema validator.
+const splitPathParams = (names: string[], data: unknown) => {
+	if (names.length === 0 || !(data instanceof Object)) {
+		return { params: undefined, rest: data };
+	}
+	const paramEntries: [string, unknown][] = [];
+	const restEntries: [string, unknown][] = [];
+	for (const [key, value] of Object.entries(data)) {
+		if (names.includes(key)) paramEntries.push([key, value]);
+		else restEntries.push([key, value]);
+	}
+	return {
+		params: Object.fromEntries(paramEntries),
+		rest: Object.fromEntries(restEntries),
+	};
+};
+
+const toSdkCall = (endpoint: WrappedEndpoint) => {
+	const paramNames = (endpoint.path ?? "")
+		.split("/")
+		.flatMap((segment) => (segment.startsWith(":") ? [segment.slice(1)] : []));
+	// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
+	return async (data?: unknown, options?: SenlyCallOptions) => {
+		const { params, rest } = splitPathParams(paramNames, data);
+		const method = endpoint.options?.method;
+		try {
+			if (method === "GET" || method === "DELETE") {
+				return await endpoint({
+					...(params && { params }),
+					query: rest ?? {},
+				});
+			}
+			return await endpoint({
+				...(params && { params }),
+				body: rest,
+				headers: options?.idempotencyKey
+					? { "idempotency-key": options.idempotencyKey }
+					: {},
+			});
+		} catch (error) {
+			throw toCallError(error);
+		}
+	};
+};
+
+const isEndpointLike = (
+	value: EndpointLike,
+): value is WrappedEndpoint | EndpointDefinition =>
+	value instanceof Function || "path" in value;
+
+const isEndpointTree = (value: EndpointLike): value is EndpointLikeTree =>
+	!(value instanceof Function) && !("path" in value) && value instanceof Object;
+
+const wrapEndpoints = (endpoints: EndpointLikeTree): WrappedEndpointTree => {
 	const wrapped: WrappedEndpointTree = {};
 	for (const [key, value] of Object.entries(endpoints)) {
-		if (typeof value === "function" || "path" in value) {
-			const endpoint = value as WrappedEndpoint;
-			// STRUCTURAL: the RPC dispatch edge. `data` is forwarded verbatim as
-			// the resolved endpoint's `query` or `body`, and that endpoint owns the
-			// schema that parses it; the wrapper never sees which route it is.
-			wrapped[key] = async (data?: unknown) => {
-				const method = endpoint.options?.method;
-				if (method === "GET" || method === "DELETE") {
-					return endpoint({ query: data ?? {} });
-				}
-				return endpoint({ body: data });
-			};
-		} else if (typeof value === "object" && value !== null) {
-			wrapped[key] = wrapEndpoints(value as Record<string, EndpointLike>);
+		if (isEndpointLike(value)) {
+			// SAFETY: a function or an object with `path` here is an endpoint built by createPaymentEndpoint.
+			wrapped[key] = toSdkCall(value as WrappedEndpoint);
+		} else if (isEndpointTree(value)) {
+			wrapped[key] = wrapEndpoints(value);
 		} else {
-			wrapped[key] = value as WrappedEndpoint;
+			wrapped[key] = value;
 		}
 	}
 	return wrapped;
 };
 
-const getNestedValue = (input: unknown, path: string[]) => {
-	let current = input as Record<string, unknown> | undefined;
+const getNestedValue = (
+	input: SenlyWrappedEndpointTree | undefined,
+	path: string[],
+): SenlyWrappedEndpoint | SenlyWrappedEndpointTree | undefined => {
+	let current: SenlyWrappedEndpoint | SenlyWrappedEndpointTree | undefined =
+		input;
 
 	for (const segment of path) {
-		if (!current || typeof current !== "object") {
+		if (!current || current instanceof Function) {
 			return undefined;
 		}
 
-		current = current[segment] as Record<string, unknown> | undefined;
+		current = current[segment];
 	}
 
 	return current;
 };
 
 const createPluginNamespaceProxy = <Options extends SenlyOptions>(
-	ctx: Promise<PaymentContext<Options>>,
+	ctx: () => Promise<PaymentContext<Options>>,
 	namespace: string,
 	path: string[] = [],
 ): SenlyWrappedEndpoint => {
-	// STRUCTURAL: this callable is returned as a `SenlyWrappedEndpoint`, whose
-	// published signature is `(data?: unknown) => Promise<unknown>` because the
-	// route is resolved by name from a plugin's namespace tree at call time.
+	// STRUCTURAL: the route is resolved by name from the plugin's namespace tree at call time.
 	const callable = async (data?: unknown) => {
-		const paymentContext = await ctx;
+		const paymentContext = await ctx();
 		const namespaceTree = paymentContext.pluginApiNamespaces[namespace];
 		const route = getNestedValue(namespaceTree, path);
 
-		if (typeof route !== "function") {
-			// The namespace proxy is mounted for every plugin that declares
-			// endpoints (rpc-ness is unknowable before the context resolves), so
-			// distinguish "plugin has no SDK surface" from a plain typo.
+		if (!(route instanceof Function)) {
 			if (!namespaceTree || Object.keys(namespaceTree).length === 0) {
 				throw new SenlyError(
 					`Plugin namespace '${namespace}' declares no rpc-scoped endpoints; '${namespace}.${path.join(".")}' is not callable from the SDK.`,
@@ -122,16 +243,14 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 			);
 		}
 
-		return (route as SenlyWrappedEndpoint)(data);
+		// SAFETY: plugin rpc routes come from toPaymentEndpoints, which keeps each endpoint's path and options.
+		return toSdkCall(route as WrappedEndpoint)(data);
 	};
 
+	// SAFETY: the Proxy intercepts `apply` to invoke `callable` and `get` to return nested callable proxies matching `SenlyWrappedEndpoint`.
 	return new Proxy(callable, {
 		get(_target, prop) {
-			if (prop === "then") {
-				return undefined;
-			}
-
-			if (typeof prop === "symbol") {
+			if (prop === "then" || !isStringProperty(prop)) {
 				return undefined;
 			}
 
@@ -142,68 +261,129 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		},
 	}) as SenlyWrappedEndpoint;
 };
-/**
- * Initialize Senly.
- *
- * ```ts
- * import { createSenly } from "@senly/core";
- * import Redis from "ioredis";
- * import { ioRedisAdapter } from "@senly/core/redis";
- * import { resendAdapter } from "@senly/email/resend-adapter";
- *
- * const senly = createSenly({
- *   appName: "Acme",
- *   baseURL: "https://api.acme.com",
- *   secret: process.env.SENLY_SECRET,
- *   database: pool,
- *   redis: ioRedisAdapter({ client: new Redis() }),
- *
- *   queue: {
- *     webhook: { ttl: { failed: 14 * 86400 } },
- *   },
- *
- *   email: {
- *     adapter: resendAdapter({ apiKey: "re_..." }),
- *     from: "billing@acme.com",
- *     brandName: "Acme Corp",
- *   },
- * });
- *
- * // Mount as HTTP handler
- * app.all("/api/billing/*", (req, res) => senly.handler(req));
- *
- * // Direct access — no .api nesting
- * const customer = await billing.customers.create(
- *   name: "Acme", email: "billing@acme.com" ,
- * });
- *
- * await billing.subscriptions.create({
- *    customer_id: customer.id, price_id: "price_..." ,
- * });
- */
-/**
- * When the schema CLI introspects an application's senly instance
- * (`senly generate --instance <file>`), constructing the instance must not
- * connect to Redis or start queue workers — the CLI only reads `options`.
- * The flag is scoped to that subprocess; normal construction is unaffected.
- */
+const ADVANCE_DEFAULT_TIMEOUT_MS = 120_000;
+
+const createAdvanceAndWait =
+	<Options extends SenlyOptions>(
+		senlyContext: Promise<PaymentContext<Options>>,
+		advance: WrappedEndpoint,
+	): TestClockAdvanceAndWait =>
+	async (id, { timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS, ...target }) => {
+		await advance({ id, ...target });
+		const ctx = await senlyContext;
+		return waitForTestClockAdvance(widenContext(ctx), id, timeoutMs);
+	};
+
 const isSchemaIntrospectionRun = (): boolean =>
-	process.env.SENLY_INTROSPECT === "1";
+	getEnvVar("SENLY_INTROSPECT") === "1";
+
+const mayDeriveBaseURLFromRequest = (environment: EnvSnapshot): boolean =>
+	isDevelopmentEnvironment(environment) || environment.NODE_ENV === "test";
+
+const baseURLRequiredError = (environment: EnvSnapshot) =>
+	new SenlyError(
+		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${environment.NODE_ENV ?? "unset"}").`,
+	);
+
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+const BENEFIT_FILE_UPLOAD_PATH = /\/benefits\/[^/]+\/files$/;
+
+const boundRequestBody = async (request: Request): Promise<Request | null> => {
+	if (!request.body || isSimulatorRequest(request)) return request;
+	if (
+		request.method === "POST" &&
+		BENEFIT_FILE_UPLOAD_PATH.test(new URL(request.url).pathname) &&
+		request.headers
+			.get("content-type")
+			?.toLowerCase()
+			.startsWith("multipart/form-data")
+	) {
+		return request;
+	}
+	if (Number(request.headers.get("content-length")) > MAX_REQUEST_BODY_BYTES) {
+		return null;
+	}
+
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > MAX_REQUEST_BODY_BYTES) {
+			await reader.cancel();
+			return null;
+		}
+		chunks.push(value);
+	}
+	return new Request(request.url, {
+		method: request.method,
+		headers: request.headers,
+		body: Buffer.concat(chunks),
+		signal: request.signal,
+	});
+};
 
 export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
-	initFn: (options: Options) => Promise<PaymentContext<Options>>,
+	initFn: (
+		options: Options,
+		providerEnvironment: EnvSnapshot,
+	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	// Runtime logging is initialized once, synchronously at the top of the
-	// init flow (src/core/context/init.ts); creating the app logger here
-	// needs no init of its own.
-	const logger = createServiceAppLogger(options);
-	// Under introspection the context promise never settles: nothing may boot,
-	// and the CLI exits after reading `options` without awaiting anything.
-	const senlyContext = isSchemaIntrospectionRun()
-		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
-		: initFn(options);
+	if (options) guardSenlyOptions(options);
+	const version = assertSupportedApiVersion(options?.version);
+	const { timeoutMs, alertEmail, ed25519 } = options.webhooks ?? {};
+	if (
+		timeoutMs !== undefined &&
+		(!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000)
+	)
+		throw new SenlyError(
+			"webhooks.timeoutMs must be an integer from 1 to 30000",
+		);
+	if (
+		alertEmail !== undefined &&
+		(!options.email || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(alertEmail))
+	)
+		throw new SenlyError(
+			"webhooks.alertEmail requires one email address and an email adapter",
+		);
+	if (
+		ed25519 !== undefined &&
+		(ed25519.type !== "private" ||
+			ed25519.algorithm.name !== "Ed25519" ||
+			!ed25519.usages.includes("sign"))
+	)
+		throw new SenlyError("webhooks.ed25519 requires an Ed25519 signing key");
+	if (options.testClocks && !isDevelopment()) {
+		throw new TestClocksNotAllowedInProductionError(
+			getEnvVar("NODE_ENV") ?? "unset",
+		);
+	}
+	if (
+		options.billingTimeZone !== undefined &&
+		canonicalTimeZone(options.billingTimeZone) === null
+	) {
+		throw new SenlyError(
+			`billingTimeZone "${options.billingTimeZone}" is not an IANA time zone. Set it to a name such as Africa/Nairobi or Europe/London, or remove it to use Africa/Nairobi.`,
+		);
+	}
 
+	const discountStackingProblem = validateDiscountStacking(options.discounts);
+	if (discountStackingProblem) throw new SenlyError(discountStackingProblem);
+
+	validateReminderLeadDays(options.subscriptions);
+	resolveDunningConfig(options.dunning);
+	resolveStkPromptLimits(options.promptLimits);
+	resolveFinalizationGraceMs(options.metering);
+	resolveRetentionOptions(options.retention);
+	validateMoneyOptions(options);
+
+	const loggingConfigured = isSchemaIntrospectionRun()
+		? Promise.resolve()
+		: initRuntimeLogging(options.appName || "Senly", options.logger);
+	const logger = createServiceAppLogger(options, loggingConfigured);
 	if (!options.database) {
 		throw new SenlyError(
 			"Database is required. Provide a database connection.",
@@ -214,47 +394,42 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new SenlyError("Redis is required. Please provide a Redis client!");
 	}
 
-	if (!env.SENLY_WEBHOOK_SECRET && !options.secret) {
+	const environmentSecret = getEnvVar("SENLY_SECRET");
+	if (!environmentSecret) {
 		throw new SenlyError(
-			"Webhook Secret is required. Provide a secret for signing webhook secrets",
+			"Instance secret is required. Set SENLY_SECRET in the environment.",
 		);
 	}
 
-	if (env.SENLY_WEBHOOK_SECRET && options.secret) {
-		throw new SenlyError(
-			"Both 'SENLY_WEBHOOK_SECRET' env variable and 'secret' option are set. Please use only one to avoid conflicts.",
-		);
+	const secretProblem = findWebhookSecretProblem(environmentSecret);
+	if (secretProblem !== undefined) {
+		throw new InvalidInstanceSecretError({ problem: secretProblem });
 	}
 
-	// Accrual VAT recognition requires the finalization (Option B) model, which
-	// is not implemented. Reject it at init rather than silently mis-booking tax
-	// under the cash-basis capture split (merchant-ledger.md §8).
-	if (options.tax?.vatBasis === "accrual") {
-		throw new SenlyError(
-			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
-		);
-	}
-
-	// Fail fast on a misconfigured environment (missing/empty Daraja credentials, etc.)
-	// instead of surfacing an undefined secret deep in a money operation. Skipped under
-	// schema introspection, where the CLI reads options without booting the money paths.
-	// Studio runs are local developer sessions: a missing provider credential
-	// must not block browsing data/logs/queues. Money paths still fail at use
-	// time with the same errors they always would — loudly, per call.
-	const isStudioRun = process.env.SENLY_STUDIO === "1";
-	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
-		const environment = validateEnvironment(process.env, {
-			production: isProductionEnv(),
-		});
-		if (!environment.ok) {
-			throw new SenlyError(
-				`Invalid environment configuration — the server cannot start:\n${formatEnvironmentIssues(environment.issues)}`,
-			);
+	const providerEnvironment = readProviderEnvironment();
+	registerInstanceSecrets(
+		environmentSecret,
+		providerEnvironment,
+		PROVIDER_CATALOG,
+	);
+	if (!isSchemaIntrospectionRun() && !(isStudioRun() && !isProductionEnv())) {
+		if (
+			!mayDeriveBaseURLFromRequest(providerEnvironment) &&
+			!getBaseURL(
+				options.baseURL || baseURLFromEnvironment(providerEnvironment),
+				options.basePath,
+				undefined,
+				false,
+			)
+		) {
+			throw baseURLRequiredError(providerEnvironment);
 		}
 
-		// F1: this deployment's security boundary is the network perimeter (no in-process
-		// auth). Warn if no trusted origins are configured in production so the absent CSRF
-		// layer is not mistaken for access control.
+		const clientIpProblem = isProductionEnv()
+			? clientIpSourceProblem(options)
+			: null;
+		if (clientIpProblem) throw new SenlyError(clientIpProblem);
+
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
 			...(options.trustedOrigins ?? []),
@@ -264,48 +439,127 @@ export const initSenly = <Options extends SenlyOptions>(
 			isProductionEnv(),
 		);
 		if (perimeter.warn && perimeter.message) {
-			logger.logWarning(perimeter.message, {
+			logStartupWarning(logger, perimeter.message, {
 				action: "security.perimeter.unprotected",
 				outcome: "degraded",
 			});
 		}
 	}
 
-	const rateLimiters = createRateLimiters();
-	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);
-	const wrappedApi = wrapEndpoints(api);
-	const pluginNamespaces = Object.fromEntries(
-		(options.plugins ?? [])
-			.filter((plugin) => typeof plugin.endpoints === "function")
-			.map((plugin) => [
-				pluginIdToNamespace(plugin.id),
-				createPluginNamespaceProxy(
-					senlyContext,
-					pluginIdToNamespace(plugin.id),
-				),
-			]),
-	);
-
-	// Compile the schema at the selected version so the registry pin reaches
-	// package-level validation and the CLI introspects the exact runtime IR.
-	// Plugin-declared tables are composed into the SAME compilation: the CLI
-	// reads `$schema` off this instance, so `senly generate --instance` emits
-	// DDL/Drizzle/types for plugin tables (customer_auth_links et al.) without
-	// any CLI-side plugin awareness. Manifests are read synchronously and no
-	// plugin code runs here, so SENLY_INTROSPECT stays side-effect-free.
 	const $schema = buildSchema({
-		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
-		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
-			.tables,
+		schemaVersion: version,
+		tables: resolveSenlyTablesAtVersion(version).tables,
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 
-	return {
-		handler: async (request: Request) => {
-			const ctx = await senlyContext;
+	const started = isSchemaIntrospectionRun()
+		? null
+		: startOnceSchemaServes(
+				() =>
+					loggingConfigured.then(() => initFn(options, providerEnvironment)),
+				SCHEMA_CHECK_INTERVAL_MS,
+				schemaHoldReport(logger),
+			);
+	const senlyContext: Promise<PaymentContext<Options>> =
+		started?.context ?? new Promise<never>(() => {});
+	senlyContext.catch(() => undefined);
+	const loadContext = started
+		? async () => {
+				const ready = await started.contextUnlessRefused();
+				if (isNotReadyReason(ready)) throw notServingError(ready);
+				return ready;
+			}
+		: () => senlyContext;
+
+	const rateLimiters = createRateLimiters(options);
+	const { api } = getEndpoints<Options>(loadContext, rateLimiters);
+	const wrappedApi = wrapEndpoints(api);
+	// SAFETY: `createEndpointTree` always registers the `testClocks` namespace with an `advance` route.
+	const testClocksApi = wrappedApi.testClocks as WrappedEndpointTree;
+	// SAFETY: `createEndpointTree` always registers `testClocks.advance` as a leaf endpoint.
+	const testClocksAdvance = testClocksApi.advance as WrappedEndpoint;
+	const testClocks = {
+		...testClocksApi,
+		advanceAndWait: createAdvanceAndWait(senlyContext, testClocksAdvance),
+	};
+	const pluginNamespaces = Object.fromEntries(
+		(options.plugins ?? []).flatMap((plugin) =>
+			plugin.endpoints instanceof Function
+				? [
+						[
+							pluginIdToNamespace(plugin.id),
+							createPluginNamespaceProxy(
+								loadContext,
+								pluginIdToNamespace(plugin.id),
+							),
+						] as const,
+					]
+				: [],
+		),
+	);
+
+	const routers: Partial<Record<string, ReturnType<typeof router>>> = {};
+
+	type PaymentBase = {
+		handler: Payment["handler"];
+		options: Options;
+		$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;
+		$context: Promise<PaymentContext<Options>>;
+		$queues: Payment["$queues"];
+		$schema: Payment["$schema"];
+		logger: typeof logger;
+		close: () => Promise<void>;
+		x402: Payment["x402"];
+	};
+
+	const payment: PaymentBase = {
+		// STRUCTURAL: runtime-supplied second fetch argument (Bun Server, Node { incoming }, Cloudflare env, or { remoteAddress }) parsed by rememberSocketAddress.
+		handler: async (request: Request, connection?: unknown) => {
+			let ctx: Awaited<typeof senlyContext>;
+			try {
+				const ready = started
+					? await started.contextUnlessRefused()
+					: await senlyContext;
+				if (isNotReadyReason(ready)) {
+					return answerNotReady(
+						request,
+						options.basePath || "/api/billing",
+						ready,
+					);
+				}
+				ctx = ready;
+			} catch (error) {
+				logger.error(
+					error instanceof Error ? error : new Error(String(error)),
+					{
+						details: { operation: "startup" },
+					},
+				);
+				const requestId = requestIdFor(request);
+				return Response.json(
+					{
+						error: {
+							type: "api_error",
+							code: "STARTUP_FAILED",
+							status: 500,
+							message:
+								isDevelopment() && error instanceof Error
+									? error.message
+									: "Billing failed to start. The server log has the cause.",
+							request_id: requestId,
+							timestamp: realClock.now().getTime(),
+							...API_ERROR_GUIDANCE.STARTUP_FAILED,
+						},
+					} satisfies ApiErrorEnvelope,
+					{ status: 500, headers: { [REQUEST_ID_HEADER]: requestId } },
+				);
+			}
 			const basePath = ctx.options.basePath || "/api/billing";
 			if (!ctx.options.baseURL) {
-				const baseURL = getBaseURL(undefined, basePath, request, undefined);
+				if (!mayDeriveBaseURLFromRequest(providerEnvironment)) {
+					throw baseURLRequiredError(providerEnvironment);
+				}
+				const baseURL = getBaseURL(undefined, basePath, request, false);
 				if (baseURL) {
 					ctx.baseURL = baseURL;
 					ctx.options.baseURL = getOrigin(ctx.baseURL) || undefined;
@@ -315,21 +569,79 @@ export const initSenly = <Options extends SenlyOptions>(
 					);
 				}
 			}
-			const { handler } = router(ctx);
-			return runWithAdapter(ctx.adapter, () => handler(request));
+			const boundedRequest = await boundRequestBody(request);
+			if (!boundedRequest) {
+				const requestId = requestIdFor(request);
+				return Response.json(
+					{
+						error: {
+							type: "invalid_request_error",
+							code: "REQUEST_BODY_TOO_LARGE",
+							status: 413,
+							message: "Request body is larger than 1 MB.",
+							request_id: requestId,
+							timestamp: realClock.now().getTime(),
+							...API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE,
+						},
+					} satisfies ApiErrorEnvelope,
+					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
+				);
+			}
+			rememberSocketAddress(request, boundedRequest, connection);
+			const notServing = await answerUnlessServing(
+				boundedRequest,
+				basePath,
+				ctx.serving ?? { status: "ready" },
+				() => answerIntakeRequest(widenContext(ctx), boundedRequest),
+				() => evaluateReadinessBlockers(ctx),
+			);
+			if (notServing) return notServing;
+			const routeServerOnly = isDevelopment()
+				? devApiAccess(
+						boundedRequest.headers.get("authorization"),
+						ctx.secret,
+						realClock.now(),
+					)
+				: null;
+			const { handler } = (routers[routeServerOnly ?? "none"] ??= router(ctx, {
+				routeServerOnly: routeServerOnly ?? undefined,
+			}));
+			return traceRequest(
+				ctx.tracing ?? noopTracing,
+				boundedRequest,
+				async () =>
+					await runWithAdapter(ctx.adapter, () => handler(boundedRequest)),
+			);
 		},
 		options,
 		$context: senlyContext,
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
-		$queues: senlyContext.then((ctx) => ctx.internalQueues),
+		get $queues() {
+			return loadContext().then((ctx) => ctx.internalQueues);
+		},
 		$schema,
-		// The same tree `wrapEndpoints` flattens below — published so a caller
-		// holding this instance can address a `:id` route. Building a second
-		// tree instead would mean a second rate-limiter facade and a surface
-		// that can drift from the one the router serves.
-		$api: api,
 		logger,
-		...wrappedApi,
-		...pluginNamespaces,
-	} as unknown as Payment<Options>;
+		close: async () => {
+			if (isSchemaIntrospectionRun()) return;
+			started?.stop();
+			const ctx = await senlyContext.catch(() => undefined);
+			await ctx?.close?.();
+		},
+		x402: {
+			protect: (protectOptions: X402ProtectOptions) =>
+				createX402Protect(
+					() => loadContext().then(widenContext),
+					protectOptions,
+				),
+		},
+	};
+	Object.assign(
+		payment,
+		{ $api: api },
+		wrappedApi,
+		{ testClocks },
+		pluginNamespaces,
+	);
+	// SAFETY: `payment` holds every static `Payment` member plus `$api`, all wrapped `SenlyEndpointTree` routes, `testClocks.advanceAndWait`, and plugin namespace proxies.
+	return payment as Payment<Options>;
 };

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { CloudflareClient } from "@/core/plugins/tunnel/cloudflare";
 import {
-	CloudflareApiError,
+	CloudflarePermissionError,
+	checkTunnelPermission,
 	createCloudflareClient,
 } from "@/core/plugins/tunnel/cloudflare";
 
@@ -11,21 +12,28 @@ const envelope = <T>(result: T) =>
 		status: 200,
 	});
 
-const errorEnvelope = (status: number, message: string) =>
+const errorEnvelope = (status: number, message: string, code = 1) =>
 	new Response(
 		JSON.stringify({
 			success: false,
 			result: null,
-			errors: [{ code: 1, message }],
+			errors: [{ code, message }],
 		}),
 		{ status },
 	);
 
 type RecordedRequest = { path: string; init?: RequestInit };
+type CloudflareTestClient = {
+	client: CloudflareClient;
+	requests: RecordedRequest[];
+};
+
+const jsonBody = (request: RecordedRequest | undefined) =>
+	JSON.parse(String(request?.init?.body ?? ""));
 
 const clientWith = (
 	handler: (request: RecordedRequest) => Response | Promise<Response>,
-): { client: CloudflareClient; requests: RecordedRequest[] } => {
+): CloudflareTestClient => {
 	const requests: RecordedRequest[] = [];
 	const client = createCloudflareClient({
 		accountId: "acct1",
@@ -39,152 +47,494 @@ const clientWith = (
 	return { client, requests };
 };
 
-describe("createCloudflareClient", () => {
-	it("finds a tunnel by name and returns null when absent", async () => {
-		const tunnels = [{ id: "t1", name: "senly-app", status: "healthy" }];
-		const { client, requests } = clientWith((request) => {
-			const first = request.path.includes("?name=") && requests.length === 1;
-			return envelope(first ? tunnels : []);
-		});
-
-		const found = await client.findTunnelByName("senly-app");
-		expect(found?.id).toBe("t1");
-		expect(requests[0].path).toContain(
-			"/accounts/acct1/cfd_tunnel?name=senly-app&is_deleted=false",
+describe("relay script", () => {
+	it("reads the deployed hash from the script settings", async () => {
+		const { client, requests } = clientWith(() =>
+			envelope({
+				bindings: [
+					{ name: "RELAY", type: "durable_object_namespace" },
+					{ name: "SENLY_RELAY_HASH", type: "plain_text", text: "abc123" },
+				],
+			}),
 		);
 
-		const missing = await client.findTunnelByName("senly-app");
-		expect(missing).toBeNull();
+		expect(await client.getRelayHash("senly-app")).toBe("abc123");
+		expect(requests[0]?.path).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/acct1/workers/scripts/senly-app/settings",
+		);
 	});
 
-	it("creates a tunnel with token config source", async () => {
-		const { client, requests } = clientWith((request) =>
-			request.path.includes("?name=")
-				? envelope([])
-				: envelope({ id: "t2", name: "senly-app", status: "down" }),
+	it("reports no hash when the script does not exist or has no hash binding", async () => {
+		const missing = clientWith(() => errorEnvelope(404, "not found"));
+		expect(await missing.client.getRelayHash("senly-app")).toBeNull();
+
+		const bare = clientWith(() => envelope({ bindings: [] }));
+		expect(await bare.client.getRelayHash("senly-app")).toBeNull();
+	});
+
+	it("uploads the module as multipart with the Durable Object class, bindings and exports", async () => {
+		const { client, requests } = clientWith(() =>
+			envelope({ id: "senly-app" }),
 		);
 
-		const created = await client.createTunnel("senly-app");
-		expect(created.id).toBe("t2");
-		expect(created).toEqual(await client.createTunnel("senly-app"));
-		const createCall = requests.at(-1);
-		expect(createCall?.init?.method).toBe("POST");
-		expect(JSON.parse(String(createCall?.init?.body))).toEqual({
-			name: "senly-app",
-			config_src: "token",
+		await client.uploadRelay({
+			scriptName: "senly-app",
+			source: "export default {};",
+			hash: "h1",
+			bindings: [{ type: "plain_text", name: "SENLY_RELAY_HASH", text: "h1" }],
+		});
+
+		const [request] = requests;
+		expect(request?.init?.method).toBe("PUT");
+		expect(request?.path).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/acct1/workers/scripts/senly-app",
+		);
+		expect(request?.init?.headers).toEqual({ Authorization: "Bearer tok" });
+		const form = request?.init?.body;
+		expect(form).toBeInstanceOf(FormData);
+		if (!(form instanceof FormData)) {
+			throw new Error("expected FormData body");
+		}
+		const metadataEntry = form.get("metadata");
+		expect(metadataEntry).toBeInstanceOf(Blob);
+		if (!(metadataEntry instanceof Blob)) {
+			throw new Error("expected Blob metadata");
+		}
+		const metadata = JSON.parse(await metadataEntry.text());
+		expect(metadata).toEqual({
+			main_module: "worker.js",
+			compatibility_date: "2025-09-01",
+			compatibility_flags: ["nodejs_compat"],
+			bindings: [{ type: "plain_text", name: "SENLY_RELAY_HASH", text: "h1" }],
+			exports: { SenlyRelay: { type: "durable-object", storage: "sqlite" } },
+		});
+		const module = form.get("worker.js");
+		expect(module).toBeInstanceOf(File);
+		if (!(module instanceof File)) {
+			throw new Error("expected File module");
+		}
+		expect(module.type).toBe("application/javascript+module");
+		expect(module.name).toBe("worker.js");
+		expect(await module.text()).toBe("export default {};");
+	});
+
+	it("names the Workers Scripts permission when an upload is refused", async () => {
+		const { client } = clientWith(() =>
+			errorEnvelope(403, "Authentication error"),
+		);
+
+		let error: Error | null = null;
+		try {
+			await client.uploadRelay({
+				scriptName: "senly-app",
+				source: "",
+				hash: "h",
+				bindings: [],
+			});
+		} catch (caught) {
+			error = caught instanceof Error ? caught : new Error(String(caught));
+		}
+
+		expect(error).toBeInstanceOf(CloudflarePermissionError);
+		if (!(error instanceof CloudflarePermissionError)) {
+			throw new Error("expected CloudflarePermissionError");
+		}
+		expect(error.message).toContain("Workers Scripts Write (account)");
+	});
+});
+
+describe("permission probe", () => {
+	it("counts the permission as granted only for a 404 with error code 10007", async () => {
+		const { client, requests } = clientWith(() =>
+			errorEnvelope(404, "This Worker does not exist", 10007),
+		);
+
+		expect(await client.probeScriptsPermission()).toEqual({
+			status: "granted",
+		});
+		expect(requests[0]?.init?.method).toBe("PATCH");
+		expect(requests[0]?.path).toMatch(
+			/\/accounts\/acct1\/workers\/scripts\/senly-permission-probe-[0-9a-f]{8}\/settings$/,
+		);
+	});
+
+	it.each([
+		[404, 9999],
+		[400, 10007],
+		[500, 1],
+		[429, 1],
+	])(
+		"reports status %i with error code %i as unknown and names the status",
+		async (status, code) => {
+			const { client } = clientWith(() => errorEnvelope(status, "odd", code));
+
+			expect(await client.probeScriptsPermission()).toEqual({
+				status: "unknown",
+				httpStatus: status,
+				message: `Cloudflare answered the permission test with status ${status}.`,
+			});
+		},
+	);
+
+	it("reports the permission as missing for a 401 or 403", async () => {
+		const { client } = clientWith(() =>
+			errorEnvelope(403, "Authentication error"),
+		);
+
+		expect(await client.probeScriptsPermission()).toMatchObject({
+			status: "missing",
+			permission: "Workers Scripts Write (account)",
 		});
 	});
 
-	it("fetches the connector token", async () => {
-		const { client } = clientWith(() => envelope("connector-token"));
+	it("fails the start check for a missing permission but not for an unknown answer", async () => {
+		const missing = clientWith(() =>
+			errorEnvelope(403, "Authentication error"),
+		);
+		await expect(missing.client.assertScriptsWritable()).rejects.toBeInstanceOf(
+			CloudflarePermissionError,
+		);
 
-		expect(await client.getTunnelToken("t1")).toBe("connector-token");
+		const unknown = clientWith(() => errorEnvelope(500, "boom"));
+		await expect(
+			unknown.client.assertScriptsWritable(),
+		).resolves.toBeUndefined();
+	});
+});
+
+describe("zone", () => {
+	it("picks the zone with the longest matching name", async () => {
+		const { client } = clientWith(() =>
+			envelope([
+				{ id: "z1", name: "myapp.dev" },
+				{ id: "z2", name: "dev.myapp.dev" },
+				{ id: "z3", name: "other.dev" },
+			]),
+		);
+
+		expect((await client.findZone("pay.dev.myapp.dev")).id).toBe("z2");
 	});
 
-	it("no-ops ensureCname when the record already matches", async () => {
-		const zones = [{ id: "z1", name: "myapp.dev" }];
-		const records = [
-			{
-				id: "r1",
-				type: "CNAME",
-				name: "senly.myapp.dev",
-				content: "abc123.cfargotunnel.com",
-				proxied: true,
+	it("fails when no zone matches the hostname", async () => {
+		const { client } = clientWith(() =>
+			envelope([{ id: "z1", name: "other.dev" }]),
+		);
+
+		await expect(client.findZone("pay.myapp.dev")).rejects.toThrow(
+			'No Cloudflare zone in account acct1 matches hostname "pay.myapp.dev"',
+		);
+	});
+});
+
+describe("tunnel permission probe", () => {
+	it("is granted when the tunnel list answers 200", async () => {
+		const { client, requests } = clientWith(() => envelope([]));
+
+		expect(await client.probeTunnelsPermission()).toEqual({
+			status: "granted",
+		});
+		expect(requests[0]?.path).toContain("/accounts/acct1/cfd_tunnel?");
+	});
+
+	it("is missing for a 403 and unknown with the status for a 400", async () => {
+		const missing = clientWith(() => errorEnvelope(403, "no"));
+		expect(await missing.client.probeTunnelsPermission()).toMatchObject({
+			status: "missing",
+			permission: "Cloudflare Tunnel Read (account)",
+		});
+
+		const bad = clientWith(() => errorEnvelope(400, "bad"));
+		expect(await bad.client.probeTunnelsPermission()).toMatchObject({
+			status: "unknown",
+			httpStatus: 400,
+		});
+	});
+
+	it("checkTunnelPermission names every missing permission", async () => {
+		const result = await checkTunnelPermission({
+			accountId: "acct1",
+			apiToken: "tok",
+			fetch: async () => errorEnvelope(403, "no"),
+		});
+
+		expect(result).toMatchObject({
+			status: "missing",
+			permissions: [
+				"Workers Scripts Write (account)",
+				"Cloudflare Tunnel Read (account)",
+			],
+		});
+	});
+
+	it("checkTunnelPermission reports a network error with status 0", async () => {
+		const result = await checkTunnelPermission({
+			accountId: "acct1",
+			apiToken: "tok",
+			fetch: async () => {
+				throw new Error("fetch failed");
 			},
-		];
-		const { client, requests } = clientWith((request) =>
-			request.path.includes("/zones?") ? envelope(zones) : envelope(records),
-		);
-
-		const result = await client.ensureCname({
-			hostname: "senly.myapp.dev",
-			tunnelId: "abc123",
 		});
-		expect(result).toEqual({ created: false, updated: false });
-		expect(
-			requests.filter((request) => request.path.includes("dns_records")),
-		).toHaveLength(1);
+
+		expect(result).toMatchObject({ status: "unknown", httpStatus: 0 });
 	});
+});
 
-	it("creates the CNAME when missing and updates when different", async () => {
-		const zones = [{ id: "z1", name: "myapp.dev" }];
-		let stale = false;
-		const { client, requests } = clientWith((request) => {
-			if (request.path.includes("/zones?")) return envelope(zones);
-			if (request.init?.method === "POST" || request.init?.method === "PUT")
-				return envelope({ id: "r9" });
-			return envelope(
-				stale
-					? [
-							{
-								id: "r1",
-								type: "CNAME",
-								name: "senly.myapp.dev",
-								content: "old.example.com",
-								proxied: true,
-							},
-						]
-					: [],
-			);
+describe("DNS record", () => {
+	type DnsRecordFixture = {
+		id: string;
+		type: string;
+		name: string;
+		content: string;
+		proxied: boolean;
+	};
+	const record = (overrides: Partial<DnsRecordFixture>): DnsRecordFixture => ({
+		id: "r1",
+		type: "CNAME",
+		name: "pay.myapp.dev",
+		content: "x",
+		proxied: true,
+		...overrides,
+	});
+	const input = {
+		zoneId: "z1",
+		hostname: "pay.myapp.dev",
+		tunnelName: "senly-my-app",
+	};
+	const withRecords = (
+		records: DnsRecordFixture[],
+		tunnel: { name: string } | null = { name: "senly-my-app" },
+	) =>
+		clientWith((request) => {
+			if (request.path.includes("/cfd_tunnel/")) {
+				return tunnel ? envelope(tunnel) : errorEnvelope(404, "not found");
+			}
+			return request.init?.method === undefined
+				? envelope(records)
+				: envelope({});
 		});
 
-		const created = await client.ensureCname({
-			hostname: "senly.myapp.dev",
-			tunnelId: "abc123",
-		});
-		expect(created).toEqual({ created: true, updated: false });
-		const postCall = requests.at(-1);
-		expect(postCall?.init?.method).toBe("POST");
-		expect(JSON.parse(String(postCall?.init?.body))).toEqual({
-			type: "CNAME",
-			name: "senly.myapp.dev",
-			content: "abc123.cfargotunnel.com",
+	it("creates a proxied AAAA record to 100:: when the hostname has none", async () => {
+		const { client, requests } = withRecords([]);
+
+		expect(await client.ensureOriginlessRecord(input)).toBe("created");
+
+		expect(requests[0]?.path).toContain(
+			"/zones/z1/dns_records?name.exact=pay.myapp.dev",
+		);
+		expect(jsonBody(requests[1])).toEqual({
+			type: "AAAA",
+			name: "pay.myapp.dev",
+			content: "100::",
 			proxied: true,
 		});
+	});
 
-		requests.length = 0;
-		stale = true;
-		const updated = await client.ensureCname({
-			hostname: "senly.myapp.dev",
-			tunnelId: "abc123",
+	it("looks only at A, AAAA and CNAME records", async () => {
+		const { client, requests } = withRecords([
+			record({ id: "t1", type: "TXT", content: "v=spf1" }),
+			record({ id: "m1", type: "MX", content: "mail.example.com" }),
+		]);
+
+		expect(await client.ensureOriginlessRecord(input)).toBe("created");
+		expect(requests[1]?.init?.method).toBe("POST");
+	});
+
+	it("moves a CNAME to a tunnel that Senly created to the AAAA record", async () => {
+		const { client, requests } = withRecords([
+			record({ content: "abc-123.cfargotunnel.com" }),
+		]);
+
+		expect(await client.ensureOriginlessRecord(input)).toBe("migrated");
+
+		expect(requests[1]?.path).toContain("/accounts/acct1/cfd_tunnel/abc-123");
+		expect(requests[2]?.init?.method).toBe("PUT");
+		expect(requests[2]?.path).toContain("/zones/z1/dns_records/r1");
+		expect(jsonBody(requests[2])).toMatchObject({
+			type: "AAAA",
+			content: "100::",
+			proxied: true,
 		});
-		expect(updated).toEqual({ created: false, updated: true });
-		expect(requests.at(-1)?.init?.method).toBe("PUT");
 	});
 
-	it("picks the longest matching zone suffix", async () => {
-		const zones = [
-			{ id: "z-short", name: "dev" },
-			{ id: "z-long", name: "myapp.dev" },
-		];
-		const { client, requests } = clientWith((request) =>
-			request.path.includes("/zones?") ? envelope(zones) : envelope([]),
+	it("refuses a CNAME to a tunnel that Senly did not create", async () => {
+		const { client, requests } = withRecords(
+			[record({ content: "abc-123.cfargotunnel.com" })],
+			{ name: "someone-elses-tunnel" },
 		);
 
-		await client.ensureCname({ hostname: "senly.myapp.dev", tunnelId: "t" });
-		const dnsCall = requests.find((request) =>
-			request.path.includes("/dns_records"),
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			"points to the tunnel someone-elses-tunnel, which Senly did not create",
 		);
-		expect(dnsCall?.path).toContain("/zones/z-long/dns_records");
+		expect(requests.some((request) => request.init?.method === "PUT")).toBe(
+			false,
+		);
 	});
 
-	it("throws CloudflareApiError when no zone matches the hostname", async () => {
+	it("refuses a CNAME to a tunnel that the account does not list", async () => {
+		const { client } = withRecords(
+			[record({ content: "abc-123.cfargotunnel.com" })],
+			null,
+		);
+
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			"which this Cloudflare account does not list",
+		);
+	});
+
+	it("names the tunnel permission when the token cannot read tunnels", async () => {
 		const { client } = clientWith((request) =>
-			request.path.includes("/zones?")
-				? envelope([{ id: "z1", name: "other.dev" }])
-				: envelope([]),
+			request.path.includes("/cfd_tunnel/")
+				? errorEnvelope(403, "Authentication error")
+				: envelope([record({ content: "abc-123.cfargotunnel.com" })]),
 		);
 
-		await expect(
-			client.ensureCname({ hostname: "senly.myapp.dev", tunnelId: "t" }),
-		).rejects.toBeInstanceOf(CloudflareApiError);
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			'"Cloudflare Tunnel Read (account)"',
+		);
 	});
 
-	it("throws CloudflareApiError on API failure", async () => {
-		const { client } = clientWith(() => errorEnvelope(403, "auth error"));
+	it("keeps an AAAA record for 100:: that is already proxied", async () => {
+		const { client, requests } = withRecords([
+			record({ type: "AAAA", content: "100::" }),
+		]);
 
-		await expect(client.findTunnelByName("x")).rejects.toBeInstanceOf(
-			CloudflareApiError,
+		expect(await client.ensureOriginlessRecord(input)).toBe("unchanged");
+		expect(requests).toHaveLength(1);
+	});
+
+	it("turns the proxy on for an AAAA record for 100::", async () => {
+		const { client, requests } = withRecords([
+			record({ type: "AAAA", content: "100::", proxied: false }),
+		]);
+
+		expect(await client.ensureOriginlessRecord(input)).toBe("updated");
+		expect(requests[1]?.init?.method).toBe("PUT");
+	});
+
+	it.each([
+		["an A record", record({ type: "A", content: "192.0.2.1" })],
+		[
+			"an AAAA record for another address",
+			record({ type: "AAAA", content: "2001:db8::1" }),
+		],
+		["a CNAME to another host", record({ content: "app.example.com" })],
+	])("refuses %s and changes nothing", async (_name, existing) => {
+		const { client, requests } = withRecords([existing]);
+
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			/already has this DNS record: .* Senly takes over only a missing record/,
+		);
+		expect(requests).toHaveLength(1);
+	});
+
+	it("refuses a hostname with several address records", async () => {
+		const { client } = withRecords([
+			record({ id: "r1", type: "AAAA", content: "100::" }),
+			record({ id: "r2", type: "A", content: "192.0.2.1" }),
+		]);
+
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			"AAAA 100::, A 192.0.2.1",
+		);
+	});
+
+	it("names the DNS permission when the token cannot write DNS", async () => {
+		const { client } = clientWith(() =>
+			errorEnvelope(403, "Authentication error"),
+		);
+
+		await expect(client.ensureOriginlessRecord(input)).rejects.toThrow(
+			'"DNS Write (zone)"',
+		);
+	});
+});
+
+describe("route", () => {
+	const route = {
+		zoneId: "z1",
+		pattern: "pay.myapp.dev/*",
+		scriptName: "senly-app",
+	};
+
+	it("creates the route when none matches the pattern", async () => {
+		const { client, requests } = clientWith((request) =>
+			request.init?.method === "POST" ? envelope({}) : envelope([]),
+		);
+
+		expect(await client.ensureRoute(route)).toBe("created");
+		expect(jsonBody(requests[1])).toEqual({
+			pattern: "pay.myapp.dev/*",
+			script: "senly-app",
+		});
+	});
+
+	it("leaves a route that already runs the script", async () => {
+		const { client, requests } = clientWith(() =>
+			envelope([
+				{ id: "ro1", pattern: "pay.myapp.dev/*", script: "senly-app" },
+			]),
+		);
+
+		expect(await client.ensureRoute(route)).toBe("unchanged");
+		expect(requests).toHaveLength(1);
+	});
+
+	it("points a route that runs another Senly relay at this relay", async () => {
+		const { client, requests } = clientWith((request) => {
+			if (request.path.endsWith("/scripts/old-relay/settings")) {
+				return envelope({
+					bindings: [
+						{ name: "SENLY_RELAY_HASH", type: "plain_text", text: "h" },
+					],
+				});
+			}
+			return request.init?.method === "PUT"
+				? envelope({})
+				: envelope([
+						{ id: "ro1", pattern: "pay.myapp.dev/*", script: "old-relay" },
+					]);
+		});
+
+		expect(await client.ensureRoute(route)).toBe("updated");
+		expect(requests.at(-1)?.path).toContain("/zones/z1/workers/routes/ro1");
+	});
+
+	it("refuses a route that runs a Worker that is not a Senly relay", async () => {
+		const { client, requests } = clientWith((request) =>
+			request.path.endsWith("/scripts/billing-site/settings")
+				? envelope({
+						bindings: [{ name: "API", type: "plain_text", text: "x" }],
+					})
+				: envelope([
+						{ id: "ro1", pattern: "pay.myapp.dev/*", script: "billing-site" },
+					]),
+		);
+
+		await expect(client.ensureRoute(route)).rejects.toThrow(
+			"runs the Worker billing-site, which is not a Senly relay",
+		);
+		expect(requests.some((request) => request.init?.method === "PUT")).toBe(
+			false,
+		);
+	});
+
+	it("refuses a route that has no Worker", async () => {
+		const { client } = clientWith(() =>
+			envelope([{ id: "ro1", pattern: "pay.myapp.dev/*", script: null }]),
+		);
+
+		await expect(client.ensureRoute(route)).rejects.toThrow(
+			"has no Worker, so it turns Workers off for that hostname",
+		);
+	});
+
+	it("names the Workers Routes permission when the token cannot write routes", async () => {
+		const { client } = clientWith(() =>
+			errorEnvelope(403, "Authentication error"),
+		);
+
+		await expect(client.ensureRoute(route)).rejects.toThrow(
+			'"Workers Routes Write (zone)"',
 		);
 	});
 });

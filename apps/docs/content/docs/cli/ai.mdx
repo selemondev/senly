@@ -1,0 +1,101 @@
+---
+title: "agents run"
+description: Hand a billing task to an installed coding agent with Senly context and inspect the result automatically.
+---
+
+Use `senly agents run` to pass a plain-language billing task to an installed coding agent CLI. This command is a subcommand of `agents`, not a standalone `ai` command. It sends the billing configuration summary, Senly rules, and the Senly skill with your task. After the agent edits files, the CLI prints the diff, executes `doctor`, and tests your TypeScript types.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+`agents run` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Flags
+
+| Flag             | Value | Description                                                                                       |
+| ---------------- | ----- | ------------------------------------------------------------------------------------------------- |
+| `--agent <NAME>` | id    | Agent CLI to invoke (`claude`, `codex`, `cursor`, `gemini`, `copilot`). Defaults to `senly.json`. |
+
+## Supported agent CLIs
+
+| Agent               | ID        | Command invoked                                    |
+| ------------------- | --------- | -------------------------------------------------- |
+| Claude Code         | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex               | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
+| Grok Build (Cursor) | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI          | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot      | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
+
+Zed operates inside its editor and has no headless terminal binary. If you select `zed`, the command stops with exit `1` (`agent_no_cli`). If the chosen agent binary is missing from `PATH`, `agents run` prints its install command and exits with code `1` (`agent_not_installed`).
+
+## Zero-secret isolation and `@senlys/mcp`
+
+Before invoking the coding agent, `agents run` strips sensitive environment variables from the agent process. It removes `SENLY_SECRET`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_MCP_SERVER_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`, `AWS_SECRET_ACCESS_KEY`, and `DOTENV_PRIVATE_KEY`. It also removes matching `SENLY_*`, `STRIPE_*`, `MPESA_*`, `PAYSTACK_*`, `FLUTTERWAVE_*`, `RESEND_*`, `POSTMARK_*`, `SENDGRID_*`, `MAILERSEND_*`, `SMTP_*`, `DB_*`, `POSTGRES_*`, `MYSQL_*`, and `REDIS_*` credentials. The agent keeps its own LLM API keys.
+
+For Claude Code, `agents run` attaches a short-lived `@senlys/mcp` configuration (`--mcp-config`) in `read-only` mode. The agent can query Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock environment diagnostics (`senly_env_check`) without seeing raw credentials. Read the [MCP documentation](/docs/mcp) for full details.
+
+## Prompt context and verification
+
+Before invoking the agent, `agents run` builds a prompt with three items:
+
+1. The `<task>` string.
+2. A summary of the billing file (path, `basePath`, `baseURL`, active plugin IDs, and schema table count).
+3. The project Senly rules and skill documentation.
+
+After the agent process exits `0`, `agents run` performs three actions:
+
+1. It prints `git diff --stat` and `git diff` inside a Git repository.
+2. It executes [`senly doctor`](/docs/cli/doctor) diagnostics.
+3. It executes the `check-types`, `typecheck`, or `type-check` script in `package.json`, or executes `tsc --noEmit` when `tsconfig.json` exists.
+
+## JSON output
+
+With `--json`, agent stdout appears in `task.output` alongside `changes`, `checks`, and `typeCheck`, with `outcome` set to `completed`:
+
+```json title="JSON output"
+{
+	"task": {
+		"agent": "claude",
+		"exitCode": 0,
+		"changes": " src/billing.ts | 12 ++++++++++++\n 1 file changed, 12 insertions(+)",
+		"checks": [
+			{
+				"id": "runtime",
+				"status": "pass",
+				"message": "Node 24.0.0 (default)"
+			}
+		],
+		"typeCheck": true,
+		"output": "Added the Pro plan to src/billing.ts."
+	},
+	"outcome": "completed"
+}
+```
+
+## Common errors
+
+| Code                     | Exit | Cause                                                                             |
+| ------------------------ | ---- | --------------------------------------------------------------------------------- |
+| `missing_task`           | `2`  | Task argument is empty.                                                           |
+| `unknown_agent`          | `2`  | `--agent` is not a recognized agent ID.                                           |
+| `missing_agent`          | `2`  | Non-interactive invocation without `--agent` and no saved agents in `senly.json`. |
+| `agent_no_cli`           | `1`  | Selected `zed`, which operates inside the editor only.                            |
+| `agent_not_installed`    | `1`  | Agent binary was not found on `PATH`.                                             |
+| `agent_shim_unsupported` | `1`  | Windows `.cmd` or `.bat` shim cannot receive stdin for `cursor`.                  |
+| `agent_failed`           | `1`  | Agent CLI exited with a non-zero status code.                                     |
+| `checks_failed`          | `1`  | `doctor` reported a `fail` result or the project TypeScript test failed.          |

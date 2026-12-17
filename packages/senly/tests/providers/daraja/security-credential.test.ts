@@ -4,7 +4,7 @@ import { createPublicKey } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-	getMpesaCertificate,
+	getDarajaCertificate,
 	PRODUCTION_CERTIFICATE,
 	SANDBOX_CERTIFICATE,
 } from "@/core/providers/daraja/certificates";
@@ -12,6 +12,7 @@ import {
 	generateSecurityCredential,
 	resolveSecurityCredential,
 } from "@/core/providers/daraja/security-credential";
+import type { DarajaInitiator } from "@/core/providers/daraja/settings";
 
 const originalEnvironment = { ...process.env };
 
@@ -32,7 +33,6 @@ describe("generateSecurityCredential", () => {
 		process.env.NODE_ENV = "development";
 		const credential = generateSecurityCredential("initiator-pass");
 		const decoded = Buffer.from(credential, "base64");
-		// PKCS #1 v1.5 RSA encryption output is always one modulus block wide.
 		expect(decoded.byteLength).toBe(modulusBytes(SANDBOX_CERTIFICATE));
 	});
 
@@ -43,8 +43,6 @@ describe("generateSecurityCredential", () => {
 		const second = generateSecurityCredential("same-password", {
 			environment: "production",
 		});
-		// Static passthrough or OAEP-with-fixed-seed would collide; real
-		// PKCS #1 v1.5 encryption never does.
 		expect(first).not.toBe(second);
 	});
 
@@ -66,47 +64,65 @@ describe("generateSecurityCredential", () => {
 
 describe("getMpesaCertificate", () => {
 	it("selects the certificate for the explicit environment", () => {
-		expect(getMpesaCertificate("sandbox")).toBe(SANDBOX_CERTIFICATE);
-		expect(getMpesaCertificate("production")).toBe(PRODUCTION_CERTIFICATE);
+		expect(getDarajaCertificate("sandbox")).toBe(SANDBOX_CERTIFICATE);
+		expect(getDarajaCertificate("production")).toBe(PRODUCTION_CERTIFICATE);
 	});
 
 	it("derives sandbox from a development NODE_ENV and production otherwise", () => {
 		process.env.NODE_ENV = "development";
-		expect(getMpesaCertificate()).toBe(SANDBOX_CERTIFICATE);
+		expect(getDarajaCertificate()).toBe(SANDBOX_CERTIFICATE);
 
 		process.env.NODE_ENV = "production";
-		expect(getMpesaCertificate()).toBe(PRODUCTION_CERTIFICATE);
+		expect(getDarajaCertificate()).toBe(PRODUCTION_CERTIFICATE);
 	});
 });
 
 describe("resolveSecurityCredential", () => {
+	const initiator = (
+		securityCredential: string | undefined,
+		password: string | undefined,
+	): DarajaInitiator => ({ name: "testapi", securityCredential, password });
+
 	it("uses an explicit pre-encrypted credential verbatim", () => {
-		process.env.DARAJA_INITIATOR_PASSWORD = "pw";
-		expect(resolveSecurityCredential("already-encrypted==")).toBe(
-			"already-encrypted==",
+		expect(
+			resolveSecurityCredential(
+				"already-encrypted==",
+				initiator(undefined, "pw"),
+				"production",
+			),
+		).toBe("already-encrypted==");
+	});
+
+	it("falls back to the initiator's security credential when no explicit value", () => {
+		expect(
+			resolveSecurityCredential(
+				undefined,
+				initiator("env-credential==", "pw"),
+				"production",
+			),
+		).toBe("env-credential==");
+	});
+
+	it("generates from the initiator password when no pre-encrypted credential", () => {
+		const credential = resolveSecurityCredential(
+			undefined,
+			initiator(undefined, "initiator-pass"),
+			"production",
 		);
-	});
-
-	it("falls back to DARAJA_SECURITY_CREDENTIAL when no explicit value", () => {
-		process.env.DARAJA_SECURITY_CREDENTIAL = "env-credential==";
-		process.env.DARAJA_INITIATOR_PASSWORD = "pw";
-		expect(resolveSecurityCredential()).toBe("env-credential==");
-	});
-
-	it("generates from DARAJA_INITIATOR_PASSWORD when no pre-encrypted credential", () => {
-		delete process.env.DARAJA_SECURITY_CREDENTIAL;
-		process.env.NODE_ENV = "production";
-		process.env.DARAJA_INITIATOR_PASSWORD = "initiator-pass";
-		const credential = resolveSecurityCredential();
 		expect(credential).toBeDefined();
-		expect(Buffer.from(credential as string, "base64").byteLength).toBe(
+		if (credential === undefined) throw new Error("Expected credential");
+		expect(Buffer.from(credential, "base64").byteLength).toBe(
 			modulusBytes(PRODUCTION_CERTIFICATE),
 		);
 	});
 
 	it("returns undefined when neither credential nor password is set", () => {
-		delete process.env.DARAJA_SECURITY_CREDENTIAL;
-		delete process.env.DARAJA_INITIATOR_PASSWORD;
-		expect(resolveSecurityCredential()).toBeUndefined();
+		expect(
+			resolveSecurityCredential(
+				undefined,
+				initiator(undefined, undefined),
+				"production",
+			),
+		).toBeUndefined();
 	});
 });

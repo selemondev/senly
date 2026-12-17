@@ -1,0 +1,159 @@
+---
+title: Card
+description: Bordered surface container with header, title, description, action, content, and footer slots.
+---
+
+`Card` groups related information and actions on a raised surface styled with `--senly-surface`, `--senly-border`, and `--senly-radius-lg`.
+
+<ComponentPreview name="card" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { Badge } from "@senlys/ui/react/badge";
+import { Button } from "@senlys/ui/react/button";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/react/card";
+
+export function PlanCard() {
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>Growth plan</CardTitle>
+				<CardDescription>Billed monthly per workspace.</CardDescription>
+				<CardAction>
+					<Badge variant="secondary">Active</Badge>
+				</CardAction>
+			</CardHeader>
+			<CardContent>
+				Includes 25,000 API events and priority support.
+			</CardContent>
+			<CardFooter>
+				<Button>Manage subscription</Button>
+			</CardFooter>
+		</Card>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Badge } from "@senlys/ui/vue/badge";
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/vue/card";
+</script>
+
+<template>
+	<Card>
+		<CardHeader>
+			<CardTitle>Growth plan</CardTitle>
+			<CardDescription>Billed monthly per workspace.</CardDescription>
+			<CardAction>
+				<Badge variant="secondary">Active</Badge>
+			</CardAction>
+		</CardHeader>
+		<CardContent>Includes 25,000 API events and priority support.</CardContent>
+		<CardFooter>
+			<Button>Manage subscription</Button>
+		</CardFooter>
+	</Card>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Badge } from "@senlys/ui/svelte/badge";
+import { Button } from "@senlys/ui/svelte/button";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@senlys/ui/svelte/card";
+</script>
+
+<Card>
+	<CardHeader>
+		<CardTitle>Growth plan</CardTitle>
+		<CardDescription>Billed monthly per workspace.</CardDescription>
+		<CardAction>
+			<Badge variant="secondary">Active</Badge>
+		</CardAction>
+	</CardHeader>
+	<CardContent>Includes 25,000 API events and priority support.</CardContent>
+	<CardFooter>
+		<Button>Manage subscription</Button>
+	</CardFooter>
+</Card>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="card"
+		label="Plan card"
+		hint="Header, action badge, body, and footer"
+	/>
+	<PreviewTile
+		name="card-metric"
+		label="Metric card"
+		hint="Compact KPI readout with trend badge"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-invoice-header"
+	pattern
+	title="Invoice header"
+	description="Card combined with Avatar, Badge, CopyButton, and DropdownMenu."
+/>
+
+## Exports
+
+| Export            | Role                                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| `Card`            | Outer bordered container.                                               |
+| `CardHeader`      | Top grid region aligning title, description, and optional `CardAction`. |
+| `CardTitle`       | Primary heading text for the card.                                      |
+| `CardDescription` | Secondary muted text below the title.                                   |
+| `CardAction`      | Right-aligned header slot for badges, status pills, or icon buttons.    |
+| `CardContent`     | Main body area of the card.                                             |
+| `CardFooter`      | Bottom action bar for buttons or summary metadata.                      |

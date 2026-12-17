@@ -1,5 +1,6 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import type { EndpointOptions } from "better-call";
+import * as z from "zod";
 
 import * as CURRENT_SCHEMA_MODULE from "../schemas";
 import type { RegisteredSchemaModule } from "../schemas/registry";
@@ -23,17 +24,18 @@ const toPascalCase = (value: string): string => {
 
 const registerSchemaModule = (schemaModule: RegisteredSchemaModule) => {
 	for (const [name, value] of Object.entries(schemaModule)) {
-		if (typeof value !== "object" && typeof value !== "function") {
+		if (!(value instanceof Object)) {
 			continue;
 		}
 
-		schemaExportNameByValue.set(value, name as RegisteredSchemaName);
+		// SAFETY: name comes from Object.entries(schemaModule), which only yields RegisteredSchemaName keys.
+		const exportName = name as RegisteredSchemaName;
+		schemaExportNameByValue.set(value, exportName);
 
 		if (!name.endsWith("Schema")) {
 			continue;
 		}
 
-		const exportName = name as RegisteredSchemaName;
 		const baseName = name.slice(0, -"Schema".length);
 		const candidates = new Set<string>([toPascalCase(baseName)]);
 
@@ -54,7 +56,7 @@ registerSchemaModule(CURRENT_SCHEMA_MODULE);
 export const getSchema = <T extends RegisteredSchemaName>(
 	version: ApiVersion,
 	schemaName: T,
-) => {
+): RegisteredSchemaModule[T] => {
 	if (!isValidVersion(version)) {
 		throw new SenlyError(
 			`Invalid API version: ${version}. Available versions: ${Object.keys(API_VERSIONS).join(", ")}`,
@@ -67,7 +69,7 @@ export const getSchema = <T extends RegisteredSchemaName>(
 			`API version ${version} is deprecated. This version will be sunset on ${sunsetDate || "unknown date"}. Please use a supported version: ${Object.keys(
 				API_VERSIONS,
 			)
-				.filter((v) => !isDeprecated(v as ApiVersion))
+				.filter((v) => isValidVersion(v) && !isDeprecated(v))
 				.join(", ")}`,
 		);
 	}
@@ -76,7 +78,7 @@ export const getSchema = <T extends RegisteredSchemaName>(
 	if (!versionSchemas) {
 		throw new ApiError(
 			"The requested schema version doesn't exist",
-			"invalid_schema_version",
+			"INVALID_SCHEMA_VERSION",
 			400,
 			{ version, requested_schema: String(schemaName) },
 		);
@@ -86,7 +88,7 @@ export const getSchema = <T extends RegisteredSchemaName>(
 	if (!schema) {
 		throw new ApiError(
 			"The requested schema doesn't exist",
-			"invalid_schema",
+			"INVALID_SCHEMA",
 			400,
 			{ version, schema: String(schemaName) },
 		);
@@ -95,22 +97,19 @@ export const getSchema = <T extends RegisteredSchemaName>(
 	return schema;
 };
 
+// STRUCTURAL: looks up arbitrary better-call endpoint schema objects by reference identity in the schema registry map.
 export const getSchemaNameForValue = (
 	value: unknown,
 ): RegisteredSchemaName | null => {
 	return schemaExportNameByValue.get(value) ?? null;
 };
 
-/**
- * Maps an OpenAPI component name (`#/components/schemas/Invoice`) to the schema
- * export that backs it, so a document generator can resolve the component
- * through `getSchema(version, name)`.
- */
 export const getSchemaNameForComponent = (
 	componentName: string,
 ): RegisteredSchemaName | null =>
 	responseSchemaNameByComponentName.get(componentName) ?? null;
 
+// STRUCTURAL: resolves arbitrary better-call endpoint schema objects by reference identity for a target API version.
 export const resolveSchemaValueForVersion = (
 	version: ApiVersion,
 	value: unknown,
@@ -127,6 +126,17 @@ type OpenApiResponseSchemaTarget =
 	| { kind: "direct"; componentName: string }
 	| { kind: "list"; componentName: string };
 
+const directRefSchema = z.object({ $ref: z.string() });
+const listItemRefSchema = z.object({
+	properties: z.object({
+		data: z.object({
+			items: z.object({
+				$ref: z.string(),
+			}),
+		}),
+	}),
+});
+
 const getOpenApiResponseTarget = (
 	options: EndpointOptions,
 ): OpenApiResponseSchemaTarget | null => {
@@ -140,29 +150,21 @@ const getOpenApiResponseTarget = (
 			continue;
 		}
 
-		const schema = response.content?.["application/json"]?.schema as
-			| {
-					$ref?: string;
-					properties?: {
-						data?: {
-							items?: {
-								$ref?: string;
-							};
-						};
-					};
-			  }
-			| undefined;
-
-		const directComponentName = schema?.$ref?.match(
-			/#\/components\/schemas\/(.+)$/,
-		)?.[1];
+		const rawSchema = response.content?.["application/json"]?.schema;
+		const directParsed = directRefSchema.safeParse(rawSchema);
+		const directComponentName = directParsed.success
+			? directParsed.data.$ref.match(/#\/components\/schemas\/(.+)$/)?.[1]
+			: undefined;
 		if (directComponentName) {
 			return { kind: "direct", componentName: directComponentName };
 		}
 
-		const listItemComponentName = schema?.properties?.data?.items?.$ref?.match(
-			/#\/components\/schemas\/(.+)$/,
-		)?.[1];
+		const listParsed = listItemRefSchema.safeParse(rawSchema);
+		const listItemComponentName = listParsed.success
+			? listParsed.data.properties.data.items.$ref.match(
+					/#\/components\/schemas\/(.+)$/,
+				)?.[1]
+			: undefined;
 		if (listItemComponentName) {
 			return { kind: "list", componentName: listItemComponentName };
 		}
@@ -174,7 +176,7 @@ const getOpenApiResponseTarget = (
 export const resolveResponseSchemaForVersion = (
 	version: ApiVersion,
 	options: EndpointOptions,
-) => {
+): RegisteredSchemaModule[RegisteredSchemaName] | null => {
 	const target = getOpenApiResponseTarget(options);
 	if (!target) {
 		return null;

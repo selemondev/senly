@@ -1,10 +1,5 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: transactions
- *
- * Source of truth for `transactionSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -19,13 +14,10 @@ export const transactionSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
 		paymentIntentId: column.uuid("payment_intent_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		type: column
-			.enum("type", ["PAYMENT", "REFUND"] as const, {
+			.enum("type", ["PAYMENT"] as const, {
 				enumName: "transaction_type",
 			})
 			.default("PAYMENT")
@@ -36,12 +28,7 @@ export const transactionSchema = defineTable(
 			})
 			.default("PENDING")
 			.notNull(),
-		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		providerReference: column
 			.string("provider_reference", { length: 255 })
 			.notNull(),
@@ -56,6 +43,10 @@ export const transactionSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		transactionsCurrencyCheck: check(
+			"transactions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		transactionsCustomerIdxIndex: index("transactions_customer_idx").on(
 			table.customerId,
 			table.createdAt,

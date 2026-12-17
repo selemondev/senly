@@ -1,0 +1,78 @@
+---
+title: "Use with PostgreSQL"
+description: "Compile @senlys/schema tables for PostgreSQL, execute session settings, and apply DDL and triggers with pg."
+---
+
+Senly Schema targets PostgreSQL with native `uuid`, `jsonb`, `boolean`, `timestamp(6) with time zone`, `CREATE TYPE ... AS ENUM`, partial unique indexes (`WHERE`), and PL/pgSQL mutation-guard functions.
+
+## Required session settings
+
+Every DDL and migration script emitted by `generateSQL()` and `diffSchema()` starts with three session settings:
+
+```sql title="session.sql"
+set standard_conforming_strings = on;
+set timezone = 'UTC';
+set datestyle = 'ISO, YMD';
+```
+
+Execute `plan.session` before `plan.statements` on the same client connection. That order makes timestamps, string literals, and date formatting match the compiled schema.
+
+## Apply DDL and guard triggers with pg
+
+Use a single `PoolClient` or wrap the batch in a transaction when you apply statements. That keeps session settings active for every statement.
+
+```ts title="scripts/apply-postgres.ts"
+import { column, defineTable, immutable } from "@senlys/schema";
+import {
+	buildSchema,
+	generateSQL,
+	generateTriggers,
+} from "@senlys/schema/engine";
+import { Pool } from "pg";
+
+const ledgerEvents = defineTable(
+	"ledger_events",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	() => [immutable()],
+);
+
+const schema = buildSchema({ tables: { ledgerEvents } });
+const ddl = generateSQL({ dialect: "postgres", schema }).sql;
+const triggers = generateTriggers({ dialect: "postgres", schema }).sql;
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const client = await pool.connect();
+
+try {
+	await client.query("begin");
+	for (const statement of [...ddl, ...triggers]) {
+		await client.query(statement);
+	}
+	await client.query("commit");
+} catch (error) {
+	await client.query("rollback");
+	throw error;
+} finally {
+	client.release();
+}
+```
+
+## PostgreSQL behavior notes
+
+| Area                 | PostgreSQL behavior                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| String collation     | `string` and `text` columns use `collate pg_catalog.ucs_basic` for deterministic byte-wise equality that matches the MySQL binary collation.                                               |
+| Decimals and bigints | Keep `pg` default string parsing for `NUMERIC` (OID `1700`) so `decimal` columns never lose precision. Do not register a custom parser that converts `NUMERIC` into a JavaScript `number`. |
+| Enum types           | `generateSQL()` emits `CREATE TYPE ... AS ENUM` once per `enumName`. Every column that shares an `enumName` must declare identical labels (`conflicting_enum_type`).                       |
+| Guard triggers       | `generateTriggers()` attaches triggers with `ENABLE ALWAYS TRIGGER`. Mutations stay blocked even under `session_replication_role = 'replica'`.                                             |
+
+## Next steps
+
+- [Use with MySQL](/docs/schema/guides/mysql) explains the MySQL setup and driver differences.
+- [Dialect differences](/docs/schema/guides/dialects) compares PostgreSQL and MySQL DDL output.
+- [PostgreSQL database setup](/docs/database/postgresql) documents Senly runtime pool configuration.

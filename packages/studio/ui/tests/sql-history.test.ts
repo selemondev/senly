@@ -23,7 +23,6 @@ import {
 import type { HistoryEntry } from "../src/routes/database/console/history";
 
 type FakeStorage = Storage & {
-	/** Throw `QuotaExceededError` from `setItem` until this is lowered. */
 	limit: number;
 };
 
@@ -73,7 +72,6 @@ describe("query history storage", () => {
 		const storage = fakeStorage();
 		createHistoryStore({ storage, scope: SCOPE }).record(entry());
 
-		// A reload is a second store over the same storage — nothing else.
 		const reloaded = createHistoryStore({ storage, scope: SCOPE });
 
 		expect(reloaded.list()).toEqual([entry()]);
@@ -119,9 +117,6 @@ describe("query history storage", () => {
 		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
 		store.record(entry({ id: "small", sql: "select 1" }));
 
-		// One statement larger than the whole budget: the caps must still
-		// keep it, because losing the run you just made is the one
-		// unacceptable outcome.
 		const huge = entry({ id: "huge", sql: "s".repeat(300_000) });
 		const after = store.record(huge);
 
@@ -135,16 +130,12 @@ describe("query history storage", () => {
 
 		const after = store.record(entry({ id: "kept", sql: "select 1" }));
 
-		// The session's history stays on screen; only the disk copy is lost.
 		expect(after.map((row) => row.id)).toEqual(["kept"]);
 		expect(store.persisted()).toBe(false);
 		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
 	});
 
 	it("survives a storage that refuses even to be enumerated", () => {
-		// A locked-down origin denies the whole API, not just writes, and the
-		// eviction pass walks `length`/`key` from inside the failed-write
-		// path — so that walk is reached only when storage is already angry.
 		const deny = (): never => {
 			throw new DOMException("denied", "SecurityError");
 		};
@@ -187,8 +178,6 @@ describe("query history storage", () => {
 		for (let index = 0; index < 8; index++) {
 			store.record(entry({ id: `run-${index}`, sql: `select ${index}` }));
 		}
-		// Room for part of the trail and not all of it: the ladder's middle
-		// rung, which neither a refused origin nor a roomy one reaches.
 		storage.limit = Math.floor(
 			(storage.getItem(historyKey(SCOPE))?.length ?? 0) * 0.6,
 		);
@@ -196,14 +185,11 @@ describe("query history storage", () => {
 		const after = store.record(entry({ id: "newest", sql: "select 99" }));
 		const stored = parseHistory(storage.getItem(historyKey(SCOPE)));
 
-		// The session shows every run; only the durable copy is clipped, and
-		// the store says so rather than quietly shortening what is on screen.
 		expect(after).toHaveLength(9);
 		expect(store.list()).toHaveLength(9);
 		expect(store.persisted()).toBe(false);
 		expect(stored.length).toBeGreaterThan(0);
 		expect(stored.length).toBeLessThan(after.length);
-		// What did land is the newest end of the trail, not an arbitrary slice.
 		expect(stored[0]?.id).toBe("newest");
 	});
 
@@ -218,8 +204,6 @@ describe("query history storage", () => {
 
 		expect(after.map((row) => row.id)).toEqual(["newest", "earlier"]);
 		expect(store.persisted()).toBe(false);
-		// Losing the history you already had to a write that failed is worse
-		// than the failure it was handling.
 		expect(storage.getItem(historyKey(SCOPE))).toBe(durable);
 		expect(
 			createHistoryStore({ storage, scope: SCOPE })
@@ -236,9 +220,6 @@ describe("query history storage", () => {
 
 		expect(store.clear()).toEqual([]);
 
-		// Erasing is the one intent a full origin can always honour: dropping
-		// the key frees space instead of needing it, and a cleared trail that
-		// came back on reload would be the worst answer of the three.
 		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
 		expect(store.persisted()).toBe(true);
 	});
@@ -288,6 +269,29 @@ describe("query history storage", () => {
 		expect(store.remove("a").map((row) => row.id)).toEqual(["b"]);
 		expect(store.clear()).toEqual([]);
 		expect(createHistoryStore({ storage, scope: SCOPE }).list()).toEqual([]);
+	});
+
+	it("restores a removed entry at its place by time", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1", at: 1 }));
+		store.record(entry({ id: "b", sql: "select 2", at: 2 }));
+		store.record(entry({ id: "c", sql: "select 3", at: 3 }));
+		const removed = store.list()[1];
+		if (removed === undefined) throw new Error("fixture missing");
+		store.remove("b");
+
+		expect(store.restore(removed).map((row) => row.id)).toEqual([
+			"c",
+			"b",
+			"a",
+		]);
+		expect(store.restore(removed)).toHaveLength(3);
+		expect(
+			createHistoryStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["c", "b", "a"]);
 	});
 
 	it("keeps the newest when the stored payload is over the caps", () => {
@@ -344,7 +348,6 @@ describe("historyEntryFromRun", () => {
 			error: null,
 		});
 
-		// 120ms is the round trip; 31.5ms is what the database actually spent.
 		expect(built).toMatchObject({
 			rowCount: 7,
 			statements: 2,
@@ -371,8 +374,6 @@ describe("historyEntryFromRun", () => {
 		});
 	});
 
-	// The trail is read to answer "what did I run before this broke", so a run
-	// that never reached the lane must not sit in it looking like a success.
 	it("files a run that failed at the connector under its kind", () => {
 		const built = historyEntryFromRun({
 			id: "run-11",
@@ -403,10 +404,6 @@ describe("historyEntryFromRun", () => {
 		expect(built.errorCode).toBe("failed");
 	});
 
-	// Assignment is not enough: an entry `historyEntrySchema` cannot parse
-	// back is dropped row by row on reload (`parseHistory`), which loses the
-	// failed run altogether rather than merely mislabelling it. Every kind
-	// the connector can reject with has to make that round trip.
 	it("keeps a run filed under any connector kind through a reload", () => {
 		const storage = fakeStorage();
 		const store = createHistoryStore({ storage, scope: SCOPE });
@@ -434,7 +431,6 @@ describe("historyEntryFromRun", () => {
 	});
 });
 
-/** A confirmed write run's result: one applied UPDATE with nothing RETURNED. */
 const WRITE_RESULT = {
 	totalMs: 12,
 	statements: [
@@ -469,8 +465,6 @@ describe("the write marks a confirmed run leaves", () => {
 		expect(historyMeta(built)).toBe("update customers · 12 ms");
 	});
 
-	// The trail's question is "what did I change", and one document can
-	// change two things: a mark per statement, not just the first.
 	it("marks each write statement of a document", () => {
 		const built = historyEntryFromRun({
 			id: "run-21",
@@ -523,8 +517,6 @@ describe("the write marks a confirmed run leaves", () => {
 		expect(historyMeta(held)).toBe("update customers · 12 ms");
 	});
 
-	// Reads carry no writes field at all, so the meta a reader has always
-	// read for a read run reads exactly the same after this phase.
 	it("leaves a run that wrote nothing unmarked", () => {
 		const built = historyEntryFromRun({
 			id: "run-23",
@@ -556,10 +548,6 @@ describe("the write marks a confirmed run leaves", () => {
 	});
 });
 
-/**
- * What the lane sent on a cancelled run's rejection: the first write had
- * applied and a read after it had answered, before the second write died.
- */
 const PARTIAL_DEATH: StatementResult[] = [
 	{
 		index: 0,
@@ -589,9 +577,6 @@ const PARTIAL_DEATH: StatementResult[] = [
 ];
 
 describe("the write marks a partial death leaves", () => {
-	// `result` is null on a failed run, so the marks would be lost with it:
-	// the rejection carries what had answered, and the trail reads it there
-	// — "what did I change" has an answer even when the run died halfway.
 	it("marks the writes that had already applied", () => {
 		const built = historyEntryFromRun({
 			id: "run-24",
@@ -610,17 +595,12 @@ describe("the write marks a partial death leaves", () => {
 
 		expect(built.errorCode).toBe("cancelled");
 		expect(built.writes).toEqual([{ kind: "update", tables: ["customers"] }]);
-		// Only what had answered counts: two statements, the read's one row,
-		// and the wall clock — a failed run has no server total.
 		expect(built.statements).toBe(2);
 		expect(built.rowCount).toBe(1);
 		expect(built.tookMs).toBe(25);
 		expect(historyMeta(built)).toBe("cancelled · update customers · 25 ms");
 	});
 
-	// The code stays first — what stopped the run reads before what it
-	// changed — and a death that applied no write reads as failures
-	// always have.
 	it("keeps a code-only meta for a death that applied no write", () => {
 		const built = historyEntryFromRun({
 			id: "run-25",
@@ -671,7 +651,6 @@ describe("history labels", () => {
 	it("matches a needle against the sql and ignores case and padding", () => {
 		expect(matchesNeedle("select * from CUSTOMERS", "  customers ")).toBe(true);
 		expect(matchesNeedle("select * from customers", "invoices")).toBe(false);
-		// An empty box shows everything rather than nothing.
 		expect(matchesNeedle("anything", "   ")).toBe(true);
 	});
 });

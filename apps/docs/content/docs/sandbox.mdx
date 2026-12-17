@@ -1,0 +1,224 @@
+---
+title: Local sandbox
+description: Simulate local payment flows across Daraja, EVM, Solana, and Tron with the Senly sandbox.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+<DocsHero
+	eyebrow="Testing"
+	headline="Test mobile money and stablecoins in a local sandbox"
+	summary="Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana, and USDT transfers on Tron."
+	ctaHref="#quick-start"
+	ctaLabel="Quick start"
+	secondaryHref="#test-phone-numbers"
+	secondaryLabel="Test phone numbers"
+/>
+
+## What is a payment sandbox?
+
+A payment sandbox is a simulated payment provider server. It lets you test checkouts, callbacks, failures, retries, and edge cases without moving real money.
+
+The local sandbox executes mobile money and stablecoin flows on your development machine with repeatable state. Use it to test interactive prompts, inspect callbacks, and record token transfers locally.
+
+### Local sandbox vs. Cloudflare Tunnel
+
+| Workflow                                      | Use                                                           | Why                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Day-to-day local dev and automated tests      | `@senlys/sandbox`                                             | Executes day-to-day local tests for mobile money and stablecoins.                                   |
+| Remote Studio access                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Exposes your local Senly server so a hosted Studio session can connect to it.                       |
+| Final pre-launch test against a real provider | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Forwards real callbacks from Safaricom's hosted servers or other external providers to `localhost`. |
+
+## Quick start
+
+<Steps>
+<Step>
+
+### Start the local sandbox
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/sandbox@next
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/sandbox@next
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/sandbox@next
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/sandbox@next
+```
+
+By default, the sandbox listens on `http://127.0.0.1:8989`. Pass `--port` and `--host` to change the bind address.
+
+</Step>
+<Step>
+
+### Point Senly at the sandbox
+
+Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers determine the prompt results.
+
+```bash title=".env"
+SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
+SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
+SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
+DARAJA_API_URL=http://127.0.0.1:8989
+DARAJA_CONSUMER_KEY=local
+DARAJA_CONSUMER_SECRET=local
+DARAJA_BUSINESS_SHORT_CODE=174379
+DARAJA_PASS_KEY=bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919
+```
+
+When `DARAJA_API_URL` points at a loopback address (`127.0.0.1`, `localhost`, or `[::1]`) in non-production mode:
+
+- Senly sends callbacks directly to its own local base URL without needing a tunnel.
+- Senly accepts callbacks arriving from `127.0.0.1` and `::1` (enable `trustSocketAddress: true` in `createSenly` or trust the `x-forwarded-for` header the sandbox sends).
+
+<Callout type="warn" title="Production safety">
+	When `DARAJA_API_URL` uses a loopback address or plain `http://`, a production
+	Senly instance refuses to start.
+</Callout>
+
+</Step>
+</Steps>
+
+## Supported Daraja endpoints
+
+| Method | Path                                                 | Behavior                                                                                                                           |
+| ------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/oauth/v1/generate?grant_type=client_credentials`   | Accepts any non-empty Basic auth pair. Returns `{ access_token, expires_in: "3599" }`.                                             |
+| `POST` | `/mpesa/stkpush/v1/processrequest`                   | Inspects the `Password` against the passkey, whole-shilling `Amount` (`>= 1`), and phone format.                                   |
+| `POST` | `/mpesa/stkpushquery/v1/query`                       | Returns HTTP `500` `500.001.1001` while pending to match Safaricom behavior, then returns the final result.                        |
+| `POST` | `/mpesa/c2b/v1/registerurl` / `v2/registerurl`       | Registers `ValidationURL`, `ConfirmationURL`, and `ResponseType` (`Completed` / `Cancelled`) per shortcode.                        |
+| `POST` | `/mpesa/c2b/v1/simulate`                             | Simulates a Paybill or BuyGoods transfer, queries `ValidationURL`, updates KES wallets, and posts `ConfirmationURL`.               |
+| `POST` | `/mpesa/b2c/v1/paymentrequest` / `v3/paymentrequest` | Debits the shortcode wallet, credits the recipient phone wallet, and posts the async `ResultURL` callback.                         |
+| `POST` | `/mpesa/reversal/v1/request`                         | Reverses an eligible transaction back to the sender wallet, rejects duplicate reversals (`ResultCode: 21`), and posts `ResultURL`. |
+| `POST` | `/mpesa/transactionstatus/v1/query`                  | Looks up recorded transactions by receipt or conversation ID and posts `ResultURL`.                                                |
+| `POST` | `/mpesa/accountbalance/v1/query`                     | Posts live `Working Account` and `Utility Account` KES balances to `ResultURL`.                                                    |
+
+## Test phone numbers
+
+Use these phone numbers as `PhoneNumber` in an STK push to trigger deterministic outcomes every time:
+
+| Phone number   | Scenario              | ResultCode | Outcome                                                               |
+| -------------- | --------------------- | ---------- | --------------------------------------------------------------------- |
+| `254708000000` | `interactive`         | Controlled | Waits for a control API action (times out with `1037` after 60s).     |
+| `254708000001` | `success`             | `0`        | Paid immediately.                                                     |
+| `254708000002` | `insufficient_funds`  | `1`        | Fails with insufficient balance.                                      |
+| `254708000003` | `no_response`         | `1037`     | Customer phone never responds.                                        |
+| `254708000004` | `cancelled`           | `1032`     | Customer cancels the prompt.                                          |
+| `254708000005` | `wrong_pin`           | `2001`     | Customer enters an invalid PIN.                                       |
+| `254708000006` | `subscriber_locked`   | `1001`     | Another payment is already in progress.                               |
+| `254708000007` | `transaction_expired` | `1019`     | Prompt expires before completion.                                     |
+| `254708000008` | `push_failed`         | `1025`     | Provider fails to push the prompt.                                    |
+| `254708000009` | `slow_success`        | `0`        | Stays pending for 30s, then succeeds.                                 |
+| `254708000010` | `duplicate_callback`  | `0`        | Paid immediately. Sends the callback twice to test idempotency.       |
+| `254708000011` | `lost_callback`       | `0`        | Paid immediately. Drops the callback so status polling reconciles it. |
+
+You can also override the scenario for any single request with the `X-Sandbox-Scenario` header:
+
+```bash title="Terminal"
+curl -H "X-Sandbox-Scenario: cancelled" http://127.0.0.1:8989/mpesa/stkpush/v1/processrequest
+```
+
+## Control API
+
+Control interactive prompts, inspect callbacks, and reset state between tests:
+
+| Method | Path                                            | Purpose                                                                                        |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET`  | `/sandbox/prompts`                              | Lists pending prompts.                                                                         |
+| `GET`  | `/sandbox/prompts/:checkoutRequestId`           | Shows a prompt in any state.                                                                   |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/approve`   | Settles the prompt as paid (`0`) and posts the callback.                                       |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/cancel`    | Cancels the prompt (`1032`).                                                                   |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/wrong-pin` | Fails the prompt with wrong PIN (`2001`).                                                      |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/timeout`   | Times out the prompt (`1037`).                                                                 |
+| `GET`  | `/sandbox/callbacks`                            | Lists callback deliveries and retry attempts (`2s`, `10s`, `30s`).                             |
+| `GET`  | `/sandbox/requests`                             | Lists the last 1,000 requests and validation failure reasons.                                  |
+| `GET`  | `/sandbox/test-phone-numbers`                   | Returns the test phone number table as JSON.                                                   |
+| `GET`  | `/sandbox/wallets`                              | Lists simulated KES customer and shortcode wallet balances (integer minor units).              |
+| `POST` | `/sandbox/wallets/fund`                         | Sets a simulated wallet balance (`{ accountId, amountMinorUnits, kind }`).                     |
+| `GET`  | `/sandbox/ledger`                               | Lists all simulated C2B, B2C, and reversal ledger entries.                                     |
+| `POST` | `/sandbox/c2b/simulate`                         | Triggers a C2B Paybill or BuyGoods simulation without requiring an OAuth header.               |
+| `POST` | `/sandbox/reset`                                | Clears prompts, callbacks, wallets, ledger, and request logs while keeping OAuth tokens valid. |
+
+## Programmatic usage in tests
+
+Embed `@senlys/sandbox` inside automated integration tests on port `0` so every test finishes locally with zero external network calls:
+
+```ts title="tests/checkout.integration.test.ts"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SANDBOX_PASSKEY } from "@senlys/sandbox";
+import { type SandboxServer, serve } from "@senlys/sandbox/server";
+
+let sandbox: SandboxServer;
+
+beforeAll(async () => {
+	sandbox = await serve({ port: 0, callbackDelayMs: 0 });
+	process.env.DARAJA_API_URL = sandbox.url;
+	process.env.DARAJA_PASS_KEY = SANDBOX_PASSKEY;
+});
+
+beforeEach(() => {
+	sandbox.sandbox.reset();
+});
+
+afterAll(async () => {
+	await sandbox.close();
+});
+
+describe("checkout settlement", () => {
+	it("records an EVM USDC transfer in memory", async () => {
+		const transfer = sandbox.sandbox.evm.recordTransfer({
+			to: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+			amountBaseUnits: "25000000",
+		});
+		expect(transfer.blockNumber).toBe(1);
+	});
+});
+```
+
+<Callout type="info" title="Combining with Test Clocks and @senlys/mcp">
+	Pair `@senlys/sandbox` with [Test Clocks](/docs/test-clocks) to simulate full
+	renewal and dunning cycles locally. Advance the clock to the billing date,
+	fail the first charge with `254708000002` (`insufficient_funds`), and settle
+	the retry with `254708000001`. Then audit double-entry ledger balance per
+	currency with `senly_ledger_audit` in [`@senlys/mcp`](/docs/mcp).
+</Callout>
+
+## Stablecoin rails (EVM, Solana, and TRON without external nodes)
+
+| Rail                | RPC endpoint                                                                                                                                  | Control endpoints                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| EVM (chain `31337`) | `POST /evm` (`eth_chainId`, `eth_getLogs`, `eth_getTransactionReceipt`, `eth_getBlockByNumber`, `eth_call`)                                   | `POST /sandbox/evm/transfer`, `POST /sandbox/evm/advance-blocks`, `GET /sandbox/evm/transfers`         |
+| Solana              | `POST /solana` (`getSlot`, `getSignaturesForAddress`, `getTransaction`, `getSignatureStatuses`, `getAccountInfo`)                             | `POST /sandbox/solana/transfer`, `POST /sandbox/solana/advance-slots`, `GET /sandbox/solana/transfers` |
+| TRON                | `GET /tron/v1/accounts/:address/transactions/trc20`, `POST /tron/walletsolidity/getblock`, `POST /tron/walletsolidity/gettransactioninfobyid` | `POST /sandbox/tron/transfer`, `POST /sandbox/tron/advance-blocks`, `GET /sandbox/tron/transfers`      |
+
+Simulate incoming EVM, Solana, or TRON transfers (including unfinalized or partial payments) with `curl`:
+
+```bash title="Terminal"
+# EVM: submit an unfinalized 25.00 USDC transfer, then advance 2 blocks and finalize
+curl -X POST http://127.0.0.1:8989/sandbox/evm/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"25000000","finalized":false}'
+
+curl -X POST http://127.0.0.1:8989/sandbox/evm/advance-blocks \
+  -H 'content-type: application/json' \
+  -d '{"count":2,"finalize":true}'
+
+# Solana: SPL USDC transfer with checkout attempt reference
+curl -X POST http://127.0.0.1:8989/sandbox/solana/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU","reference":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","amountBaseUnits":"15000000"}'
+
+# TRON: TRC-20 USDT transfer
+curl -X POST http://127.0.0.1:8989/sandbox/tron/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE","amountBaseUnits":"49000000"}'
+```
+
+`POST /sandbox/reset` clears Daraja, EVM, Solana, and TRON state together in one call.

@@ -1,0 +1,154 @@
+---
+title: "Pagination"
+description: "Page navigation controls with previous, next, numbered links, and ellipsis indicators."
+---
+
+Pagination renders accessible `<nav aria-label="pagination">` controls for navigating across paged tables and lists.
+
+<ComponentPreview name="pagination" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/invoice-pagination.tsx"
+import {
+	Pagination,
+	PaginationContent,
+	PaginationEllipsis,
+	PaginationItem,
+	PaginationLink,
+	PaginationNext,
+	PaginationPrevious,
+} from "@senlys/ui/react/pagination";
+
+export function InvoicePagination() {
+	return (
+		<Pagination>
+			<PaginationContent>
+				<PaginationItem>
+					<PaginationPrevious href="?page=1" />
+				</PaginationItem>
+				<PaginationItem>
+					<PaginationLink href="?page=1">1</PaginationLink>
+				</PaginationItem>
+				<PaginationItem>
+					<PaginationLink href="?page=2" isActive>
+						2
+					</PaginationLink>
+				</PaginationItem>
+				<PaginationItem>
+					<PaginationEllipsis />
+				</PaginationItem>
+				<PaginationItem>
+					<PaginationNext href="?page=3" />
+				</PaginationItem>
+			</PaginationContent>
+		</Pagination>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/InvoicePagination.vue"
+<script setup lang="ts">
+import {
+	Pagination,
+	PaginationContent,
+	PaginationEllipsis,
+	PaginationItem,
+	PaginationLink,
+	PaginationNext,
+	PaginationPrevious,
+} from "@senlys/ui/vue/pagination";
+</script>
+
+<template>
+	<Pagination>
+		<PaginationContent>
+			<PaginationItem>
+				<PaginationPrevious href="?page=1" />
+			</PaginationItem>
+			<PaginationItem>
+				<PaginationLink href="?page=1">1</PaginationLink>
+			</PaginationItem>
+			<PaginationItem>
+				<PaginationLink href="?page=2" is-active>2</PaginationLink>
+			</PaginationItem>
+			<PaginationItem>
+				<PaginationEllipsis />
+			</PaginationItem>
+			<PaginationItem>
+				<PaginationNext href="?page=3" />
+			</PaginationItem>
+		</PaginationContent>
+	</Pagination>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/InvoicePagination.svelte"
+<script lang="ts">
+	import {
+		Pagination,
+		PaginationContent,
+		PaginationEllipsis,
+		PaginationItem,
+		PaginationLink,
+		PaginationNext,
+		PaginationPrevious,
+	} from "@senlys/ui/svelte/pagination";
+</script>
+
+<Pagination>
+	<PaginationContent>
+		<PaginationItem>
+			<PaginationPrevious href="?page=1" />
+		</PaginationItem>
+		<PaginationItem>
+			<PaginationLink href="?page=1">1</PaginationLink>
+		</PaginationItem>
+		<PaginationItem>
+			<PaginationLink href="?page=2" isActive>2</PaginationLink>
+		</PaginationItem>
+		<PaginationItem>
+			<PaginationEllipsis />
+		</PaginationItem>
+		<PaginationItem>
+			<PaginationNext href="?page=3" />
+		</PaginationItem>
+	</PaginationContent>
+</Pagination>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="pagination"
+		label="Numbered pages"
+		hint="Direct page links and ellipsis"
+	/>
+	<PreviewTile
+		name="pagination-compact"
+		label="Compact pager"
+		hint="Previous, current, and next"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Pagination`, `PaginationContent`, `PaginationItem`, `PaginationLink` (`isActive`), `PaginationPrevious`, `PaginationNext`, `PaginationEllipsis`.

@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
 	createStudioGuard,
 	generatePairingToken,
+	isLoopbackHost,
 	studioOriginAllowlist,
+	studioUrl,
 } from "../src/server/security";
 
 const stubRequest = (headers: Record<string, string | null>) => ({
@@ -33,7 +35,7 @@ describe("studio guard", () => {
 		const result = guard.authorize(
 			stubRequest({
 				"x-studio-token": token,
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 			}),
 		);
 		expect(result.ok).toBe(true);
@@ -49,9 +51,6 @@ describe("studio guard", () => {
 		});
 	});
 
-	// The compare is constant-time, so it runs over byte arrays rather than
-	// strings: a same-length near-miss and a length mismatch must both be
-	// refused, and the length branch must not throw.
 	it("rejects a wrong token of the same length", () => {
 		const wrong = generatePairingToken();
 		expect(wrong).toHaveLength(token.length);
@@ -80,5 +79,48 @@ describe("studio guard", () => {
 			}),
 		);
 		expect(result).toMatchObject({ ok: false, status: 403 });
+	});
+});
+
+describe("studio host", () => {
+	it("classifies loopback hosts", () => {
+		expect(isLoopbackHost("127.0.0.1")).toBe(true);
+		expect(isLoopbackHost("localhost")).toBe(true);
+		expect(isLoopbackHost("::1")).toBe(true);
+		expect(isLoopbackHost("0.0.0.0")).toBe(false);
+		expect(isLoopbackHost("192.168.1.20")).toBe(false);
+	});
+
+	it("builds a browsable url for wildcard, named and IPv6 hosts", () => {
+		expect(studioUrl("0.0.0.0", 4983)).toBe("http://127.0.0.1:4983");
+		expect(studioUrl("::", 4983)).toBe("http://[::1]:4983");
+		expect(studioUrl("192.168.1.20", 4983)).toBe("http://192.168.1.20:4983");
+		expect(studioUrl("fd00::2", 4983)).toBe("http://[fd00::2]:4983");
+	});
+
+	it("adds the bound host origin to the allowlist", () => {
+		expect(studioOriginAllowlist(4983)).toEqual([
+			"https://studio.senly.dev",
+			"http://127.0.0.1:4983",
+			"http://localhost:4983",
+		]);
+		expect(studioOriginAllowlist(4983, "192.168.1.20")).toContain(
+			"http://192.168.1.20:4983",
+		);
+	});
+
+	it("accepts the request host as origin only for wildcard binds", () => {
+		const token = generatePairingToken();
+		const request = stubRequest({
+			"x-studio-token": token,
+			origin: "http://192.168.1.20:4983",
+			host: "192.168.1.20:4983",
+		});
+		const strict = createStudioGuard(token, studioOriginAllowlist(4983));
+		const wildcard = createStudioGuard(token, studioOriginAllowlist(4983), {
+			acceptRequestHost: true,
+		});
+		expect(strict.authorize(request)).toMatchObject({ ok: false, status: 403 });
+		expect(wildcard.authorize(request).ok).toBe(true);
 	});
 });

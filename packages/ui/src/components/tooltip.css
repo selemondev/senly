@@ -1,11 +1,7 @@
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
 :where(.senly-tooltip__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: shadow-floating is the only edge; inverted ink. */
 :where(.senly-tooltip) {
 	box-sizing: border-box;
 	max-width: 18rem;
@@ -28,24 +24,28 @@
 	);
 	transform-origin: var(--transform-origin, center);
 	transition-property: opacity, transform;
-	transition-duration: var(--senly-duration-control, 150ms);
+	transition-duration: 125ms;
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
 :where(.senly-tooltip[data-starting-style]),
 :where(.senly-tooltip[data-ending-style]) {
 	opacity: 0;
-	transform: scale(0.96);
+	transform: scale(0.97);
+}
+
+:where(.senly-tooltip[data-ending-style]) {
+	transition-duration: 100ms;
+}
+
+:where(.senly-tooltip[data-instant]) {
+	transition-duration: 0ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:where(.senly-tooltip) {
-		transition-duration: 0.01ms;
-	}
-
 	:where(.senly-tooltip[data-starting-style]),
 	:where(.senly-tooltip[data-ending-style]) {
 		transform: none;

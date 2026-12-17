@@ -1,0 +1,77 @@
+---
+title: "definePlugin"
+description: "Package reusable schema tables, table extensions, and dependency declarations into a plugin."
+---
+
+`definePlugin` declares a schema plugin that adds new tables, extends existing tables, or both. It provides compile-time dependency ordering and ownership tracking.
+
+## Signature
+
+```ts title="Signature"
+import type {
+	PluginSchemaBuilder,
+	SchemaPlugin,
+	TableBuilder,
+	TableExtension,
+} from "@senlys/schema";
+
+declare function definePlugin<
+	const TName extends string,
+	const TDependsOn extends readonly string[] = readonly string[],
+	TTables extends Record<string, TableBuilder> = Record<never, never>,
+	TExtensions extends Record<string, TableExtension> = Record<never, never>,
+>(plugin: {
+	name: TName;
+	dependsOn?: TDependsOn;
+	tables?: (schema: PluginSchemaBuilder) => TTables;
+	extend?: (schema: PluginSchemaBuilder) => TExtensions;
+}): SchemaPlugin<TName, TDependsOn, TTables, TExtensions>;
+```
+
+## Example
+
+```ts title="src/plugins/audit.ts"
+import {
+	column,
+	definePlugin,
+	foreignKey,
+	immutable,
+	index,
+} from "@senlys/schema";
+
+export const auditPlugin = definePlugin({
+	name: "audit",
+	tables: (schema) => ({
+		auditEvents: schema.table(
+			"audit_events",
+			{
+				id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+				memberId: column.uuid("member_id").notNull(),
+				action: column.string("action", { length: 80 }).notNull(),
+				payload: column
+					.json("payload")
+					.$type<Record<string, unknown>>()
+					.notNull(),
+				occurredAt: column.timestamptz("occurred_at").notNull().defaultNow(),
+			},
+			(table) => [
+				foreignKey("audit_events_member_fk")
+					.columns(table.memberId)
+					.references((tables) => tables.members!.id!)
+					.onDelete("restrict"),
+				index("audit_events_member_idx").on(table.memberId),
+				immutable(),
+			],
+		),
+	}),
+});
+```
+
+## Plugin rules
+
+| Rule                    | Requirement                                                                                                                             | Error codes                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Unique valid identifier | `name` must be a valid SQL identifier of at most 63 characters and unique across all plugins in `buildSchema`.                          | `invalid_plugin_name`, `identifier_too_long`, `duplicate_plugin_name` |
+| Synchronous callbacks   | Both `tables` and `extend` must return plain objects synchronously. Returning a `Promise` or a class instance fails compilation.        | `invalid_callback_result`                                             |
+| Dependencies            | List prerequisite plugin names in `dependsOn: [...] as const`. `buildSchema` rejects missing dependencies and dependency cycles.        | `missing_plugin_dependency`, `cyclic_plugin_dependency`               |
+| Table ownership         | The compiler records every table returned from `tables` under `plugin:<name>` in [`senly_tables`](/docs/schema/reference/senly-tables). | None                                                                  |

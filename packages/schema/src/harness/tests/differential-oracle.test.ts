@@ -1,14 +1,4 @@
-/**
- * Differential oracle — offline leg (plan vs in-memory model). No containers.
- *
- * The in-memory `SemanticOracle` reads ONLY the `SchemaIR` and predicts the
- * attack's accept/reject. This test asserts its prediction agrees with the
- * declared `expected` for every differential case. It is the fast catch: a
- * mis-declared expectation fails here in milliseconds instead of after two
- * container boots, and an oracle that disagrees with a plan the live suite has
- * proven correct is an oracle bug being caught before it can poison the live
- * leg.
- */
+// Offline leg: catches a mis-declared expectation in milliseconds, before any container boots.
 import { describe, expect, it } from "vitest";
 
 import { oracleVerdict } from "@/harness/conformance/differential-runner";

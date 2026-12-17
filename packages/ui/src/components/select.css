@@ -1,10 +1,9 @@
-/* Rest control: border, no shadow. */
 :where(.senly-select-trigger) {
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.5rem;
+	gap: var(--senly-icon-gap-md, 0.375rem);
 	width: 100%;
 	min-width: 0;
 	height: 2rem;
@@ -25,29 +24,57 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
-:where(.senly-select-trigger:hover:not([data-disabled])) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+:where(.senly-select-trigger--size-sm) {
+	height: 1.75rem;
+	gap: var(--senly-icon-gap-sm, 0.375rem);
+	padding: 0 0.5rem 0 0.625rem;
 }
 
-/* Open: the ring border marks which trigger owns the popup. */
+@media (hover: hover) and (pointer: fine) {
+	:where(
+		.senly-select-trigger:hover:not(
+				[data-disabled],
+				:focus-visible,
+				[data-popup-open],
+				[aria-invalid="true"]
+			)
+	) {
+		border-color: var(--senly-color-border-strong, #82828a);
+		background-color: var(--senly-color-card, #ffffff);
+	}
+}
+
 :where(.senly-select-trigger[data-popup-open]) {
 	border-color: var(--senly-color-ring, #c94600);
 }
 
 :where(.senly-select-trigger:focus-visible) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	border-color: var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
 }
 
 :where(.senly-select-trigger[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
+	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
+:where(.senly-select-trigger[aria-invalid="true"]:focus-visible) {
+	outline-color: var(--senly-color-destructive, #d02334);
+}
+
+@media (forced-colors: active) {
+	:where(.senly-select-trigger:focus-visible) {
+		border-color: Highlight;
+		outline-color: Highlight;
+	}
+}
+
 :where(.senly-select-trigger[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
@@ -60,23 +87,48 @@
 }
 
 :where(.senly-select-trigger__icon svg) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 }
 
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
+:where(.senly-select-trigger--size-sm .senly-select-trigger__icon svg) {
+	width: var(--senly-icon-size-sm, 0.875rem);
+	height: var(--senly-icon-size-sm, 0.875rem);
+}
+
+:where(.senly-select-trigger [data-slot="select-value"]) {
+	min-width: 0;
+	overflow: hidden;
+	line-height: var(--senly-leading-base, 1.125rem);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-select-trigger + input[aria-hidden="true"][tabindex="-1"]) {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	clip-path: inset(50%);
+}
+
 :where(.senly-select__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: edge via shadow, no border. */
 :where(.senly-select) {
 	box-sizing: border-box;
 	min-width: var(--anchor-width, 8rem);
+	max-width: var(--available-width);
 	max-height: min(24rem, var(--available-height, 24rem));
 	overflow: auto;
+	overscroll-behavior: contain;
 	border: none;
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-popover, #ffffff);
@@ -98,14 +150,18 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
 :where(.senly-select[data-starting-style]),
 :where(.senly-select[data-ending-style]) {
 	opacity: 0;
-	transform: scale(0.96);
+	transform: scale(0.97);
+}
+
+:where(.senly-select[data-ending-style]) {
+	transition-duration: calc(var(--senly-duration-control, 150ms) * 0.8);
 }
 
 :where(.senly-select__item) {
@@ -121,34 +177,30 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 	cursor: default;
 	user-select: none;
+	overflow-wrap: anywhere;
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 :where(.senly-select__item[data-highlighted]) {
 	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
-/* Inside the popup the ring insets so the list's scroll edge can't clip it. */
 :where(.senly-select__item:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
 }
 
 @media (forced-colors: active) {
-	:where(.senly-select-trigger:focus-visible),
 	:where(.senly-select__item:focus-visible) {
 		outline-color: Highlight;
 	}
 }
 
-/* Selected: raised background, weight 500. */
 :where(.senly-select__item[data-selected]) {
-	background-color: var(--senly-color-raised, #e6e6ea);
 	font-weight: 500;
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-select__item[data-disabled]) {
 	opacity: 0.5;
 	pointer-events: none;
@@ -163,8 +215,8 @@
 }
 
 :where(.senly-select__item-indicator svg) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 }
 
 :where(.senly-select__label) {
@@ -179,6 +231,17 @@
 	height: 1px;
 	margin: 0.25rem -0.25rem;
 	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+@media (pointer: coarse) {
+	:where(.senly-select-trigger) {
+		height: 2.5rem;
+		font-size: var(--senly-text-lg, 1rem);
+	}
+
+	:where(.senly-select__item) {
+		min-height: 2.5rem;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

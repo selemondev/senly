@@ -1,0 +1,92 @@
+---
+title: "Import the styles"
+description: "Load the Senly billing stylesheet once at your application root to apply tokens and component styles."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Styles"
+	headline="Load billing styles once at your application root"
+	summary="Each billing package ships a single compiled `styles.css` entry point with Senly UI design tokens and base rules for every billing component."
+/>
+
+## Add the root stylesheet
+
+Import the CSS entry point for your framework in your root client entry or layout file:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```ts title="src/main.tsx"
+import "@senlys/react/styles.css";
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```ts title="src/main.ts"
+import "@senlys/vue/styles.css";
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```ts title="src/routes/+layout.ts"
+import "@senlys/svelte/styles.css";
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+In Nuxt, register the stylesheet globally in `nuxt.config.ts`:
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+	css: ["@senlys/vue/styles.css"],
+});
+```
+
+## What the stylesheet includes
+
+Each package `styles.css` file loads two layers:
+
+1. Senly UI design tokens (`--senly-*` CSS custom properties, light and dark palettes, and `@fontsource-variable/inter`).
+2. Base rules for `Checkout`, `PricingTable`, `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `PrepaidCredits`, and all usage components.
+
+## Low-specificity overrides
+
+Senly UI and billing component stylesheets wrap base selectors in `:where(...)`. Any utility class or custom class passed through `className` (React) or `class` (Vue and Svelte) overrides base styles without `!important`.
+
+## Cascade order
+
+Import the package stylesheet before your own theme or override CSS file so your `--senly-*` declarations win in the cascade:
+
+```css title="src/app.css"
+@import "@senlys/react/styles.css";
+
+[data-senly-theme="light"] {
+	--senly-color-brand: #1d4ed8;
+	--senly-color-primary: #1d4ed8;
+}
+```
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Theming"
+		description="Override colors, radii, fonts, and dark mode variables."
+		href="/docs/ui/theming"
+	/>
+	<Card
+		title="Server rendering"
+		description="Configure SSR bundlers to process CSS module imports."
+		href="/docs/ui/server-rendering"
+	/>
+</Cards>

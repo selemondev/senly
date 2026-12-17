@@ -1,14 +1,18 @@
 import { SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 
+import { inspectPluginCallbackIntake } from "./callback-intake";
 import type { SenlyPluginGraph } from "./collect";
+import type { SenlyPluginTableDefinition } from "./types";
 
 const CORE_NAMESPACE_KEYS = new Set([
 	"agents",
 	"customers",
+	"customerBalanceTransactions",
 	"checkout",
 	"products",
 	"benefits",
+	"benefitGrants",
 	"benefitsPortal",
 	"licenseKeys",
 	"discounts",
@@ -21,46 +25,60 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"pay",
 	"paymentIntents",
 	"refunds",
+	"payouts",
+	"accountBalance",
+	"latestAccountBalance",
+	"creditNotes",
 	"providers",
 	"webhooks",
 	"webhookDeliveries",
+	"providerCallbacks",
 	"events",
 	"logs",
 	"meters",
 	"meterEvents",
 	"usageRecords",
+	"usageAlerts",
+	"testClocks",
+	"reports",
+	"ledgerBalances",
+	"ledgerEntries",
+	"ledgerFindings",
+	"customerPortal",
+	"subscriptionSchedules",
+	"paymentLinks",
+	"paymentReceipts",
+	"operatorApprovals",
+	"x402Payments",
+	"openapi",
+	"metadata",
 ]);
 
 const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
 	...CORE_NAMESPACE_KEYS,
 	"handler",
+	"close",
 	"options",
+	"logger",
 	"then",
 	...Object.getOwnPropertyNames(Object.prototype),
 ]);
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-// Table IR carries the physical name as `name`; older fixtures used
-// `modelName`. Reading both keeps the diagnostic honest against real
-// TableBuilder/TableIR values, where falling back to the map key would
-// compare a property name against physical table names and silently pass.
-const getSchemaTableName = (key: string, value: unknown) => {
-	if (!isPlainObject(value)) return key;
-	if (typeof value["name"] === "string") return value["name"];
-	if (typeof value["modelName"] === "string") return value["modelName"];
+const getSchemaTableName = (
+	key: string,
+	value: SenlyPluginTableDefinition,
+): string => {
+	if ("name" in value && value.name !== undefined) return value.name;
+	if ("modelName" in value && value.modelName !== undefined) {
+		return value.modelName;
+	}
 	return key;
 };
 
-/**
- * Whole-graph validation. Unlike a first-failure loop, every problem across
- * the plugin set is collected and reported in one error, so a broken setup
- * is fixed in one pass instead of error-by-error.
- */
 export const validatePluginGraph = (
 	graph: SenlyPluginGraph,
 	coreTableNames: ReadonlySet<string>,
+	coreCallbackPaths: ReadonlySet<string> = new Set(),
 ): void => {
 	const diagnostics: string[] = [];
 	const seenIds = new Set<string>();
@@ -139,6 +157,21 @@ export const validatePluginGraph = (
 
 			eventOwners.set(eventName, plugin.id);
 		}
+	}
+
+	const { diagnostics: callbackDiagnostics } = inspectPluginCallbackIntake(
+		graph.nodes.map((node) => node.plugin),
+		{ coreCallbackPaths },
+	);
+	diagnostics.push(...callbackDiagnostics);
+
+	const lineTaxOwners = graph.nodes
+		.filter((node) => node.plugin.calculateLineTax)
+		.map((node) => node.plugin.id);
+	if (lineTaxOwners.length > 1) {
+		diagnostics.push(
+			`calculateLineTax is provided by more than one plugin (${lineTaxOwners.join(", ")}); at most one plugin may provide it. Combine the taxes in one plugin: https://senly.dev/docs/tax#tax-plugins`,
+		);
 	}
 
 	if (diagnostics.length > 0) {

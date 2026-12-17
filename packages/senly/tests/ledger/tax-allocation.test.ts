@@ -1,3 +1,4 @@
+import { LedgerAccount } from "@senly/shared";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
@@ -5,17 +6,37 @@ import {
 	captureTaxPortion,
 	largestRemainderSplit,
 	refundTaxPortion,
+	vatCollectionAccount,
 } from "@/core/ledger/tax-allocation";
+import { billingFuzzSeed } from "@/test-support/billing-fuzz";
 
 describe("largestRemainderSplit", () => {
+	it("preserves the nearest proportional share at the safe integer limit", () => {
+		const max = Number.MAX_SAFE_INTEGER;
+		fc.assert(
+			fc.property(
+				fc.integer({ min: max - 1000, max }),
+				fc.integer({ min: 1, max }),
+				fc.integer({ min: 1, max }),
+				(total, a, b) => {
+					const parts = largestRemainderSplit(total, [a, b]);
+					const denominator = BigInt(a) + BigInt(b);
+					const first = Number(
+						(BigInt(total) * BigInt(a) * 2n + denominator) / (2n * denominator),
+					);
+					expect(parts).toEqual([first, total - first]);
+				},
+			),
+			{ seed: billingFuzzSeed(7823), numRuns: 500 },
+		);
+	});
+
 	it("splits so parts are non-negative integers summing exactly to the total", () => {
 		expect(largestRemainderSplit(11658, [10050, 1608])).toEqual([10050, 1608]);
-		// 10000 across [1,1,1] -> 3334/3333/3333, sums to 10000
 		expect(largestRemainderSplit(10000, [1, 1, 1])).toEqual([3334, 3333, 3333]);
 	});
 
 	it("gives leftover units to the largest remainders, ties to earlier index", () => {
-		// 10 across equal weights [1,1,1]: 4/3/3 (first index wins the tie)
 		expect(largestRemainderSplit(10, [1, 1, 1])).toEqual([4, 3, 3]);
 	});
 
@@ -38,19 +59,17 @@ describe("largestRemainderSplit", () => {
 						(p) => Number.isInteger(p) && p >= 0,
 					);
 					const summed = parts.reduce((s, p) => s + p, 0);
-					// when every weight is 0 the function yields zeros by definition
 					const expectedSum = sumWeights === 0 ? 0 : total;
 					return allNonNegInt && summed === expectedSum;
 				},
 			),
-			{ numRuns: 1000 },
+			{ seed: billingFuzzSeed(21904), numRuns: 1_000 },
 		);
 	});
 });
 
 describe("captureTaxPortion", () => {
 	it("credits the exact invoice tax on full (or over-) coverage", () => {
-		// Over-collection by the whole-shilling rail: gross 11700 >= total 11658.
 		expect(
 			captureTaxPortion({
 				gross: 11700,
@@ -58,7 +77,6 @@ describe("captureTaxPortion", () => {
 				invoiceTax: 1608,
 			}),
 		).toBe(1608);
-		// Exact coverage.
 		expect(
 			captureTaxPortion({
 				gross: 11658,
@@ -78,7 +96,6 @@ describe("captureTaxPortion", () => {
 	});
 
 	it("allocates a proportional slice on a genuine partial payment", () => {
-		// Half of a 20000-total (17241 net + 2759 tax) invoice.
 		const tax = captureTaxPortion({
 			gross: 10000,
 			invoiceTotal: 20000,
@@ -117,7 +134,6 @@ describe("refundTaxPortion", () => {
 	});
 
 	it("drains VAT to exactly the captured tax across a sequence of partial refunds", () => {
-		// Three partial refunds summing to the captured gross must un-book exactly capturedTax.
 		const chunks = [4000, 4000, 3700];
 		let refundedGross = 0;
 		let refundedTax = 0;
@@ -137,18 +153,71 @@ describe("refundTaxPortion", () => {
 		expect(refundedTax).toBe(captured.capturedTax);
 	});
 
-	it("never un-books more tax than remains", () => {
+	it("preserves VAT across partial captures and refunds up to 2^53 - 1 minor units", () => {
+		const payments = fc
+			.integer({ min: 1, max: Number.MAX_SAFE_INTEGER })
+			.chain((invoiceTotal) =>
+				fc.record({
+					invoiceTotal: fc.constant(invoiceTotal),
+					invoiceTax: fc.integer({ min: 0, max: invoiceTotal }),
+					cuts: fc.array(fc.integer({ min: 1, max: invoiceTotal }), {
+						maxLength: 16,
+					}),
+				}),
+			);
 		fc.assert(
-			fc.property(fc.integer({ min: 1, max: 25_000 }), (refundAmount) => {
-				const tax = refundTaxPortion({
-					refundAmount: Math.min(refundAmount, captured.capturedGross),
-					...captured,
-					previouslyRefundedGross: 0,
-					previouslyRefundedTax: 0,
-				});
-				return tax >= 0 && tax <= captured.capturedTax;
+			fc.property(payments, ({ invoiceTotal, invoiceTax, cuts }) => {
+				const endpoints = [...new Set([...cuts, invoiceTotal])].sort(
+					(a, b) => a - b,
+				);
+				let paidBefore = 0;
+				let capturedTax = 0;
+				const parts: number[] = [];
+				for (const paid of endpoints) {
+					const gross = paid - paidBefore;
+					const tax = captureTaxPortion({
+						gross,
+						invoiceTotal,
+						invoiceTax,
+						paidBefore,
+					});
+					expect(tax >= 0 && tax <= gross).toBe(true);
+					capturedTax += tax;
+					const deviation =
+						2n *
+						(BigInt(capturedTax) * BigInt(invoiceTotal) -
+							BigInt(paid) * BigInt(invoiceTax));
+					expect(
+						deviation >= -BigInt(invoiceTotal) &&
+							deviation < BigInt(invoiceTotal),
+					).toBe(true);
+					paidBefore = paid;
+					parts.push(gross);
+				}
+				expect(capturedTax).toBe(invoiceTax);
+				let previouslyRefundedGross = 0;
+				let previouslyRefundedTax = 0;
+				for (const refundAmount of parts.reverse()) {
+					const tax = refundTaxPortion({
+						refundAmount,
+						capturedGross: invoiceTotal,
+						capturedTax,
+						previouslyRefundedGross,
+						previouslyRefundedTax,
+					});
+					expect(
+						Number.isSafeInteger(tax) && tax >= 0 && tax <= refundAmount,
+					).toBe(true);
+					previouslyRefundedGross += refundAmount;
+					previouslyRefundedTax += tax;
+					const taxLeft = capturedTax - previouslyRefundedTax;
+					expect(
+						taxLeft >= 0 && taxLeft <= invoiceTotal - previouslyRefundedGross,
+					).toBe(true);
+				}
+				expect(previouslyRefundedTax).toBe(invoiceTax);
 			}),
-			{ numRuns: 500 },
+			{ seed: billingFuzzSeed(19385), numRuns: 5_000 },
 		);
 	});
 });
@@ -156,9 +225,7 @@ describe("refundTaxPortion", () => {
 describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 	it("never returns more tax than the refund's own gross, and drains VAT exactly", () => {
 		const capturedGross = 100;
-		const capturedTax = 16; // realistic 16% VAT-inclusive
-		// Many small partials then a tiny final refund — the pattern that used to
-		// make the final drain (7) exceed its gross (1) and throw.
+		const capturedTax = 16;
 		const refunds = [11, 11, 11, 11, 11, 11, 11, 11, 11, 1];
 		let prevGross = 0;
 		let prevTax = 0;
@@ -172,12 +239,12 @@ describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 			});
 			expect(Number.isInteger(tax)).toBe(true);
 			expect(tax).toBeGreaterThanOrEqual(0);
-			expect(tax).toBeLessThanOrEqual(refundAmount); // never exceeds this gross
+			expect(tax).toBeLessThanOrEqual(refundAmount);
 			prevGross += refundAmount;
 			prevTax += tax;
 		}
 		expect(prevGross).toBe(capturedGross);
-		expect(prevTax).toBe(capturedTax); // fully drained, none stranded
+		expect(prevTax).toBe(capturedTax);
 	});
 });
 
@@ -186,5 +253,33 @@ describe("captureTaxPortion — malformed invoice", () => {
 		expect(() =>
 			captureTaxPortion({ gross: 50, invoiceTotal: 100, invoiceTax: 120 }),
 		).toThrow(/exceeds invoice total/);
+	});
+});
+
+describe("vatCollectionAccount", () => {
+	it("returns CUSTOMER_RECEIVABLE for an accrual invoice with no relief", () => {
+		expect(vatCollectionAccount({ vatBasis: "accrual" })).toBe(
+			LedgerAccount.CUSTOMER_RECEIVABLE,
+		);
+		expect(
+			vatCollectionAccount({ vatBasis: "accrual", hasRelief: false }),
+		).toBe(LedgerAccount.CUSTOMER_RECEIVABLE);
+	});
+
+	it("returns VAT_PAYABLE for an accrual invoice with relief, cash invoices, drafts, and non-invoice payments", () => {
+		expect(vatCollectionAccount({ vatBasis: "accrual", hasRelief: true })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: "cash" })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: "cash", hasRelief: false })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: null })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount(null)).toBe(LedgerAccount.VAT_PAYABLE);
+		expect(vatCollectionAccount()).toBe(LedgerAccount.VAT_PAYABLE);
 	});
 });

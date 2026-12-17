@@ -1,0 +1,87 @@
+---
+title: Streams and Timers
+description: Measure elapsed execution time with DeltaTimeStrategy and bytes read through Node.js streams with StreamStrategy.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Runtime metering"
+	headline="Bill elapsed time and streamed bytes"
+	summary="Use `DeltaTimeStrategy` to measure duration with any clock function and `StreamStrategy` to count bytes flowing through a Node.js `Readable` stream."
+/>
+
+## Elapsed time
+
+`DeltaTimeStrategy` takes a clock function (`() => number`) such as `Date.now` or `performance.now`. Calling `client()` returns a `start()` function. Calling `start()` records the start time and returns a `stop()` function. Calling `stop()` calculates the elapsed difference, rounds it to a non-negative integer, sends it as `delta_time`, and returns the raw delta.
+
+<include meta='twoslash title="src/charging.ts"'>
+	../../../snippets/ingestion-timer.ts
+</include>
+
+| Aspect                   | Behavior                                                                                                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Clock units              | With `Date.now`, `delta_time` is in milliseconds. Pass `() => Date.now() / 1000` for seconds, or `performance.now` for sub-millisecond clocks rounded to whole milliseconds.        |
+| Meter setup              | `event_name: "charger.milliseconds"`, `aggregation: "SUM"`, `aggregation_property: "delta_time"`.                                                                                   |
+| Single billing per timer | A second `stop()` call returns the same delta and sends nothing. A non-finite difference, or one that requires more than 1,000 events, reports `INVALID_READING` and bills nothing. |
+
+```json title="Emitted timer event"
+{
+	"external_customer_id": "driver_12",
+	"event_name": "charger.milliseconds",
+	"properties": {
+		"delta_time": 184200,
+		"device": "default",
+		"strategy": "delta_time"
+	}
+}
+```
+
+## Streams
+
+`StreamStrategy` pipes a Node.js `Readable` stream through an internal byte-counting `Transform` stream and emits a single `bytes` event when the stream finishes flushing.
+
+```ts title="src/download.ts"
+import { createReadStream } from "node:fs";
+
+import { Ingestion, StreamStrategy } from "@senlys/ingestion";
+
+import { billing } from "./billing";
+
+const ingestion = Ingestion({ billing });
+
+export const download = (userId: string, path: string) =>
+	ingestion
+		.strategy(new StreamStrategy(createReadStream(path)))
+		.ingest("file.streamed")
+		.client({ externalCustomerId: userId });
+```
+
+| Aspect                 | Behavior                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Byte-accurate counting | Uses `Buffer.byteLength(chunk)` for both `Uint8Array` and string chunks.                                            |
+| Error propagation      | Source stream errors forward to the returned transform stream. No event sends if the stream errors before flushing. |
+| Large streams          | Streams larger than `2,147,483,647` bytes split across multiple idempotent events.                                  |
+| Meter setup            | `event_name: "file.streamed"`, `aggregation: "SUM"`, `aggregation_property: "bytes"`.                               |
+
+<Callout type="info" title="One StreamStrategy per stream">
+	A `StreamStrategy` wraps one `Readable` stream for one customer. Calling
+	`.client()` twice on the same `StreamStrategy` instance throws an error.
+	Create a new `StreamStrategy(stream)` for each download or transfer.
+</Callout>
+
+## Next steps
+
+<Cards>
+	<Card
+		title="S3 Uploads"
+		description="Meter AWS SDK v3 PutObject and UploadPart byte counts."
+		href="/docs/ingestion/s3"
+	/>
+	<Card
+		title="Hardware Meters"
+		description="Meter physical devices with CounterStrategy, GaugeStrategy, and DeltaStrategy."
+		href="/docs/ingestion/hardware"
+	/>
+</Cards>

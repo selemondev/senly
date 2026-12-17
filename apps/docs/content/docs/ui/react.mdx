@@ -1,0 +1,80 @@
+---
+title: "React"
+description: "Install and configure @senlys/react billing components in React 18.2+ and React 19 applications."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="React"
+	headline="Use Senly billing components in React 18.2+ and React 19"
+	summary="`@senlys/react` exports all 17 billing components built on `@base-ui/react`, `recharts`, and `xstate`. Every interactive component includes the `use client` directive for React Server Component frameworks."
+/>
+
+## Install and load styles
+
+`@senlys/react` requires React `>= 18.2.0`:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/react@next
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/react@next
+```
+
+```bash tab="yarn"
+yarn add @senlys/react@next
+```
+
+```bash tab="bun"
+bun add @senlys/react@next
+```
+
+Import the stylesheet once in your root entry file (`src/main.tsx` in Vite or `app/layout.tsx` in Next.js):
+
+```tsx title="src/main.tsx"
+import "@senlys/react/styles.css";
+```
+
+## Checkout client lifecycle
+
+Create `createCheckoutClient` in a `useEffect` hook. Call `destroy()` in the cleanup function so active requests and polling timers stop on unmount or token changes:
+
+<include meta='title="src/checkout-page.tsx"'>
+	../../../snippets/ui/react/checkout.tsx
+</include>
+
+## React conventions
+
+| Convention        | Usage                                                                                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Controlled props  | Controlled inputs and tabs use pairs such as `interval` and `onIntervalChange` on `PricingTable`. `CustomerPortal` uses `section` and `onSectionChange`, and `Checkout` uses `email` and `onEmailChange`. |
+| Action visibility | In `CustomerPortal`, action buttons (cancel, resume, pay invoice) render only when you pass their `on*` callback prop.                                                                                    |
+| Class overrides   | Pass custom or Tailwind utility classes through `className`. Base rules sit inside `:where(...)` so overrides apply without `!important`.                                                                 |
+| Vite SSR          | Add `@senlys/react` and `@senlys/ui` to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).                                   |
+
+## Package exports
+
+| Category            | Exports                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout and plans  | `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `createCheckoutClient`, `createHttpCheckoutTransport`                 |
+| Portal and invoices | `CustomerPortal`, `InvoiceList`, `InvoiceDetail`                                                                                 |
+| Usage               | `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`                                      |
+| Building blocks     | `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`                                                                              |
+| Wallet subpaths     | `@senlys/react/wallets/evm`, `@senlys/react/wallets/solana`, `@senlys/react/wallets/tron`, `@senlys/react/wallets/walletconnect` |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Checkout"
+		description="Connect Checkout to server-authoritative totals and polling."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Theming"
+		description="Override --senly-* design tokens and dark mode."
+		href="/docs/ui/theming"
+	/>
+</Cards>

@@ -1,0 +1,154 @@
+---
+title: "JSON output"
+description: Machine-readable JSON output formats for command results, error envelopes, streaming events, and command help.
+---
+
+Pass `--json` to any Senly CLI command to disable interactive prompts and emit structured JSON that scripts, CI jobs, and coding agents can parse.
+
+## Success documents
+
+When a command finishes with `--json`, it prints one JSON object on stdout. Top-level keys depend on the command (such as `migration`, `checks`, `clock`, or `rehash`), along with optional `warnings` and `next` arrays:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next migrate --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next migrate --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next migrate --json
+```
+
+```json title="JSON output"
+{
+	"migration": {
+		"upToDate": true,
+		"dryRun": false,
+		"applied": 0,
+		"statements": [],
+		"damage": [],
+		"effectsDigest": "1a2b3c4d5e6f7a8b",
+		"steps": []
+	},
+	"outcome": "unchanged"
+}
+```
+
+When present, `warnings` contains `{ reason, message }` objects and `next` contains follow-up commands with `{ command, argv, when }`:
+
+```json title="Next commands"
+{
+	"next": [
+		{
+			"command": "npx @senlys/cli@next migrate",
+			"argv": ["npx", "@senlys/cli@next", "migrate"],
+			"when": "Create the billing tables"
+		}
+	]
+}
+```
+
+When stdout is a TTY, stdout JSON uses 2-space indentation. When stdout is piped or redirected, stdout JSON is compact single-line output. Error JSON on stderr is always compact single-line output, even on a TTY.
+
+## Error documents
+
+When a command fails with `--json`, it writes one JSON error object to stderr:
+
+```json title="JSON error output"
+{
+	"status": "action_required",
+	"reason": "confirmation_required",
+	"message": "Can't write files without --yes in non-interactive mode.",
+	"next": [
+		{
+			"command": "npx @senlys/cli@next init --yes",
+			"argv": ["npx", "@senlys/cli@next", "init", "--yes"],
+			"when": "Pass --yes, then run:"
+		}
+	],
+	"data": {
+		"option": "--yes"
+	},
+	"retryable": false,
+	"agent": {
+		"retry": "none",
+		"needs_customer": false,
+		"instruction": "Run the same command again with --yes."
+	}
+}
+```
+
+| Field                | Values / Type                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `status`             | `"action_required"` for usage or missing input errors. `"error"` for all other failures.               |
+| `reason`             | Stable snake_case error code such as `confirmation_required` or `migration_blocked`.                   |
+| `message`            | Human-readable description of what failed.                                                             |
+| `next`               | Array of follow-up `{ command, argv, when }` objects, or an empty array.                               |
+| `data`               | Structured context for the failure (affected files, tables, or flags).                                 |
+| `retryable`          | Boolean indicating whether retrying without edits can succeed.                                         |
+| `retryAfter`         | Optional wait in seconds when `agent.retry` is `after_wait`.                                           |
+| `userActionRequired` | `true` when customer action is needed before retrying.                                                 |
+| `agent`              | Same [agent guidance block](/docs/logging-and-errors#action-and-agent-block) used by Senly API errors. |
+
+When an error originates from an active Senly server, the CLI forwards the server's `agent` block unchanged. For [`doctor --json`](/docs/cli/doctor), a failing invocation prints the full diagnostic report on stdout. It also writes the `checks_failed` error envelope on stderr before exiting with `1`.
+
+## Streaming JSON (`listen --json`)
+
+`senly listen --json` stays connected and writes newline-delimited JSON (NDJSON) to stdout, one object per line:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next listen --json --timeout 30s
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next listen --json --timeout 30s
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next listen --json --timeout 30s
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next listen --json --timeout 30s
+```
+
+```json title="NDJSON stream"
+{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}
+{"event":"payment.attempt_started","paymentIntentId":"pi_0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:01.102Z"}
+{"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}
+```
+
+With `--forward-to`, the initial line is `{"event":"listening","forwardTo":"...","secret":"whsec_..."}` (omitting `secret` when `--secret` is passed). Subsequent lines emit `forwarded` or `forward_failed` events for each webhook delivery. When `--timeout` expires, `listen` prints `{"event":"stopped","reason":"timeout","timeoutMs":30000}` and exits with `0`.
+
+## Help and version JSON
+
+Pass `--help --json` to inspect a command's arguments, options, examples, and JSON result schema:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next migrate --help --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next migrate --help --json
+```
+
+Pass `--version --json` to print `{"version":"..."}`.
+
+Use the built-in `help` command with `--json` to inspect every command or search commands offline:
+
+- `help --all --json` emits the full catalog of commands with their arguments, options, and result schemas.
+- `help search <words> --json` returns `{ "query": "...", "results": [...] }` with up to 10 matching commands.

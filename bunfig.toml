@@ -1,0 +1,18 @@
+[test]
+preload = [
+	"./tools/test/test-names.ts",
+	"./tools/test/vitest-compat.ts",
+	"./packages/senly/tests/support/load-bullmq.ts",
+]
+pathIgnorePatterns = [
+	"packages/vue/**",
+	"packages/svelte/**",
+	"packages/ui/tests/vue/**",
+	"packages/ui/tests/svelte/**",
+	"**/packed-packages.test.ts",
+	"**/template-builds.test.ts",
+	"tools/test/module-load-order.test.ts",
+	"apps/docs/tests-unit/cli-capture.test.ts",
+	"tools/oxlint/**",
+	"tools/unread-metadata/**",
+]

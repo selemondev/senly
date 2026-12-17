@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import type { Transition, Variants } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
@@ -11,7 +8,7 @@ export interface TicketIconHandle {
 	stopAnimation: () => void;
 }
 
-interface TicketIconProps extends HTMLAttributes<HTMLDivElement> {
+interface TicketIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -21,13 +18,11 @@ const TRANSITION: Transition = {
 	damping: 20,
 };
 
-// Left half + perforation dashes slide left together (the tear line follows).
 const LEFT_VARIANTS: Variants = {
 	normal: { x: 0 },
 	animate: { x: -3 },
 };
 
-// Right half slides right and tilts clockwise, as if coming away.
 const RIGHT_VARIANTS: Variants = {
 	normal: { x: 0, rotate: 0 },
 	animate: { x: 3, rotate: 4 },
@@ -48,7 +43,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -59,7 +54,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -70,7 +65,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -108,7 +103,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 						variants={RIGHT_VARIANTS}
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

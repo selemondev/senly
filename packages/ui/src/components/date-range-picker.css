@@ -1,14 +1,17 @@
-/* Shell: quiet surface with a hairline, holding the white picker card. */
 :where(.senly-date-range-picker) {
 	box-sizing: border-box;
 	display: grid;
 	gap: 0.75rem;
 	width: max-content;
+	max-width: 100%;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background-color: var(--senly-color-muted, #f0f0f2);
+	border-radius: 1rem;
+	background-color: var(--senly-color-card, #ffffff);
 	padding: 0.75rem;
 	color: var(--senly-color-foreground, #131316);
+	box-shadow:
+		0 1px 3px rgb(0 0 0 / 5%),
+		0 8px 24px -12px rgb(0 0 0 / 6%);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-base, 0.8125rem);
@@ -31,7 +34,6 @@
 	letter-spacing: var(--senly-tracking-lg, -0.01em);
 }
 
-/* Status pill: quiet at rest, brand-tinted once the range is complete. */
 :where(.senly-date-range-picker__status) {
 	display: inline-flex;
 	align-items: center;
@@ -48,7 +50,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -118,7 +120,6 @@
 	text-transform: uppercase;
 }
 
-/* The value carries the active-field underline so it hugs the text. */
 :where(.senly-date-range-picker__field-value) {
 	position: relative;
 	width: max-content;
@@ -150,7 +151,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -180,7 +181,6 @@
 	gap: 0.5rem;
 }
 
-/* Preset chips: pill outline controls; selected = raised, weight 500. */
 :where(.senly-date-range-picker__preset) {
 	border-radius: 9999px;
 }

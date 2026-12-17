@@ -1,4 +1,15 @@
+import type { ErrorContext, PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
+import type {
+	PaymentAttemptStatus,
+	PaymentReceiptStatus,
+	ProviderRequestStatus,
+	RefundTransferState,
+	X402PaymentEvent,
+	X402PaymentState,
+	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
+	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
+} from "@senly/machines";
 import type {
 	AgentIdentityStatus,
 	AgentOrderStatus,
@@ -14,16 +25,21 @@ import type {
 	LicenseKeyStatus,
 	Model,
 	PaymentIntentStatus,
+	PayoutStatus,
 	Price as PriceType,
-	Providers,
+	ProviderCallbackOutcome,
 	RefundReason,
 	RefundStatus,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
+	TaxBehavior,
+	TestClockStatus,
 	Transaction,
+	CustomerStateUsageLimit,
 	TransactionStatus,
 	WebHookStatus,
 	WebHookTrigger,
+	WebhookEndpointDisabledReason,
 } from "@senly/shared";
 import type {
 	EndpointContext,
@@ -32,7 +48,35 @@ import type {
 } from "better-call";
 import type { ConnectionOptions } from "bullmq";
 
+import type { CheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import type { Clock } from "@/core/context/clock";
+import type { ServingState } from "@/core/context/serving-gate";
+import type {
+	CustomerBalanceEffectsInput,
+	CustomerBalanceWriter,
+	InvoiceFinalizationBalance,
+} from "@/core/customer-balance";
+import type {
+	EventDataFor,
+	EventType as CoreEventTypeArg,
+} from "@/core/db/adapters/internal/adapter-event-types";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
+import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
+import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
+import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
+import type { ListOrder } from "@/core/db/adapters/internal/pagination";
+import type { PortalSessionMethods } from "@/core/db/adapters/internal/portal-sessions";
+import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
+import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
+import type { Violation } from "@/core/invariants";
+import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
+import type { VatBasis } from "@/core/ledger/tax-allocation";
+import type { MeterRollupRebuild } from "@/core/metering/rollups";
+import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
+import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
+import type { NextActionBody } from "@/core/payments/contract";
+import type { PayerIdentifier } from "@/core/payments/payer-identifier";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -61,9 +105,11 @@ import type {
 	AuditLogListResponse,
 	AuditLogResponse,
 	BenefitFileResponse,
+	BenefitFileListResponse,
 	BenefitFulfillmentProvider,
 	BenefitFulfillmentResponse,
 	BenefitGrantResponse,
+	BenefitGrantListResponse,
 	BenefitListResponse,
 	BenefitOauthLinkResponse,
 	BenefitOauthProvider,
@@ -73,11 +119,11 @@ import type {
 	CheckoutSessionLineItemListResponse,
 	CheckoutSessionLineItemResponse,
 	CheckoutSessionListResponse,
-	CheckoutSessionResponse,
-	CustomerCreate,
+	CheckoutSessionResponse as PublicCheckoutSessionResponse,
+	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
-	CustomerResponse,
+	CustomerResponse as PublicCustomerResponse,
 	CustomerUpdate,
 	DiscountCreateRequest,
 	DiscountDeleteResponse,
@@ -86,10 +132,13 @@ import type {
 	DiscountRedemptionResponse,
 	DiscountResponse,
 	DiscountUpdateRequest,
+	EntitlementOverrideResponse,
 	EventListResponse,
 	EventResponse,
 	EventType,
-	InvoiceCreateRequest,
+	InvoiceDraftCreateRequest,
+	InvoiceExternalReference,
+	InvoiceExternalReferenceInput,
 	InvoiceFinalizeRequest,
 	InvoiceItemCreateRequest,
 	InvoiceItemDeleteResponse,
@@ -98,7 +147,9 @@ import type {
 	InvoiceItemUpdateRequest,
 	InvoiceListResponse,
 	InvoicePayRequest,
-	InvoiceResponse,
+	InvoiceResponse as PublicInvoiceResponse,
+	LedgerFindingListResponse,
+	LedgerFindingResponse,
 	LicenseKeyActivationListResponse,
 	LicenseKeyActivationResponse,
 	LicenseKeyListResponse,
@@ -108,13 +159,11 @@ import type {
 	MeterResponse,
 	MeterUpdate,
 	MeterUsageResponse,
-	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
 	PaymentIntentListResponse,
-	PaymentIntentResponse,
+	PaymentIntentResponse as PublicPaymentIntentResponse,
 	PaymentMethodAttachRequest,
-	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
 	PaymentMethodUpdateRequest,
@@ -129,35 +178,45 @@ import type {
 	ProductBenefitListResponse,
 	ProductBenefitResponse,
 	ProductCreateRequest,
+	OperatorApprovalReason,
+	OperatorApprovalRequest,
+	OperatorApprovalResult,
+	PayoutListResponse,
+	PayoutResponse as PublicPayoutResponse,
 	ProductDeleteResponse,
 	ProductListResponse,
 	ProductResponse,
 	ProductUpdateRequest,
+	ProviderCallbackResponse,
 	RefundListResponse,
-	RefundResponse,
+	RefundResponse as PublicRefundResponse,
+	RefundScreeningResult,
 	SubscriptionCancelRequest,
 	SubscriptionCancelResponse,
 	SubscriptionCreateRequest,
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
 	SubscriptionItemListResponse,
+	SubscriptionItemRequest,
 	SubscriptionItemsResponse,
 	SubscriptionItemUpdateRequest,
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
-	SubscriptionResponse,
+	SubscriptionResponse as PublicSubscriptionResponse,
 	SubscriptionResumeRequest,
-	SubscriptionScheduleCancelRequest,
-	SubscriptionScheduleCreateRequest,
-	SubscriptionScheduleDeleteResponse,
 	SubscriptionScheduleListResponse,
 	SubscriptionScheduleResponse,
-	SubscriptionScheduleUpdateRequest,
 	SubscriptionSeatListResponse,
 	SubscriptionSeatResponse,
 	SubscriptionUpdateRequest,
 	TransactionListResponse,
 	TransactionResponse,
+	UsageAlertCreateRequest,
+	UsageAlertDeletedResponse,
+	UsageAlertListResponse,
+	UsageAlertResponse,
+	UsageAlertUpdateRequest,
+	UsageAlertThreshold,
 	UsageEventCreate,
 	UsageEventListResponse,
 	UsageEventResponse,
@@ -171,47 +230,540 @@ import type {
 	WebhookEndpointListResponse,
 	WebhookEndpointResponse,
 	WebhookEndpointUpdateRequest,
+	X402PaymentListResponse,
+	X402PaymentResponse,
 } from "@/core/schemas";
+import type { ReminderLeadDays } from "@/core/subscriptions/reminders";
+import type {
+	DunningOverride,
+	ResolvedDunningConfig,
+} from "@/core/subscriptions/retry-policy";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
+import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
+import type { ProviderRegistry } from "../../payments/provider-registry";
+import type { X402Facilitator } from "../../payments/x402/facilitator";
+import type { NetworkDirectory } from "../../providers/types";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
-import type { DbWebhookDelivery } from "../db/schema/db";
+import type { DbCustomer, DbMeter, DbSubscriptionItem } from "../db/schema/db";
 import type { SenlyOptions } from "../init";
 import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
 
+export type AdapterList<T> = Omit<T, "url">;
+
+export type OneOrMany<T> = T | readonly T[];
+
+export type PaymentMethodRecordInput = {
+	customer_id: string;
+	provider: string;
+	payer: PayerIdentifier;
+	metadata?: Metadata | undefined;
+};
+
+export type SweepPage = { limit: number; after?: string };
+
+/** Prefixed `clock_…` test clock id copied from the customer at create. */
+export type TestClockRef = { test_clock_id: string | null };
+
+export type WebhookEndpointSigningState = {
+	id: string;
+	url: string;
+	is_active: boolean;
+	deleted: boolean;
+	disabled_reason: WebhookEndpointDisabledReason | null;
+	secret_sealed: string;
+	previous_secret_sealed: string | null;
+	previous_secret_expires_at: Date | null;
+	failing_since: Date | null;
+	consecutive_failures: number;
+	throttled_until: Date | null;
+};
+
+type CustomerCreate = PublicCustomerCreate & {
+	test_clock_id?: string;
+	time_zone?: string | null;
+};
+type CustomerResponse = PublicCustomerResponse & TestClockRef;
+type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
+type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
+type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
+type RefundResponse = PublicRefundResponse & TestClockRef;
+export type PayoutRecord = PublicPayoutResponse & TestClockRef;
+type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+export type TestClockOutcomeKind = "payment" | "refund" | "payout";
+
+export type TestClockOutcome = {
+	kind: TestClockOutcomeKind;
+	network: string;
+	outcome: TestClockOutcomeName;
+};
+export type TestClockFailure = {
+	code: string;
+	message: string;
+	context: ErrorContext;
+};
+
+/** One phase to store on a new schedule; it starts where the previous phase's iterations end. */
+export type SubscriptionSchedulePhasePlan = {
+	iterations: number | null;
+	items: { price_id: string; quantity: number }[];
+	discount_ids?: string[];
+};
+
+export type SubscriptionCreateInput = Omit<
+	SubscriptionCreateRequest,
+	"items" | "phases"
+> & { items: SubscriptionItemRequest[] };
+
+/** What applying a due schedule phase at a renewal boundary did. */
+export type SubscriptionScheduleTransition = {
+	outcome: "applied" | "completed" | "failed";
+	schedule: SubscriptionScheduleResponse;
+	previous: SubscriptionScheduleResponse;
+	usageItems: DbSubscriptionItem[] | null;
+};
+
+export type TestClockResponse = {
+	id: string;
+	object: "test_clock";
+	name: string;
+	frozen_time: number;
+	status: TestClockStatus;
+	advance_target: number | null;
+	failure: TestClockFailure | null;
+	outcome_queue: TestClockOutcome[];
+	created_at: number;
+	updated_at: number;
+};
+/** Ties at the same `at` run in this union's order, then by id. */
+export type TestClockDueEvent =
+	| { type: "meter_credit_expiry"; at: Date; credit_id: string }
+	| { type: "renewal"; at: Date; subscription_id: string; period_end: string }
+	| {
+			type: "reminder";
+			at: Date;
+			subscription_id: string;
+			kind: "trial" | "renewal";
+			period_end: string;
+	  }
+	| { type: "trial_end"; at: Date; subscription_id: string }
+	| { type: "resume"; at: Date; subscription_id: string }
+	| { type: "incomplete_expiry"; at: Date; subscription_id: string }
+	| {
+			type: "dunning";
+			at: Date;
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+	  }
+	| {
+			type: "dunning_reminder";
+			at: Date;
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+	  }
+	| { type: "invoice_finalize"; at: Date; invoice_id: string }
+	| { type: "invoice_reminder"; at: Date; invoice_id: string }
+	| { type: "checkout_expiry"; at: Date; checkout_session_id: string }
+	| { type: "payment_status_check"; at: Date; payment_intent_id: string }
+	| { type: "refund_recheck"; at: Date; refund_id: string }
+	| { type: "refund_status_check"; at: Date; refund_id: string }
+	| { type: "refund_transfer_check"; at: Date; refund_id: string }
+	| { type: "payout_status_check"; at: Date; payout_id: string };
+
 export interface PaymentReceiptRecord {
 	id: string;
-	provider: Providers;
+	provider: string;
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
 	provider_transaction_time: string;
-	provider_recorded_at: number;
-	receiver_account_id: string;
 	receiver_reference: string | null;
 	account_balance_snapshot: string | null;
 	external_reference: string | null;
 	payer_phone_number: string;
 	normalized_payer_phone_number: string | null;
-	payer_phone_number_is_masked: boolean;
+	payer_is_masked: boolean;
 	payer_first_name: string | null;
 	payer_middle_name: string | null;
 	payer_last_name: string | null;
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
 	transaction_record_id: string | null;
-	raw_payload: Record<string, unknown>;
+	status: PaymentReceiptStatus;
+	network: string;
+	asset_id: string;
+	asset_amount: string;
+	account: string;
+	payer_type: string | null;
+	payer_identifier: string | null;
+	payer_removed_at: number | null;
+	occurred_at: number;
+	settled_at: number | null;
+	settled_amount: number | null;
+	settled_currency: Currency | null;
+	review_reason: string | null;
+	raw: UnknownRecord;
 	created_at: number;
 	updated_at: number;
 }
 
+export type ProviderMetadata = PaymentAttemptRecord["raw"];
+
+export type PaymentReceiptReviewReason =
+	| "unverified"
+	| "low_value"
+	| "settled_transfer_missing"
+	| "settlement_held";
+
+export type PaymentAttemptFlow =
+	| "PUSH_PROMPT"
+	| "PAYER_TRANSFER"
+	| "UNSOLICITED";
+
+export type { PaymentAttemptStatus };
+
+export interface PaymentAttemptRecord {
+	id: string;
+	payment_intent_id: string;
+	provider: string;
+	network: string;
+	account: string;
+	flow: PaymentAttemptFlow;
+	status: PaymentAttemptStatus;
+	reference: string | null;
+	provider_reference: string | null;
+	link_reference: string | null;
+	payer_type: string | null;
+	payer_identifier: string | null;
+	payer_hash: string | null;
+	claimed_payer?: string | null;
+	payer_removed_at: Date | null;
+	amount: number;
+	currency: string;
+	asset_id: string;
+	asset_symbol: string;
+	asset_decimals: number;
+	asset_unit: string;
+	asset_amount: bigint;
+	asset_offset: bigint;
+	asset_amount_received: bigint;
+	next_action: unknown;
+	last_error: unknown;
+	raw: unknown;
+	receipt_id: string | null;
+	hint_reference: string | null;
+	hint_checked_at: Date | null;
+	dunning_attempt: number | null;
+	sent_at: Date | null;
+	checked_at: Date | null;
+	reconciliation_required_at: Date | null;
+	expires_at: Date | null;
+	watch_until: Date | null;
+	next_check_at: Date | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+type PaymentAttemptRequiredField =
+	| "payment_intent_id"
+	| "provider"
+	| "network"
+	| "account"
+	| "flow"
+	| "amount"
+	| "currency"
+	| "asset_id"
+	| "asset_symbol"
+	| "asset_decimals"
+	| "asset_unit"
+	| "asset_amount";
+
+export interface PaymentReceiptInsert {
+	provider: string;
+	provider_transaction_id: string;
+	payment_reference: string;
+	amount: number;
+	currency: Currency;
+	provider_transaction_time: string;
+	occurred_at: number;
+	account: string;
+	receiver_reference?: string;
+	account_balance_snapshot?: string;
+	external_reference?: string;
+	payer_phone_number: string;
+	normalized_payer_phone_number?: string;
+	payer_type?: string | null;
+	payer_identifier?: string | null;
+	payer_hash?: string | null;
+	payer_is_masked: boolean;
+	payer_first_name?: string;
+	payer_middle_name?: string;
+	payer_last_name?: string;
+	matched_invoice_id?: string;
+	payment_intent_id?: string;
+	transaction_record_id?: string;
+	raw: PaymentReceiptRecord["raw"];
+	network: string;
+	asset_id: string;
+	asset_amount: string;
+	simulated?: boolean;
+	status?: PaymentReceiptStatus;
+	review_reason?: string | null;
+}
+
+export type PaymentAttemptInsert = Pick<
+	PaymentAttemptRecord,
+	PaymentAttemptRequiredField
+> &
+	Partial<
+		Omit<
+			PaymentAttemptRecord,
+			PaymentAttemptRequiredField | "id" | "created_at" | "updated_at"
+		>
+	>;
+
+export interface PaymentAttemptMatchKeyRecord {
+	id: string;
+	attempt_id: string;
+	provider: string;
+	network: string;
+	match_key: string;
+	group_id: string | null;
+	offset: bigint | null;
+	active: boolean;
+	reserved: boolean;
+	released_at: Date | null;
+	quarantine_until: Date | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+export type PaymentAttemptMatchKeyInsert = Pick<
+	PaymentAttemptMatchKeyRecord,
+	"attempt_id" | "provider" | "network" | "match_key"
+> &
+	({ group_id?: null; offset?: null } | { group_id: string; offset: bigint });
+
+export interface PaymentReservationGroupKey {
+	provider: string;
+	network: string;
+	account: string;
+	asset_id: string;
+	step_amount: bigint;
+}
+
+export interface PaymentReservationGroupRecord extends PaymentReservationGroupKey {
+	id: string;
+	created_at: Date;
+}
+
+export interface PaymentInstanceStateRecord {
+	mode: "live" | "test";
+	set_at: Date;
+}
+
+export interface ProviderNetworkAccountRecord {
+	provider: string;
+	network: string;
+	account: string;
+	accepted_at: Date;
+	accepted_by: string | null;
+}
+
+export type OperatorApprovalStatus = "pending" | "approved" | "canceled";
+
+export interface RefundTransferUpdate {
+	transfer_status?: RefundTransferState;
+	network?: string | null;
+	provider_receipt?: string | null;
+	source_override?: boolean;
+	sent_from?: string | null;
+	review_required_at?: Date | null;
+	review_reason?: string | null;
+	transfer_not_found_since?: Date | null;
+	transfer_checked_at?: Date | null;
+}
+
+export interface RefundTransferClock {
+	not_found_since: Date | null;
+	checked_at: Date | null;
+}
+
+export type OperatorApprovalKind = "second_actor" | "timed_self";
+
+export type OperatorApprovalRecord = OperatorApprovalRequest & {
+	id: string;
+	object_type: string;
+	object_id: string;
+	reasons: OperatorApprovalReason[];
+	amount: number | null;
+	currency: string | null;
+	status: OperatorApprovalStatus;
+	approval_kind: OperatorApprovalKind | null;
+	requested_by: string;
+	requested_at: Date;
+	self_approve_after: Date;
+	decided_by: string | null;
+	decided_at: Date | null;
+	result: OperatorApprovalResult | null;
+	created_at: Date;
+	updated_at: Date;
+};
+
+export type OperatorApprovalInsert = OperatorApprovalRequest & {
+	object_type: string;
+	object_id: string;
+	reasons: readonly OperatorApprovalReason[];
+	amount: number | null;
+	currency: string | null;
+	requested_by: string;
+	requested_at: Date;
+	self_approve_after: Date;
+};
+
+export interface OperatorApprovalUpdate {
+	status: Exclude<OperatorApprovalStatus, "pending">;
+	approval_kind: OperatorApprovalKind | null;
+	decided_by: string;
+	decided_at: Date;
+	result: OperatorApprovalResult | null;
+}
+
+export interface X402PaymentRecord {
+	id: string;
+	payment_intent_id: string;
+	attempt_id: string;
+	network: string;
+	asset_id: string;
+	payer: string;
+	nonce: string;
+	resource_url: string;
+	resource_url_hash: string;
+	method: string;
+	payment_identifier: string | null;
+	request_fingerprint: string;
+	facilitator_transaction: string | null;
+	status: X402PaymentState;
+	send_status: ProviderRequestStatus;
+	claimed_until: Date | null;
+	delivered_at: Date | null;
+	kept_at: Date | null;
+	customer_id: string | null;
+	agent_identity_id: string | null;
+	authorization_policy_id: string | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+export interface X402AuthorizationKey {
+	network: string;
+	asset_id: string;
+	payer: string;
+	nonce: string;
+}
+
+export interface X402PaymentSave extends X402AuthorizationKey {
+	verification: { readonly isValid: true };
+	provider: string;
+	payment_intent_id: string;
+	attempt_id: string;
+	resource_url: string;
+	method: string;
+	payment_identifier: string | null;
+	request_fingerprint: string;
+	customer_id?: string | null;
+	agent_identity_id?: string | null;
+	authorization_policy_id?: string | null;
+}
+
+export type X402PaymentSaved =
+	| { kind: "saved"; payment: X402PaymentRecord }
+	| { kind: "existing"; payment: X402PaymentRecord };
+
+export type X402LapsedPayment = {
+	payment: X402PaymentRecord;
+	attempt: PaymentAttemptRecord;
+};
+
+export type X402PaymentPatch = Partial<
+	Pick<
+		X402PaymentRecord,
+		| "send_status"
+		| "facilitator_transaction"
+		| "claimed_until"
+		| "delivered_at"
+		| "kept_at"
+	>
+>;
+
+export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
+	Partial<
+		Pick<
+			PaymentAttemptRecord,
+			| "provider_reference"
+			| "hint_reference"
+			| "hint_checked_at"
+			| "claimed_payer"
+			| "receipt_id"
+			| "asset_amount_received"
+			| "next_action"
+			| "last_error"
+			| "raw"
+			| "sent_at"
+			| "checked_at"
+			| "reconciliation_required_at"
+			| "next_check_at"
+		>
+	>;
+
+export type ProviderCallbackInsert = {
+	provider: string;
+	route: string;
+	kind: string;
+	source_ip: string | null;
+	headers: Record<string, string>;
+	token_present: boolean;
+	body: unknown;
+	body_bytes: number;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	provider_reference?: string | null;
+	provider_code?: string | null;
+	amount?: number | null;
+	currency: Currency;
+	payment_intent_id?: string | null;
+};
+
+export type ProviderCallbackPatch = Partial<{
+	kind: string;
+	body: unknown;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	http_status: number | null;
+	response_body: unknown;
+	outcome: ProviderCallbackOutcome;
+	outcome_code: string | null;
+	provider_code: string | null;
+	provider_reference: string | null;
+	receipt_number: string | null;
+	amount: number | null;
+	payment_intent_id: string | null;
+	refund_id: string | null;
+	payment_receipt_id: string | null;
+	provider_event_record_id: string | null;
+	duration_ms: number | null;
+	processed_at: Date | null;
+}>;
+
 export type IdempotencyRecordStatus =
-	| "pending"
-	| "completed"
-	| "failed"
+	| WrittenIdempotencyRecordStatus
 	| "expired";
 
 export interface IdempotencyRecord {
@@ -223,11 +775,7 @@ export interface IdempotencyRecord {
 	response_body: string | null;
 	response_status: number | null;
 	error_body: string | null;
-	/**
-	 * Epoch milliseconds, full precision. Doubles as the ownership generation:
-	 * strictly increasing across acquisition and takeover (takeover requires
-	 * expiry), and matched exactly — never truncated — to fence completion.
-	 */
+	/** Lock expiry in epoch ms; also the generation that fences completion. */
 	locked_until: number | null;
 	completed_at: number | null;
 	failed_at: number | null;
@@ -237,9 +785,7 @@ export interface IdempotencyRecord {
 }
 
 export type ProviderEventRecordStatus =
-	| "processing"
-	| "processed"
-	| "ignored"
+	| WrittenProviderEventRecordStatus
 	| "failed";
 
 export interface ProviderEventRecord {
@@ -267,18 +813,12 @@ export type HookContext = {
 	adapter: DBTransactionAdapter;
 	pendingHooks: Array<() => Promise<void>>;
 	inTransaction: boolean;
+	withoutTransaction?: boolean;
 };
 
 export interface RedisClientConfig<T> {
-	/**
-	 * Redis client instance (ioredis or @upstash/redis)
-	 */
 	client: T;
 
-	/**
-	 * Key prefix for all Senly keys
-	 * @default "senly:"
-	 */
 	keyPrefix?: string;
 }
 
@@ -286,27 +826,89 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// A unique reference used as a key to identify this state within the request's WeakMap. Useful for debugging purposes.
 	readonly ref: Readonly<object>;
 }
 export interface SenlyGlobal {
-	/**
-	 * The version of Senly.
-	 */
 	version: string;
-	/**
-	 * Used to track the number of Senly instances in the same process.
-	 *
-	 * Debugging purposes only.
-	 */
 	epoch: number;
-	/**
-	 * Stores the AsyncLocalStorage instances for each context.
-	 */
-	context: Record<string, AsyncLocalStorage<unknown>>;
+	context: {
+		clockAsyncStorage?: AsyncLocalStorage<Clock>;
+		endpointContextAsyncStorage?: AsyncLocalStorage<PaymentEndpointContext>;
+		requestStateAsyncStorage?: AsyncLocalStorage<RequestStateWeakMap>;
+		adapterAsyncStorage?: AsyncLocalStorage<HookContext>;
+	} & Record<string, AsyncLocalStorage<unknown>>;
 }
 
-export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
+export interface SubscriptionResumeResult {
+	subscription: SubscriptionResponse;
+	period_restarted: boolean;
+	unbilled_usage_period: {
+		start: Date;
+		end: Date;
+		creditCutoff?: Date;
+	} | null;
+}
+
+/** A checkout session line priced from its stored price and product tax, in minor units. */
+export interface CheckoutSessionLineAmount {
+	price_id: string;
+	description: string;
+	type: string;
+	currency: string;
+	quantity: number;
+	unit_amount: number | null;
+	price_amount: number;
+	amount: number;
+	tax_amount: number;
+	tax_rate: number;
+	tax_behavior?: `${TaxBehavior}`;
+	product_id: string;
+	trial_period_days: number | null;
+}
+
+export type LedgerFindingInput = {
+	finding_key: string;
+	invariant: string;
+	severity: LedgerFindingResponse["severity"];
+	detail: string;
+	evidence: Violation["evidence"];
+};
+
+export type UsageAlertTarget =
+	| { customer_id: string; event_name: string }
+	| { customer_id: string; meter_ids: string[] }
+	| { subscription_item_id: string };
+
+export type UsageAlertEvaluation = {
+	usage_alert: UsageAlertResponse;
+	usage: number;
+	period_start: number;
+	legacy_period_start: number;
+	reached: UsageAlertThreshold[];
+	blocked: boolean;
+};
+
+export type UsageWriteOptions = {
+	onUsageAlertsMeasured?: (evaluations: UsageAlertEvaluation[]) => void;
+	resolved?: { customer: DbCustomer; meters: readonly DbMeter[] };
+};
+
+export type PluginHookDeliveryRecord = {
+	id: string;
+	event_id: string;
+	plugin_id: string;
+	hook: string;
+	claimed_at: Date | null;
+};
+
+export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
+	extends
+		PortalSessionMethods,
+		DiscountCodeMethods,
+		GuestCustomerMethods,
+		LimitUsageMethods,
+		ProviderNetworkHealthMethods,
+		ProviderWatchCursorMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
 	): Promise<AgentIdentityRecord>;
@@ -322,7 +924,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { status?: AgentIdentityStatus },
-	): Promise<AgentIdentityListResponse>;
+	): Promise<AdapterList<AgentIdentityListResponse>>;
 
 	createAgentAuthorizationPolicy(
 		policy: AgentAuthorizationPolicyCreateRequest,
@@ -330,6 +932,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findAgentAuthorizationPolicyById(
 		policy_id: string,
 	): Promise<AgentAuthorizationPolicyRecord | null>;
+	findAgentAuthorizationPolicyLimits(
+		policy_id: string,
+	): Promise<Array<{ currency: Currency; max_amount: number }>>;
 	updateAgentAuthorizationPolicy(
 		policy_id: string,
 		data: AgentAuthorizationPolicyUpdateRequest,
@@ -339,11 +944,22 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { agent_identity_id?: string; active?: boolean },
-	): Promise<AgentAuthorizationPolicyListResponse>;
+	): Promise<AdapterList<AgentAuthorizationPolicyListResponse>>;
 
+	ensureInvoiceNumberSequence(): Promise<void>;
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
-	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;
+	findCustomersByEmail(email: string): Promise<CustomerResponse[]>;
+	findCustomerByExternalId(
+		external_id: string,
+	): Promise<CustomerResponse | null>;
+	findCustomerByAccountReference(
+		account_reference: string,
+	): Promise<CustomerResponse | null>;
+	lockCustomer(customer_id: string): Promise<void>;
+	/** Increments the customer's state version and returns it; throws CUSTOMER_NOT_FOUND. */
+	bumpCustomerStateVersion(customer_id: string): Promise<number>;
+	findCustomerStateVersion(customer_id: string): Promise<number | null>;
 	findCustomerByPhone(phone_number: string): Promise<CustomerResponse | null>;
 	updateCustomer(
 		customer_id: string,
@@ -358,8 +974,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			email?: string;
 			phone_number?: string;
 			external_id?: string;
+			balance_gt?: number;
+			currency?: Currency;
+			test_clock_id?: string;
 		},
-	): Promise<CustomerListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<CustomerListResponse>>;
 
 	createDiscount(discount: DiscountCreateRequest): Promise<DiscountResponse>;
 	findDiscountById(discount_id: string): Promise<DiscountResponse | null>;
@@ -374,9 +994,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { code?: string; active?: boolean },
-	): Promise<DiscountListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<DiscountListResponse>>;
 
-	// Discount associations
 	addDiscountProducts(
 		discount_id: string,
 		product_ids: string[],
@@ -407,6 +1027,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		invoice_id?: string;
 		subscription_id?: string;
 		discount_amount: number;
+		currency: Currency;
 	}): Promise<DiscountRedemptionResponse>;
 	findDiscountRedemptionById(
 		redemption_id: string,
@@ -420,22 +1041,32 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			invoice_id?: string;
 			subscription_id?: string;
+			discount_code_id?: string;
 		},
-	): Promise<DiscountRedemptionListResponse>;
+	): Promise<AdapterList<DiscountRedemptionListResponse>>;
 	countDiscountRedemptions(
 		discount_id: string,
 		customer_id?: string,
 	): Promise<number>;
 
 	createCheckoutSession(
-		session: CheckoutSessionCreateRequest & {
+		session: Omit<
+			CheckoutSessionCreateRequest,
+			"customer_id" | "customer_email" | "customer_name" | "discounts"
+		> & {
+			customer_id: string;
 			customer_email: string;
+			currency: Currency;
 			agent_order_id?: string;
+			discount_id?: string | null;
+			additional_discount_ids?: string[];
+			payment_link_id?: string | null;
 		},
 	): Promise<CheckoutSessionResponse>;
 	findCheckoutSessionById(
 		session_id: string,
 	): Promise<CheckoutSessionResponse | null>;
+	findCheckoutSessionInternalMetadata(session_id: string): Promise<Metadata>;
 	findCheckoutSessionByPaymentIntentId(
 		payment_intent_id: string,
 	): Promise<CheckoutSessionResponse | null>;
@@ -453,23 +1084,48 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			payment_intent_id: string;
 			subscription_id: string;
 			completed_at: number;
+			discount_id: string | null;
 		}>,
 	): Promise<CheckoutSessionResponse>;
+	linkCheckoutSessionPaymentIntent(
+		session_id: string,
+		expected_payment_intent_id: string | null,
+		expected_discount_ids: readonly string[],
+		payment_intent_id: string,
+		charge_snapshot: CheckoutChargeSnapshot,
+		expected_currency?: Currency,
+	): Promise<CheckoutSessionResponse | null>;
+	priceCheckoutSessionLineItems(
+		session_id: string,
+		currency?: Currency,
+	): Promise<CheckoutSessionLineAmount[]>;
 	expireCheckoutSession(
 		session_id: string,
 	): Promise<CheckoutSessionResponse | null>;
 	completeOpenCheckoutSession(
 		session_id: string,
 		completed_at: number,
-		metadata?: Metadata,
+		expected_discount_ids?: readonly string[],
+		expected_currency?: Currency,
 	): Promise<CheckoutSessionResponse | null>;
+	recordCheckoutEntitledBenefits(
+		session_id: string,
+		benefit_ids: readonly string[],
+	): Promise<void>;
 	listCheckoutSessions(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
-		where?: { customer_id?: string; status?: CheckoutSessionStatus },
-	): Promise<CheckoutSessionListResponse>;
-	findExpiredCheckoutSessions(before: Date): Promise<CheckoutSessionResponse[]>;
+		where?: {
+			customer_id?: string;
+			status?: OneOrMany<CheckoutSessionStatus>;
+		},
+		order?: ListOrder,
+	): Promise<AdapterList<CheckoutSessionListResponse>>;
+	findExpiredCheckoutSessions(
+		before: Date,
+		limit: number,
+	): Promise<CheckoutSessionResponse[]>;
 
 	createCheckoutSessionLineItems(
 		session_id: string,
@@ -480,12 +1136,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		limit?: number,
 		starting_after?: number,
 		ending_before?: number,
-	): Promise<CheckoutSessionLineItemListResponse>;
+	): Promise<AdapterList<CheckoutSessionLineItemListResponse>>;
 	deleteCheckoutSessionLineItemsBySession(session_id: string): Promise<void>;
 
-	createEvent(event: {
-		type: EventType;
-		data: Record<string, unknown>;
+	createEvent<T extends CoreEventTypeArg>(event: {
+		type: T;
+		data: EventDataFor<T>;
 		object_type?: string;
 		object_id?: string;
 		api_version: string;
@@ -504,12 +1160,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			failed_deliveries?: number;
 		},
 	): Promise<EventResponse>;
-	/**
-	 * Atomically bump per-event delivery counters for one delivery attempt:
-	 * delivery_count += 1 and successful_deliveries/failed_deliveries += 1
-	 * depending on `succeeded`. Safe under N concurrent per-endpoint jobs where
-	 * absolute writes via updateEventDelivery would lose updates.
-	 */
+	/** Atomically increments the event's delivery counters for one attempt. */
 	incrementEventDeliveryCounters(
 		event_id: string,
 		outcome: { succeeded: boolean; status: string },
@@ -519,7 +1170,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { type?: EventType; object_type?: string; object_id?: string },
-	): Promise<EventListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<EventListResponse>>;
 
 	createIdempotencyRecord(record: {
 		scope: string;
@@ -565,6 +1217,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			expires_at: Date;
 		}>,
 	): Promise<IdempotencyRecord | null>;
+	reclaimUnreplayableIdempotencyRecord(
+		record_id: string,
+		locked_until: Date,
+	): Promise<IdempotencyRecord | null>;
+	deleteIdempotencyRecordIfCurrent(
+		record_id: string,
+		current_locked_until: Date,
+	): Promise<boolean>;
+	deleteExpiredIdempotencyRecords(before: Date, limit: number): Promise<number>;
 
 	createProviderEventRecord(record: {
 		provider: string;
@@ -574,6 +1235,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		payment_intent_id?: string | null;
 		checkout_session_id?: string | null;
 		raw_payload: string;
+		provider_receipt_number?: string | null;
 		payload_hash: string;
 		status: ProviderEventRecordStatus;
 		processed_at?: Date | null;
@@ -599,10 +1261,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		actor_id?: string;
 		object_type: string;
 		object_id: string;
-		changes?: {
-			before?: Record<string, unknown>;
-			after?: Record<string, unknown>;
-		};
+		changes?: NonNullable<AuditLogResponse["changes"]>;
 		ip_address?: string;
 		user_agent?: string;
 		api_version?: string;
@@ -622,19 +1281,29 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			created_gte?: number;
 			created_lte?: number;
 		},
-	): Promise<AuditLogListResponse>;
+	): Promise<AdapterList<AuditLogListResponse>>;
 
-	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
+	createInvoice(
+		invoice: InvoiceDraftCreateRequest & { currency: Currency },
+	): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
+	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
-	// The `payment_token` capability is a bearer credential for the public
-	// `/pay/:token` page, so it is deliberately kept off the version-locked
-	// InvoiceResponse; this scoped accessor exposes it for building email links.
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
-	// Reverse lookup: resolve the invoice a public `/pay/:token` bearer token
-	// points at. The token is the capability, so this backs the unauthenticated
-	// hosted payment page.
+	findInvoicePaymentTokens(
+		invoice_ids: string[],
+	): Promise<ReadonlyMap<string, string>>;
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
+	/** Locks the invoice row and merges one namespace's reference; call inside a transaction. */
+	setInvoiceExternalReference(
+		invoice_id: string,
+		namespace: string,
+		reference: InvoiceExternalReferenceInput,
+	): Promise<{
+		invoice: InvoiceResponse;
+		previous: Record<string, InvoiceExternalReference>;
+		changed: boolean;
+	} | null>;
 	updateInvoice(
 		invoice_id: string,
 		data: {
@@ -645,31 +1314,76 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 			payment_intent_id?: string;
 			payment_method_id?: string;
+			partial_payments?: PartialPaymentsSetting | null;
 		},
 	): Promise<InvoiceResponse>;
+	updateDraftInvoice(
+		invoice_id: string,
+		data: {
+			description?: string;
+			collection_method?: string;
+			days_until_due?: number;
+			auto_advance?: boolean;
+			partial_payments?: PartialPaymentsSetting | null;
+			metadata?: Metadata;
+		},
+	): Promise<InvoiceResponse | null>;
+	lockInvoice(invoice_id: string): Promise<void>;
+	lockInvoiceWithOwners(invoice_id: string): Promise<void>;
+	lockDraftInvoiceLineCount(invoice_id: string): Promise<number | null>;
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
-	): Promise<InvoiceResponse | null>;
-	payInvoice(
-		invoice_id: string,
-		data?: InvoicePayRequest & {
-			paid_at?: number;
+		options?: {
+			requireAutoAdvance?: boolean;
+			balance?: InvoiceFinalizationBalance;
 		},
-	): Promise<InvoiceResponse>;
+	): Promise<InvoiceResponse | null>;
 	payInvoiceIfCurrent(
 		invoice_id: string,
 		current_statuses: InvoiceStatus[],
-		data?: InvoicePayRequest & {
+		data: InvoicePayRequest & {
+			amount_paid: number;
+			payment_intent_id?: string;
 			paid_at?: number;
 		},
-	): Promise<InvoiceResponse | null>;
+	): Promise<{ invoice: InvoiceResponse; unapplied: number } | null>;
 	createRenewalInvoice(
 		subscriptionId: string,
-		usagePeriod?: { start: Date; end: Date },
+		/** `null` bills no metered or reported usage; omitted bills the current period; SUM and COUNT units after `creditCutoff` spend only credits live at `end`; `usageItems` bills usage on the items held before a scheduled phase replaced them. */
+		usagePeriod?: {
+			start: Date;
+			end: Date;
+			creditCutoff?: Date;
+			usageItems?: DbSubscriptionItem[];
+		} | null,
+	): Promise<InvoiceResponse | null>;
+	/** Bills a canceled subscription's deferred final invoice once its due time passed; null when none is due or nothing is billed. */
+	createFinalSubscriptionInvoice(
+		subscriptionId: string,
+		writer?: CustomerBalanceWriter,
+	): Promise<{
+		invoice: InvoiceResponse | null;
+		balanceEffects: CustomerBalanceEffectsInput | null;
+	} | null>;
+	createDeferredUsageInvoice(
+		subscriptionId: string,
+		writer?: CustomerBalanceWriter,
+	): Promise<InvoiceResponse | null>;
+	findThresholdBilledSubscriptionIds(customerId: string): Promise<string[]>;
+	findDraftThresholdInvoiceIds(subscriptionId: string): Promise<string[]>;
+	createThresholdInvoice(
+		subscriptionId: string,
 	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
+	returnAppliedInvoiceBalance(
+		invoice_id: string,
+		writer: CustomerBalanceWriter,
+	): Promise<{ events: EventResponse[] } | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
+	stopOpenInvoiceAutoAdvance(
+		invoice_id: string,
+	): Promise<InvoiceResponse | null>;
 	listInvoices(
 		limit?: number,
 		starting_after?: string,
@@ -677,24 +1391,24 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		where?: {
 			customer_id?: string;
 			subscription_id?: string;
-			status?: InvoiceStatus;
+			status?: OneOrMany<InvoiceStatus>;
 		},
-	): Promise<InvoiceListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<InvoiceListResponse>>;
+	sumPayableInvoices(customer_id: string): Promise<{
+		count: number;
+		amountsDue: Record<string, number>;
+	}>;
 	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
-	/**
-	 * OPEN, SEND_INVOICE invoices with due_date <= `before` — candidates for the
-	 * scheduled dunning sweep (reminder cadence + terminal UNCOLLECTIBLE).
-	 */
 	findInvoicesForDunning(
 		before: Date,
 		limit: number,
 	): Promise<InvoiceResponse[]>;
-	/**
-	 * DRAFT invoices with auto_advance=true whose next_payment_attempt or
-	 * period_end has passed — candidates for the scheduled auto-finalize sweep.
-	 */
-	findInvoicesDueForAutoFinalize(before: Date): Promise<InvoiceResponse[]>;
+	findInvoicesDueForAutoFinalize(
+		before: Date,
+		page?: SweepPage,
+	): Promise<InvoiceResponse[]>;
 	updateInvoicePaymentAttempt(
 		invoice_id: string,
 		data: {
@@ -702,11 +1416,60 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			next_payment_attempt?: number | null;
 		},
 	): Promise<InvoiceResponse>;
+	recordInvoiceFailureCode(invoice_id: string, code: string): Promise<void>;
+	startInvoiceDunning(
+		invoice_id: string,
+		started_at: Date,
+	): Promise<Date | null>;
+	refundInvoiceDunningAttempt(
+		invoice_id: string,
+		expected_attempt_count: number,
+		next_payment_attempt: Date | null,
+	): Promise<InvoiceResponse | null>;
+	claimInvoiceDunningReminder(
+		invoice_id: string,
+		attempt: number,
+	): Promise<InvoiceResponse | null>;
+	findInvoiceDunningState(invoice_id: string): Promise<{
+		dunning_started_at: Date | null;
+		dunning_reminded_attempt: number | null;
+		billing_time_zone: string | null;
+		dunning: DunningOverride | null;
+	} | null>;
+	findSubscriptionDunning(
+		subscription_id: string,
+	): Promise<DunningOverride | null>;
+	ensureInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	hasDunningOverrides(): Promise<boolean>;
+	findInvoicesDueForDunningReminder(
+		config: ResolvedDunningConfig,
+		limit: number,
+	): Promise<
+		{
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+			next_payment_attempt: Date;
+			remind_at: Date;
+		}[]
+	>;
 
 	createInvoiceItem(
-		item: InvoiceItemCreateRequest,
+		item: Omit<InvoiceItemCreateRequest, "currency"> & { currency: Currency },
 	): Promise<InvoiceItemsResponse>;
+	/** Adds several lines to one draft invoice, then re-taxes and re-totals the invoice once. */
+	createInvoiceItems(
+		invoice_id: string,
+		items: readonly (Omit<
+			InvoiceItemCreateRequest,
+			"currency" | "invoice_id"
+		> & {
+			currency: Currency;
+		})[],
+	): Promise<InvoiceItemsResponse[]>;
 	findInvoiceItemById(item_id: string): Promise<InvoiceItemsResponse | null>;
+	/** Locks the line's draft invoice and reads the line under that lock; call inside a transaction. */
+	lockInvoiceItem(item_id: string): Promise<InvoiceItemsResponse>;
 	updateInvoiceItem(
 		item_id: string,
 		data: InvoiceItemUpdateRequest,
@@ -720,7 +1483,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			invoice_id?: string;
 			price_id?: string;
 		},
-	): Promise<InvoiceItemListResponse>;
+	): Promise<AdapterList<InvoiceItemListResponse>>;
 	findInvoiceItemsByInvoice(
 		invoice_id: string,
 	): Promise<InvoiceItemsResponse[]>;
@@ -744,39 +1507,49 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			product_id?: string;
 			active?: boolean;
 			currency?: Currency;
-			type?: PriceType;
-			pricing_model?: Model;
+			type?: OneOrMany<PriceType>;
+			pricing_model?: OneOrMany<Model>;
 		},
-	): Promise<PriceListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<PriceListResponse>>;
 	findPricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findActivePricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findProductsByIds(ids: string[]): Promise<ProductResponse[]>;
 	findPricesByIds(ids: string[]): Promise<PriceResponse[]>;
 	findCustomersByIds(ids: string[]): Promise<CustomerResponse[]>;
-	createPriceTier(
-		price_id: string,
-		tier: PriceTierCreateRequest,
-	): Promise<PriceTierResponse>;
 	createPriceTiers(
 		price_id: string,
 		tiers: PriceTierCreateRequest[],
 	): Promise<PriceTierResponse[]>;
 	findPriceTiersByPrice(price_id: string): Promise<PriceTierListResponse>;
+	listPriceTiers(
+		price_id: string,
+		limit?: number,
+		starting_after?: number,
+		ending_before?: number,
+	): Promise<PriceTierListResponse>;
 	deletePriceTiersByPrice(price_id: string): Promise<void>;
 	replacePriceTiers(
 		price_id: string,
 		tiers: PriceTierCreateRequest[],
 	): Promise<PriceTierResponse[]>;
+	lockPriceTiersForChange(price_id: string): Promise<void>;
 	createPaymentIntent(
-		intent: PaymentIntentCreateRequest & { idempotency_key?: string },
+		intent: Omit<PaymentIntentCreateRequest, "currency"> & {
+			currency: Currency;
+			idempotency_key?: string;
+		},
+		options?: { receivedPayment?: boolean },
 	): Promise<PaymentIntentResponse>;
 	findPaymentIntentById(
 		intent_id: string,
 	): Promise<PaymentIntentResponse | null>;
+	findPaymentIntentDunningAttempt(intent_id: string): Promise<number | null>;
 	findPaymentIntentByIdempotencyKey(
 		key: string,
 	): Promise<PaymentIntentResponse | null>;
 	findPaymentIntentByProviderTransactionId(
+		provider: string,
 		transaction_id: string,
 	): Promise<PaymentIntentResponse | null>;
 	updatePaymentIntent(
@@ -787,10 +1560,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			description?: string;
 			metadata?: Metadata;
 			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
 			completed_at?: Date;
 			canceled_at?: Date;
+			reconciliation_required_at?: Date | null;
 		},
 	): Promise<PaymentIntentResponse>;
 	updatePaymentIntentIfUpdatable(
@@ -800,25 +1574,48 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			phone_number?: string;
 			description?: string;
 			metadata?: Metadata;
+			provider_metadata?: ProviderMetadata;
 		},
 	): Promise<PaymentIntentResponse | null>;
 	confirmPaymentIntent(
 		intent_id: string,
 		data?: PaymentIntentConfirmRequest,
+		options?: {
+			require_auto_advance?: boolean;
+			dunning_attempt?: number;
+			not_before?: Date;
+			prepared?: {
+				provider: string;
+				network: string;
+				flow: PaymentAttemptFlow;
+				asset_id: string;
+				asset_symbol: string;
+				asset_decimals: number;
+				asset_unit: string;
+				asset_amount: bigint;
+				account: string;
+				payer_type: "phone" | "address" | null;
+				payer_identifier: string | null;
+				next_action: NextActionBody | null;
+				exact_amount?: true | undefined;
+			};
+		},
 	): Promise<PaymentIntentResponse | null>;
-	cancelPaymentIntent(
-		intent_id: string,
-		data?: PaymentIntentCancelRequest,
-	): Promise<PaymentIntentResponse>;
+	findPaymentIntentPayer(intent_id: string): Promise<{
+		phone_number: string | null;
+		provider: string | null;
+	} | null>;
 	listPaymentIntents(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: PaymentIntentStatus;
+			status?: OneOrMany<PaymentIntentStatus>;
+			reconciliation?: boolean;
 		},
-	): Promise<PaymentIntentListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<PaymentIntentListResponse>>;
 	findPaymentIntentsByCustomer(
 		customer_id: string,
 		status?: PaymentIntentStatus,
@@ -829,26 +1626,25 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPaymentIntentsBySubscription(
 		subscription_id: string,
 	): Promise<PaymentIntentResponse[]>;
-	/**
-	 * Non-terminal payment intents (REQUIRES_CONFIRMATION | PROCESSING |
-	 * REQUIRES_ACTION) untouched since `before`, oldest first — the status
-	 * sweep's candidate set for lost-callback recovery.
-	 */
+	findPaymentIntentsAwaitingStkResult(
+		phone_numbers: string[],
+		since: Date,
+	): Promise<PaymentIntentResponse[]>;
+	findLivePaymentIntentsInFlight(
+		customer_id: string,
+		phone_number: string,
+	): Promise<PaymentIntentResponse[]>;
+	findUnconfirmedPaymentInitiations(
+		before: Date,
+		limit: number,
+	): Promise<PaymentIntentResponse[]>;
 	findStalePaymentIntents(
 		before: Date,
 		limit: number,
 	): Promise<PaymentIntentResponse[]>;
-	updatePaymentIntentStatus(
-		intent_id: string,
-		data: {
-			status: PaymentIntentStatus;
-			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
-			completed_at?: Date | null;
-			canceled_at?: Date | null;
-		},
-	): Promise<PaymentIntentResponse>;
+	markPaymentIntentsStatusChecked(
+		payment_intent_ids: string[],
+	): Promise<number>;
 	updatePaymentIntentStatusIfCurrent(
 		intent_id: string,
 		current_statuses: PaymentIntentStatus[],
@@ -856,23 +1652,48 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			status: PaymentIntentStatus;
 			metadata?: Metadata;
 			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
 			completed_at?: Date | null;
 			canceled_at?: Date | null;
+			updated_at?: Date;
 		},
 	): Promise<PaymentIntentResponse | null>;
 	createRefund(refund: {
 		payment_intent_id: string;
 		customer_id: string;
 		amount: number;
-		currency: Currency.KES;
+		currency: Currency;
 		reason?: RefundReason;
-		provider: Providers;
+		provider: string;
+		reference?: string;
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
+		from_balance?: boolean;
+		external_reversal?: {
+			provider_reference: string;
+			reversed_at: Date;
+			reason?: "TRANSFER_MISSING";
+		};
+		resolution_correction?: { succeeded_at: Date };
+		review_reason?: string | null;
+		review_required_at?: Date | null;
+		recorded?: {
+			destination: string;
+			payer_identifier: string;
+			destination_override: boolean;
+			transfer_status: RefundTransferState;
+			screening_result: RefundScreeningResult | null;
+			screened_at: Date | null;
+		};
 	}): Promise<RefundResponse>;
+	findRefundDestination(refund_id: string): Promise<string | null>;
+	findRefundSendState(refund_id: string): Promise<{
+		send_status: ProviderRequestStatus;
+		sent_at: Date | null;
+		reference: string;
+	} | null>;
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
 	findRefundByProviderReference(
@@ -881,33 +1702,79 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findRefundsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<RefundResponse[]>;
-	/**
-	 * Refunds stuck in PROCESSING (reversal accepted, Result callback never
-	 * delivered) untouched since `before`, oldest first — the stale-refund
-	 * sweep's candidate set for reversal-timeout recovery.
-	 */
+	sumRefundAmountByPaymentIntent(
+		payment_intent_id: string,
+		statuses: RefundStatus[],
+		exclude_refund_id?: string,
+	): Promise<number>;
+	sumReversedShillingsByPaymentIntent(
+		payment_intent_id: string,
+		exclude_refund_id: string,
+		step?: number,
+	): Promise<number>;
+	findSucceededPaymentIntentsCompletedBetween(
+		from: Date,
+		to: Date,
+	): Promise<PaymentIntentResponse[]>;
+	lockPaymentIntent(payment_intent_id: string): Promise<void>;
+	updatePaymentIntentUnderLock(
+		payment_intent_id: string,
+		change: (current: PaymentIntentResponse) => {
+			provider_metadata: ProviderMetadata;
+			provider_transaction_id?: string;
+			last_error?: PaymentError | null;
+		} | null,
+		written?: (updated: PaymentIntentResponse) => Promise<void>,
+	): Promise<PaymentIntentResponse | null>;
+	claimPaymentInitiationAttempt(
+		payment_intent_id: string,
+		attempt: string | undefined,
+	): Promise<
+		| { claimed: true; paymentIntent: PaymentIntentResponse }
+		| {
+				claimed: false;
+				paymentIntent: PaymentIntentResponse | null;
+				phase: StkSendPhase;
+		  }
+	>;
+	lockRefund(refund_id: string): Promise<RefundResponse | null>;
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,
 	): Promise<RefundResponse[]>;
+	findCheckingRecordedRefunds(limit: number): Promise<RefundResponse[]>;
+	findRefundTransferClock(
+		refund_id: string,
+	): Promise<RefundTransferClock | null>;
+	setRefundTransferClock(
+		refund_id: string,
+		clock: RefundTransferClock,
+	): Promise<boolean>;
+	touchProcessingRefunds(refund_ids: string[]): Promise<number>;
 	updateRefund(
 		refund_id: string,
 		data: {
 			transaction_id?: string | null;
+			reference?: string | null;
 			provider_reference?: string | null;
-			provider_metadata?: Record<string, unknown>;
-			failure_reason?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
 			metadata?: Metadata;
 		},
 	): Promise<RefundResponse>;
 	updateRefundStatusIfCurrent(
 		refund_id: string,
 		current_statuses: RefundStatus[],
-		data: {
+		data: RefundTransferUpdate & {
 			status: RefundStatus;
+			reference?: string | null;
 			provider_reference?: string | null;
-			provider_metadata?: Record<string, unknown>;
-			failure_reason?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
 			succeeded_at?: Date | null;
 			failed_at?: Date | null;
 			canceled_at?: Date | null;
@@ -921,56 +1788,124 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			payment_intent_id?: string;
 			customer_id?: string;
 			status?: RefundStatus;
+			created_gt?: Date;
+			created_gte?: Date;
+			created_lt?: Date;
+			created_lte?: Date;
 		},
-	): Promise<RefundListResponse>;
+	): Promise<AdapterList<RefundListResponse>>;
+
+	createPayout(payout: {
+		customer_id: string;
+		amount: number;
+		currency: Currency;
+		recipient_identifier: string;
+		originator_conversation_id: string;
+		description?: string;
+		idempotency_key?: string;
+		metadata?: Metadata;
+		from_balance?: boolean;
+	}): Promise<PayoutRecord>;
+	findPayoutSendState(payout_id: string): Promise<{
+		send_status: ProviderRequestStatus;
+		sent_at: Date | null;
+		reference: string;
+	} | null>;
+	findPayoutById(payout_id: string): Promise<PayoutRecord | null>;
+	findPayoutByIdempotencyKey(key: string): Promise<PayoutRecord | null>;
+	findPayoutByOriginatorConversationId(
+		originator_conversation_id: string,
+	): Promise<PayoutRecord | null>;
+	lockPayout(payout_id: string): Promise<PayoutRecord | null>;
+	findStaleProcessingPayouts(
+		before: Date,
+		limit: number,
+	): Promise<PayoutRecord[]>;
+	touchProcessingPayouts(payout_ids: string[]): Promise<number>;
+	updatePayout(
+		payout_id: string,
+		data: {
+			conversation_id?: string | null;
+			receiver_party_public_name?: string | null;
+			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
+			metadata?: Metadata;
+		},
+	): Promise<PayoutRecord>;
+	updatePayoutStatusIfCurrent(
+		payout_id: string,
+		current_statuses: PayoutStatus[],
+		data: {
+			status: PayoutStatus;
+			conversation_id?: string | null;
+			receiver_party_public_name?: string | null;
+			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
+			provider_metadata?: ProviderMetadata;
+			last_error?: PaymentError | null;
+			fee?: number | null;
+			succeeded_at?: Date | null;
+			failed_at?: Date | null;
+			canceled_at?: Date | null;
+		},
+	): Promise<PayoutRecord | null>;
+	listPayouts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: PayoutStatus;
+			created_gt?: Date;
+			created_gte?: Date;
+			created_lt?: Date;
+			created_lte?: Date;
+		},
+	): Promise<AdapterList<PayoutListResponse>>;
+	lockPayoutLimit(currency: Currency): Promise<void>;
+	sumPayoutAmountSince(
+		since: Date,
+		statuses: PayoutStatus[],
+		currency: Currency,
+	): Promise<number>;
 
 	createBenefit(benefit: {
-		type:
-			| "CUSTOM"
-			| "CREDITS"
-			| "LICENSE_KEYS"
-			| "FEATURE_FLAG"
-			| "FILE_DOWNLOADS"
-			| "DISCORD"
-			| "GITHUB_REPOSITORY"
-			| "SLACK_CONNECT";
+		type: BenefitResponse["type"];
 		name: string;
 		slug: string;
 		description?: string | null;
-		properties: Record<string, unknown>;
+		properties: BenefitResponse["properties"];
 		active?: boolean;
 		metadata?: Metadata | null;
 	}): Promise<BenefitResponse>;
 	findBenefitById(benefit_id: string): Promise<BenefitResponse | null>;
+	findBenefitsByIds(benefit_ids: string[]): Promise<BenefitResponse[]>;
 	updateBenefit(
 		benefit_id: string,
 		data: {
 			name?: string;
 			description?: string | null;
-			properties?: Record<string, unknown>;
+			properties?: BenefitResponse["properties"];
 			active?: boolean;
 			metadata?: Metadata | null;
 		},
 	): Promise<BenefitResponse>;
 	softDeleteBenefit(benefit_id: string): Promise<BenefitResponse | null>;
 	countGrantedGrantsForBenefit(benefit_id: string): Promise<number>;
+	revokeUngrantedGrantsForBenefit(benefit_id: string): Promise<number>;
 	listBenefits(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
-			type?:
-				| "CUSTOM"
-				| "CREDITS"
-				| "LICENSE_KEYS"
-				| "FEATURE_FLAG"
-				| "FILE_DOWNLOADS"
-				| "DISCORD"
-				| "GITHUB_REPOSITORY"
-				| "SLACK_CONNECT";
+			type?: BenefitResponse["type"];
 			active?: boolean;
 		},
-	): Promise<BenefitListResponse>;
+	): Promise<AdapterList<BenefitListResponse>>;
 
 	findProductBenefit(
 		product_id: string,
@@ -988,14 +1923,45 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		product_id: string,
 		benefit_id: string,
 	): Promise<boolean>;
-	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
+	listProductBenefits(
+		product_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<ProductBenefitListResponse>>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
+	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
+	findCarriedBenefitIds(subscription_id: string): Promise<string[]>;
+	findSeatBenefits(
+		subscription_id: string,
+		seat_id?: string,
+	): Promise<
+		{ seat_id: string; customer_id: string; benefits: BenefitResponse[] }[]
+	>;
+	/** Takes a share lock on the benefit row; false when the benefit is deleted or missing. */
+	shareLockLiveBenefit(benefit_id: string): Promise<boolean>;
 
 	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
+	listBenefitGrants(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			benefit_id?: string;
+			customer_id?: string;
+			subscription_id?: string;
+			status?: BenefitGrantStatus;
+		},
+	): Promise<AdapterList<BenefitGrantListResponse>>;
 	findBenefitGrantByScope(
 		benefit_id: string,
 		customer_id: string,
 		subscription_id: string | null,
+		payment_intent_id?: string | null,
+	): Promise<BenefitGrantResponse | null>;
+	findSeatBenefitGrant(
+		benefit_id: string,
+		subscription_seat_id: string,
 	): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantsByPaymentIntent(
 		payment_intent_id: string,
@@ -1005,7 +1971,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string;
 		subscription_id?: string | null;
 		payment_intent_id?: string | null;
-		properties: Record<string, unknown>;
+		subscription_seat_id?: string | null;
+		properties: BenefitGrantResponse["properties"];
 		metadata?: Metadata | null;
 	}): Promise<BenefitGrantResponse>;
 	updateBenefitGrantStatusIfCurrent(
@@ -1015,16 +1982,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			status: BenefitGrantStatus;
 			granted_at?: Date | null;
 			revoked_at?: Date | null;
+			expires_at?: Date | null;
 			error?: string | null;
 		},
 	): Promise<BenefitGrantResponse | null>;
+	findBenefitGrantsDueForExpiry(
+		before: Date,
+		limit: number,
+	): Promise<BenefitGrantResponse[]>;
 	findGrantedBenefitGrantsForScope(
 		customer_id: string,
 		subscription_id: string,
 	): Promise<BenefitGrantResponse[]>;
-	// Every GRANTED grant for a customer across all scopes (subscription and
-	// one-off). Backs the customer benefit portal's entitlement summary, which is
-	// per-customer rather than per-subscription.
+	findGrantedSeatBenefitGrants(
+		subscription_id: string,
+	): Promise<BenefitGrantResponse[]>;
 	findGrantedBenefitGrantsByCustomer(
 		customer_id: string,
 	): Promise<BenefitGrantResponse[]>;
@@ -1046,27 +2018,18 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findBenefitFulfillmentsByCustomer(
 		customer_id: string,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// Stuck-delivery candidates for the pending-fulfillment sweep: PENDING
-	// fulfillments whose `updated_at` is at or before `stale_before`, ordered
-	// oldest-first and bounded by `limit`. Mirrors findStaleProcessingRefunds /
-	// findInvoicesForDunning.
+	findBenefitFulfillmentsByGrants(
+		benefit_grant_ids: string[],
+	): Promise<BenefitFulfillmentResponse[]>;
 	findStalePendingBenefitFulfillments(
 		stale_before: Date,
 		limit: number,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// FAILED fulfillments still under the retry budget (attempts < max_attempts)
-	// and untouched since `stale_before` — candidates for the sweep to retry. This
-	// is the recovery route for integrations with no customer-driven reconnect
-	// (e.g. Slack Connect): the sweep resets them to PENDING and re-drives.
 	findStaleRetriableFailedBenefitFulfillments(
 		stale_before: Date,
 		max_attempts: number,
 		limit: number,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// Compare-and-set on fulfillment status, mirroring
-	// updateBenefitGrantStatusIfCurrent: only the caller whose observed status is
-	// still one of `current_statuses` wins the transition. `delivered_at` is set
-	// automatically when the patch moves the row to DELIVERED.
 	updateBenefitFulfillmentStatusIfCurrent(
 		fulfillment_id: string,
 		current_statuses: BenefitFulfillmentStatus[],
@@ -1077,10 +2040,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			last_error?: string | null;
 			metadata?: Metadata | null;
 		},
+		expectedAttempts?: number,
 	): Promise<BenefitFulfillmentResponse | null>;
 
-	// NOTE: the returned shape is INTERNAL and carries access/refresh tokens;
-	// never surface it directly on a customer- or API-facing response.
 	upsertBenefitOauthLink(input: {
 		customer_id: string;
 		provider: BenefitOauthProvider;
@@ -1096,6 +2058,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 		provider: BenefitOauthProvider,
 	): Promise<BenefitOauthLinkResponse | null>;
+	findBenefitOauthLinkProviders(
+		customer_id: string,
+	): Promise<BenefitOauthProvider[]>;
 
 	createBenefitFile(input: {
 		benefit_id: string;
@@ -1107,12 +2072,18 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		metadata?: Metadata | null;
 	}): Promise<BenefitFileResponse>;
 	findBenefitFilesByBenefit(benefit_id: string): Promise<BenefitFileResponse[]>;
+	listBenefitFiles(
+		benefit_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<BenefitFileListResponse>>;
+	findBenefitFilesByBenefits(
+		benefit_ids: string[],
+	): Promise<BenefitFileResponse[]>;
 	findBenefitFileById(
 		benefit_file_id: string,
-	): Promise<BenefitFileResponse | null>;
-	// Remove a benefit_files row. The bucket object is deleted separately
-	// (best-effort) by the merchant delete endpoint; removing the row is what
-	// revokes entitlement, since the portal only issues download URLs for rows.
+	): Promise<(BenefitFileResponse & { storage_key: string }) | null>;
 	deleteBenefitFile(benefit_file_id: string): Promise<boolean>;
 
 	createLicenseKey(input: {
@@ -1121,6 +2092,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		key: string;
 		display_key: string;
 		limit_activations?: number | null;
+		limit_usage?: number | null;
 		expires_at?: Date | null;
 		metadata?: Metadata | null;
 	}): Promise<LicenseKeyResponse>;
@@ -1128,17 +2100,25 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		license_key_id: string,
 	): Promise<LicenseKeyResponse | null>;
 	findLicenseKeyByKey(key: string): Promise<LicenseKeyResponse | null>;
+	sealLegacyLicenseKeys(): Promise<number>;
+	lockLicenseKey(license_key_id: string): Promise<LicenseKeyResponse | null>;
 	findLicenseKeysByGrant(
 		benefit_grant_id: string,
+	): Promise<LicenseKeyResponse[]>;
+	findLicenseKeysByGrants(
+		benefit_grant_ids: string[],
 	): Promise<LicenseKeyResponse[]>;
 	updateLicenseKeyStatusIfCurrent(
 		license_key_id: string,
 		current_statuses: LicenseKeyStatus[],
 		status: LicenseKeyStatus,
 	): Promise<LicenseKeyResponse | null>;
-	// Merchant management: set only the provided non-status fields. Omitted
-	// fields are untouched; `null` clears a nullable limit / expiry. `expires_at`
-	// is unix seconds. Returns the updated key, or null if it does not exist.
+	revokeLicenseKeyForGrant(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
+	reactivateLicenseKeyRevokedByGrant(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
 	updateLicenseKey(
 		license_key_id: string,
 		input: {
@@ -1147,9 +2127,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			expires_at?: number | null;
 		},
 	): Promise<LicenseKeyResponse | null>;
-	// Atomically consume `amount` of usage via a conditional compare-and-set.
-	// Returns the updated key, or null when the limit would be exceeded or a
-	// concurrent bump won the race (both surface as LICENSE_KEY_USAGE_LIMIT).
 	incrementLicenseKeyUsage(
 		license_key_id: string,
 		amount: number,
@@ -1168,10 +2145,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	}): Promise<LicenseKeyActivationResponse>;
 	listLicenseKeyActivations(
 		license_key_id: string,
-	): Promise<LicenseKeyActivationListResponse>;
-	// Deactivate (soft-delete) an activation, freeing a slot. Returns false when
-	// the activation is absent or already deactivated.
-	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<LicenseKeyActivationListResponse>>;
+	deleteLicenseKeyActivation(
+		license_key_id: string,
+		activation_id: string,
+	): Promise<boolean>;
 	listLicenseKeys(
 		limit?: number,
 		starting_after?: string,
@@ -1180,20 +2161,37 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: LicenseKeyStatus;
 		},
-	): Promise<LicenseKeyListResponse>;
+	): Promise<AdapterList<LicenseKeyListResponse>>;
 
 	createMeter(input: MeterCreate): Promise<MeterResponse>;
 	findMeterById(meter_id: string): Promise<MeterResponse | null>;
 	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
+	findMetersBySlugs(slugs: string[]): Promise<MeterResponse[]>;
 	updateMeter(meter_id: string, input: MeterUpdate): Promise<MeterResponse>;
+	rebuildMeterUsageRollups(
+		meter_id: string,
+		customer_id?: string,
+		mark_ready?: boolean,
+	): Promise<MeterRollupRebuild | null>;
 	listMeters(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean; event_name?: string },
-	): Promise<MeterListResponse>;
-	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<MeterListResponse>>;
+	createUsageEvent(
+		input: UsageEventCreate,
+		options?: UsageWriteOptions,
+	): Promise<UsageEventResponse>;
 	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
+	/** Null when no such event exists; an event canceled before is returned unchanged. */
+	cancelUsageEvent(event_id: string): Promise<UsageEventResponse | null>;
+	findUsageEventByIdempotencyKey(
+		customer_id: string,
+		event_name: string,
+		idempotency_key: string,
+	): Promise<UsageEventResponse | null>;
 	listUsageEvents(
 		limit?: number,
 		starting_after?: string,
@@ -1205,36 +2203,75 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			timestamp_gte?: Date;
 			timestamp_lte?: Date;
 		},
-	): Promise<UsageEventListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<UsageEventListResponse>>;
 	getMeterUsage(
 		meter_id: string,
 		customer_id: string,
 		period_start: Date,
 		period_end: Date,
 	): Promise<MeterUsageResponse>;
+	getMeterUsages(
+		customer_id: string,
+		periods: { meter_id: string; period_start: Date; period_end: Date }[],
+	): Promise<({ meter: MeterResponse; usage: MeterUsageResponse } | null)[]>;
+	findMeterCreditBalances(
+		customer_id: string,
+		meter_ids: string[],
+		at: Date,
+	): Promise<{ meter_id: string; available: number }[]>;
+	findMeterCreditsByGrants(
+		benefit_grant_ids: string[],
+		at: Date,
+	): Promise<
+		{
+			grant_id: string;
+			meter_id: string;
+			remaining: number;
+			expires_at: Date | null;
+		}[]
+	>;
 	consumeMeterCredits(
 		customer_id: string,
 		meter_id: string,
 		invoice_id: string,
 		requested: number,
+		period_end: Date,
 	): Promise<number>;
+	restoreMeterCreditsForGrant(benefit_grant_id: string): Promise<number | null>;
+	revokeMeterCreditsForGrant(benefit_grant_id: string): Promise<number>;
 	insertCustomerMeterCredit(input: {
 		customer_id: string;
 		meter_id: string;
 		amount: number;
 		benefit_grant_id?: string | null;
 		description?: string | null;
+		expires_in_days?: number | null;
 	}): Promise<{ id: string }>;
+	findMeterCreditsDueForExpiry(
+		before: Date,
+		limit: number,
+		after?: { expiry_due_at: Date; id: string },
+	): Promise<{ credit_id: string; expiry_due_at: Date; id: string }[]>;
+	expireMeterCredit(
+		credit_id: string,
+	): Promise<{ customer_id: string; expired: number } | null>;
 
 	createPaymentMethod(
-		method: PaymentMethodCreateRequest,
+		method: PaymentMethodRecordInput,
 	): Promise<PaymentMethodResponse>;
 	findPaymentMethodById(
 		method_id: string,
 	): Promise<PaymentMethodResponse | null>;
-	findPaymentMethodByCustomerPhone(
+	findPaymentMethodPayer(method_id: string): Promise<{
+		id: string;
+		customer_id: string | null;
+		provider: string;
+		payer: PayerIdentifier | null;
+	} | null>;
+	findPaymentMethodByCustomerPayer(
 		customer_id: string,
-		phone_number: string,
+		payer: PayerIdentifier,
 	): Promise<PaymentMethodResponse | null>;
 	updatePaymentMethod(
 		method_id: string,
@@ -1244,7 +2281,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		method_id: string,
 		data: PaymentMethodAttachRequest,
 	): Promise<PaymentMethodResponse>;
-	detachPaymentMethod(method_id: string): Promise<PaymentMethodResponse>;
+	detachPaymentMethod(
+		method_id: string,
+		customer_id: string,
+	): Promise<PaymentMethodResponse>;
 	deletePaymentMethod(method_id: string): Promise<{
 		id: string;
 		object: "payment_method";
@@ -1256,9 +2296,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			provider?: Providers;
+			provider?: string;
 		},
-	): Promise<PaymentMethodListResponse>;
+	): Promise<AdapterList<PaymentMethodListResponse>>;
 	findPaymentMethodsByCustomer(
 		customer_id: string,
 	): Promise<PaymentMethodResponse[]>;
@@ -1279,64 +2319,119 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean },
-	): Promise<ProductListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<ProductListResponse>>;
 	findActiveProducts(): Promise<ProductResponse[]>;
 
 	createSubscription(
-		subscription: SubscriptionCreateRequest,
+		subscription: SubscriptionCreateInput,
 	): Promise<SubscriptionResponse>;
 	findSubscriptionById(
 		subscription_id: string,
 	): Promise<SubscriptionResponse | null>;
+	lockSubscription(subscription_id: string): Promise<SubscriptionStatus | null>;
 	updateSubscription(
 		subscription_id: string,
 		data: SubscriptionUpdateRequest,
 	): Promise<SubscriptionResponse>;
 	cancelSubscription(
 		subscription_id: string,
-		data?: SubscriptionCancelRequest,
-	): Promise<SubscriptionCancelResponse | null>;
+		data?: Omit<SubscriptionCancelRequest, "refund"> & {
+			refund?: boolean;
+			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
+			end_at_period_end?: boolean;
+			/** Defers the final invoice of a subscription that bills usage until the finalization grace after its end. */
+			defer_final_invoice?: boolean;
+		},
+		writer?: { apiVersion: string; requestId?: string | null },
+	): Promise<
+		| (SubscriptionCancelResponse & {
+				balance_effects: CustomerBalanceEffectsInput | null;
+		  })
+		| null
+	>;
+	/** Null when the subscription is no longer ACTIVE. */
 	pauseSubscription(
 		subscription_id: string,
-		data?: SubscriptionPauseRequest,
+		data?: Pick<SubscriptionPauseRequest, "resumes_at">,
 	): Promise<SubscriptionResponse | null>;
 	resumeSubscription(
 		subscription_id: string,
 		data?: SubscriptionResumeRequest,
-	): Promise<SubscriptionResponse | null>;
+	): Promise<SubscriptionResumeResult | null>;
 	listSubscriptions(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: SubscriptionStatus;
+			status?: OneOrMany<SubscriptionStatus>;
 		},
-	): Promise<SubscriptionListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<SubscriptionListResponse>>;
 	findSubscriptionsByCustomer(
 		customer_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
+	findSubscriptionPeriodsByIds(subscription_ids: string[]): Promise<
+		{
+			id: string;
+			status: SubscriptionStatus;
+			current_period_end: number;
+			cancel_at_period_end: boolean;
+		}[]
+	>;
 	findSubscriptionsByPaymentMethod(
 		payment_method_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
-	findSubscriptionsByPrice(
-		price_id: string,
-		status?: SubscriptionStatus,
+	/** A canceled subscription's pending final invoice time, else its period end plus the finalization grace when it bills usage and does not cancel at period end; null when there is nothing to run. */
+	findSubscriptionRenewalDueAt(subscription_id: string): Promise<Date | null>;
+	findSubscriptionsDueForRenewal(
+		before: Date,
+		page?: SweepPage,
 	): Promise<SubscriptionResponse[]>;
-	findSubscriptionsDueForRenewal(before: Date): Promise<SubscriptionResponse[]>;
+	findSubscriptionsDueForFinalInvoice(
+		before: Date,
+		page?: SweepPage,
+	): Promise<{ id: string; current_period_end: number }[]>;
+	/** Licensed amount, after discount and tax, of the next period invoice; metered usage is not included. */
+	estimateSubscriptionRenewalAmount(subscription_id: string): Promise<number>;
+	findSubscriptionUsageInvoiceDue(
+		subscription_id: string,
+	): Promise<{ due_at: Date; period_end: Date } | null>;
+	findSubscriptionsDueForUsageInvoice(
+		before: Date,
+		page?: SweepPage,
+	): Promise<{ id: string; current_period_end: number }[]>;
 	findSubscriptionsWithExpiringTrials(
 		before: Date,
+		page?: SweepPage,
 	): Promise<SubscriptionResponse[]>;
 	findPausedSubscriptionsToResume(
 		before: Date,
 	): Promise<SubscriptionResponse[]>;
+	findIncompleteSubscriptionsToExpire(
+		startedBefore: Date,
+		limit: number,
+	): Promise<string[]>;
+	findPendingSubscriptionInvoices(
+		subscription_id: string,
+	): Promise<InvoiceResponse[]>;
+	findHeldSubscriptionCollection(
+		subscription_id: string,
+		before: Date,
+	): Promise<{
+		due_drafts: InvoiceResponse[];
+		open_charges: InvoiceResponse[];
+	}>;
 	findSubscriptionsDueForDunning(limit: number): Promise<
 		{
 			subscription_id: string;
 			invoice_id: string;
 			attempt_count: number;
+			next_payment_attempt: Date | null;
+			dunning: DunningOverride | null;
 		}[]
 	>;
 	updateSubscriptionStatus(
@@ -1353,18 +2448,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			paused_at?: number | null;
 			resumes_at?: number | null;
 		},
-		expected_prior_statuses?: SubscriptionStatus[],
+		expected_prior_statuses: SubscriptionStatus[],
 	): Promise<SubscriptionResponse | null>;
 
 	advanceSubscriptionPeriod(
 		subscriptionId: string,
 		options?: {
-			expectedStatus?: SubscriptionStatus;
+			expectedStatuses?: SubscriptionStatus[];
 			newStatus?: SubscriptionStatus;
+			/** Unix seconds; a period that no longer ends here is left alone (null). */
+			expectedPeriodEnd?: number;
 		},
 	): Promise<{
 		current_period_start: number;
 		current_period_end: number;
+		ended_period: { start: Date; end: Date };
 	} | null>;
 
 	createSubscriptionItem(
@@ -1379,6 +2477,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<SubscriptionItemsResponse>;
 	deleteSubscriptionItem(
 		item_id: string,
+		proration_behavior?: string,
 	): Promise<SubscriptionItemDeleteResponse>;
 	listSubscriptionItems(
 		limit?: number,
@@ -1388,17 +2487,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id?: string;
 			price_id?: string;
 		},
-	): Promise<SubscriptionItemListResponse>;
+	): Promise<AdapterList<SubscriptionItemListResponse>>;
 	findSubscriptionItemsBySubscription(
 		subscription_id: string,
 	): Promise<SubscriptionItemsResponse[]>;
-	deleteSubscriptionItemsBySubscription(subscription_id: string): Promise<void>;
 
 	countAssignedSubscriptionSeats(subscription_item_id: string): Promise<number>;
 	assignSubscriptionSeat(input: {
 		subscription_item_id: string;
-		quantity: number;
 		external_seat_id: string;
+		customer_id?: string | null;
 		metadata?: Metadata;
 	}): Promise<SubscriptionSeatResponse>;
 	findSubscriptionSeatById(
@@ -1413,50 +2511,78 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { status?: "ASSIGNED" | "REVOKED" },
-	): Promise<SubscriptionSeatListResponse>;
+	): Promise<AdapterList<SubscriptionSeatListResponse>>;
 
-	createSubscriptionSchedule(
-		schedule: SubscriptionScheduleCreateRequest,
-	): Promise<SubscriptionScheduleResponse>;
+	findEntitlementOverride(
+		subscription_id: string,
+		key: string,
+	): Promise<EntitlementOverrideResponse | null>;
+	listEntitlementOverridesBySubscription(
+		subscription_id: string,
+	): Promise<EntitlementOverrideResponse[]>;
+	findEntitlementOverridesByCustomer(
+		customer_id: string,
+	): Promise<EntitlementOverrideResponse[]>;
+	createEntitlementOverride(input: {
+		subscription_id: string;
+		customer_id: string;
+		key: string;
+		limit: number;
+	}): Promise<EntitlementOverrideResponse>;
+	updateEntitlementOverrideLimit(
+		override_id: string,
+		limit: number,
+	): Promise<EntitlementOverrideResponse | null>;
+	deleteEntitlementOverride(override_id: string): Promise<boolean>;
+
+	createSubscriptionSchedule(schedule: {
+		subscription_id: string;
+		customer_id: string;
+		current?: SubscriptionSchedulePhasePlan;
+		phases: SubscriptionSchedulePhasePlan[];
+		metadata?: Metadata;
+	}): Promise<SubscriptionScheduleResponse>;
 	findSubscriptionScheduleById(
 		schedule_id: string,
 	): Promise<SubscriptionScheduleResponse | null>;
-	updateSubscriptionSchedule(
-		schedule_id: string,
-		data: SubscriptionScheduleUpdateRequest,
-	): Promise<SubscriptionScheduleResponse>;
-	cancelSubscriptionSchedule(
-		schedule_id: string,
-		data?: SubscriptionScheduleCancelRequest,
-	): Promise<SubscriptionScheduleResponse>;
-	deleteSubscriptionSchedule(
-		schedule_id: string,
-	): Promise<SubscriptionScheduleDeleteResponse>;
+	findPendingSubscriptionSchedule(
+		subscription_id: string,
+	): Promise<SubscriptionScheduleResponse | null>;
 	listSubscriptionSchedules(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
 			subscription_id?: string;
+			customer_id?: string;
 			status?: SubscriptionScheduleStatus;
 		},
-	): Promise<SubscriptionScheduleListResponse>;
-	findSubscriptionSchedulesBySubscription(
+	): Promise<AdapterList<SubscriptionScheduleListResponse>>;
+	cancelSubscriptionSchedule(
+		schedule_id: string,
+	): Promise<SubscriptionScheduleResponse | null>;
+	updateSubscriptionSchedulePhases(
+		schedule_id: string,
+		phases: SubscriptionSchedulePhasePlan[],
+	): Promise<{
+		schedule: SubscriptionScheduleResponse;
+		previous: SubscriptionScheduleResponse;
+	} | null>;
+	applyDueSubscriptionSchedule(
 		subscription_id: string,
-	): Promise<SubscriptionScheduleResponse[]>;
-	findPendingSubscriptionSchedules(
-		before: Date,
-	): Promise<SubscriptionScheduleResponse[]>;
+		boundary: Date,
+	): Promise<SubscriptionScheduleTransition | null>;
 
 	createTransaction(transaction: {
 		customer_id: string;
 		payment_intent_id: string;
 		amount: number;
+		currency: Currency;
 		type: Transaction;
 		status: TransactionStatus;
-		payment_provider: Providers;
+		provider: string;
 		provider_reference: string;
-		provider_metadata?: Record<string, unknown>;
+		provider_metadata?: ProviderMetadata;
 		description?: string;
 		metadata?: Metadata;
 	}): Promise<TransactionResponse>;
@@ -1472,59 +2598,295 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: TransactionStatus;
-			type?: Transaction;
+			status?: OneOrMany<TransactionStatus>;
+			type?: OneOrMany<Transaction>;
 		},
-	): Promise<TransactionListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<TransactionListResponse>>;
 	findTransactionsByCustomer(
 		customer_id: string,
 	): Promise<TransactionResponse[]>;
 	findTransactionsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<TransactionResponse[]>;
-	updateTransactionStatus(
+	updateTransactionStatusIfCurrent(
 		transaction_id: string,
+		currentStatuses: TransactionStatus[],
 		data: {
 			status: TransactionStatus;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 		},
-	): Promise<TransactionResponse>;
+	): Promise<TransactionResponse | null>;
 
-	createPaymentReceipt(data: {
-		provider: Providers;
-		provider_transaction_id: string;
-		payment_reference: string;
-		amount: number;
-		provider_transaction_time: string;
-		provider_recorded_at: number;
-		receiver_account_id: string;
-		receiver_reference?: string;
-		account_balance_snapshot?: string;
-		external_reference?: string;
-		payer_phone_number: string;
-		normalized_payer_phone_number?: string;
-		payer_phone_number_is_masked: boolean;
-		payer_first_name?: string;
-		payer_middle_name?: string;
-		payer_last_name?: string;
-		matched_invoice_id?: string;
-		payment_intent_id?: string;
-		transaction_record_id?: string;
-		raw_payload: Record<string, unknown>;
-	}): Promise<PaymentReceiptRecord>;
+	replaceTransactionProviderReference(
+		transaction_id: string,
+		current_reference: string,
+		reference: string,
+	): Promise<TransactionResponse | null>;
+
+	createPaymentReceipt(
+		data: PaymentReceiptInsert,
+	): Promise<PaymentReceiptRecord>;
+	recordPushPromptReceipt(
+		data: PaymentReceiptInsert & {
+			payment_intent_id: string;
+			settled_at?: Date;
+		},
+	): Promise<PaymentReceiptRecord>;
+	findPaymentReceiptById(
+		receipt_id: string,
+	): Promise<PaymentReceiptRecord | null>;
 	findPaymentReceiptByProviderTransactionId(
-		provider: Providers,
+		provider: string,
+		network: string,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
+	findSettledReceiptForPaymentIntent(
+		payment_intent_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	createPaymentAttempt(
+		data: PaymentAttemptInsert,
+		options?: { window?: AttemptWindowMs },
+	): Promise<PaymentAttemptRecord>;
+	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
+	findDueLivePaymentAttempts(
+		now: Date,
+		limit: number,
+	): Promise<PaymentAttemptRecord[]>;
+	findPaymentAttemptByProviderReference(
+		provider: string,
+		provider_reference: string,
+	): Promise<PaymentAttemptRecord | null>;
+	listPaymentAttemptsForIntent(
+		payment_intent_id: string,
+	): Promise<PaymentAttemptRecord[]>;
+	listPaymentAttemptsForIntents(
+		payment_intent_ids: readonly string[],
+	): Promise<Map<string, PaymentAttemptRecord[]>>;
+	lockPaymentAttemptsForIntent(
+		payment_intent_id: string,
+	): Promise<PaymentAttemptRecord[]>;
+	findLatestPaymentAttempts(
+		payment_intent_ids: string[],
+	): Promise<Map<string, PaymentAttemptRecord>>;
+	createPaymentAttemptMatchKey(
+		data: PaymentAttemptMatchKeyInsert,
+	): Promise<PaymentAttemptMatchKeyRecord>;
+	findHeldPaymentAttemptMatchKey(
+		provider: string,
+		network: string,
+		match_key: string,
+	): Promise<PaymentAttemptMatchKeyRecord | null>;
+	listPaymentAttemptMatchKeysForAttempt(
+		attempt_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	listReservedPaymentAttemptMatchKeysForGroup(
+		group_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	listPaymentAttemptMatchKeysForGroup(
+		group_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	releasePaymentAttemptMatchKeys(
+		attempt_id: string,
+		release: { released_at: Date; quarantine_until: Date },
+	): Promise<number>;
+	releasePaymentAttemptMatchKeyById(
+		id: string,
+		release: { released_at: Date; quarantine_until: Date },
+	): Promise<number>;
+	freePaymentAttemptMatchKeys(group_id: string, now: Date): Promise<number>;
+	freeExpiredQuarantinedMatchKeys(now: Date): Promise<number>;
+	lockPaymentReservationGroup(
+		group: PaymentReservationGroupKey,
+	): Promise<PaymentReservationGroupRecord>;
+	findPaymentIntentLatestAttemptId(
+		payment_intent_id: string,
+	): Promise<string | null>;
+	setPaymentIntentLatestAttempt(
+		payment_intent_id: string,
+		attempt_id: string,
+	): Promise<void>;
+	addPaymentIntentAmountReceived(
+		payment_intent_id: string,
+		delta: number,
+	): Promise<number>;
+	findPaymentInstanceState(): Promise<PaymentInstanceStateRecord | null>;
+	stampPaymentInstanceMode(
+		mode: PaymentInstanceStateRecord["mode"],
+	): Promise<PaymentInstanceStateRecord>;
+	holdsPaymentsOffTestClock(): Promise<boolean>;
+	holdsProviderRecords(provider: string): Promise<boolean>;
+	hasRecentProviderAttempts(
+		targets: readonly { provider: string; network: string }[],
+		since: Date,
+	): Promise<boolean>;
+	findProviderNetworkAccount(
+		provider: string,
+		network: string,
+	): Promise<ProviderNetworkAccountRecord | null>;
+	listProviderNetworkAccounts(): Promise<ProviderNetworkAccountRecord[]>;
+	pinProviderNetworkAccount(input: {
+		provider: string;
+		network: string;
+		account: string;
+		accepted_by?: string | null;
+	}): Promise<ProviderNetworkAccountRecord>;
+	createOperatorApproval(
+		input: OperatorApprovalInsert,
+	): Promise<OperatorApprovalRecord>;
+	findOperatorApprovalById(
+		approvalId: string,
+	): Promise<OperatorApprovalRecord | null>;
+	lockOperatorApproval(
+		approvalId: string,
+	): Promise<OperatorApprovalRecord | null>;
+	listOperatorApprovals(
+		limit?: number,
+		startingAfter?: string,
+		endingBefore?: string,
+		where?: {
+			status?: OperatorApprovalStatus;
+			object_type?: string;
+			object_id?: string;
+		},
+	): Promise<{
+		object: "list";
+		data: OperatorApprovalRecord[];
+		has_more: boolean;
+	}>;
+	updateOperatorApproval(
+		approvalId: string,
+		patch: OperatorApprovalUpdate,
+	): Promise<OperatorApprovalRecord | null>;
+	saveX402Payment(input: X402PaymentSave): Promise<X402PaymentSaved>;
+	findX402PaymentById(paymentId: string): Promise<X402PaymentRecord | null>;
+	findX402PaymentByAuthorization(
+		key: X402AuthorizationKey,
+	): Promise<X402PaymentRecord | null>;
+	findX402PaymentByAttempt(
+		attemptId: string,
+	): Promise<X402PaymentRecord | null>;
+	findLapsedX402Payments(
+		asOf: Date,
+		page: SweepPage,
+	): Promise<X402LapsedPayment[]>;
+	lockX402PaymentByIntent(
+		paymentIntentId: string,
+	): Promise<X402PaymentRecord | null>;
+	moveX402Payment(
+		paymentId: string,
+		event: X402PaymentEvent,
+		patch?: X402PaymentPatch,
+		claim?: { claimed_until: Date },
+	): Promise<X402PaymentRecord | null>;
+	keepX402Payment(
+		paymentId: string,
+		keptAt: Date,
+	): Promise<X402PaymentRecord | null>;
+	claimX402Payment(
+		paymentId: string,
+		claim: { now: Date; until: Date },
+	): Promise<X402PaymentRecord | null>;
+	describeX402Payments(
+		payments: readonly X402PaymentRecord[],
+	): Promise<X402PaymentResponse[]>;
+	listX402Payments(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { status?: X402PaymentState },
+	): Promise<AdapterList<X402PaymentListResponse>>;
+	updatePaymentAttemptStatusIfCurrent(
+		attempt_id: string,
+		current_statuses: PaymentAttemptStatus[],
+		data: PaymentAttemptStatusChange,
+	): Promise<PaymentAttemptRecord | null>;
+	extendLivePayerTransferAttemptsForNetwork(
+		provider: string,
+		network: string,
+		durationMs: number,
+		createdBefore: Date,
+	): Promise<PaymentAttemptRecord[]>;
+	extendAttemptWatchUntil(
+		attempt_id: string,
+		minWatchUntil: Date,
+	): Promise<PaymentAttemptRecord | null>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {
+			amount?: number;
 			matched_invoice_id?: string | null;
 			payment_intent_id?: string | null;
 			transaction_record_id?: string | null;
-			raw_payload?: Record<string, unknown>;
+			raw?: UnknownRecord;
+			payer_phone_number?: string | null;
+			normalized_payer_phone_number?: string | null;
+			payer_is_masked?: boolean;
+			payer_first_name?: string | null;
+			payer_middle_name?: string | null;
+			payer_last_name?: string | null;
+			settled_at?: Date;
+			settled_amount?: number;
+			status?: PaymentReceiptStatus;
+			review_reason?: string | null;
 		},
 	): Promise<PaymentReceiptRecord>;
+	lockPaymentReceiptByProviderTransactionId(
+		provider: string,
+		network: string,
+		provider_transaction_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	updatePaymentReceiptUnderLock(
+		receipt_id: string,
+		change: (current: PaymentReceiptRecord) => {
+			amount?: number;
+			raw: UnknownRecord;
+			payer_phone_number?: string | null;
+			normalized_payer_phone_number?: string | null;
+			payer_is_masked?: boolean;
+			payer_first_name?: string | null;
+			payer_middle_name?: string | null;
+			payer_last_name?: string | null;
+		} | null,
+	): Promise<PaymentReceiptRecord | null>;
+	findUnclaimedPaymentReceipts(query: {
+		provider: string;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	findPaymentReceiptsByReference(query: {
+		provider: string;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	claimPaymentReceipt(
+		receipt_id: string,
+		payment_intent_id: string,
+		settled_at?: Date,
+	): Promise<PaymentReceiptRecord | null>;
+	reviewPaymentReceipt(
+		receipt_id: string,
+		reason: PaymentReceiptReviewReason,
+	): Promise<PaymentReceiptRecord | null>;
+	listPaymentReceiptsInReview(query: {
+		provider: string;
+		network: string;
+		review_reason: PaymentReceiptReviewReason;
+		limit: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	listUnverifiedPaymentReceipts(query: {
+		provider: string;
+		network: string;
+		limit: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	flagSettledPaymentReceiptNeedsReview(
+		receipt_id: string,
+		reason: PaymentReceiptReviewReason,
+	): Promise<PaymentReceiptRecord | null>;
 
 	createAgentQuote(data: {
 		agent_identity_id: string;
@@ -1532,7 +2894,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string;
 		mode: CheckoutSessionMode;
 		currency: Currency;
-		provider: Providers;
+		provider: string;
 		total_amount: number;
 		approval_required: boolean;
 		line_items: AgentLineItemSnapshot[];
@@ -1542,14 +2904,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findAgentQuoteById(quote_id: string): Promise<AgentQuoteRecord | null>;
 	acceptOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	expireOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
-	updateAgentQuote(
-		quote_id: string,
-		data: {
-			status?: AgentQuoteStatus;
-			accepted_at?: number | null;
-			metadata?: Metadata;
-		},
-	): Promise<AgentQuoteRecord>;
+	cancelOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	listAgentQuotes(
 		limit?: number,
 		starting_after?: string,
@@ -1559,7 +2914,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: AgentQuoteStatus;
 		},
-	): Promise<AgentQuoteListResponse>;
+	): Promise<AdapterList<AgentQuoteListResponse>>;
 
 	createAgentOrder(data: {
 		quote_id: string;
@@ -1568,7 +2923,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string;
 		mode: CheckoutSessionMode;
 		currency: Currency;
-		provider: Providers;
+		provider: string;
 		total_amount: number;
 		approval_required: boolean;
 		status: AgentOrderStatus;
@@ -1603,6 +2958,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 		},
 	): Promise<AgentOrderRecord>;
+	findAgentOrdersPastApprovalDeadline(
+		before: Date,
+		limit: number,
+		statuses: AgentOrderStatus[],
+	): Promise<AgentOrderRecord[]>;
 	updateAgentOrderIfStatus(
 		order_id: string,
 		expected_statuses: AgentOrderStatus[],
@@ -1634,7 +2994,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: AgentOrderStatus;
 		},
-	): Promise<AgentOrderListResponse>;
+	): Promise<AdapterList<AgentOrderListResponse>>;
 	createAgentOrderApproval(data: {
 		agent_order_id: string;
 		approved_by_type: "human";
@@ -1648,15 +3008,58 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	countAgentOrderApprovals(order_id: string): Promise<number>;
 	listAgentOrderApprovals(
 		order_id: string,
-	): Promise<AgentOrderApprovalListResponse>;
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<AgentOrderApprovalListResponse>>;
 
 	createUsageRecord(
 		record: UsageRecordCreateRequest,
+		options?: UsageWriteOptions,
 	): Promise<UsageRecordResponse>;
+
+	createUsageAlert(input: UsageAlertCreateRequest): Promise<UsageAlertResponse>;
+	findUsageAlertById(alert_id: string): Promise<UsageAlertResponse | null>;
+	updateUsageAlert(
+		alert_id: string,
+		input: UsageAlertUpdateRequest,
+	): Promise<UsageAlertResponse | null>;
+	listUsageAlerts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			meter_id?: string;
+			subscription_item_id?: string;
+		},
+	): Promise<AdapterList<UsageAlertListResponse>>;
+	deleteUsageAlert(alert_id: string): Promise<UsageAlertDeletedResponse | null>;
+	/** Locks the target's usage alerts for the transaction and measures each in its current period, reusing `measured` evaluations. */
+	evaluateUsageAlerts(
+		target: UsageAlertTarget,
+		measured?: UsageAlertEvaluation[],
+	): Promise<UsageAlertEvaluation[]>;
+	/** True when one of the target's usage alerts refuses usage past its limit. */
+	hasUsageCap(target: UsageAlertTarget): Promise<boolean>;
+	findUsageLimits(customer_id: string): Promise<CustomerStateUsageLimit[]>;
+
+	recordLedgerFindings(
+		findings: LedgerFindingInput[],
+		options: { at: Date },
+	): Promise<{ detected: LedgerFindingResponse[]; resolved: number }>;
+	listLedgerFindings(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<LedgerFindingListResponse>>;
+
 	findUsageRecordById(record_id: string): Promise<UsageRecordResponse | null>;
 	findUsageRecordByIdempotencyKey(
 		key: string,
 	): Promise<UsageRecordResponse | null>;
+	/** Null when no such record exists; a record canceled before is returned unchanged. */
+	cancelUsageRecord(record_id: string): Promise<UsageRecordResponse | null>;
 	listUsageRecords(
 		limit?: number,
 		starting_after?: string,
@@ -1667,7 +3070,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			recorded_at_gte?: number;
 			recorded_at_lte?: number;
 		},
-	): Promise<UsageRecordListResponse>;
+	): Promise<AdapterList<UsageRecordListResponse>>;
 	findUsageRecordsBySubscriptionItem(
 		subscription_item_id: string,
 		start_date?: Date,
@@ -1680,8 +3083,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<number>;
 
 	createWebhookEndpoint(
-		endpoint: WebhookEndpointCreateRequest,
+		endpoint: WebhookEndpointCreateRequest & {
+			secret_sealed: string;
+		},
 	): Promise<WebhookEndpointResponse>;
+	findWebhookEndpointSigningState(
+		endpoint_id: string,
+	): Promise<WebhookEndpointSigningState | null>;
 	findWebhookEndpointById(
 		endpoint_id: string,
 	): Promise<WebhookEndpointResponse | null>;
@@ -1692,15 +3100,47 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		endpoint_id: string,
 		data: WebhookEndpointUpdateRequest,
 	): Promise<WebhookEndpointResponse | null>;
+	rotateWebhookEndpointSecret(
+		endpoint_id: string,
+		next: (current: WebhookEndpointSigningState) => {
+			secret_sealed: string;
+			previous_secret_sealed: string | null;
+			previous_secret_expires_at: Date | null;
+		},
+	): Promise<{
+		endpoint: WebhookEndpointResponse;
+		signing: WebhookEndpointSigningState;
+	} | null>;
+	recordWebhookEndpointFailure(
+		endpoint_id: string,
+		now: Date,
+	): Promise<{
+		consecutive_failures: number;
+		failing_since: Date;
+		became_failing: boolean;
+		endpoint: WebhookEndpointResponse;
+	} | null>;
+	resetWebhookEndpointFailures(endpoint_id: string): Promise<void>;
+	throttleWebhookEndpoint(endpoint_id: string, until: Date): Promise<void>;
+	disableWebhookEndpointIfActive(
+		endpoint_id: string,
+		reason: WebhookEndpointDisabledReason,
+		at: Date,
+	): Promise<WebhookEndpointResponse | null>;
 	deleteWebhookEndpoint(
 		endpoint_id: string,
 	): Promise<WebhookEndpointDeleteResponse | null>;
+	failQueuedWebhookDeliveries(
+		endpoint_id: string,
+		error: string,
+	): Promise<number>;
 	listWebhookEndpoints(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: { is_active?: boolean },
-	): Promise<WebhookEndpointListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<WebhookEndpointListResponse>>;
 	findActiveWebhookEndpoints(): Promise<WebhookEndpointResponse[]>;
 	findWebhookEndpointsForEvent(
 		event_type: string,
@@ -1710,13 +3150,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		endpoint_id: string;
 		event_id: string;
 		url: string;
-		payload: Record<string, unknown>;
+		payload: WebhookDeliveryResponse["payload"];
 		headers?: Record<string, string>;
 		trigger?: WebHookTrigger;
 	}): Promise<WebhookDeliveryResponse>;
+	createWebhookTestDelivery(
+		endpoint: WebhookEndpointResponse,
+		input: { api_version: string; request_id?: string },
+	): Promise<WebhookDeliveryResponse>;
 	findWebhookDeliveryById(
 		delivery_id: string,
 	): Promise<WebhookDeliveryResponse | null>;
+	findWebhookDeliveryForSend(delivery_id: string): Promise<{
+		delivery: WebhookDeliveryResponse;
+		endpoint: WebhookEndpointSigningState | null;
+	} | null>;
 	listWebhookDeliveries(
 		limit?: number,
 		starting_after?: string,
@@ -1724,42 +3172,88 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		where?: {
 			endpoint_id?: string;
 			event_id?: string;
-			status?: WebHookStatus;
+			status?: OneOrMany<WebHookStatus>;
 		},
-	): Promise<WebhookDeliveryListResponse>;
+		order?: ListOrder,
+	): Promise<AdapterList<WebhookDeliveryListResponse>>;
 	findWebhookDeliveriesByEndpoint(
 		endpoint_id: string,
 	): Promise<WebhookDeliveryResponse[]>;
 	findWebhookDeliveriesByEvent(
 		event_id: string,
 	): Promise<WebhookDeliveryResponse[]>;
-	findPendingWebhookDeliveries(
+	forEachPendingWebhookDeliveryPage(
 		before: Date,
-	): Promise<WebhookDeliveryResponse[]>;
+		limit: number,
+		onPage: (page: WebhookDeliveryResponse[]) => Promise<void>,
+	): Promise<void>;
 	findStaleProcessingWebhookDeliveries(
 		before: Date,
 		limit: number,
 	): Promise<WebhookDeliveryResponse[]>;
-	updateWebhookDeliveryStatus(
-		delivery_id: string,
-		data: {
-			status: WebHookStatus;
-			status_code?: number | null;
-			response_body?: string | null;
-			response_time_ms?: number | null;
-			error?: string | null;
-			headers: Record<string, string>;
-			attempts?: number;
-			next_retry_at?: number | null;
-			delivered_at?: number | null;
+	createPluginHookDeliveries(
+		eventId: string,
+		entries: readonly { plugin_id: string; hook: string }[],
+	): Promise<PluginHookDeliveryRecord[]>;
+	claimPluginHookDelivery(
+		delivery: Pick<PluginHookDeliveryRecord, "id" | "claimed_at">,
+	): Promise<boolean>;
+	completePluginHookDelivery(id: string): Promise<void>;
+	failPluginHookDelivery(id: string, error: string): Promise<void>;
+	listPendingPluginHookDeliveries(page: {
+		collectionBefore?: Date;
+		benefitsBefore?: Date;
+		after?: string;
+		limit: number;
+	}): Promise<PluginHookDeliveryRecord[]>;
+	createProviderCallback(
+		input: ProviderCallbackInsert,
+	): Promise<{ id: string }>;
+	updateProviderCallback(
+		id: string,
+		patch: ProviderCallbackPatch,
+		options?: { fromOutcomes?: ProviderCallbackOutcome[] },
+	): Promise<boolean>;
+	findProviderCallbackById(
+		id: string,
+	): Promise<ProviderCallbackResponse | null>;
+	listProviderCallbacks(
+		limit: number | undefined,
+		starting_after: string | undefined,
+		ending_before: string | undefined,
+		where?: {
+			outcome?: ProviderCallbackOutcome;
+			kind?: string;
+			payment_intent_id?: string;
+			provider_reference?: string;
+			receipt_number?: string;
+			refund_id?: string;
+			created_gte?: Date;
+			created_lt?: Date;
 		},
-	): Promise<WebhookDeliveryResponse>;
-	/**
-	 * Compare-and-set variant of updateWebhookDeliveryStatus: applies the update
-	 * only while the delivery is in one of `expected_statuses`, returning null
-	 * on a lost race. Lets a delivery job claim PENDING|RETRYING -> PROCESSING
-	 * and guarantees a terminal SUCCEEDED row is never overwritten.
-	 */
+	): Promise<{
+		object: "list";
+		data: ProviderCallbackResponse[];
+		has_more: boolean;
+	}>;
+	listProviderCallbackFacts(where: {
+		payment_intent_id?: string;
+		provider_reference?: string;
+		receipt_number?: string;
+		refund_id?: string;
+		created_gte?: Date;
+	}): Promise<
+		Array<{
+			route: string;
+			receivedAt: Date;
+			facts: Record<string, string | number | boolean | null>;
+		}>
+	>;
+	findQueueDownStkCallbackReceipts(
+		checkout_request_id: string,
+	): Promise<string[]>;
+	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
+	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
 		delivery_id: string,
 		expected_statuses: WebHookStatus[],
@@ -1773,19 +3267,92 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			attempts?: number;
 			next_retry_at?: number | null;
 			delivered_at?: number | null;
+			url?: string;
 		},
+		expected_attempts?: number,
 	): Promise<WebhookDeliveryResponse | null>;
 	retryWebhookDelivery(delivery_id: string): Promise<WebhookDeliveryResponse>;
-	replayWebhookDelivery(
-		eventId: string,
-		endpointId: string,
-	): Promise<WebhookDeliveryResponse>;
-	replayFailedDeliveriesForEndpoint(endpointId: string): Promise<{
-		object: string;
-		data: DbWebhookDelivery[];
-		replayed_count: number;
-		endpoint_id: string;
-	}>;
+	/** Moves every listed delivery that is not being sent back to PENDING in one transaction and returns the ones it moved. */
+	retryWebhookDeliveries(
+		delivery_ids: string[],
+	): Promise<WebhookDeliveryResponse[]>;
+	redactWebhookDeliveryPayloads(
+		before: Date,
+		limit: number,
+		now: Date,
+	): Promise<number>;
+	redactEventData(before: Date, limit: number, now: Date): Promise<number>;
+	deleteExpiredWebhookDeliveries(before: Date, limit: number): Promise<number>;
+	deleteExpiredPluginHookFailures(before: Date, limit: number): Promise<number>;
+	purgeExpiredPayerAddresses(
+		before: Date,
+		limit: number,
+		now: Date,
+	): Promise<number>;
+
+	createTestClock(input: {
+		name: string;
+		frozen_time: Date;
+	}): Promise<TestClockResponse>;
+	/** Excludes deleted clocks. */
+	findTestClockById(id: string): Promise<TestClockResponse | null>;
+	listTestClocks(input: {
+		limit: number;
+		starting_after?: string;
+		ending_before?: string;
+	}): Promise<{ data: TestClockResponse[]; has_more: boolean }>;
+	countTestClockCustomers(id: string): Promise<number>;
+	/** Compare-and-set on `status`; null when the clock is not in one of `from`. */
+	transitionTestClock(
+		id: string,
+		from: TestClockStatus[],
+		patch: {
+			status: TestClockStatus;
+			advance_target?: Date | null;
+			failure?: TestClockFailure | null;
+			frozen_time?: Date;
+		},
+	): Promise<TestClockResponse | null>;
+	setTestClockTime(id: string, frozenTime: Date): Promise<void>;
+	/** Also soft-deletes the clock's customers. */
+	softDeleteTestClock(id: string): Promise<boolean>;
+	cancelTestClockSubscription(
+		subscription_id: string,
+		ended_at: Date,
+	): Promise<SubscriptionResponse | null>;
+	pushTestClockOutcomes(
+		id: string,
+		outcomes: TestClockOutcome[],
+	): Promise<TestClockResponse>;
+	/** Removes and returns the first queued outcome of `kind` and `network`; each entry goes to exactly one caller. */
+	takeTestClockOutcome(
+		id: string,
+		kind: TestClockOutcomeKind,
+		network?: string,
+	): Promise<TestClockOutcomeName | null>;
+	/** `pushedAt` is the clock time of the STK push. */
+	recordSimulatedResult(
+		id: string,
+		providerTransactionId: string,
+		outcome: TestClockOutcomeName,
+		pushedAt: Date,
+	): Promise<void>;
+	findSimulatedResult(
+		id: string,
+		providerTransactionId: string,
+	): Promise<TestClockOutcomeName | null>;
+	/** Earliest due event on the clock with time `<= notAfter`; `skip` drops events matching type, primary id and exact `at`. */
+	findNextTestClockEvent(
+		testClockId: string,
+		notAfter: Date,
+		skip?: ReadonlyArray<{
+			type: TestClockDueEvent["type"];
+			id: string;
+			at: Date;
+		}>,
+		dunning?: ResolvedDunningConfig,
+		leads?: ReminderLeadDays,
+	): Promise<TestClockDueEvent | null>;
 }
 export type InfoContext = {
 	appName: string;
@@ -1797,18 +3364,18 @@ export type InfoContext = {
 export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 	InfoContext & {
 		options: Options;
+		vatBasis?: VatBasis;
 		adapter: DBAdapter<Options>;
+		dunning: ResolvedDunningConfig;
 		internalAdapter: InternalAdapter<Options>;
 		secret: string;
 		tables: SenlyDBSchema;
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
-		/**
-		 * Object storage for FILE_DOWNLOADS benefits, injected via
-		 * `createSenly({ storage })`. Optional: absent means the merchant did not
-		 * configure storage, so the file-download endpoints fail loud rather than
-		 * silently succeed (secure-by-default).
-		 */
+		paymentRegistry: ProviderRegistry;
+		networkDirectory: NetworkDirectory;
+		x402Facilitator: X402Facilitator | null;
+		/** Storage for FILE_DOWNLOADS benefit files. */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;
 		plugins: ResolvedSenlyPlugin[];
@@ -1818,9 +3385,15 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		pluginSchemas: Record<string, SenlyPluginSchema>;
 		pluginEvents: Record<string, SenlyPluginEvents>;
 		pluginEndpoints: SenlyEndpointRegistry;
-		/** BullMQ connection options, used for plugin-owned job queues. */
 		queueConnection?: ConnectionOptions;
+		close?: () => Promise<void>;
+		tracing?: Tracing;
+		serving?: ServingState;
 	};
+
+/** `requestId` is present once `requestIdMiddleware` has run for the request. */
+export type PaymentRequestContext<Options extends SenlyOptions = SenlyOptions> =
+	PaymentContext<Options> & { requestId?: string };
 
 export type PaymentEndpointContext = Partial<
 	InputContext<string, EndpointOptions> &
@@ -1832,5 +3405,5 @@ export type PaymentEndpointContext = Partial<
 export type GenericEndpointContext<
 	Options extends SenlyOptions = SenlyOptions,
 > = EndpointContext<string, EndpointOptions> & {
-	context: PaymentContext<Options>;
+	context: PaymentRequestContext<Options>;
 };

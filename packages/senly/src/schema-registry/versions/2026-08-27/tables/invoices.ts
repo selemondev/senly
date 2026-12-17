@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: invoices
- *
- * Source of truth for `invoiceSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -13,6 +7,7 @@ import {
 	foreignKey,
 	index,
 	nonNegative,
+	requiredWhen,
 	unique,
 } from "@senly/schema";
 
@@ -20,7 +15,7 @@ export const invoiceSchema = defineTable(
 	"invoices",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		number: column.string("number", { length: 20 }).notNull(),
+		number: column.string("number", { length: 20 }),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		customerId: column.uuid("customer_id").notNull(),
 		subscriptionId: column.uuid("subscription_id"),
@@ -33,16 +28,16 @@ export const invoiceSchema = defineTable(
 			)
 			.default("DRAFT")
 			.notNull(),
-		subtotal: column.integer("subtotal").default(0).notNull(),
-		tax: column.integer("tax").default(0).notNull(),
-		discount: column.integer("discount").default(0).notNull(),
-		total: column.integer("total").default(0).notNull(),
-		amountPaid: column.integer("amount_paid").default(0).notNull(),
-		amountDue: column.integer("amount_due").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		subtotal: column.bigint("subtotal").default(0n).notNull(),
+		tax: column.bigint("tax").default(0n).notNull(),
+		discount: column.bigint("discount").default(0n).notNull(),
+		total: column.bigint("total").default(0n).notNull(),
+		amountPaid: column.bigint("amount_paid").default(0n).notNull(),
+		amountDue: column.bigint("amount_due").default(0n).notNull(),
+		balanceApplied: column.bigint("balance_applied").default(0n).notNull(),
+		amountCredited: column.bigint("amount_credited").default(0n).notNull(),
+		taxCredited: column.bigint("tax_credited").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		periodStart: column.timestamptz("period_start"),
 		periodEnd: column.timestamptz("period_end"),
 		dueDate: column.timestamptz("due_date"),
@@ -57,20 +52,43 @@ export const invoiceSchema = defineTable(
 		autoAdvance: column.boolean("auto_advance").default(true).notNull(),
 		attemptCount: column.integer("attempt_count").default(0).notNull(),
 		nextPaymentAttempt: column.timestamptz("next_payment_attempt"),
+		dunningStartedAt: column.timestamptz("dunning_started_at"),
+		dunningRemindedAttempt: column.integer("dunning_reminded_attempt"),
+		lastFailureCode: column.string("last_failure_code", { length: 100 }),
+		prorationPurpose: column.string("proration_purpose", { length: 20 }),
+		partialPayments: column.enum(
+			"partial_payments",
+			["allowed", "disallowed"] as const,
+			{ enumName: "invoice_partial_payments" },
+		),
 		customerName: column.string("customer_name", { length: 255 }),
 		customerEmail: column.string("customer_email", { length: 255 }),
 		customerPhone: column.string("customer_phone", { length: 20 }),
 		paymentToken: column.string("payment_token", { length: 255 }),
 		description: column.text("description"),
 		metadata: column.json("metadata"),
+		externalReferences: column.json("external_references"),
 		finalizedAt: column.timestamptz("finalized_at"),
 		paidAt: column.timestamptz("paid_at"),
 		voidedAt: column.timestamptz("voided_at"),
 		markedUncollectibleAt: column.timestamptz("marked_uncollectible_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+		billingReason: column.enum("billing_reason", ["THRESHOLD"] as const, {
+			enumName: "invoice_billing_reason",
+		}),
+		vatBasis: column.string("vat_basis", { length: 10 }),
 	},
 	(table) => ({
+		invoicesCurrencyCheck: check(
+			"invoices_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		invoicesCustomerStatusIdxIndex: index("invoices_customer_status_idx").on(
 			table.customerId,
 			table.status,
@@ -88,6 +106,10 @@ export const invoiceSchema = defineTable(
 			table.subscriptionId,
 		),
 		invoicesStatusIdxIndex: index("invoices_status_idx").on(table.status),
+		invoicesCustomerIdIdxIndex: index("invoices_customer_id_idx").on(
+			table.customerId,
+			table.id,
+		),
 		invoicesDueDateIdxIndex: index("invoices_due_date_idx").on(
 			table.dueDate,
 			table.status,
@@ -96,7 +118,18 @@ export const invoiceSchema = defineTable(
 			table.nextPaymentAttempt,
 			table.status,
 		),
-		invoicesNumberIdxUnique: unique("invoices_number_idx").on(table.number),
+		invoicesFinalizedAtIdxIndex: index("invoices_finalized_at_idx").on(
+			table.finalizedAt,
+		),
+		invoicesVoidedAtIdxIndex: index("invoices_voided_at_idx").on(
+			table.voidedAt,
+		),
+		invoicesMarkedUncollectibleAtIdxIndex: index(
+			"invoices_marked_uncollectible_at_idx",
+		).on(table.markedUncollectibleAt),
+		invoicesNumberIdxUnique: unique("invoices_number_idx")
+			.on(table.number)
+			.when(table.number.isNotNull()),
 		invoicesPaymentTokenIdxUnique: unique("invoices_payment_token_idx")
 			.on(table.paymentToken)
 			.when(table.paymentToken.isNotNull()),
@@ -109,14 +142,10 @@ export const invoiceSchema = defineTable(
 					table.subscriptionId.isNotNull(),
 					table.periodStart.isNotNull(),
 					table.status.ne("VOID"),
+					table.prorationPurpose.isNull(),
 				),
 			),
-		// Money-shape checks are comparison-only by design: arithmetic in CHECK
-		// expressions is not portable (the schema compiler refuses it), so the
-		// identities total = subtotal + tax - discount and amountDue =
-		// total - amountPaid are enforced by the invoice-construction service on
-		// every write. The database still enforces the stored-value shape below:
-		// no negative components, payments never exceeding the total.
+		// CHECK arithmetic is not portable, so the invoice service enforces totals and the database only the stored-value shape.
 		invoicesSubtotalNonNegativeCheck: nonNegative(
 			"invoices_subtotal_non_negative_check",
 			table.subtotal,
@@ -139,7 +168,23 @@ export const invoiceSchema = defineTable(
 		),
 		invoicesAmountPaidCheck: check(
 			"invoices_amount_paid_check",
-			and(table.amountPaid.gte(0), table.amountPaid.lte(table.total)),
+			and(table.amountPaid.gte(0n), table.amountPaid.lte(table.total)),
+		),
+		invoicesNumberCheck: requiredWhen("invoices_number_check", {
+			when: table.finalizedAt.isNotNull(),
+			require: table.number,
+		}),
+		invoicesBalanceAppliedNonNegativeCheck: nonNegative(
+			"invoices_balance_applied_non_negative_check",
+			table.balanceApplied,
+		),
+		invoicesAmountCreditedNonNegativeCheck: nonNegative(
+			"invoices_amount_credited_non_negative_check",
+			table.amountCredited,
+		),
+		invoicesTaxCreditedNonNegativeCheck: nonNegative(
+			"invoices_tax_credited_non_negative_check",
+			table.taxCredited,
 		),
 		invoicesPeriodRangeCheck: dateRange("invoices_period_range_check", {
 			start: table.periodStart,
@@ -163,5 +208,14 @@ export const invoiceSchema = defineTable(
 			.columns(table.paymentMethodId)
 			.references((schema) => schema.paymentMethodSchema!.id!)
 			.onDelete("set_null"),
+		invoicesTestClockIdxIndex: index("invoices_test_clock_idx").on(
+			table.testClockId,
+		),
+		invoicesTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"invoices_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

@@ -38,7 +38,6 @@ function Chevron({ orientation, className }: ChevronProps) {
 	);
 }
 
-/** Caption: month carries the weight, year sits quiet beside it. */
 function MonthCaption({
 	calendarMonth,
 	displayIndex: _displayIndex,
@@ -48,17 +47,22 @@ function MonthCaption({
 	const date = calendarMonth.date;
 	return (
 		<div className={className} {...props}>
-			<span className="senly-calendar__caption-month">
-				{date.toLocaleDateString(undefined, { month: "long" })}
-			</span>{" "}
-			<span className="senly-calendar__caption-year">{date.getFullYear()}</span>
+			<span>
+				<span className="senly-calendar__caption-month">
+					{date.toLocaleDateString(undefined, { month: "long" })}
+				</span>{" "}
+				<span className="senly-calendar__caption-year">
+					{date.getFullYear()}
+				</span>
+			</span>
 		</div>
 	);
 }
 
 const COMPONENTS = { Chevron, MonthCaption };
 const FORMATTERS = {
-	formatWeekdayName: (day: Date) => "SMTWTFS".charAt(day.getDay()),
+	formatWeekdayName: (day: Date) =>
+		day.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2),
 };
 
 type CalendarProps = ComponentPropsWithoutRef<typeof DayPicker>;

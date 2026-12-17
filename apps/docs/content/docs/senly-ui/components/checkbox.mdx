@@ -1,0 +1,102 @@
+---
+title: "Checkbox"
+description: "Binary or indeterminate selection control with keyboard and screen-reader support."
+---
+
+Checkbox lets users toggle an option on or off, or display an indeterminate state for partial group selection.
+
+<ComponentPlayground name="checkbox" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/tax-exempt-checkbox.tsx"
+import { Checkbox } from "@senlys/ui/react/checkbox";
+import { Label } from "@senlys/ui/react/label";
+
+export function TaxExemptOption() {
+	return (
+		<>
+			<Checkbox id="tax-exempt" defaultChecked />
+			<Label htmlFor="tax-exempt">Mark customer as tax exempt</Label>
+		</>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/TaxExemptOption.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Checkbox } from "@senlys/ui/vue/checkbox";
+import { Label } from "@senlys/ui/vue/label";
+
+const taxExempt = ref(true);
+</script>
+
+<template>
+	<Checkbox id="tax-exempt" v-model="taxExempt" />
+	<Label for="tax-exempt">Mark customer as tax exempt</Label>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/TaxExemptOption.svelte"
+<script lang="ts">
+	import { Checkbox } from "@senlys/ui/svelte/checkbox";
+	import { Label } from "@senlys/ui/svelte/label";
+
+	let taxExempt = $state(true);
+</script>
+
+<Checkbox id="tax-exempt" bind:checked={taxExempt} />
+<Label for="tax-exempt">Mark customer as tax exempt</Label>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="checkbox"
+		label="Interactive"
+		hint="Controlled checkbox with label"
+	/>
+	<PreviewTile
+		name="checkbox-states"
+		label="States"
+		hint="Unchecked, checked, and disabled"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop              | Type                         | Default     | Description                                                              |
+| ----------------- | ---------------------------- | ----------- | ------------------------------------------------------------------------ |
+| `checked`         | `boolean`                    | `undefined` | Controlled selection state (`v-model` in Vue, `bind:checked` in Svelte). |
+| `defaultChecked`  | `boolean`                    | `false`     | Initial state when uncontrolled.                                         |
+| `indeterminate`   | `boolean`                    | `false`     | Displays a mixed state indicator.                                        |
+| `disabled`        | `boolean`                    | `false`     | Prevents interaction.                                                    |
+| `onCheckedChange` | `(checked: boolean) => void` | `undefined` | Fires when the selection state changes (React).                          |
+
+## Exports
+
+- `Checkbox`: Checkbox control with built-in checkmark and indeterminate icons.
+
+## Accessibility
+
+- Toggles with `Space`.
+- Pair with a [Label](/docs/senly-ui/components/label), or pass `aria-label` when no visible label appears.

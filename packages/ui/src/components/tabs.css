@@ -6,27 +6,50 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 }
 
-/* Segmented control: muted track, no edge. */
 :where(.senly-tabs__list) {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: 0.125rem;
 	width: fit-content;
-	border-radius: var(--senly-radius-control, 0.375rem);
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-muted, #f0f0f2);
-	padding: 0.125rem;
+	padding: 0.1875rem;
+}
+
+:where(.senly-tabs__indicator) {
+	position: absolute;
+	top: 0.1875rem;
+	left: 0;
+	z-index: 0;
+	width: var(--active-tab-width);
+	height: var(--active-tab-height);
+	transform: translateX(var(--active-tab-left));
+	border-radius: calc(var(--senly-radius-large, 0.5rem) - 0.1875rem);
+	background-color: var(--senly-color-card, #ffffff);
+	box-shadow: var(--senly-shadow-hairline, 0 0 0 1px rgb(19 19 22 / 8%));
+	pointer-events: none;
+	transition-property: transform, width;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.23, 1, 0.32, 1)
+	);
 }
 
 :where(.senly-tabs__trigger) {
+	position: relative;
+	z-index: 1;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.375rem;
-	height: 1.75rem;
-	border: 1px solid transparent;
-	border-radius: calc(var(--senly-radius-control, 0.375rem) - 0.125rem);
+	gap: var(--senly-icon-gap-sm, 0.375rem);
+	height: 2rem;
+	border: 0;
+	border-radius: calc(var(--senly-radius-large, 0.5rem) - 0.1875rem);
 	background: transparent;
-	padding: 0 0.625rem;
+	padding: 0 0.75rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-family: inherit;
 	font-size: var(--senly-text-base, 0.8125rem);
@@ -35,26 +58,29 @@
 	letter-spacing: var(--senly-tracking, 0em);
 	white-space: nowrap;
 	cursor: pointer;
-	transition-property: color, background-color, border-color;
+	transition-property: color, background-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
-@media (hover: hover) {
+:where(.senly-tabs__trigger > svg:not([class*="size-"])) {
+	flex-shrink: 0;
+	width: var(--senly-icon-size-sm, 0.875rem);
+	height: var(--senly-icon-size-sm, 0.875rem);
+	pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-tabs__trigger:hover:not([data-disabled], [data-active])) {
 		background-color: var(--senly-color-raised, #e6e6ea);
 		color: var(--senly-color-foreground, #131316);
 	}
 }
 
-/* Active (Base UI sets `data-active`): card fill, and an opaque edge so the
- * selected segment reads at ≥3:1 against the track, not by text colour alone. */
 :where(.senly-tabs__trigger[data-active]) {
-	border-color: var(--senly-color-border-strong, #82828a);
-	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 }
 
@@ -84,7 +110,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:where(.senly-tabs__trigger) {
+	:where(.senly-tabs__trigger),
+	:where(.senly-tabs__indicator) {
 		transition-duration: 0.01ms;
 	}
 }

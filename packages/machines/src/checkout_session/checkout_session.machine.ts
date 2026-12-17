@@ -1,14 +1,30 @@
 import { CheckoutSessionStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const checkoutSessionMachine = createMachine({
+interface CheckoutSessionMachineTypes {
+	events?: CheckoutSessionEvent;
+}
+
+const checkoutSessionMachineTypes: CheckoutSessionMachineTypes = {};
+
+export const checkoutSessionMachine = setup({
+	types: checkoutSessionMachineTypes,
+}).createMachine({
 	id: "checkout_session",
 	initial: CheckoutSessionStatus.OPEN,
 	states: {
 		[CheckoutSessionStatus.OPEN]: {
 			on: {
-				COMPLETE: CheckoutSessionStatus.COMPLETE,
-				EXPIRE: CheckoutSessionStatus.EXPIRED,
+				COMPLETE: {
+					target: CheckoutSessionStatus.COMPLETE,
+					description:
+						"M-PESA confirms its payment, a discount covers the total, or its subscription starts with nothing due",
+				},
+				EXPIRE: {
+					target: CheckoutSessionStatus.EXPIRED,
+					description:
+						"the API expires it, its expiry time passes, its discount runs out or its test clock is deleted",
+				},
 			},
 		},
 		[CheckoutSessionStatus.COMPLETE]: {

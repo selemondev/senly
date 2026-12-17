@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import { motion, useAnimation } from "motion/react";
 import type React from "react";
 import type { HTMLAttributes } from "react";
@@ -11,7 +8,7 @@ export interface FileTextIconHandle {
 	stopAnimation: () => void;
 }
 
-interface FileTextIconProps extends HTMLAttributes<HTMLDivElement> {
+interface FileTextIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -30,7 +27,7 @@ const FILE_TEXT = forwardRef<FileTextIconHandle, FileTextIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -41,7 +38,7 @@ const FILE_TEXT = forwardRef<FileTextIconHandle, FileTextIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -52,7 +49,7 @@ const FILE_TEXT = forwardRef<FileTextIconHandle, FileTextIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -148,7 +145,7 @@ const FILE_TEXT = forwardRef<FileTextIconHandle, FileTextIconProps>(
 						}}
 					/>
 				</motion.svg>
-			</div>
+			</span>
 		);
 	},
 );

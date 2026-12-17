@@ -1,0 +1,77 @@
+---
+title: "introspect"
+description: "Load tables, columns, indexes, constraints, triggers, and enums from a live PostgreSQL or MySQL database with introspect()."
+---
+
+`introspect()` inspects the live schema on the connection's current PostgreSQL schema (`current_schema()`) or MySQL database (`database()`) through your query callback. Senly Schema never opens or manages connections directly.
+
+## Signature
+
+```ts title="Signature"
+import type { LiveSchema } from "@senlys/schema/engine";
+// ---cut---
+type QueryFn = (
+	sql: string,
+	params?: unknown[],
+) => Promise<{ rows: Record<string, unknown>[] }>;
+
+declare function introspect(input: {
+	dialect: "postgres" | "mysql";
+	query: QueryFn;
+}): Promise<LiveSchema>;
+```
+
+## Returned LiveSchema fields
+
+| Field     | Type                                  | Description                                                                         |
+| --------- | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `dialect` | `"postgres" \| "mysql"`               | The inspected dialect.                                                              |
+| `schema`  | `string`                              | Active PostgreSQL schema or MySQL database name.                                    |
+| `tables`  | `LiveTable[]`                         | Base tables with their columns, indexes, constraints, triggers, and trigger bodies. |
+| `enums`   | `LiveEnum[]`                          | PostgreSQL enum types and labels in sort order. Always empty on MySQL.              |
+| `owners`  | `Record<string, string> \| undefined` | Recorded table owners loaded from `senly_tables`, when present.                     |
+
+## Usage with pg and mysql2
+
+On PostgreSQL, pass a `pg` `Pool` or `Client` query wrapper. On MySQL, wrap `mysql2/promise` so `query()` returns `{ rows }`.
+
+```ts title="scripts/introspect-pg.ts"
+import { introspect } from "@senlys/schema/engine";
+import { Pool } from "pg";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+export const live = await introspect({
+	dialect: "postgres",
+	query: (sql, params) => pool.query(sql, params),
+});
+```
+
+```ts title="scripts/introspect-mysql.ts"
+import { introspect } from "@senlys/schema/engine";
+import { createPool } from "mysql2/promise";
+
+const pool = createPool({ uri: process.env.DATABASE_URL });
+
+export const live = await introspect({
+	dialect: "mysql",
+	query: async (sql, params) => {
+		const [rows] = await pool.query(sql, params);
+		return {
+			rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+		};
+	},
+});
+```
+
+## Dialect details
+
+| Dialect    | Behavior                                                                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Executes catalog queries sequentially because `node-postgres` deprecates overlapping queries on one client. Loads trigger function sources from `pg_proc.prosrc` so `diffSchema()` detects changed guard definitions. |
+| MySQL      | Resolves emulated foreign-key actions from parent trigger bodies when the foreign key reports `NO ACTION`. Extracts partial-unique predicates from generated `case when ... then 1 else NULL end` columns.            |
+
+## Next steps
+
+- [`diffSchema`](/docs/schema/engine/diff-schema) consumes `LiveSchema` to plan migrations.
+- [Migrations guide](/docs/schema/guides/migrations) walks through applying a planned migration end to end.

@@ -5,12 +5,8 @@
 import { Pool } from "pg";
 
 import type { Container } from "@/harness/oracle/docker";
-import {
-	freePort,
-	POSTGRES_IMAGE,
-	startContainer,
-} from "@/harness/oracle/docker";
-import type { Observed, ObservedTable } from "@/harness/oracle/observed";
+import { POSTGRES_IMAGE, startContainer } from "@/harness/oracle/docker";
+import type { Observed } from "@/harness/oracle/observed";
 import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 
 export interface PostgresOracle {
@@ -24,10 +20,8 @@ export interface PostgresOracle {
 const SCHEMA = "harness";
 
 export const startPostgres = async (): Promise<PostgresOracle> => {
-	const port = await freePort();
 	const container = await startContainer({
 		image: POSTGRES_IMAGE,
-		port,
 		containerPort: 5432,
 		env: {
 			POSTGRES_PASSWORD: "harness",
@@ -47,7 +41,10 @@ export const startPostgres = async (): Promise<PostgresOracle> => {
 		},
 	});
 
-	const pool = new Pool({ connectionString: connectionString(port), max: 4 });
+	const pool = new Pool({
+		connectionString: connectionString(container.port),
+		max: 4,
+	});
 	const reset = async (): Promise<void> => {
 		await pool.query(`drop schema if exists ${SCHEMA} cascade`);
 		await pool.query(`create schema ${SCHEMA}`);
@@ -96,11 +93,13 @@ export const applyPostgres = async (
 				await client.query(statement);
 				applied += 1;
 			} catch (error) {
+				const rawMessage =
+					error instanceof Error ? error.message : String(error);
 				return {
 					applied,
 					error: {
 						statement,
-						message: String((error as Error).message).split("\n")[0] ?? "",
+						message: rawMessage.split("\n")[0] ?? "",
 					},
 				};
 			}
@@ -294,7 +293,7 @@ export const introspectPostgres = async (
 		table.checks.push(row.constraint_name);
 	}
 
-	for (const table of Object.values(observed) as ObservedTable[]) {
+	for (const table of Object.values(observed)) {
 		table.uniques = sortKeyLists(table.uniques);
 		table.checks.sort();
 	}
@@ -317,11 +316,22 @@ export const runPostgres = async (
 		await client.query(statement);
 		return { ok: true };
 	} catch (error) {
-		const pgError = error as { code?: string; message?: string };
+		const sqlstate =
+			error instanceof Object && "code" in error && error.code !== undefined
+				? String(error.code)
+				: "";
+		const rawMessage =
+			error instanceof Error
+				? error.message
+				: error instanceof Object &&
+					  "message" in error &&
+					  error.message !== undefined
+					? String(error.message)
+					: "";
 		return {
 			ok: false,
-			sqlstate: pgError.code ?? "",
-			message: String(pgError.message ?? "").split("\n")[0] ?? "",
+			sqlstate,
+			message: rawMessage.split("\n")[0] ?? "",
 		};
 	} finally {
 		client.release();

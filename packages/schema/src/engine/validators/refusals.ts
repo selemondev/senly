@@ -1,7 +1,6 @@
-/** A catalog query, per target, returning one row per affected object. */
 export interface DetectionQuery {
 	kind: "query";
-	/** Returns affected objects; empty result set ⇒ the database is not affected. */
+	/** An empty result means the database is not affected. */
 	postgres: string;
 	mysql: string;
 }
@@ -13,32 +12,19 @@ export interface NotInLiveDatabase {
 }
 
 export interface RefusalRule {
-	/** The `SchemaIssue.code` this rule governs. */
 	code: string;
 	/** Tracking identifier for the finding that introduced this refusal. */
 	spec: string;
-	/**
-	 * The version this refusal takes effect from, ISO date. A pin before this is
-	 * grandfathered; a pin at or after it, and authoring with no pin, are subject
-	 * to it.
-	 */
+	/** ISO date it takes effect; earlier pins are exempt, later pins and unpinned authoring are not. */
 	since: string;
 	summary: string;
 	detection: DetectionQuery | NotInLiveDatabase;
 	repair: { statement: string; cost: string };
 }
 
-/** The first schema version supported by this package. */
 export const MINIMUM_SCHEMA_VERSION = "2026-08-27";
 
-/**
- * Every refusal the package emits.
- *
- * All rules present in the first release take effect at the baseline version.
- * Future rules carry the release date that introduces them. Unpinned authoring
- * applies every rule. The registry test requires detection and repair metadata
- * for every entry.
- */
+// Baseline rules take effect at the first release; later rules carry the release date that adds them.
 export const REFUSAL_RULES: readonly RefusalRule[] = [
 	{
 		code: "unportable_inline_unique",
@@ -65,9 +51,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"a foreign key between mismatched integer widths (MySQL rejects it)",
 		detection: {
 			kind: "query",
-			// A live database where an FK column's width differs from its referent's.
-			// The paired unnest covers EVERY key position — `conkey[1]`/`confkey[1]`
-			// missed width mismatches past the first column of a composite FK.
+			// The paired unnest covers every key position of a composite FK.
 			postgres: `
         select con.conname as foreign_key
           from pg_constraint con
@@ -112,8 +96,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"two identifiers differing only in case (MySQL folds them; outcome is environment-dependent for tables)",
 		detection: {
 			kind: "query",
-			// Columns AND tables — PostgreSQL keeps both distinct under quoting, so
-			// either can coexist case-folded in a deployed database.
+			// PostgreSQL keeps quoted names distinct, so columns and tables can both coexist case-folded.
 			postgres: `
         select 'column' as kind, table_name || '.' || lower(column_name) as folded
           from information_schema.columns
@@ -153,10 +136,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"an authored identifier longer than the 63-character portable limit",
 		detection: {
 			kind: "query",
-			// PostgreSQL truncation erases the original spelling. A stored name at
-			// exactly 63 characters is therefore only a potential match and requires
-			// comparison with the historical schema source. MySQL rejects names over
-			// its 64-character limit, so only boundary-length names can exist there.
+			// Truncation erases the original spelling, so a 63-character PostgreSQL name is only a potential match.
 			postgres: `
         select 'relation' as kind, c.relname as name
           from pg_class c
@@ -213,8 +193,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"a derived identifier that PostgreSQL would silently truncate over 63 bytes",
 		detection: {
 			kind: "query",
-			// A live PG database where a senly_* object name is exactly 63 bytes
-			// (truncation leaves no trace, so length-63 is the only observable signal).
+			// Truncation leaves no trace, so length 63 is the only observable signal.
 			postgres: `
         select tgname as name from pg_trigger where length(tgname) = 63 and tgname like 'senly_%'
          union all
@@ -268,9 +247,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"a foreign-key cycle whose every edge is NOT NULL — no row can be inserted",
 		detection: {
 			kind: "query",
-			// The DDL applies and the cyclic tables exist (holding zero rows), so
-			// this IS detectable from the catalog: walk the FK graph and report
-			// cycles whose every edge column is NOT NULL.
+			// The cyclic tables exist with zero rows, so the cycle is found by walking the FK graph.
 			postgres: `
         with recursive paths as (
           select con.conrelid as origin, con.conrelid as child, con.confrelid as parent,
@@ -353,10 +330,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 			"a primary key MySQL cannot index (TEXT/JSON member, or over 3072 bytes)",
 		detection: {
 			kind: "query",
-			// PostgreSQL has no key-width limit, so a PostgreSQL database deployed
-			// under an old pin CAN hold this: find primary keys with a text/json
-			// member or an over-budget declared width (varchar counted at utf8mb4's
-			// 4 bytes per character, the same accounting the validator uses).
+			// PostgreSQL has no key-width limit, so a database deployed under an old pin can hold this.
 			postgres: `
         select conrelid::regclass as table_name, con.conname as primary_key
           from pg_constraint con
@@ -383,8 +357,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
                      when t.typtype = 'e' then 2
                      else 3072
                    end) > 3072`,
-			// MySQL rejected the CREATE TABLE (error 1070/1075-family), so no MySQL
-			// database can hold the construct.
+			// MySQL rejected the CREATE TABLE, so no MySQL database can hold this.
 			mysql: `select null as table_name, null as primary_key where false`,
 		},
 		repair: {
@@ -429,12 +402,9 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 		summary: "an enum label over PostgreSQL's 63-byte NAMEDATALEN limit",
 		detection: {
 			kind: "query",
-			// PostgreSQL rejects CREATE TYPE for a label over 63 bytes, and enum
-			// types are emitted first — no PostgreSQL database can hold this.
+			// PostgreSQL rejects enum labels over 63 bytes, so no PostgreSQL database can hold this.
 			postgres: `select null as table_name, null as column_name where false`,
-			// MySQL accepts the long member. The validator counts BYTES
-			// (Buffer.byteLength > 63), so the catalog must too — OCTET, not
-			// CHARACTER, or a multi-byte label under 64 characters slips through.
+			// Count OCTET length to match the validator's byte count, or multi-byte labels slip through.
 			mysql: `
         select TABLE_NAME as table_name, COLUMN_NAME as column_name
           from information_schema.columns
@@ -586,24 +556,32 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 		code: "unportable_regex_pattern",
 		spec: "2026-08-17 portability review",
 		since: MINIMUM_SCHEMA_VERSION,
-		summary: "a regular expression outside the shared literal-substring subset",
+		summary:
+			"a regular expression outside the shared subset: a literal substring with an optional start anchor, or a fully anchored run of ASCII letter/digit classes with fixed repeats",
 		detection: {
 			kind: "query",
 			postgres: `select conrelid::regclass::text as table_name, conname
                    from pg_constraint
-                  where contype = 'c' and pg_get_constraintdef(oid) like '% ~ %'`,
+                  where contype = 'c'
+                    and regexp_replace(
+                          pg_get_constraintdef(oid),
+                          $pattern$ ~ '\\^(\\[[A-Za-z0-9-]+\\]\\{[0-9]+(,[0-9]+)?\\})+\\$'$pattern$,
+                          '', 'g') like '% ~ %'`,
 			mysql: `select tc.TABLE_NAME as table_name, tc.CONSTRAINT_NAME
                 from information_schema.table_constraints tc
                 join information_schema.check_constraints cc
                   on cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
                  and cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
                where tc.CONSTRAINT_SCHEMA = database()
-                 and lower(cc.CHECK_CLAUSE) like '%regexp%'`,
+                 and lower(regexp_replace(
+                       cc.CHECK_CLAUSE,
+                       'regexp_like[(]\`[^\`]+\`,(_[a-z0-9]+)?.?''[$^][^'']*[(][?]![(][?]s:[.][)][)].?'',(_[a-z0-9]+)?.?''c.?''[)]',
+                       '')) like '%regexp%'`,
 		},
 		repair: {
 			statement:
-				"Use a literal substring with an optional start anchor, or enforce the richer pattern in application code.",
-			cost: "The portable subset does not support classes, repetition, alternation, or end anchors. Application enforcement is not a database constraint.",
+				'Use a literal substring with an optional start anchor or an anchored class run such as "^[A-Z]{3}$", or enforce the richer pattern in application code.',
+			cost: "The portable subset does not support negated classes, open repetition, alternation, or escapes inside classes. Application enforcement is not a database constraint.",
 		},
 	},
 	{
@@ -721,31 +699,18 @@ const RULES_BY_CODE: ReadonlyMap<string, RefusalRule> = new Map(
 	REFUSAL_RULES.map((rule) => [rule.code, rule]),
 );
 
-/**
- * Whether a refusal applies to a compile targeting `version`.
- *
- * No version (authoring) ⇒ every rule applies, the strictest posture. A pinned
- * version ⇒ only rules whose `since` is at or before it. ISO-date strings order
- * correctly under `<=`.
- */
+/** Unpinned compiles apply every refusal; a pin applies only those whose `since` is at or before it. */
 export const refusalActiveAt = (
 	code: string,
 	version: string | undefined,
 ): boolean => {
 	const rule = RULES_BY_CODE.get(code);
-	if (!rule) return true; // not a versioned refusal — baseline validation, always on
+	if (!rule) return true; // Codes without a rule are baseline validation, which always applies.
 	if (version === undefined) return true;
 	return rule.since <= version;
 };
 
-/**
- * Drop issues for versioned refusals not yet in effect at `version`.
- *
- * A code with no rule is never dropped — baseline validation (invalid names,
- * unresolved references) applies to every version. This is the whole runtime
- * surface of the mechanism: validators push as normal, and a pinned compile
- * filters out refusals newer than the pin.
- */
+/** Drops versioned refusals newer than `version`; codes without a rule are never dropped. */
 export const filterVersionedRefusals = <T extends { code: string }>(
 	issues: T[],
 	version: string | undefined,

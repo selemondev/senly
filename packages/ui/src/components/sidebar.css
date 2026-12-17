@@ -7,7 +7,6 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Static surface: border on the inner edge, no shadow. */
 :where(.senly-sidebar) {
 	display: flex;
 	flex-direction: column;
@@ -18,13 +17,17 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 	overflow: hidden;
-	transition: width var(--senly-duration-surface, 200ms)
-		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+	transition:
+		width var(--senly-duration-surface, 200ms)
+			var(--senly-ease-surface, cubic-bezier(0.32, 0.72, 0, 1)),
+		visibility 0s;
 }
 
 :where(.senly-sidebar[data-state="collapsed"]) {
 	width: 0;
 	border-right-color: transparent;
+	visibility: hidden;
+	transition-delay: 0s, var(--senly-duration-surface, 200ms);
 }
 
 :where(.senly-sidebar[data-side="right"]) {
@@ -57,6 +60,90 @@
 	padding: 0.25rem 0;
 }
 
+:where(.senly-sidebar__group[data-pinned]) {
+	position: sticky;
+	bottom: 0;
+	margin-top: auto;
+	background-color: var(--senly-color-card);
+}
+
+:where(.senly-sidebar__group[data-pinned])::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	top: 100%;
+	height: 0.5rem;
+	background-color: inherit;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned] ~ .senly-sidebar__group[data-pinned]
+) {
+	margin-top: 0;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned]:has(~ .senly-sidebar__group[data-pinned])
+) {
+	position: static;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned]:has(~ .senly-sidebar__group[data-pinned])
+)::after {
+	content: none;
+}
+
+:where(.senly-sidebar__content:has(> .senly-sidebar__group[data-pinned])) {
+	scroll-padding-bottom: calc(0.5rem + 0.25rem * 2 + 2rem);
+}
+
+:where(.senly-sidebar__content[data-density="compact"]) {
+	gap: 0;
+	padding: 0.5rem 0.25rem;
+}
+
+:where(.senly-sidebar__content[data-density="compact"])
+	:where(.senly-sidebar__group) {
+	padding: 0;
+}
+
+:where(.senly-sidebar__content[data-density="compact"])
+	:where(.senly-collapsible__panel) {
+	padding-top: 0.125rem;
+}
+
+:where(.senly-sidebar__content[data-density="compact"])
+	> :where(.senly-sidebar__group + .senly-sidebar__group:not([data-pinned])) {
+	margin-top: 0.5rem;
+	padding-top: 0.5rem;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-sidebar__content[data-density="compact"])
+	> :where(.senly-sidebar__group + .senly-sidebar__group[data-pinned])::before {
+	content: "";
+	display: block;
+	margin: 0.5rem 0;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(
+	.senly-sidebar__content[data-density="compact"]:has(
+			> .senly-sidebar__group[data-pinned]
+		)
+) {
+	scroll-padding-bottom: calc(0.5rem + 2rem);
+}
+
+:where(
+	.senly-sidebar__content[data-density="compact"]:has(
+			> .senly-sidebar__group + .senly-sidebar__group[data-pinned]
+		)
+) {
+	scroll-padding-bottom: calc(0.5rem + 0.5rem * 2 + 1px + 0.125rem + 2rem);
+}
+
 :where(.senly-sidebar__group-label) {
 	padding: 0.25rem 0.5rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
@@ -77,7 +164,7 @@
 :where(.senly-sidebar__menu-button) {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--senly-icon-gap-row, 0.5rem);
 	width: 100%;
 	height: 2rem;
 	border: none;
@@ -94,22 +181,21 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-:where(.senly-sidebar__menu-button:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-sidebar__menu-button:hover:not(:disabled)) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
-/* Active: raised, weight 500. */
 :where(.senly-sidebar__menu-button[data-active="true"]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 	color: var(--senly-color-foreground, #131316);
 	font-weight: 500;
 }
 
-/* Full-width rows inside a scrolling column: the ring insets so the
- * column's overflow edge can't clip it. */
 :where(.senly-sidebar__menu-button:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
@@ -121,12 +207,19 @@
 }
 
 :where(.senly-sidebar__menu-button svg) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 	flex-shrink: 0;
 }
 
-/* Rest control: border, no shadow. */
+:where(
+	.senly-sidebar__menu-button > svg:last-child:not(:first-child),
+	.senly-sidebar__menu-button > svg[data-icon="inline-end"]
+) {
+	width: var(--senly-icon-size-xs, 0.75rem);
+	height: var(--senly-icon-size-xs, 0.75rem);
+}
+
 :where(.senly-sidebar__trigger) {
 	display: inline-flex;
 	align-items: center;
@@ -139,11 +232,13 @@
 	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-:where(.senly-sidebar__trigger:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-sidebar__trigger:hover:not(:disabled)) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
 :where(.senly-sidebar__trigger:focus-visible) {
@@ -164,8 +259,8 @@
 }
 
 :where(.senly-sidebar__trigger svg) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 }
 
 :where(.senly-sidebar__inset) {
@@ -179,6 +274,34 @@
 	height: 1px;
 	margin: 0.25rem 0.5rem;
 	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"]) {
+	width: 3rem;
+	border-right-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+	visibility: visible;
+	transition-delay: 0s;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__footer) {
+	padding-inline: 0.5rem;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__group-label) {
+	display: none;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__menu-button) {
+	justify-content: center;
+	padding: 0;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__menu-button > :not(:first-child)) {
+	display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

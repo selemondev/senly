@@ -7,10 +7,13 @@ import type { ResendClient } from "../src/resend-adapter/index.js";
 import { sendgridAdapter } from "../src/sendgrid-adapter/index.js";
 import type { SendGridClient } from "../src/sendgrid-adapter/index.js";
 
-const providerMocks = vi.hoisted(() => ({
-	resendSend: vi.fn<ResendClient["emails"]["send"]>(),
-	sendgridKeys: [] as string[],
-}));
+const providerMocks = vi.hoisted(() => {
+	const sendgridKeys: string[] = [];
+	return {
+		resendSend: vi.fn<ResendClient["emails"]["send"]>(),
+		sendgridKeys,
+	};
+});
 
 const createSendGridClient = (): SendGridClient => {
 	let apiKey = "";

@@ -1,32 +1,13 @@
-/*
- * The console's page shell: a toolbar, a resizable editor, a divider and the
- * results. The four rows are one grid; the page overrides the editor row
- * inline as the divider moves, so a drag is a style recalculation and not a
- * React layout pass.
- *
- * Every colour is a token reference, so the page
- * paints in both themes without a second rule set.
- */
 .sql-console {
-	/* The results pane's plan tree and bar size against the console's own
-	   width, not the viewport's: rails beside it take a varying share. */
 	container: sql-console / inline-size;
 	display: grid;
-	/* One track that may shrink below its content: without the `minmax`, the
-	   implicit column is `auto` and a toolbar or grid wider than the pane
-	   pushes the whole console past its cell. */
 	grid-template-columns: minmax(0, 1fr);
-	/* Overridden inline while the divider moves; this is the first paint. */
 	grid-template-rows: auto 260px auto 1fr;
 	height: 100%;
 	min-height: 0;
 	background: var(--senly-color-background);
 }
 
-/* Wraps rather than overflows: a narrow pane puts the pickers and Copy link
-   on a second line, and the page measures the bar's height each resize. The
-   48px floor and 10px inset are the explorer toolbar's (`.db-toolbar`), so
-   the two database pages' top bars line up. */
 .sql-console__bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -45,23 +26,28 @@
 	font-size: var(--senly-text-sm);
 }
 
-/*
- * The action slot holds Run or the run's Cancel, never both, and reserves
- * the wider of the two so the swap moves nothing to its right. The button
- * fills the slot, so the reservation is the button's own width rather than
- * a hole between Run and History.
- *
- * 5.5rem is measured, not guessed: Cancel with its spinner is 86px. Keeping
- * the run's elapsed time out of the button is what buys that — a ticking
- * readout inside the label made the two states 71px apart. In `rem` so the
- * slot tracks the root size the button's own padding tracks.
- */
+.sql-console__notice--error {
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+.sql-console__notice:empty {
+	display: none;
+}
+
+@container sql-console (max-width: 48rem) {
+	.sql-console__notice,
+	.sql-console__notice:empty {
+		display: block;
+		flex-basis: 100%;
+		min-height: 1lh;
+		margin-left: 0;
+	}
+}
+
 .sql-console__action {
 	display: flex;
 	flex: none;
 	width: 5.5rem;
-	/* The one primary action stands apart from the secondary group: twice
-	   the bar's 8px gap between groups. */
 	margin-inline-end: 8px;
 }
 
@@ -69,18 +55,7 @@
 	flex: 1 1 auto;
 }
 
-/*
- * The results pane's skeleton says a run is out; it cannot say for how
- * long, and a query that is slow and a query that is stuck look identical
- * without that. The ring turns where the reader's hand already is.
- */
 .sql-console__spinner {
-	flex: none;
-	width: 12px;
-	height: 12px;
-	border: 2px solid currentcolor;
-	border-radius: 50%;
-	border-inline-end-color: transparent;
 	animation: sql-console-spin 700ms linear infinite;
 }
 
@@ -90,18 +65,11 @@
 	}
 }
 
-/*
- * Tabular digits so a tick from 9.9s to 10.0s does not nudge the sentence,
- * and the status line's own muted ink: this is the run's age, not an alert.
- */
 .sql-console__elapsed {
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
 }
 
-/* Under reduced motion the ring stays, and stops turning: it pulses its
-   opacity instead, beside the ticking "Running…" readout that is the static
-   cue. */
 @media (prefers-reduced-motion: reduce) {
 	.sql-console__spinner {
 		animation: sql-console-pulse 1.4s ease-in-out infinite alternate;
@@ -120,18 +88,6 @@
 	overflow: hidden;
 }
 
-/*
- * The results row is a flex container, not a block one. Its child asks for a
- * share of the free space (`flex: 1 1 auto`, and the grid inside it
- * `flex: 1 1 0`), and a flex child gets no such share from a block parent —
- * the grid computed to height 0, so the header row and the row-count bar
- * painted while every data row stayed invisible. The virtualizer measures
- * that height, so zero height means zero rows rendered.
- *
- * `min-height: 0` above is load-bearing and stays: the `1fr` results track
- * is `minmax(auto, 1fr)`, and a floor here would make the grid overflow its
- * full-height shell rather than let the results shrink.
- */
 .sql-console__results {
 	display: flex;
 	flex-direction: column;
@@ -142,8 +98,6 @@
 	background: var(--senly-color-card);
 }
 
-/* 6px to see, 24px to grab: the pseudo-element extends the hit area 9px
-   into each neighbour, above both, without moving the layout. */
 .sql-console__divider {
 	position: relative;
 	z-index: 1;
@@ -165,7 +119,7 @@
 	outline: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.sql-console__divider:hover {
 		background-color: var(--senly-color-ring);
 	}

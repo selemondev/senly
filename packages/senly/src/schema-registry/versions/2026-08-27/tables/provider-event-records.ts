@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: provider_event_records
- *
- * Source of truth for `providerEventRecordSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -26,11 +20,18 @@ export const providerEventRecordSchema = defineTable(
 		paymentIntentId: column.uuid("payment_intent_id"),
 		checkoutSessionId: column.uuid("checkout_session_id"),
 		rawPayload: column.text("raw_payload").notNull(),
+		providerReceiptNumber: column.string("provider_receipt_number", {
+			length: 64,
+		}),
 		payloadHash: column.string("payload_hash", { length: 128 }).notNull(),
 		status: column.string("status", { length: 20 }).notNull(),
 		processedAt: column.timestamptz("processed_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		providerEventRecordsPaymentIntentIdxIndex: index(
@@ -39,6 +40,12 @@ export const providerEventRecordSchema = defineTable(
 		providerEventRecordsStatusIdxIndex: index(
 			"provider_event_records_status_idx",
 		).on(table.status),
+		providerEventRecordsStkReceiptIdxIndex: index(
+			"provider_event_records_stk_receipt_idx",
+		).on(table.eventType, table.providerReceiptNumber),
+		providerEventRecordsCheckoutSessionIdxIndex: index(
+			"provider_event_records_checkout_session_idx",
+		).on(table.checkoutSessionId),
 		providerEventRecordsProviderEventIdxUnique: unique(
 			"provider_event_records_provider_event_idx",
 		).on(table.provider, table.providerAccountId, table.eventId),

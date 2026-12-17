@@ -1,0 +1,92 @@
+---
+title: "Textarea"
+description: "Multi-line text input for notes, descriptions, and webhook metadata."
+---
+
+Textarea renders a styled native `<textarea>` element for multi-line text entry.
+
+<ComponentPreview name="textarea" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/invoice-memo.tsx"
+import { Textarea } from "@senlys/ui/react/textarea";
+
+export function InvoiceMemo() {
+	return (
+		<Textarea
+			rows={4}
+			placeholder="Add payment instructions or a note for the customer."
+		/>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/InvoiceMemo.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Textarea } from "@senlys/ui/vue/textarea";
+
+const memo = ref("");
+</script>
+
+<template>
+	<Textarea
+		v-model="memo"
+		:rows="4"
+		placeholder="Add payment instructions or a note for the customer."
+	/>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/InvoiceMemo.svelte"
+<script lang="ts">
+	import { Textarea } from "@senlys/ui/svelte/textarea";
+
+	let memo = $state("");
+</script>
+
+<Textarea
+	bind:value={memo}
+	rows={4}
+	placeholder="Add payment instructions or a note for the customer."
+/>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="textarea-states"
+	title="States"
+	description="Invalid and disabled multiline inputs."
+/>
+
+## Props
+
+Textarea accepts all standard HTML `<textarea>` attributes (`rows`, `value`, `defaultValue`, `placeholder`, `disabled`, `aria-invalid`).
+
+| Framework | Binding support                       |
+| --------- | ------------------------------------- |
+| Vue       | Supports `v-model`.                   |
+| Svelte    | Supports `bind:value` and `bind:ref`. |
+
+## Exports
+
+- `Textarea`: Styled `<textarea>` element.

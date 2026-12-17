@@ -1,0 +1,122 @@
+---
+title: "Context Menu"
+description: "Right-click or long-press action menu scoped to a specific target region."
+---
+
+Context Menu opens a floating menu at the pointer position when the user right-clicks (or long-presses on touch devices) inside the trigger area.
+
+<ComponentPreview name="context-menu" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/row-context-menu.tsx"
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+	ContextMenuTrigger,
+} from "@senlys/ui/react/context-menu";
+
+export function RowContextMenu() {
+	return (
+		<ContextMenu>
+			<ContextMenuTrigger>Right-click row</ContextMenuTrigger>
+			<ContextMenuContent>
+				<ContextMenuItem>
+					Copy ID <ContextMenuShortcut>C</ContextMenuShortcut>
+				</ContextMenuItem>
+				<ContextMenuSeparator />
+				<ContextMenuItem variant="destructive">Archive</ContextMenuItem>
+			</ContextMenuContent>
+		</ContextMenu>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/RowContextMenu.vue"
+<script setup lang="ts">
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+	ContextMenuTrigger,
+} from "@senlys/ui/vue/context-menu";
+</script>
+
+<template>
+	<ContextMenu>
+		<ContextMenuTrigger>Right-click row</ContextMenuTrigger>
+		<ContextMenuContent>
+			<ContextMenuItem>
+				Copy ID <ContextMenuShortcut>C</ContextMenuShortcut>
+			</ContextMenuItem>
+			<ContextMenuSeparator />
+			<ContextMenuItem variant="destructive">Archive</ContextMenuItem>
+		</ContextMenuContent>
+	</ContextMenu>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/RowContextMenu.svelte"
+<script lang="ts">
+	import {
+		ContextMenu,
+		ContextMenuContent,
+		ContextMenuItem,
+		ContextMenuSeparator,
+		ContextMenuShortcut,
+		ContextMenuTrigger,
+	} from "@senlys/ui/svelte/context-menu";
+</script>
+
+<ContextMenu>
+	<ContextMenuTrigger>Right-click row</ContextMenuTrigger>
+	<ContextMenuContent>
+		<ContextMenuItem>
+			Copy ID <ContextMenuShortcut>C</ContextMenuShortcut>
+		</ContextMenuItem>
+		<ContextMenuSeparator />
+		<ContextMenuItem variant="destructive">Archive</ContextMenuItem>
+	</ContextMenuContent>
+</ContextMenu>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="context-menu"
+		label="Drop zone"
+		hint="Right-click target region"
+	/>
+	<PreviewTile
+		name="context-menu-row"
+		label="Invoice row"
+		hint="Right-click on a list row"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `ContextMenu`, `ContextMenuTrigger`, `ContextMenuContent`, `ContextMenuGroup`, `ContextMenuLabel`, `ContextMenuItem`, `ContextMenuSeparator`, `ContextMenuShortcut`.

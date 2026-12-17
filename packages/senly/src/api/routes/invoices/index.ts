@@ -1,13 +1,17 @@
-import { ApiError } from "@senly/errors";
+import {
+	ApiError,
+	type ErrorContext,
+	IdempotencyKeyRequiredError,
+	IdempotencyKeyReuseError,
+	IdempotencyOwnershipLostError,
+} from "@senly/errors";
 import { transitionInvoice } from "@senly/machines/invoice/invoice.transition.machine";
 import type { InvoiceStatus } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -16,39 +20,110 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
 import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	buildEventData,
+	getApiEventMeta,
+	getErrorMeta,
+} from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import {
+	idempotencyKeyParameter,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
+import {
+	errorResponseOpenApi,
+	transactionalInternalErrorResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import {
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { runWithTransaction } from "@/core/context";
+import { now, realClock, runWithClock } from "@/core/context/clock";
+import {
+	applyBalanceToInvoice,
+	runCustomerBalanceEffects,
+	stalePaymentIntentAmount,
+} from "@/core/customer-balance";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	claimIdempotencyRecord,
+	completeIdempotencyRecord,
+	idempotencyRequestHashes,
+	readIdempotencyKey,
+	settleIdempotencyFailure,
+	violatesConstraint,
+} from "@/core/idempotency";
+import { createInvoiceWithLinesInTransaction } from "@/core/invoices/create-invoice";
+import {
+	type FinalizedDraftInvoice,
+	finalizeDraftInvoiceInTransaction,
+} from "@/core/invoices/finalize-invoice";
+import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
+import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
+import {
+	applySucceededPaymentToInvoice,
+	runInvoicePaymentEffects,
+} from "@/core/invoices/settle-invoice";
+import {
+	recordVatBadDebtReliefInTransaction,
+	toVatBadDebtReliefResponse,
+} from "@/core/invoices/vat-bad-debt-relief";
+import type { CanceledInvoicePaymentIntent } from "@/core/invoices/void-invoice";
+import {
+	cancelUnsentPaymentIntentInTransaction,
+	markInvoiceUncollectibleInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+	voidInvoiceInTransaction,
+} from "@/core/invoices/void-invoice";
+import { isUnsentPaymentIntent } from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceCreateRequest,
 	InvoiceFinalizeRequest,
 	InvoicePayRequest,
+	InvoiceResponse,
 	InvoiceUpdateRequest,
+	InvoiceVatBadDebtReliefRequest,
+	PaymentIntentResponse,
 } from "@/core/schemas";
 import {
 	invoiceCreateRequestSchema,
 	invoiceFinalizeRequestSchema,
 	invoiceListRequestSchema,
 	invoicePayRequestSchema,
+	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
+	invoiceVatBadDebtReliefRequestSchema,
+	PUBLISHED_CURRENCY,
+	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
+import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
+import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	OPEN_PAYMENT_INTENT_STATUSES,
+	paymentPromptLimitResponse,
+} from "../pay/link-payment";
+import { sendInvoiceOnce } from "./send";
 
 type InvoiceRouteContext = {
 	context: PaymentContext & {
@@ -95,31 +170,9 @@ const getInvoiceApiEventMeta = (
 			}
 		: null;
 
-const getInvoiceErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
+const asInvoiceStatus = (status: string): InvoiceStatus => {
+	// SAFETY: InvoiceResponse.status and invoiceListRequestSchema.status are constrained to InvoiceStatus values.
+	return status as InvoiceStatus;
 };
 
 const emitInvoiceFailure = (
@@ -130,10 +183,10 @@ const emitInvoiceFailure = (
 		startedAt: number;
 		error: unknown;
 		invoiceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
-	const errorMeta = getInvoiceErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -186,6 +239,60 @@ const requireInvoiceApiEvent = (
 	return event;
 };
 
+const runFinalizedDraftEffects = async (
+	ctx: InvoiceRouteContext,
+	finalized: FinalizedDraftInvoice,
+	options: {
+		route: string;
+		startedAt: number;
+		statusCode: number;
+		autoChargeQueues: InternalQueues | null;
+		autoAdvance: boolean | null;
+	},
+) => {
+	const { invoice, event, paidEvent, balanceEvents, lineItemCount } = finalized;
+	if (options.autoChargeQueues && invoice.status === "OPEN") {
+		await enqueueInvoiceAutoCharge(options.autoChargeQueues, {
+			invoice_id: invoice.id,
+		});
+	}
+	if (paidEvent) {
+		await runPostCommitEffects(ctx, {
+			event: paidEvent,
+			scope: "invoice.finalize.paid",
+		});
+	}
+	await runCustomerBalanceEffects(ctx.context, { events: balanceEvents });
+
+	const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
+	await runPostCommitEffects(ctx, {
+		event,
+		scope: "invoice.finalize",
+		task: async () => {
+			emitEvent(ctx.context, {
+				type: "invoice.finalized",
+				data: buildEventData({
+					domain: "invoice",
+					action: "finalized",
+					resource: invoice,
+					request: getInvoiceEventRequestMeta(
+						ctx,
+						options.route,
+						options.startedAt,
+						options.statusCode,
+					),
+					apiEvent,
+					details: {
+						previousStatus: "DRAFT",
+						lineItemCount,
+						auto_advance: options.autoAdvance,
+					},
+				}),
+			});
+		},
+	});
+};
+
 const invoiceExample = {
 	id: "in_01923f3a-7c2e-7000-8000-000000000040",
 	object: "invoice",
@@ -194,14 +301,19 @@ const invoiceExample = {
 	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 	payment_intent_id: null,
 	status: "DRAFT",
-	number: "INV-4A7C2E91",
+	number: null,
 	subtotal: 250000,
 	tax: 0,
 	discount: 0,
 	total: 250000,
 	amount_paid: 0,
+	balance_applied: 0,
+	amount_credited: 0,
+	tax_credited: 0,
 	amount_due: 250000,
-	currency: "KES",
+	amount_remaining: 250000,
+	partial_payments: null,
+	currency: PUBLISHED_CURRENCY,
 	customer_name: "Amina Wanjiru",
 	customer_email: "amina.wanjiru@example.co.ke",
 	customer_phone: "+254712345678",
@@ -214,7 +326,7 @@ const invoiceExample = {
 			quantity: 1,
 			unit_amount: 250000,
 			amount: 250000,
-			currency: "KES",
+			currency: PUBLISHED_CURRENCY,
 			period: {
 				start: 1756290000,
 				end: 1758968400,
@@ -234,7 +346,10 @@ const invoiceExample = {
 	attempt_count: 0,
 	next_payment_attempt: null,
 	description: "August subscription invoice",
+	test_clock_id: null,
 	metadata: {},
+	reporting: null,
+	external_references: {},
 	created_at: 1756290000,
 	updated_at: null,
 	finalized_at: null,
@@ -252,6 +367,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: invoiceCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceCreateRequest,
 				},
@@ -259,55 +375,28 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Create an invoice",
 					tags: ["Invoices"],
 					description:
-						"Create a new invoice in DRAFT status. Add line items before finalizing.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
-											description: "The customer this invoice is for.",
-										},
-										subscription_id: {
-											type: "string",
-											format: "uuid",
-											description:
-												"Optional subscription this invoice is associated with.",
-										},
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-											default: "CHARGE_AUTOMATICALLY",
-										},
-										days_until_due: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Required when collection_method is SEND_INVOICE.",
-										},
-										description: { type: "string" },
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-									},
-									required: ["customer_id"],
-								},
-								example: {
-									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
-									collection_method: "CHARGE_AUTOMATICALLY",
-									description: "August subscription invoice",
-								},
+						"Create an invoice in DRAFT status. With `lines`, the same request adds its line items; with `finalize: true` it also finalizes the invoice, and with `send: true` it emails the open invoice to the customer. A request with `lines`, `finalize` or `send` needs an Idempotency-Key and runs in one transaction: a refusal at any step creates nothing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+					parameters: [idempotencyKeyParameter(false)],
+					requestBodyExample: {
+						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						currency: PUBLISHED_CURRENCY,
+						collection_method: "SEND_INVOICE",
+						days_until_due: 7,
+						lines: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 1,
+								discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
 							},
-						},
+							{ description: "Setup fee", unit_amount: 50000 },
+						],
+						finalize: true,
+						send: true,
 					},
 					responses: {
 						"201": {
-							description: "Invoice created in DRAFT status",
+							description:
+								"Invoice created in DRAFT status, or finalized with `finalize: true`",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -316,110 +405,98 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DAYS_UNTIL_DUE_REQUIRED"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Customer or subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"CUSTOMER_NOT_FOUND",
-															"SUBSCRIPTION_NOT_FOUND",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: { type: "string" },
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, a line price that cannot be used, or a line in another currency",
+							[
+								"COLLECTION_METHOD_NOT_AVAILABLE",
+								"CURRENCY_MISMATCH",
+								"SUBSCRIPTION_CUSTOMER_MISMATCH",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_QUOTABLE",
+								"INVALID_AMOUNT",
+								"DISCOUNT_NOT_ACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Customer, subscription, line price or line discount not found",
+							[
+								"CUSTOMER_NOT_FOUND",
+								"SUBSCRIPTION_NOT_FOUND",
+								"PRICE_NOT_FOUND",
+								"DISCOUNT_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A request with this Idempotency-Key is in progress, expired or lost its lock, or `send: true` met an invoice the customer balance already paid",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"INVOICE_ALREADY_PAID",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The Idempotency-Key was used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				customer_id,
+				currency,
 				subscription_id,
 				collection_method,
 				days_until_due,
-				description,
-				metadata,
+				lines,
+				finalize,
+				send,
 			} = ctx.body;
+			const oneCall = lines !== undefined || finalize === true;
+			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
+			let sending = false;
+			const respond = async (
+				invoice: InvoiceResponse,
+				status: number | null,
+			) => {
+				if (!send) return ctx.json(invoice, { status: status ?? 201 });
+				sending = true;
+				const sent = await sendInvoiceOnce(ctx, invoice.id);
+				return ctx.json(sent.body, { status: 201 });
+			};
 
 			try {
+				assertCollectionMethodAvailable(collection_method, currency);
+
+				const idempotencyRequest =
+					oneCall || readIdempotencyKey(ctx)
+						? { scope: "invoice.create", request: ctx.body }
+						: null;
+				if (idempotencyRequest) {
+					const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+					if (replay) return await respond(replay.body, replay.status);
+				}
+
+				if (send)
+					requireInvoiceEmailDelivery(ctx.context, requireInvoiceQueues(ctx));
+				const autoChargeQueues =
+					finalize && collection_method === "CHARGE_AUTOMATICALLY"
+						? requireInvoiceQueues(ctx)
+						: null;
+
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
 
@@ -430,104 +507,152 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						customer.test_clock_id,
+					),
+					async () => {
+						if (subscription_id) {
+							const subscription =
+								await ctx.context.internalAdapter.findSubscriptionById(
+									subscription_id,
+								);
 
-				if (subscription_id) {
-					const subscription =
-						await ctx.context.internalAdapter.findSubscriptionById(
-							subscription_id,
+							if (!subscription) {
+								throw new ApiError(
+									`No subscription found with id: '${subscription_id}'`,
+									"SUBSCRIPTION_NOT_FOUND",
+									404,
+								);
+							}
+
+							if (subscription.customer_id !== customer_id) {
+								throw new ApiError(
+									`Subscription '${subscription_id}' does not belong to customer '${customer_id}'`,
+									"SUBSCRIPTION_CUSTOMER_MISMATCH",
+									400,
+								);
+							}
+
+							if (subscription.currency !== currency) {
+								throw new ApiError(
+									`Invoice currency ${currency} does not match subscription currency ${subscription.currency}`,
+									"CURRENCY_MISMATCH",
+									400,
+									{ param: "currency", currency },
+								);
+							}
+						}
+
+						if (idempotencyRequest) {
+							idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+							if (idempotency.replay) {
+								return await respond(
+									idempotency.replay.body,
+									idempotency.replay.status,
+								);
+							}
+						}
+
+						const claim = idempotency;
+						const outcome = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const created = await createInvoiceWithLinesInTransaction(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									ctx.body,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
+									},
+									(currency) =>
+										ctx.context.paymentRegistry.router().amountRules(currency),
+								);
+								await claim?.complete(created.invoice, 201);
+								return created;
+							},
+							{ requireTransaction: oneCall },
 						);
+						idempotency = undefined;
 
-					if (!subscription) {
-						throw new ApiError(
-							`No subscription found with id: '${subscription_id}'`,
-							"SUBSCRIPTION_NOT_FOUND",
-							404,
+						const createdInvoice = outcome.created.invoice;
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(outcome.created.event),
 						);
-					}
-
-					if (subscription.customer_id !== customer_id) {
-						throw new ApiError(
-							`Subscription '${subscription_id}' does not belong to customer '${customer_id}'`,
-							"SUBSCRIPTION_CUSTOMER_MISMATCH",
-							400,
-						);
-					}
-				}
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.createInvoice({
-								customer_id,
-								subscription_id,
-								collection_method,
-								days_until_due,
-								description,
-								metadata,
+						await runPostCommitEffects(ctx, {
+							event: outcome.created.event,
+							scope: "invoice.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.created",
+									data: buildEventData({
+										domain: "invoice",
+										action: "created",
+										resource: createdInvoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices",
+											startedAt,
+											201,
+										),
+										apiEvent,
+										related: {
+											customerId: customer_id,
+											subscriptionId: subscription_id ?? null,
+										},
+										details: {
+											collection_method: collection_method ?? null,
+											days_until_due: days_until_due ?? null,
+											line_count: lines?.length ?? 0,
+											finalize: finalize ?? false,
+											send: send ?? false,
+										},
+									}),
+								});
+							},
+						});
+						for (const { item, event } of outcome.items) {
+							await runPostCommitEffects(ctx, {
+								event,
+								scope: "invoice_item.create",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "invoice_item.created",
+										data: buildEventData({
+											domain: "invoice_item",
+											action: "created",
+											resource: item,
+											apiEvent: getApiEventMeta(event),
+										}),
+									});
+								},
 							});
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_CREATED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: invoice.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_CREATED,
-								invoice.id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: { after: invoice },
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
+						}
+						if (outcome.finalized) {
+							await runFinalizedDraftEffects(ctx, outcome.finalized, {
+								route: "/invoices",
+								startedAt,
+								statusCode: 201,
+								autoChargeQueues,
+								autoAdvance: null,
 							});
-						},
+						}
+
+						return await respond(outcome.invoice, 201);
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.created",
-							data: buildEventData({
-								domain: "invoice",
-								action: "created",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices",
-									startedAt,
-									201,
-								),
-								apiEvent,
-								related: {
-									customerId: customer_id,
-									subscriptionId: subscription_id ?? null,
-								},
-								details: {
-									collection_method: collection_method ?? null,
-									days_until_due: days_until_due ?? null,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 201 });
 			} catch (error) {
+				if (sending) throw error;
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.create_failed",
 					route: "/invoices",
@@ -538,9 +663,12 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						subscription_id: subscription_id ?? null,
 						collection_method: collection_method ?? null,
 						days_until_due: days_until_due ?? null,
+						line_count: lines?.length ?? 0,
+						finalize: finalize ?? false,
+						send: send ?? false,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
@@ -551,6 +679,7 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -559,14 +688,6 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve an invoice",
 					tags: ["Invoices"],
 					description: "Retrieve an invoice by its ID, including line items.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Invoice retrieved successfully",
@@ -578,41 +699,15 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -661,8 +756,10 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "updateInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoiceUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceUpdateRequest,
 				},
@@ -671,42 +768,9 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Update an invoice. Only DRAFT invoices can be updated. Once finalized, an invoice is immutable.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										description: { type: "string" },
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-										},
-										days_until_due: { type: "integer", minimum: 1 },
-										auto_advance: {
-											type: "boolean",
-											description: "Whether to auto-finalize and auto-charge.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-									},
-								},
-								example: {
-									description: "August subscription invoice (revised)",
-									auto_advance: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						description: "August subscription invoice (revised)",
+						auto_advance: true,
 					},
 					responses: {
 						"200": {
@@ -723,97 +787,32 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot be updated",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_DRAFT"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: { type: "string" },
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter or request body",
+							["COLLECTION_METHOD_NOT_AVAILABLE"],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice was finalized while it was being updated",
+							["INVOICE_NOT_DRAFT"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const {
 				description,
 				collection_method,
 				days_until_due,
 				auto_advance,
+				partial_payments,
 				metadata,
 			} = ctx.body;
 
@@ -827,100 +826,156 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						if (existing.status !== "DRAFT") {
+							throw new ApiError(
+								`Invoice '${id}' is '${existing.status}' and can only be updated in DRAFT status`,
+								"INVOICE_NOT_DRAFT",
+								409,
+								{ status: existing.status },
+							);
+						}
 
-				if (existing.status !== "DRAFT") {
-					throw new ApiError(
-						`Invoice '${id}' is '${existing.status}' and can only be updated in DRAFT status`,
-						"INVOICE_NOT_DRAFT",
-						400,
-					);
-				}
-
-				const previous_attributes: Record<string, unknown> = {};
-				if (description !== undefined && description !== existing.description)
-					previous_attributes.description = existing.description;
-				if (
-					collection_method !== undefined &&
-					collection_method !== existing.collection_method
-				)
-					previous_attributes.collection_method = existing.collection_method;
-				if (days_until_due !== undefined)
-					previous_attributes.days_until_due = existing.due_date;
-				if (
-					auto_advance !== undefined &&
-					auto_advance !== existing.auto_advance
-				)
-					previous_attributes.auto_advance = existing.auto_advance;
-				if (metadata !== undefined)
-					previous_attributes.metadata = existing.metadata;
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.updateInvoice(id, {
-								description,
+						if (collection_method !== undefined) {
+							assertCollectionMethodAvailable(
 								collection_method,
-								days_until_due,
-								auto_advance,
-								metadata,
-							});
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_UPDATED,
-							data: { invoice, previous_attributes },
-							object_type: "invoice",
-							object_id: invoice.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_UPDATED,
-								invoice.id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: { before: previous_attributes, after: invoice },
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+								existing.currency,
+							);
+						}
+
+						type InvoicePreviousAttributes = Partial<
+							Pick<
+								InvoiceResponse,
+								| "description"
+								| "collection_method"
+								| "auto_advance"
+								| "partial_payments"
+								| "metadata"
+							> & {
+								days_until_due: InvoiceResponse["due_date"];
+							}
+						>;
+						const previous_attributes: InvoicePreviousAttributes = {};
+						if (
+							description !== undefined &&
+							description !== existing.description
+						)
+							previous_attributes.description = existing.description;
+						if (
+							collection_method !== undefined &&
+							collection_method !== existing.collection_method
+						)
+							previous_attributes.collection_method =
+								existing.collection_method;
+						if (days_until_due !== undefined)
+							previous_attributes.days_until_due = existing.due_date;
+						if (
+							auto_advance !== undefined &&
+							auto_advance !== existing.auto_advance
+						)
+							previous_attributes.auto_advance = existing.auto_advance;
+						if (
+							partial_payments !== undefined &&
+							partial_payments !== existing.partial_payments
+						)
+							previous_attributes.partial_payments = existing.partial_payments;
+						if (metadata !== undefined)
+							previous_attributes.metadata = existing.metadata;
+
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: async () => {
+									const updated =
+										await ctx.context.internalAdapter.updateDraftInvoice(id, {
+											description,
+											collection_method,
+											days_until_due,
+											auto_advance,
+											partial_payments,
+											metadata,
+										});
+									if (updated) return updated;
+									const current =
+										await ctx.context.internalAdapter.findInvoiceById(id);
+									if (!current) {
+										throw new ApiError(
+											`No invoice found with id: '${id}'`,
+											"INVOICE_NOT_FOUND",
+											404,
+										);
+									}
+									throw new ApiError(
+										`Invoice '${id}' became '${current.status}' while it was being updated and can only be updated in DRAFT status`,
+										"INVOICE_NOT_DRAFT",
+										409,
+										{ status: current.status },
+									);
+								},
+								event: (invoice) => ({
+									type: EventsEnum.INVOICE_UPDATED,
+									data: { invoice, previous_attributes },
+									object_type: "invoice",
+									object_id: invoice.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.INVOICE_UPDATED,
+										invoice.id,
+									),
+								}),
+								afterEvent: async ({ result: invoice, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: invoice.id,
+										changes: { before: previous_attributes, after: invoice },
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+								},
+							},
+						);
+
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.update",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.updated",
+									data: buildEventData({
+										domain: "invoice",
+										action: "updated",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousAttributes: previous_attributes,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 200 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.update",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.updated",
-							data: buildEventData({
-								domain: "invoice",
-								action: "updated",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousAttributes: previous_attributes,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.update_failed",
@@ -946,8 +1001,10 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "finalizeInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoiceFinalizeRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceFinalizeRequest,
 				},
@@ -956,32 +1013,8 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Finalize a draft invoice. This transitions it to OPEN, assigns an invoice number, calculates totals, and sets the due date. Once finalized, the invoice is immutable.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										auto_advance: {
-											type: "boolean",
-											description:
-												"Whether to auto-charge the invoice after finalizing.",
-										},
-									},
-								},
-								example: {
-									auto_advance: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						auto_advance: true,
 					},
 					responses: {
 						"200": {
@@ -993,81 +1026,40 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "OPEN",
+										number: "INV-000123",
 										finalized_at: 1756293600,
 										updated_at: 1756293600,
 									},
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot be finalized",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_ALREADY_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_NO_LINE_ITEMS",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the invoice is not a draft, or it has no line items",
+							[
+								"INVOICE_ALREADY_FINALIZED",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NO_LINE_ITEMS",
+								"INVALID_AMOUNT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVALID_STATUS_TRANSITION"],
+						),
+						"500": transactionalInternalErrorResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { auto_advance } = ctx.body;
 
@@ -1081,107 +1073,53 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(asInvoiceStatus(existing.status), {
+							type: "FINALIZE",
+						});
 
-				transitionInvoice(existing.status as InvoiceStatus, {
-					type: "FINALIZE",
-				});
+						const autoChargeQueues =
+							(auto_advance ?? existing.auto_advance) &&
+							existing.collection_method === "CHARGE_AUTOMATICALLY"
+								? requireInvoiceQueues(ctx)
+								: null;
 
-				const lineItems =
-					await ctx.context.internalAdapter.findInvoiceItemsByInvoice(id);
-
-				if (lineItems.length === 0) {
-					throw new ApiError(
-						`Invoice '${id}' has no line items. Add at least one before finalizing.`,
-						"INVOICE_NO_LINE_ITEMS",
-						400,
-					);
-				}
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice = await ctx.context.internalAdapter.finalizeInvoice(
-								id,
-								{
-									auto_advance,
-								},
-							);
-
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
-
-							return invoice;
-						},
-
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_FINALIZED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_FINALIZED,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										finalized_at: invoice.finalized_at,
+						const finalized = await runWithTransaction(
+							ctx.context.adapter,
+							() =>
+								finalizeDraftInvoiceInTransaction(
+									ctx.context.internalAdapter,
+									id,
+									{ auto_advance },
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
 									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+									(currency) =>
+										ctx.context.paymentRegistry.router().amountRules(currency),
+								),
+							{ requireTransaction: true },
+						);
+						await runFinalizedDraftEffects(ctx, finalized, {
+							route: "/invoices/:id/finalize",
+							startedAt,
+							statusCode: 200,
+							autoChargeQueues,
+							autoAdvance: auto_advance ?? null,
+						});
+
+						return ctx.json(finalized.invoice, { status: 200 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.finalize",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.finalized",
-							data: buildEventData({
-								domain: "invoice",
-								action: "finalized",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/finalize",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
-									lineItemCount: lineItems.length,
-									auto_advance: auto_advance ?? null,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.finalize_failed",
@@ -1204,8 +1142,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "payInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoicePayRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoicePayRequest,
 				},
@@ -1213,34 +1153,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Pay an invoice",
 					tags: ["Invoices"],
 					description:
-						"Attempt to pay an open invoice. Triggers an STK push to the customer's payment method.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
-											description:
-												"Override the default payment method for this payment attempt.",
-										},
-									},
-								},
-								example: {
-									payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
-								},
-							},
-						},
+						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method for amount_due, or for `amount` when it pays part of the invoice. " +
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+					parameters: [idempotencyKeyParameter(true)],
+					requestBodyExample: {
+						payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 					},
 					responses: {
 						"200": {
@@ -1252,6 +1169,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "PAID",
+										number: "INV-000123",
 										payment_intent_id:
 											"pi_01923f3a-7c2e-7000-8000-000000000050",
 										amount_paid: 250000,
@@ -1263,86 +1181,73 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot be paid",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"NO_PAYMENT_METHOD",
-															"PAYMENT_METHOD_MISMATCH",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Invoice or payment method not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FOUND",
-															"PAYMENT_METHOD_NOT_FOUND",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NOT_FINALIZED",
+								"NO_PAYMENT_METHOD",
+								"INVALID_AMOUNT",
+								"INVOICE_PAYMENT_AMOUNT_INVALID",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_MISMATCH",
+								"PAYMENT_METHOD_INACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice or payment method not found",
+							[
+								"CUSTOMER_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+								"PAYMENT_METHOD_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A payment for the invoice is in progress, the payment intent's amount no longer matches the invoice's amount due, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYMENT_INTENT_ALREADY_PROCESSING",
+								"PAYMENT_INTENT_AMOUNT_STALE",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
+							["IDEMPOTENCY_KEY_REUSE", "INVOICE_PAYMENT_AMOUNT_INVALID"],
+						),
+						"429": paymentPromptLimitResponse,
+						"500": transactionalInternalErrorResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { payment_method_id } = ctx.body;
+			const { payment_method_id, amount } = ctx.body;
+			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `invoice.pay:${id}`,
+					request: ctx.body,
+				};
+				const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
+					ctx,
+					idempotencyRequest,
+				);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 200 });
+				}
+
 				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
 
 				if (!existing) {
@@ -1353,7 +1258,13 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				transitionInvoice(existing.status as InvoiceStatus, { type: "PAY" });
+				transitionInvoice(asInvoiceStatus(existing.status), { type: "PAY" });
+				const paymentAmount = requireInvoicePaymentAmount(
+					ctx.context.options,
+					existing,
+					amount,
+					ctx.context.paymentRegistry.router().amountRules(existing.currency),
+				);
 
 				const customer = await ctx.context.internalAdapter.findCustomerById(
 					existing.customer_id,
@@ -1366,263 +1277,556 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						customer.test_clock_id,
+					),
+					async () => {
+						const effectivePaymentMethodId =
+							payment_method_id ??
+							existing.payment_method_id ??
+							customer.default_payment_method;
 
-				const effectivePaymentMethodId =
-					payment_method_id ??
-					existing.payment_method_id ??
-					customer.default_payment_method;
-
-				if (!effectivePaymentMethodId) {
-					throw new ApiError(
-						`Invoice '${id}' has no payment method to charge`,
-						"NO_PAYMENT_METHOD",
-						400,
-					);
-				}
-
-				const paymentMethod =
-					await ctx.context.internalAdapter.findPaymentMethodById(
-						effectivePaymentMethodId,
-					);
-
-				if (!paymentMethod) {
-					throw new ApiError(
-						`Payment method '${effectivePaymentMethodId}' not found`,
-						"PAYMENT_METHOD_NOT_FOUND",
-						404,
-					);
-				}
-
-				if (paymentMethod.customer_id !== existing.customer_id) {
-					throw new ApiError(
-						`Payment method '${effectivePaymentMethodId}' does not belong to this customer`,
-						"PAYMENT_METHOD_MISMATCH",
-						400,
-					);
-				}
-
-				if (paymentMethod.provider !== PaymentProviders.DARAJA) {
-					throw new ApiError(
-						`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
-						"PAYMENT_PROVIDER_NOT_SUPPORTED",
-						400,
-					);
-				}
-
-				let paymentIntent = existing.payment_intent_id
-					? await ctx.context.internalAdapter.findPaymentIntentById(
-							existing.payment_intent_id,
-						)
-					: null;
-
-				const shouldCreatePaymentIntent =
-					!paymentIntent ||
-					[
-						PaymentIntentStatus.SUCCEEDED,
-						PaymentIntentStatus.FAILED,
-						PaymentIntentStatus.CANCELED,
-					].includes(paymentIntent.status as PaymentIntentStatus);
-
-				if (paymentIntent?.status === PaymentIntentStatus.PROCESSING) {
-					throw new ApiError(
-						`Invoice '${id}' already has a payment attempt in progress`,
-						"PAYMENT_INTENT_ALREADY_PROCESSING",
-						400,
-					);
-				}
-
-				if (shouldCreatePaymentIntent) {
-					try {
-						const { result } = await atomicStateChange(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: () =>
-									ctx.context.internalAdapter.createPaymentIntent({
-										amount: existing.amount_due,
-										currency: Currency.KES,
-										phone_number: paymentMethod.phone_number,
-										customer_id: existing.customer_id,
-										provider: PaymentProviders.DARAJA,
-										description:
-											existing.description ??
-											`Payment for invoice ${existing.number}`,
-										invoice_id: existing.id,
-										subscription_id: existing.subscription_id ?? undefined,
-									}),
-								event: (createdPaymentIntent) => ({
-									type: EventsEnum.PAYMENT_INTENT_CREATED,
-									data: { payment_intent: createdPaymentIntent },
-									object_type: "payment_intent",
-									object_id: createdPaymentIntent.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_CREATED,
-										createdPaymentIntent.id,
-									),
-								}),
-							},
-						);
-
-						paymentIntent = result;
-					} catch (error) {
-						// `payment_intent_open_invoice_idx` (one open intent per invoice):
-						// a concurrent /pay already opened an intent for this invoice.
-						if (
-							error instanceof Error &&
-							error.message.includes("payment_intent_open_invoice_idx")
-						) {
+						if (!effectivePaymentMethodId) {
 							throw new ApiError(
-								`Invoice '${id}' already has a payment attempt in progress`,
-								"PAYMENT_INTENT_ALREADY_PROCESSING",
+								`Invoice '${id}' has no payment method to charge`,
+								"NO_PAYMENT_METHOD",
 								400,
 							);
 						}
-						throw error;
-					}
-				}
 
-				if (!paymentIntent) {
-					throw new ApiError(
-						`Unable to create a payment intent for invoice '${id}'`,
-						"INTERNAL_SERVER_ERROR",
-						500,
-					);
-				}
+						const paymentMethod =
+							await ctx.context.internalAdapter.findPaymentMethodById(
+								effectivePaymentMethodId,
+							);
 
-				const {
-					result: { invoice: result, confirmedPaymentIntent },
-				} = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							let paymentIntentForConfirmation = paymentIntent;
+						if (!paymentMethod) {
+							throw new ApiError(
+								`Payment method '${effectivePaymentMethodId}' not found`,
+								"PAYMENT_METHOD_NOT_FOUND",
+								404,
+							);
+						}
 
-							if (paymentIntent.phone_number !== paymentMethod.phone_number) {
-								paymentIntentForConfirmation =
-									await ctx.context.internalAdapter.updatePaymentIntent(
-										paymentIntent.id,
+						if (paymentMethod.customer_id !== existing.customer_id) {
+							throw new ApiError(
+								`Payment method '${effectivePaymentMethodId}' does not belong to this customer`,
+								"PAYMENT_METHOD_MISMATCH",
+								400,
+							);
+						}
+
+						if (paymentMethod.provider !== "DARAJA") {
+							throw new ApiError(
+								`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
+								"PAYMENT_PROVIDER_NOT_SUPPORTED",
+								400,
+							);
+						}
+						const paymentMethodPayer =
+							await ctx.context.internalAdapter.findPaymentMethodPayer(
+								effectivePaymentMethodId,
+							);
+						const paymentMethodPhone =
+							paymentMethodPayer?.payer?.type === "phone"
+								? paymentMethodPayer.payer.value
+								: "";
+						ctx.context.paymentRegistry.assertActive(
+							paymentMethod.provider,
+							"operator",
+							customer.test_clock_id,
+						);
+
+						idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
+							ctx,
+							idempotencyRequest,
+						);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 200,
+							});
+						}
+						const claimed = idempotency;
+
+						let paymentIntent = existing.payment_intent_id
+							? await ctx.context.internalAdapter.findPaymentIntentById(
+									existing.payment_intent_id,
+								)
+							: null;
+
+						if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+							const succeededPaymentIntent = paymentIntent;
+							const invoicePayment = await runWithTransaction(
+								ctx.context.adapter,
+								() =>
+									applySucceededPaymentToInvoice(
+										ctx.context.internalAdapter,
+										succeededPaymentIntent,
 										{
-											phone_number: paymentMethod.phone_number,
+											apiVersion: ctx.context.version,
+											requestId: ctx.context.requestId ?? "",
+											refundUnapplied: false,
+											paymentRegistry: ctx.context.paymentRegistry,
 										},
-									);
-							}
-
-							if (
-								existing.payment_intent_id !== paymentIntentForConfirmation.id
-							) {
-								await ctx.context.internalAdapter.updateInvoice(id, {
-									payment_method_id: effectivePaymentMethodId,
-									payment_intent_id: paymentIntentForConfirmation.id,
-								});
-							} else if (
-								existing.payment_method_id !== effectivePaymentMethodId
-							) {
-								await ctx.context.internalAdapter.updateInvoice(id, {
-									payment_method_id: effectivePaymentMethodId,
-								});
-							}
-
-							const confirmedPaymentIntent =
-								await ctx.context.internalAdapter.confirmPaymentIntent(
-									paymentIntentForConfirmation.id,
+									),
+								{ requireTransaction: true },
+							);
+							if (invoicePayment) {
+								await runInvoicePaymentEffects(
+									ctx.context,
+									invoicePayment,
+									DARAJA_PROVIDER_ACCOUNT_ID,
 								);
+								await claimed.complete(invoicePayment.invoice, 200);
+								return ctx.json(invoicePayment.invoice, { status: 200 });
+							}
+						}
 
-							if (!confirmedPaymentIntent) {
+						const queues = requireInvoiceQueues(ctx);
+						await resolveConfirm(ctx.context, {
+							intent: {
+								id: null,
+								amount: paymentAmount,
+								currency: existing.currency,
+								test_clock_id: customer.test_clock_id,
+							},
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethodPhone,
+							},
+							audience: "operator",
+						});
+
+						if (
+							paymentIntent &&
+							[
+								PaymentIntentStatus.REQUIRES_CONFIRMATION,
+								PaymentIntentStatus.REQUIRES_ACTION,
+							].includes(paymentIntent.status) &&
+							paymentIntent.amount !== paymentAmount
+						) {
+							if (
+								!(await isUnsentPaymentIntent(
+									ctx.context.internalAdapter,
+									paymentIntent,
+								))
+							) {
 								throw new ApiError(
 									`Invoice '${id}' already has a payment attempt in progress`,
 									"PAYMENT_INTENT_ALREADY_PROCESSING",
 									409,
 								);
 							}
-
-							const invoice =
-								await ctx.context.internalAdapter.findInvoiceById(id);
-
-							if (!invoice) {
-								throw new ApiError(
-									`No invoice found with id: '${id}'`,
-									"INVOICE_NOT_FOUND",
-									404,
+							const stale = paymentIntent;
+							const { result: canceled, event: canceledEvent } =
+								await atomicStateChange(
+									ctx.context.adapter,
+									ctx.context.internalAdapter,
+									{
+										execute: async () => {
+											const canceledIntent =
+												await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+													stale.id,
+													[stale.status],
+													{
+														status: PaymentIntentStatus.CANCELED,
+														canceled_at: now(),
+													},
+												);
+											if (!canceledIntent) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
+											return canceledIntent;
+										},
+										event: (canceledIntent) => ({
+											type: EventsEnum.PAYMENT_INTENT_CANCELED,
+											data: { payment_intent: canceledIntent },
+											object_type: "payment_intent",
+											object_id: canceledIntent.id,
+											api_version: ctx.context.version,
+											request_id: ctx.context.requestId,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.PAYMENT_INTENT_CANCELED,
+												canceledIntent.id,
+											),
+										}),
+									},
 								);
-							}
-
-							return { invoice, confirmedPaymentIntent };
-						},
-						event: ({ confirmedPaymentIntent }) => ({
-							type: EventsEnum.PAYMENT_INTENT_UPDATED,
-							data: {
-								payment_intent: confirmedPaymentIntent,
-								previous_attributes: { status: paymentIntent.status },
-							},
-							object_type: "payment_intent",
-							object_id: confirmedPaymentIntent.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.PAYMENT_INTENT_UPDATED,
-								confirmedPaymentIntent.id,
-							),
-						}),
-						afterEvent: async ({ result: { invoice }, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: {
-										payment_intent_id: existing.payment_intent_id,
-										payment_method_id: existing.payment_method_id,
-									},
-									after: {
-										payment_intent_id: invoice.payment_intent_id,
-										payment_method_id: effectivePaymentMethodId,
-									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
+							await runPostCommitEffects(ctx, {
+								event: canceledEvent,
+								scope: "invoice.pay.cancel_stale_intent",
 							});
-						},
-					},
-				);
+							paymentIntent = canceled;
+						}
 
-				await initiateProviderPayment(
-					requireInvoiceQueues(ctx),
-					confirmedPaymentIntent,
-				);
+						const shouldCreatePaymentIntent =
+							!paymentIntent ||
+							[
+								PaymentIntentStatus.SUCCEEDED,
+								PaymentIntentStatus.FAILED,
+								PaymentIntentStatus.CANCELED,
+							].includes(paymentIntent.status);
 
-				await runPostCommitEffects(ctx, {
-					event: null,
-					scope: "invoice.pay",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.payment_initiated",
-							data: buildEventData({
-								domain: "invoice",
-								action: "payment_initiated",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/pay",
-									startedAt,
-									200,
-								),
-								details: {
-									previousStatus: existing.status,
-									payment_method_id: effectivePaymentMethodId,
-									payment_intent_id: confirmedPaymentIntent.id,
-									payment_intent_status: confirmedPaymentIntent.status,
+						if (paymentIntent?.status === PaymentIntentStatus.PROCESSING) {
+							throw new ApiError(
+								`Invoice '${id}' already has a payment attempt in progress`,
+								"PAYMENT_INTENT_ALREADY_PROCESSING",
+								409,
+								{
+									payment_intent_id: paymentIntent.id,
+									status: paymentIntent.status,
 								},
-							}),
-						});
-					},
-				});
+							);
+						}
 
-				return ctx.json(result, { status: 200 });
+						await consumeStkPromptAllowance(ctx.context, {
+							paymentLinkId: existing.id,
+							phoneNumber: paymentMethodPhone,
+							testClockId: customer.test_clock_id,
+						});
+
+						let linkedInvoice = existing;
+						if (shouldCreatePaymentIntent) {
+							const writer = {
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...getInvoiceAuditContext(ctx),
+								},
+							};
+							const { result: attempt } = await atomicStateChange(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									requireTransaction: true,
+									execute: async () => {
+										const { internalAdapter } = ctx.context;
+										await internalAdapter.lockInvoiceWithOwners(id);
+										const current = await internalAdapter.findInvoiceById(id);
+										if (!current) {
+											throw new ApiError(
+												`No invoice found with id: '${id}'`,
+												"INVOICE_NOT_FOUND",
+												404,
+											);
+										}
+										transitionInvoice(asInvoiceStatus(current.status), {
+											type: "PAY",
+										});
+										const chargeAmount = requireInvoicePaymentAmount(
+											ctx.context.options,
+											current,
+											amount,
+											ctx.context.paymentRegistry
+												.router()
+												.amountRules(current.currency),
+										);
+
+										const open = (
+											await internalAdapter.findPaymentIntentsByInvoice(id)
+										).filter((intent) =>
+											OPEN_PAYMENT_INTENT_STATUSES.has(intent.status),
+										);
+										if (
+											open.some(
+												(intent) =>
+													intent.status === PaymentIntentStatus.PROCESSING,
+											)
+										) {
+											throw new ApiError(
+												`Invoice '${id}' already has a payment attempt in progress`,
+												"PAYMENT_INTENT_ALREADY_PROCESSING",
+												400,
+											);
+										}
+
+										const superseded: CanceledInvoicePaymentIntent[] = [];
+										let adopted: PaymentIntentResponse | undefined;
+										for (const intent of open) {
+											if (
+												!(await isUnsentPaymentIntent(
+													ctx.context.internalAdapter,
+													intent,
+												))
+											) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
+											if (!adopted && intent.amount === chargeAmount) {
+												adopted = intent;
+												continue;
+											}
+											const canceled =
+												await cancelUnsentPaymentIntentInTransaction(
+													ctx.context,
+													intent,
+													writer,
+													"payment_superseded",
+												);
+											if (!canceled) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
+											superseded.push(canceled);
+										}
+
+										const target =
+											adopted ??
+											(await internalAdapter.createPaymentIntent({
+												amount: chargeAmount,
+												currency: current.currency,
+												phone_number: paymentMethodPhone,
+												customer_id: current.customer_id,
+												provider: "DARAJA",
+												description:
+													current.description ??
+													`Payment for invoice ${current.number}`,
+												invoice_id: current.id,
+												subscription_id: current.subscription_id ?? undefined,
+											}));
+										const invoice = await internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: target.id,
+										});
+										return {
+											paymentIntent: target,
+											created: !adopted,
+											invoice,
+											superseded,
+										};
+									},
+									event: ({ paymentIntent: target, created }) =>
+										created
+											? {
+													type: EventsEnum.PAYMENT_INTENT_CREATED,
+													data: { payment_intent: target },
+													object_type: "payment_intent",
+													object_id: target.id,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.PAYMENT_INTENT_CREATED,
+														target.id,
+													),
+												}
+											: null,
+								},
+							).catch(
+								// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before constraint inspection.
+								(error: unknown) => {
+									if (
+										violatesConstraint(error, "payment_intent_open_invoice_idx")
+									) {
+										throw new ApiError(
+											`Invoice '${id}' already has a payment attempt in progress`,
+											"PAYMENT_INTENT_ALREADY_PROCESSING",
+											409,
+										);
+									}
+									throw error;
+								},
+							);
+							await runCanceledInvoicePaymentIntentEffects(
+								ctx.context,
+								attempt.superseded,
+								"payment_superseded",
+							);
+							paymentIntent = attempt.paymentIntent;
+							linkedInvoice = attempt.invoice;
+						}
+
+						if (!paymentIntent) {
+							throw new ApiError(
+								`Unable to create a payment intent for invoice '${id}'`,
+								"INTERNAL_SERVER_ERROR",
+								500,
+							);
+						}
+						const paymentRoute = await resolveConfirm(ctx.context, {
+							intent: paymentIntent,
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethodPhone,
+							},
+							audience: "operator",
+						});
+
+						const {
+							result: { invoice: result, confirmedPaymentIntent },
+						} = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								requireTransaction: true,
+								execute: async () => {
+									await ctx.context.internalAdapter.lockInvoice(id);
+									let paymentIntentForConfirmation = paymentIntent;
+
+									const intentPayer =
+										await ctx.context.internalAdapter.findPaymentIntentPayer(
+											paymentIntent.id,
+										);
+									if (intentPayer?.phone_number !== paymentMethodPhone) {
+										paymentIntentForConfirmation =
+											await ctx.context.internalAdapter.updatePaymentIntent(
+												paymentIntent.id,
+												{
+													phone_number: paymentMethodPhone,
+												},
+											);
+									}
+
+									if (
+										linkedInvoice.payment_intent_id !==
+										paymentIntentForConfirmation.id
+									) {
+										await ctx.context.internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: paymentIntentForConfirmation.id,
+										});
+									} else if (
+										linkedInvoice.payment_method_id !== effectivePaymentMethodId
+									) {
+										await ctx.context.internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+										});
+									}
+
+									const confirmedPaymentIntent =
+										await ctx.context.internalAdapter.confirmPaymentIntent(
+											paymentIntentForConfirmation.id,
+										);
+
+									if (!confirmedPaymentIntent) {
+										const stale = await stalePaymentIntentAmount(
+											ctx.context.internalAdapter,
+											paymentIntentForConfirmation.id,
+										);
+										if (stale) throw stale;
+										const settled =
+											await ctx.context.internalAdapter.findInvoiceById(id);
+										if (settled) {
+											transitionInvoice(asInvoiceStatus(settled.status), {
+												type: "PAY",
+											});
+										}
+										throw new ApiError(
+											`Invoice '${id}' already has a payment attempt in progress`,
+											"PAYMENT_INTENT_ALREADY_PROCESSING",
+											409,
+										);
+									}
+
+									const invoice =
+										await ctx.context.internalAdapter.findInvoiceById(id);
+
+									if (!invoice) {
+										throw new ApiError(
+											`No invoice found with id: '${id}'`,
+											"INVOICE_NOT_FOUND",
+											404,
+										);
+									}
+
+									return { invoice, confirmedPaymentIntent };
+								},
+								event: ({ confirmedPaymentIntent }) => ({
+									type: EventsEnum.PAYMENT_INTENT_UPDATED,
+									data: {
+										payment_intent: confirmedPaymentIntent,
+										previous_attributes: { status: paymentIntent.status },
+									},
+									object_type: "payment_intent",
+									object_id: confirmedPaymentIntent.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_UPDATED,
+										`${confirmedPaymentIntent.id}:confirmed:${confirmedPaymentIntent.latest_attempt?.id ?? ctx.context.requestId}`,
+									),
+								}),
+								afterEvent: async ({ result: { invoice }, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: id,
+										changes: {
+											before: {
+												payment_intent_id: existing.payment_intent_id,
+												payment_method_id: existing.payment_method_id,
+											},
+											after: {
+												payment_intent_id: invoice.payment_intent_id,
+												payment_method_id: effectivePaymentMethodId,
+											},
+										},
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+								},
+							},
+						);
+
+						try {
+							await enqueueAttemptSendOrFail(
+								ctx.context,
+								queues,
+								paymentRoute,
+								confirmedPaymentIntent,
+								{ beforeEnqueue: claimed.renew },
+							);
+						} catch (error) {
+							throw error instanceof IdempotencyOwnershipLostError
+								? error
+								: new PaymentPromptEnqueueError(error);
+						}
+						await claimed.complete(result, 200);
+
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "invoice.pay",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.payment_initiated",
+									data: buildEventData({
+										domain: "invoice",
+										action: "payment_initiated",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/pay",
+											startedAt,
+											200,
+										),
+										details: {
+											previousStatus: existing.status,
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: confirmedPaymentIntent.id,
+											payment_intent_status: confirmedPaymentIntent.status,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.pay_failed",
 					route: "/invoices/:id/pay",
@@ -1631,9 +1835,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					invoiceId: id,
 					input: {
 						payment_method_id: payment_method_id ?? null,
+						amount: amount ?? null,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
@@ -1644,6 +1849,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "voidInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1652,15 +1858,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Void an invoice",
 					tags: ["Invoices"],
 					description:
-						"Void an invoice. Only DRAFT and OPEN invoices can be voided. Voiding is permanent and cannot be undone.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
+						"Void an invoice. Only DRAFT, OPEN and UNCOLLECTIBLE invoices can be voided. Voiding is permanent and cannot be undone.",
 					responses: {
 						"200": {
 							description: "Invoice voided successfully",
@@ -1671,6 +1869,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "VOID",
+										number: "INV-000123",
 										finalized_at: 1756290000,
 										voided_at: 1756293600,
 										updated_at: 1756293600,
@@ -1678,74 +1877,30 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot be voided",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_ALREADY_VOIDED",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the invoice is paid, void or uncollectible",
+							[
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice changed status while it was being voided, or it has a payment in progress",
+							["INVALID_STATUS_TRANSITION", "PAYMENT_IN_PROGRESS"],
+						),
+						"500": transactionalInternalErrorResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1758,87 +1913,79 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(asInvoiceStatus(existing.status), {
+							type: "VOID",
+						});
 
-				transitionInvoice(existing.status as InvoiceStatus, { type: "VOID" });
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice = await ctx.context.internalAdapter.voidInvoice(id);
-
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
-
-							return invoice;
-						},
-
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_VOIDED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_VOIDED,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										voided_at: invoice.voided_at,
+						const voided = await runWithTransaction(
+							ctx.context.adapter,
+							() =>
+								voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										...getInvoiceAuditContext(ctx),
 									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+								}),
+							{ requireTransaction: true },
+						);
+
+						if (!voided) {
+							throw new ApiError(
+								`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
+								"INVALID_STATUS_TRANSITION",
+								409,
+							);
+						}
+
+						const { invoice: result, event } = voided;
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.void",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.voided",
+									data: buildEventData({
+										domain: "invoice",
+										action: "voided",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/void",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousStatus: existing.status,
+										},
+									}),
+								});
+							},
+						});
+						await runCanceledInvoicePaymentIntentEffects(
+							ctx.context,
+							voided.paymentIntents,
+							"invoice_voided",
+						);
+						await runCustomerBalanceEffects(ctx.context, {
+							events: voided.balanceEvents,
+						});
+
+						return ctx.json(result, { status: 200 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.void",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.voided",
-							data: buildEventData({
-								domain: "invoice",
-								action: "voided",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/void",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.void_failed",
@@ -1858,6 +2005,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "markInvoiceUncollectible",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1867,14 +2015,6 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Mark an open invoice as uncollectible. This is typically used after all payment retry attempts have been exhausted.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Invoice marked as uncollectible",
@@ -1885,6 +2025,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "UNCOLLECTIBLE",
+										number: "INV-000123",
 										finalized_at: 1756290000,
 										marked_uncollectible_at: 1756293600,
 										updated_at: 1756293600,
@@ -1892,75 +2033,31 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot be marked uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_ALREADY_UNCOLLECTIBLE",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the invoice is a draft, paid, void or already uncollectible",
+							[
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NOT_FINALIZED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice changed status while it was being marked uncollectible, or it has a payment in progress",
+							["INVALID_STATUS_TRANSITION", "PAYMENT_IN_PROGRESS"],
+						),
+						"500": transactionalInternalErrorResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1973,93 +2070,542 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(asInvoiceStatus(existing.status), {
+							type: "MARK_UNCOLLECTIBLE",
+						});
 
-				transitionInvoice(existing.status as InvoiceStatus, {
-					type: "MARK_UNCOLLECTIBLE",
-				});
-
-				const { result: invoice, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice =
-								await ctx.context.internalAdapter.markUncollectible(id);
-
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
-
-							return invoice;
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										marked_uncollectible_at: invoice.marked_uncollectible_at,
+						const marked = await runWithTransaction(
+							ctx.context.adapter,
+							() =>
+								markInvoiceUncollectibleInTransaction(
+									ctx.context.internalAdapter,
+									id,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
 									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+								),
+							{ requireTransaction: true },
+						);
+
+						if (!marked) {
+							throw new ApiError(
+								`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
+								"INVALID_STATUS_TRANSITION",
+								409,
+							);
+						}
+
+						const { invoice, event } = marked;
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.mark_uncollectible",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.marked_uncollectible",
+									data: buildEventData({
+										domain: "invoice",
+										action: "marked_uncollectible",
+										resource: invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/mark_uncollectible",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousStatus: existing.status,
+										},
+									}),
+								});
+							},
+						});
+						await runCanceledInvoicePaymentIntentEffects(
+							ctx.context,
+							marked.paymentIntents,
+							"invoice_marked_uncollectible",
+						);
+
+						return ctx.json(invoice, { status: 200 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.mark_uncollectible",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.marked_uncollectible",
-							data: buildEventData({
-								domain: "invoice",
-								action: "marked_uncollectible",
-								resource: invoice,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/mark_uncollectible",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(invoice, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.mark_uncollectible_failed",
 					route: "/invoices/:id/mark_uncollectible",
+					startedAt,
+					error,
+					invoiceId: id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/invoices/:id/vat_bad_debt_relief",
+		{
+			method: "POST",
+			operationId: "recordInvoiceVatBadDebtRelief",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
+			body: invoiceVatBadDebtReliefRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {
+						actor: "",
+						note: "",
+					} satisfies InvoiceVatBadDebtReliefRequest,
+				},
+				openapi: openapi({
+					summary: "Record accrual VAT bad-debt relief",
+					tags: ["Invoices"],
+					description:
+						"Records VAT bad-debt relief once on an UNCOLLECTIBLE accrual-basis invoice with unpaid VAT. Requires an Idempotency-Key header.",
+					parameters: [idempotencyKeyParameter(true)],
+					requestBodyExample: {
+						actor: "finance@example.com",
+						note: "Customer written off after statutory relief period",
+					},
+					responses: {
+						"201": {
+							description: "VAT bad-debt relief recorded",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										required: [
+											"id",
+											"object",
+											"invoice_id",
+											"currency",
+											"amount",
+											"actor",
+											"note",
+											"recorded_at",
+											"created_at",
+										],
+										properties: {
+											id: publicIdOpenApi("vbdr"),
+											object: {
+												type: "string",
+												enum: ["vat_bad_debt_relief"],
+											},
+											invoice_id: publicIdOpenApi("in"),
+											currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+											amount: { type: "integer" },
+											actor: { type: "string" },
+											note: { type: "string" },
+											recorded_at: { type: "integer" },
+											created_at: { type: "integer" },
+										},
+									},
+								},
+							},
+						},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, or VAT bad-debt relief is not available for this invoice",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"INVALID_IDEMPOTENCY_KEY",
+								"VAT_RELIEF_NOT_AVAILABLE",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A request with this Idempotency-Key is in progress, expired or lost its lock",
+							["IDEMPOTENCY_IN_PROGRESS"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The Idempotency-Key was used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
+						"500": transactionalInternalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+			const body = ctx.body;
+			const scope = "invoice.vat_bad_debt_relief";
+			const idempotencyKey = readIdempotencyKey(ctx);
+			if (!idempotencyKey) throw new IdempotencyKeyRequiredError(scope);
+
+			const existing = await ctx.context.internalAdapter.findInvoiceById(id);
+			if (!existing) {
+				throw new ApiError(
+					`No invoice found with id: '${id}'`,
+					"INVOICE_NOT_FOUND",
+					404,
+				);
+			}
+
+			const idempotency = await claimIdempotencyRecord(ctx.context, {
+				scope,
+				key: idempotencyKey,
+				...idempotencyRequestHashes({ invoice_id: id, ...body }),
+			});
+			if (idempotency.kind === "replay") {
+				return ctx.json(
+					vatBadDebtReliefResponseSchema.parse(idempotency.response),
+					{
+						status: idempotency.responseStatus ?? 201,
+					},
+				);
+			}
+
+			let claim: { recordId: string; lockToken: number } | null = {
+				recordId: idempotency.recordId,
+				lockToken: idempotency.lockToken,
+			};
+
+			const lookupExistingRelief = async () =>
+				getAdapterOperations(ctx.context.adapter).findOne(
+					"vat_bad_debt_reliefs",
+					[{ field: "idempotency_key", value: idempotencyKey }],
+				);
+
+			const replayOrRejectExistingRelief = async (
+				existingRelief: Awaited<ReturnType<typeof lookupExistingRelief>>,
+			) => {
+				if (existingRelief === null) return null;
+				const sameRequest =
+					existingRelief.invoice_id === stripPrefix(id) &&
+					existingRelief.actor === body.actor &&
+					existingRelief.note === body.note;
+				if (!sameRequest) throw new IdempotencyKeyReuseError(scope);
+				const replayed = toVatBadDebtReliefResponse(existingRelief);
+				if (claim) {
+					await completeIdempotencyRecord(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						responseBody: replayed,
+						responseStatus: 201,
+					});
+					claim = null;
+				}
+				return ctx.json(replayed, { status: 201 });
+			};
+
+			try {
+				const priorReplay = await replayOrRejectExistingRelief(
+					await lookupExistingRelief(),
+				);
+				if (priorReplay !== null) return priorReplay;
+
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						const acquired = claim!;
+						const recorded = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const result = await recordVatBadDebtReliefInTransaction(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									{
+										invoiceId: id,
+										actor: body.actor,
+										note: body.note,
+										idempotencyKey,
+									},
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.OPERATOR,
+											...getInvoiceAuditContext(ctx),
+										},
+									},
+								);
+								await completeIdempotencyRecord(ctx.context, {
+									recordId: acquired.recordId,
+									lockToken: acquired.lockToken,
+									responseBody: result.relief,
+									responseStatus: 201,
+								});
+								return result;
+							},
+							{ requireTransaction: true },
+						);
+						claim = null;
+
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(recorded.event),
+						);
+						await runPostCommitEffects(ctx, {
+							event: recorded.event,
+							scope: "invoice.vat_bad_debt_relief",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.vat_relief_recorded",
+									data: buildEventData({
+										domain: "invoice",
+										action: "vat_relief_recorded",
+										resource: recorded.invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/vat_bad_debt_relief",
+											startedAt,
+											201,
+										),
+										apiEvent,
+										details: {
+											vat_bad_debt_relief_id: recorded.relief.id,
+											amount: recorded.relief.amount,
+											actor: recorded.relief.actor,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(recorded.relief, { status: 201 });
+					},
+				);
+			} catch (error) {
+				let refusal = error;
+				if (
+					violatesConstraint(error, "vat_bad_debt_reliefs_idempotency_key_idx")
+				) {
+					try {
+						const racedReplay = await replayOrRejectExistingRelief(
+							await lookupExistingRelief(),
+						);
+						if (racedReplay !== null) return racedReplay;
+						refusal = new IdempotencyKeyReuseError(scope);
+					} catch (reuseError) {
+						refusal = reuseError;
+					}
+				}
+				emitInvoiceFailure(ctx, {
+					type: "invoice.vat_relief_failed",
+					route: "/invoices/:id/vat_bad_debt_relief",
+					startedAt,
+					error: refusal,
+					invoiceId: id,
+				});
+				if (claim) {
+					throw await settleIdempotencyFailure(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						error: refusal,
+						requestId: ctx.context.requestId,
+					});
+				}
+				throw refusal;
+			}
+		},
+	);
+
+export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/invoices/:id/apply_balance",
+		{
+			method: "POST",
+			operationId: "applyInvoiceBalance",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Apply customer balance to an invoice",
+					tags: ["Invoices"],
+					description:
+						"Apply the credit a customer holds to one open or uncollectible " +
+						"invoice, up to its amount due. An invoice with an in-progress " +
+						"payment returns 409 INVOICE_PAYMENT_IN_PROGRESS. A retry that " +
+						"finds nothing left to apply returns the invoice unchanged.",
+					parameters: [
+						{ name: "id", in: "path", description: "The invoice's identifier" },
+					],
+					responses: {
+						"200": {
+							description: "Balance applied to the invoice",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "PAID",
+										amount_paid: 250000,
+										balance_applied: 250000,
+										amount_due: 0,
+										finalized_at: 1756290000,
+										paid_at: 1756293600,
+										updated_at: 1756293600,
+									},
+								},
+							},
+						},
+						"400": errorResponseOpenApi(
+							400,
+							"Invoice cannot receive a balance application",
+							[
+								"INVOICE_NOT_FINALIZED",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_VOIDED",
+								"INVALID_STATUS_TRANSITION",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The invoice has a payment intent in progress; apply the balance after it ends",
+							["INVOICE_PAYMENT_IN_PROGRESS"],
+							{
+								context: {
+									type: "object",
+									properties: {
+										payment_intent_id: {
+											type: "string",
+											description:
+												"The in-progress payment intent on the invoice",
+										},
+									},
+								},
+							},
+						),
+						"500": transactionalInternalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+
+			try {
+				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No invoice found with id: '${id}'`,
+						"INVOICE_NOT_FOUND",
+						404,
+					);
+				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(asInvoiceStatus(existing.status), {
+							type: "PAY",
+						});
+
+						const result = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const application = await applyBalanceToInvoice(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									{ invoiceId: id, onPaymentInProgress: "throw" },
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+									},
+								);
+								const { applied, invoice } = application;
+								if (applied > 0) {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: id,
+										changes: {
+											before: {
+												amount_paid: invoice.amount_paid - applied,
+												balance_applied: invoice.balance_applied - applied,
+												amount_due: invoice.amount_due + applied,
+												status: existing.status,
+											},
+											after: {
+												amount_paid: invoice.amount_paid,
+												balance_applied: invoice.balance_applied,
+												amount_due: invoice.amount_due,
+												status: invoice.status,
+											},
+										},
+										api_version: ctx.context.version,
+										...getInvoiceAuditContext(ctx),
+									});
+								}
+								return application;
+							},
+							{ requireTransaction: true },
+						);
+
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "invoice.apply_balance",
+							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									events: result.events,
+								});
+								emitEvent(ctx.context, {
+									type: "invoice.balance_applied",
+									data: buildEventData({
+										domain: "invoice",
+										action: "balance_applied",
+										resource: result.invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/apply_balance",
+											startedAt,
+											200,
+										),
+										details: {
+											applied: result.applied,
+											previousStatus: existing.status,
+											balance_transaction_id: result.transaction?.id ?? null,
+										},
+									}),
+								});
+							},
+						});
+						await runSubscriptionRestoredEffects(ctx.context, result.restored);
+
+						return ctx.json(result.invoice, { status: 200 });
+					},
+				);
+			} catch (error) {
+				emitInvoiceFailure(ctx, {
+					type: "invoice.apply_balance_failed",
+					route: "/invoices/:id/apply_balance",
 					startedAt,
 					error,
 					invoiceId: id,
@@ -2083,52 +2629,6 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"List invoices, with optional filtering by customer, subscription, and status.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "subscription_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["DRAFT", "OPEN", "PAID", "VOID", "UNCOLLECTIBLE"],
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of invoices",
@@ -2152,49 +2652,17 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [invoiceExample],
 										has_more: false,
-										url: "/v1/invoices",
+										url: "/api/billing/invoices",
 									},
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["MUTUALLY_EXCLUSIVE_PARAMS"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				limit,
 				starting_after,
@@ -2209,7 +2677,11 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 					limit,
 					starting_after,
 					ending_before,
-					{ customer_id, subscription_id, status } as { status: InvoiceStatus },
+					{
+						customer_id,
+						subscription_id,
+						status: status ? asInvoiceStatus(status) : undefined,
+					},
 				);
 
 				emitEvent(ctx.context, {

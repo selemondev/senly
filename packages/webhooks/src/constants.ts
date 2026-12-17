@@ -1,6 +1,4 @@
 export const STANDARD_HEADERS = {
-	// Carries the webhook *delivery* id (prefixed `whd_…`), not the event id.
-	// Header name kept as the Standard Webhooks `webhook-id` for compatibility.
 	ID: "webhook-id",
 	TIMESTAMP: "webhook-timestamp",
 	SIGNATURE: "webhook-signature",

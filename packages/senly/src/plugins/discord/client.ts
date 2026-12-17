@@ -1,19 +1,5 @@
-/**
- * Injectable HTTP client for the Discord REST API (v10).
- *
- * Mirrors `core/providers/daraja/client.ts`: a factory that returns a bag of
- * async methods and takes an injectable transport so tests drive every branch
- * (201 vs 204 on member-add, non-2xx error bodies) without touching the network.
- * The daraja client layers over the shared better-fetch `$fetch`, but Discord
- * needs three things that fixed transport cannot express — a per-call
- * `Authorization` that alternates between `Bearer <user token>` and
- * `Bot <bot token>`, form-encoded token exchange, and raw status-code semantics
- * (201 "added" vs 204 "already a member") — so the transport here is a plain
- * injectable `fetch`, defaulting to the platform `fetch`.
- *
- * SECURITY: OAuth tokens and the bot token flow through this module but are
- * NEVER logged. Errors surface Discord's status + (token-free) error body only.
- */
+import * as z from "zod";
+
 import { discordErrors } from "./errors";
 import type {
 	AddGuildMemberResult,
@@ -27,8 +13,23 @@ import type {
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
 
-// Discord error bodies describe the failure (code/message) and never echo our
-// secrets, but cap the length anyway so nothing unbounded lands in a log.
+const discordTokenResponseSchema: z.ZodType<DiscordTokenResponse> = z.object({
+	access_token: z.string(),
+	refresh_token: z.string(),
+	expires_in: z.number(),
+	scope: z.string(),
+});
+
+const discordUserSchema: z.ZodType<DiscordUser> = z.object({
+	id: z.string(),
+	username: z.string(),
+});
+
+type AddGuildMemberBody = {
+	access_token: string;
+	roles?: string[];
+};
+
 const summarizeError = (status: number, body: string): string =>
 	`discord api ${status}: ${body.slice(0, 300)}`;
 
@@ -36,9 +37,8 @@ export const createDiscordClient = (
 	config: CreateDiscordClientConfig = {},
 ): DiscordClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
-	// The platform `Response` structurally satisfies the `DiscordFetch` seam.
 	const doFetch: DiscordFetch =
-		config.fetchImpl ?? (fetch as unknown as DiscordFetch);
+		config.fetchImpl ?? ((url, init) => fetch(url, init));
 
 	const exchangeCode = async (input: {
 		code: string;
@@ -67,8 +67,35 @@ export const createDiscordClient = (
 			});
 		}
 
-		const data = (await response.json()) as DiscordTokenResponse;
-		return data;
+		return discordTokenResponseSchema.parse(await response.json());
+	};
+
+	const refreshToken = async (input: {
+		refreshToken: string;
+		clientId: string;
+		clientSecret: string;
+	}): Promise<DiscordTokenResponse> => {
+		const form = new URLSearchParams({
+			client_id: input.clientId,
+			client_secret: input.clientSecret,
+			grant_type: "refresh_token",
+			refresh_token: input.refreshToken,
+		});
+
+		const response = await doFetch(TOKEN_ENDPOINT, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			body: form.toString(),
+		});
+
+		if (!response.ok) {
+			const body = await response.text();
+			throw discordErrors.tokenRefreshFailed({
+				message: summarizeError(response.status, body),
+			});
+		}
+
+		return discordTokenResponseSchema.parse(await response.json());
 	};
 
 	const getCurrentUser = async (accessToken: string): Promise<DiscordUser> => {
@@ -84,8 +111,7 @@ export const createDiscordClient = (
 			});
 		}
 
-		const data = (await response.json()) as DiscordUser;
-		return data;
+		return discordUserSchema.parse(await response.json());
 	};
 
 	const addGuildMember = async (input: {
@@ -95,7 +121,7 @@ export const createDiscordClient = (
 		accessToken: string;
 		roles?: string[];
 	}): Promise<AddGuildMemberResult> => {
-		const body: { access_token: string; roles?: string[] } = {
+		const body: AddGuildMemberBody = {
 			access_token: input.accessToken,
 		};
 		if (input.roles && input.roles.length > 0) body.roles = input.roles;
@@ -112,8 +138,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 201 = member added; 204 = already a member. Both are success — the
-		// delivery is idempotent from the customer's perspective.
 		if (response.status === 201) return { added: true };
 		if (response.status === 204) return { added: false };
 
@@ -137,7 +161,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 on success; already having the role is also 204.
 		if (response.status === 204) return;
 
 		const body = await response.text();
@@ -160,7 +183,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 on success; not having the role is also 204.
 		if (response.status === 204) return;
 
 		const body = await response.text();
@@ -171,6 +193,7 @@ export const createDiscordClient = (
 
 	return {
 		exchangeCode,
+		refreshToken,
 		getCurrentUser,
 		addGuildMember,
 		addGuildMemberRole,

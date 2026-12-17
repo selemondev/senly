@@ -1,9 +1,3 @@
-/**
- * Slack HTTP client coverage. The transport is a hand-built `SlackFetch` that
- * records every request and replays a scripted response, so we assert the exact
- * URL/method/headers/body Slack receives — and the HTTP-200-but-`ok:false`
- * failure semantics of the Web API — with no network.
- */
 import { describe, expect, it } from "vitest";
 
 import { createSlackClient } from "@/core/plugins/slack/client";
@@ -54,7 +48,9 @@ describe("createSlackClient.inviteToChannel", () => {
 
 		expect(result.inviteId).toBe("I01234567");
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://slack.com/api/conversations.inviteShared");
 		expect(call.method).toBe("POST");
 		expect(call.headers?.Authorization).toBe("Bearer xoxb-bot-token");

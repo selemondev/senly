@@ -1,22 +1,7 @@
-import { isDevelopment } from "@senly/std-env";
+import { type DarajaEnvironment, resolveDarajaEnvironment } from "../settings";
 
-/**
- * Safaricom M-PESA public-key (X509) certificates used to encrypt the
- * initiator password into a Daraja `SecurityCredential` (see
- * `../security-credential.ts`).
- *
- * The PEM blocks below are copied verbatim from the source-of-truth `.cer`
- * files that sit next to this module (`SandboxCertificate.cer`,
- * `ProductionCertificate.cer`). They are embedded as string constants — rather
- * than read from disk at runtime — because the package build (`bun build`,
- * TypeScript only) does not copy `.cer` assets into `dist/`. Embedding keeps the
- * certificates available in every bundler/runtime with no filesystem access.
- *
- * If Safaricom rotates a certificate, replace the matching `.cer` file AND the
- * corresponding constant here.
- */
+export type { DarajaEnvironment };
 
-/** Sandbox environment public certificate (`sandbox.safaricom.co.ke`). */
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
 CZImiZPyLGQBGRYDbmV0MRkwFwYKCZImiZPyLGQBGRYJc2FmYXJpY29tMSkwJwYD
@@ -55,7 +40,6 @@ k1BfG7P3pXnsPAzu199UZnqhEF+y/0/nNpf3ftHZjfX6Ws+dQuLoDN6pIl8qmok9
 9E/EAgL1zOIzFvCRYlnjKdnsuqL1sIYFBlv3oxo6W1O+X9IZ
 -----END CERTIFICATE-----`;
 
-/** Production environment public certificate (`api.safaricom.co.ke`). */
 export const PRODUCTION_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGkzCCBXugAwIBAgIKXfBp5gAAAD+hNjANBgkqhkiG9w0BAQsFADBbMRMwEQYK
 CZImiZPyLGQBGRYDbmV0MRkwFwYKCZImiZPyLGQBGRYJc2FmYXJpY29tMSkwJwYD
@@ -95,20 +79,7 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 0ah6M/q/KA==
 -----END CERTIFICATE-----`;
 
-export type MpesaEnvironment = "sandbox" | "production";
-
-/**
- * The Daraja environment the credential is generated for. Kept in lockstep with
- * the API base-URL selection (`context/init.ts` → `BASE_URLS`): a `development`
- * `NODE_ENV` targets the sandbox host, so it must use the sandbox certificate;
- * every other mode targets production. Passing an explicit environment
- * overrides the `NODE_ENV`-derived default.
- */
-export const resolveMpesaEnvironment = (): MpesaEnvironment =>
-	isDevelopment() ? "sandbox" : "production";
-
-/** The M-PESA public certificate for the given (or `NODE_ENV`-derived) environment. */
-export const getMpesaCertificate = (environment?: MpesaEnvironment): string =>
-	(environment ?? resolveMpesaEnvironment()) === "sandbox"
+export const getDarajaCertificate = (environment?: DarajaEnvironment): string =>
+	(environment ?? resolveDarajaEnvironment()) === "sandbox"
 		? SANDBOX_CERTIFICATE
 		: PRODUCTION_CERTIFICATE;

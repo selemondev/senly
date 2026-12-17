@@ -1,18 +1,9 @@
-/**
- * The editor's headless half: what the completion popup can offer, which
- * statement `Mod+Shift+Enter` runs, and the promise that no SQL token
- * carries a colour of its own.
- *
- * There is no DOM test harness in this repo, so nothing here builds an
- * `EditorView`. An `EditorState` with the Postgres grammar is enough to
- * parse, and `CompletionContext` is enough to ask a completion source what
- * it would say — which is the behaviour a reader actually observes.
- */
 import { readFileSync } from "node:fs";
 
 import { CompletionContext } from "@codemirror/autocomplete";
 import type { CompletionSource } from "@codemirror/autocomplete";
 import { PostgreSQL, schemaCompletionSource } from "@codemirror/lang-sql";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
@@ -26,10 +17,12 @@ import {
 	inScopeColumnSource,
 	runTarget,
 	SQL_TAG_STYLES,
-	sqlLanguage,
+	sqlDialectOf,
 	sqlNamespace,
 	statementAt,
 } from "../src/routes/database/console/editor-language";
+
+const sqlLanguage = sqlDialectOf("postgres").language;
 
 const column = (name: string, dataType: string) => ({
 	name,
@@ -62,8 +55,6 @@ const table = (
 
 const SNAPSHOT: SchemaSnapshot = {
 	dialect: "postgres",
-	// Any 32 hex chars: the hash's value is opaque to the editor, which
-	// never reads it — the field only has to satisfy the snapshot type.
 	schemaHash: "0123456789abcdef0123456789abcdef",
 	capturedAt: "2026-09-12T00:00:00.000Z",
 	readOnly: false,
@@ -80,10 +71,14 @@ const SNAPSHOT: SchemaSnapshot = {
 	],
 };
 
-const stateFor = (doc: string): EditorState =>
-	EditorState.create({ doc, extensions: [sqlLanguage] });
+const stateFor = (doc: string): EditorState => {
+	const created = EditorState.create({ doc, extensions: [sqlLanguage] });
+	if (ensureSyntaxTree(created, doc.length, 5_000) === null) {
+		throw new Error(`could not finish parsing ${JSON.stringify(doc)}`);
+	}
+	return created.update({}).state;
+};
 
-/** What a source would put in the popup at `pos`, labels only. */
 const offered = (
 	source: CompletionSource,
 	doc: string,
@@ -105,8 +100,6 @@ describe("statementAt", () => {
 	});
 
 	it("is not fooled by a semicolon inside a string or a dollar-quoted body", () => {
-		// The case a regex splitter gets wrong, and the reason this reads the
-		// grammar's own parse tree instead of scanning characters.
 		expect(statementAt(stateFor("select 'a;b' as x;\nselect 2;"), 5)?.sql).toBe(
 			"select 'a;b' as x;",
 		);
@@ -179,7 +172,6 @@ describe("sql completion", () => {
 		const where = "select * from customers where ";
 		expect(offered(scopeSource, where, where.length)).toEqual(["id", "email"]);
 
-		// Both sides of a join, deduplicated by label.
 		const joined =
 			"select  from public.orders as o join customers c on c.id = o.id";
 		expect(offered(scopeSource, joined, 7)).toEqual(["id", "total", "email"]);
@@ -193,7 +185,6 @@ describe("sql completion", () => {
 			"total",
 		]);
 
-		// Aliases sit between a table and the comma that follows it.
 		const aliased = "select * from customers c, public.orders as o where ";
 		expect(offered(scopeSource, aliased, aliased.length)).toEqual([
 			"id",
@@ -209,9 +200,6 @@ describe("sql completion", () => {
 			"email",
 		]);
 
-		// Postgres folds an unquoted name to lower case and leaves a quoted
-		// one alone, so `"Customers"` is a different table — and not one the
-		// snapshot has.
 		const cased = 'select * from "Customers" where ';
 		expect(offered(scopeSource, cased, cased.length)).toEqual([]);
 
@@ -249,9 +237,6 @@ describe("sql completion", () => {
 
 describe("SQL_TAG_STYLES", () => {
 	it("paints every token through the shared code palette, never a colour of its own", () => {
-		// The only guard available without a DOM, and the one that matters:
-		// a literal hex here would be a second colour vocabulary that the
-		// theme attribute cannot reach.
 		const editorCss = readFileSync(
 			new URL("../src/routes/database/console/editor.css", import.meta.url),
 			"utf8",

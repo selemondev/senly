@@ -1,0 +1,102 @@
+---
+title: Payment Links
+description: Create reusable payment URLs that open a fresh checkout session for every buyer.
+---
+
+A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities. It opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, share one link for a KES 1,500.00 (12.00 USDC) monthly plan or a KES 3,000.00 (24.00 USDT) workshop ticket on a landing page.
+
+Public buyers can pay through mobile money or stablecoins without creating an account first. Each visit receives an isolated checkout session and customer record. For signed-in users who already have a `customer_id`, create a [Checkout Session](/docs/checkout) on the server instead. That binds the purchase to that customer, applies their [customer balance](/docs/customer-balance), and enforces customer-restricted promotion codes.
+
+Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option). Retried requests return the original link, and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) using integer minor units. Senly refuses mixed currencies (`400` `CURRENCY_MISMATCH`).
+
+## Checkout flow
+
+1. The server creates an active payment link (`active: true`) from one or more active [prices](/docs/catalog). Senly sets `mode` to `PAYMENT` for one-time prices or `SUBSCRIPTION` for recurring and metered prices.
+2. A visitor opens `link.url`. The storefront loads the link prices and total through `GET /payment_links/public/{token}`.
+3. The visitor submits an email address and optional name to `POST /payment_links/public/{token}/sessions`. Senly creates a new customer and an `OPEN` checkout session.
+4. The checkout session moves to `COMPLETE` when payment settles or starts with nothing due. When its expiry passes, it moves to `EXPIRED` and deletes the temporary customer if no payment or other session exists.
+
+## Link creation
+
+`billing.paymentLinks.create()` creates a link and returns its public `token` and `url`:
+
+```ts title="src/payment-links.ts"
+const link = await billing.paymentLinks.create(
+	{
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+		],
+		success_url: "/checkout/success",
+		cancel_url: "/shop",
+		checkout: { base_url: "https://shop.example.com", link_path: "/buy" },
+		allow_promotion_codes: true,
+		metadata: { campaign: "spring-launch" },
+	},
+	{ idempotencyKey: "payment-link-spring-launch" },
+);
+
+// Share link.url with buyers
+```
+
+- `line_items` must contain either one-time prices or recurring and metered prices, never both (`400` `PAYMENT_LINK_PRICE_MIX`). Recurring prices on one link must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). `trial_period_days` applies only to `SUBSCRIPTION` links (`400` `PAYMENT_LINK_TRIAL_NOT_ALLOWED`).
+- `link.url` joins `checkout.base_url`, `checkout.link_path` (default `"/buy"`), and the link's `plink_pub_...` token. Opened checkout sessions use `checkout.path` (default `"/checkout"`).
+- `purchase_limit` caps total `COMPLETE` and unexpired `OPEN` sessions on the link. `ends_at` sets a future Unix timestamp after which Senly refuses new sessions.
+
+## Link management
+
+Prices, mode, currency, and URLs are immutable after creation. Turn a link off without deleting it:
+
+```ts title="src/payment-links.ts"
+await billing.paymentLinks.update({
+	id: "plink_01923f3a-7c2e-7000-8000-000000000080",
+	active: false,
+});
+```
+
+- List links with `GET /payment_links`, inspect one with `GET /payment_links/{id}`, or update `active`, `allow_promotion_codes`, and `metadata` through `POST /payment_links/{id}`.
+- Inactive, ended, or sold-out links refuse new sessions with `409` `PAYMENT_LINK_INACTIVE`, `409` `PAYMENT_LINK_ENDED`, or `409` `PAYMENT_LINK_SOLD_OUT`. Existing `OPEN` sessions remain payable until they expire.
+- Links referencing inactive prices or products return `400` `PRICE_NOT_ACTIVE` or `400` `PRODUCT_NOT_ACTIVE`. Unknown IDs or tokens return `404` `PAYMENT_LINK_NOT_FOUND`.
+
+## Buyer session creation
+
+The public page at `link.url` loads the link through `GET /payment_links/public/{token}`, collects the buyer's email and optional name, and opens a checkout session:
+
+```ts title="checkout-page.ts"
+import type { CheckoutSessionResponse } from "@senlys/core/schemas";
+// ---cut---
+const response = await fetch(
+	"https://shop.example.com/api/billing/payment_links/public/plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu/sessions",
+	{
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			email: "marcus.rivera@example.com",
+			name: "Marcus Rivera",
+		}),
+	},
+);
+const session: CheckoutSessionResponse = await response.json();
+```
+
+- Returns `201` with a new `OPEN` checkout session (`id`, `public_token`, `url`, `payment_link_id`) and creates a new customer record for that visit.
+- Redirect the buyer to `session.url` (or pass `session.public_token` to `POST /checkout/sessions/public/{token}/pay`) to complete payment.
+
+## Fields and events
+
+| Field                   | Value                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `line_items`            | Array of `{ price_id, quantity }`. Required.                                                                             |
+| `currency`              | ISO currency code (`KES` or `USD`, where `USD` covers `USDC` and `USDT` at 1:1). Defaults to the first price's currency. |
+| `success_url`           | Application-relative path starting with `/` after payment. Required.                                                     |
+| `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                                                |
+| `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`.                            |
+| `allow_promotion_codes` | `true` allows [promotion codes](/docs/catalog/promotion-codes) at checkout. Default `false`.                             |
+| `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                                                      |
+| `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                                                |
+| `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                                            |
+| `metadata`              | Arbitrary key-value pairs.                                                                                               |
+
+| Event                  | Sent when                                                 | `data`         |
+| ---------------------- | --------------------------------------------------------- | -------------- |
+| `payment_link.created` | A payment link is created.                                | `payment_link` |
+| `payment_link.updated` | `active`, `allow_promotion_codes`, or `metadata` changes. | `payment_link` |

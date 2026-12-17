@@ -1,0 +1,13 @@
+{
+  "title": "Built-in plugins",
+  "pages": [
+    "better-auth",
+    "cloudflare-tunnel",
+    "splits",
+    "whatsapp",
+    "telegram",
+    "[Discord](/docs/benefits/discord)",
+    "[GitHub](/docs/benefits/github)",
+    "[Slack](/docs/benefits/slack)"
+  ]
+}

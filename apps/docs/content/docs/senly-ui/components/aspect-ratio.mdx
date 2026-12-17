@@ -1,0 +1,98 @@
+---
+title: AspectRatio
+description: Locks a container to a fixed width-to-height ratio.
+---
+
+`AspectRatio` keeps media, previews, or embeds at a consistent proportion regardless of container width. It sets the native CSS `aspect-ratio` property on a wrapper element.
+
+<ComponentPreview name="aspect-ratio" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { AspectRatio } from "@senlys/ui/react/aspect-ratio";
+import { Card, CardContent } from "@senlys/ui/react/card";
+
+export function InvoicePreview() {
+	return (
+		<AspectRatio ratio={16 / 9}>
+			<Card>
+				<CardContent>Invoice PDF preview</CardContent>
+			</Card>
+		</AspectRatio>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { AspectRatio } from "@senlys/ui/vue/aspect-ratio";
+</script>
+
+<template>
+	<AspectRatio :ratio="16 / 9">
+		<img src="/invoice-preview.png" alt="Invoice PDF preview" />
+	</AspectRatio>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { AspectRatio } from "@senlys/ui/svelte/aspect-ratio";
+</script>
+
+<AspectRatio ratio={16 / 9}>
+	<img src="/invoice-preview.png" alt="Invoice PDF preview" />
+</AspectRatio>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="aspect-ratio-square"
+		label="Square (1:1)"
+		hint="Avatars and QR codes"
+	/>
+	<PreviewTile
+		name="aspect-ratio-classic"
+		label="Classic (4:3)"
+		hint="Receipt and document previews"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop                  | Type                       | Default     | Description                                                      |
+| --------------------- | -------------------------- | ----------- | ---------------------------------------------------------------- |
+| `ratio`               | `number`                   | `1`         | Width divided by height (for example `16 / 9`, `4 / 3`, or `1`). |
+| `className` / `class` | `string`                   | `undefined` | Extra classes merged onto the container.                         |
+| `style`               | `CSSProperties` / `string` | `undefined` | Inline styles merged after the computed `aspectRatio`.           |
+
+All standard `<div>` attributes are forwarded to the root element.
+
+## Common ratios
+
+| Ratio      | Value    | Typical use                           |
+| ---------- | -------- | ------------------------------------- |
+| Square     | `1`      | Avatars, product thumbnails, QR codes |
+| Classic    | `4 / 3`  | Receipt scans, document previews      |
+| Widescreen | `16 / 9` | Video demos, dashboard banners        |
+| Portrait   | `3 / 4`  | Vertical invoice pages                |

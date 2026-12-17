@@ -1,0 +1,183 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      HUSKY: "0"
+      TAG: ${{ github.ref_name }}
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+      manifest: ${{ steps.check.outputs.manifest }}
+    steps:
+      - name: Require a public repository for npm provenance
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != selemondev/senly || "$VISIBILITY" != public ]]; then
+            echo "::error::npm provenance requires the public selemondev/senly repository."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the tagged commit on dev or main
+        run: |
+          for branch in dev main; do
+            if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
+              exit 0
+            fi
+          done
+          echo "::error::$TAG points at $GITHUB_SHA, which is on neither dev nor main."
+          exit 1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+
+      - name: Resolve the lockstep release from the tag
+        id: target
+        run: bun tools/release/release-target.ts "$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Block install scripts and check package manifests
+        run: bun tools/release/check-package-manifests.ts
+
+      - name: Require a migration guide for breaking changes
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: bun tools/release/check-breaking-changes.ts --version "$VERSION"
+
+      - name: Install dependencies without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build packages
+        run: bunx turbo build --filter='./packages/*'
+
+      - name: Pack all packages in dependency order
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: bun tools/release/pack-all.ts --out "$RUNNER_TEMP/pack" --version "$VERSION"
+
+      - name: Check every tarball and record the manifest digest
+        id: check
+        run: |
+          bun tools/release/check-pack.ts --tarballs "$RUNNER_TEMP/pack" --list
+          echo "manifest=$(sha256sum "$RUNNER_TEMP/pack/publish-order.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload tarballs and publish order
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/pack
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish ${{ github.ref_name }}
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out publish runner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/pack
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Require npm 11.5.1 or later for trusted publishing
+        run: |
+          version=$(npm --version)
+          if [ "$(printf '%s\n' 11.5.1 "$version" | sort -V | head -n 1)" != 11.5.1 ]; then
+            echo "::error::npm $version cannot publish with trusted publishing; it needs 11.5.1 or later."
+            exit 1
+          fi
+
+      - name: Verify the checked manifest and current repository visibility
+        env:
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s  %s\n' "$MANIFEST" "$RUNNER_TEMP/pack/publish-order.json" | sha256sum --check
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+
+      - name: Publish all packages in topological order with provenance
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: bun tools/release/publish-all.ts "$RUNNER_TEMP/pack/publish-order.json" "$VERSION"
+
+  github-release:
+    name: GitHub Release ${{ github.ref_name }}
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+
+      - name: Install dependencies without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Sync GitHub Release notes with changelogen
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bun tools/release/sync-github-release.ts --version "$VERSION"

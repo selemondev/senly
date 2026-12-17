@@ -1,20 +1,20 @@
-/**
- * The runtime schema surface is resolved by the internal schema registry
- * (`@/schema/registry`). The per-table files
- * under `src/schema/registry/versions/<date>/tables/` are the source of truth;
- * this module pins the release the server runs against. `createSenly` exposes
- * the same compiled schema as `instance.$schema`, while `senlyTables` retains
- * the resolved author definitions for callers that need the raw table map.
- */
 import {
 	compileSenlySchemaAtVersion,
 	resolveSenlyTablesAtVersion,
 } from "@/core/schema-registry";
 
-export const SENLY_SCHEMA_VERSION = "2026-08-27";
+export const SENLY_TABLES_VERSION = "2026-11-26";
 
-const resolvedTables = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION);
+/** The id of the last `senly migrate` step this build needs, or `null` when it needs none; Senly refuses to start on a database at a version it does not serve. */
+export const SENLY_SCHEMA_VERSION: string | null =
+	"2026-11-30-13-unscoped-events-index";
+
+export const SENLY_RETIRED_SCHEMA_VERSIONS: readonly string[] = [
+	"2026-11-20-01-payment-attempts-backfill",
+];
+
+const resolvedTables = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
 
 export const senlyTables = resolvedTables.tables;
 
-export const senlySchema = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+export const senlySchema = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);

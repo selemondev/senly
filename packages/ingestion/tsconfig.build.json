@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/index.ts",
+    "src/mqtt.ts",
+    "src/strategies/s3.ts",
+    "src/strategies/llm/index.ts",
+    "src/opentelemetry.ts"
+  ],
+  "compilerOptions": {
+    "composite": false,
+    "incremental": true,
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "noEmitOnError": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "tsBuildInfoFile": "./node_modules/.cache/ts/publish.tsbuildinfo"
+  }
+}

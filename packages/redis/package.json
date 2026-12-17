@@ -69,19 +69,18 @@
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts ./src/ioredis-adapter.ts ./src/upstash-adapter.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
-    "build:types": "tsc --project tsconfig.build.json",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
-    "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
-    "check": "bun run lint && bun run typecheck && bun run test",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/redis/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
-    "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "@types/bun": "^1.4.4",
+    "typescript": "7.0.2"
   }
 }

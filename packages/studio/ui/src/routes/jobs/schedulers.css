@@ -1,0 +1,169 @@
+.schedulers__tabs {
+	align-self: flex-start;
+}
+
+.schedulers__schedule {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.schedulers__pattern {
+	font-family: var(--senly-font-mono);
+}
+
+.schedulers__ident {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.schedulers__name-text,
+.schedulers__sub {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.schedulers__sub {
+	font-size: var(--senly-text-sm);
+	font-weight: 400;
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.schedulers__last-run {
+	display: inline-flex;
+	border-radius: var(--senly-radius-small);
+	text-decoration: none;
+}
+
+.schedulers__last-run:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.schedulers__foot {
+	flex: none;
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.schedulers__run {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.schedulers__run-icon,
+.schedulers__overdue-icon,
+.schedulers__time-narrow {
+	display: none;
+}
+
+.schedulers__name-schedule {
+	display: none;
+	font-family: var(--senly-font-sans);
+}
+
+@container (width < 64rem) {
+	.domain-rows__table:has(.schedulers__run) .domain-cell--id {
+		max-width: 9rem;
+	}
+
+	.domain-rows__name.schedulers__name {
+		max-width: 10rem;
+	}
+}
+
+@container (width < 40rem) {
+	.schedulers__name-schedule {
+		display: block;
+	}
+}
+
+@container (width < 30rem) {
+	.domain-rows__table:has(.schedulers__run) .domain-cell--id {
+		max-width: 6rem;
+	}
+
+	.domain-rows__name.schedulers__name {
+		max-width: 6rem;
+	}
+
+	.domain-rows__name.schedulers__job-name {
+		max-width: 5rem;
+	}
+
+	.schedulers__run-full {
+		display: none;
+	}
+
+	.schedulers__run-icon,
+	.schedulers__overdue-icon {
+		display: inline-flex;
+	}
+
+	.schedulers__overdue-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.domain-rows__table:has(.schedulers__run)
+		.senly-table__head:last-child:not([colspan]),
+	.domain-rows__table:has(.schedulers__run)
+		.senly-table__cell:last-child:not([colspan]) {
+		position: sticky;
+		right: 0;
+		z-index: 1;
+		background-color: var(--senly-color-card);
+	}
+
+	.domain-rows__table:has(.schedulers__run)
+		.senly-table__row:has(:focus-visible)
+		> .senly-table__cell:last-child:not([colspan]) {
+		background-color: var(--senly-color-muted);
+	}
+}
+
+@media (hover: hover) and (pointer: fine) {
+	@container (width < 30rem) {
+		.domain-rows__table:has(.schedulers__run)
+			.senly-table__body
+			.senly-table__row:hover
+			> .senly-table__cell:last-child:not([colspan]) {
+			background-color: var(--senly-color-muted);
+		}
+	}
+}
+
+@container (width < 22rem) {
+	.schedulers__time-full {
+		display: none;
+	}
+
+	.schedulers__time-narrow {
+		display: inline;
+	}
+
+	.domain-rows__table:has(.schedulers__run) .domain-cell--id {
+		max-width: 4.5rem;
+	}
+
+	.domain-rows__name.schedulers__name {
+		max-width: 4.75rem;
+	}
+
+	.domain-rows__name.schedulers__job-name {
+		max-width: 4rem;
+	}
+}

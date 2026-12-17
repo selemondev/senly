@@ -1,18 +1,10 @@
-/**
- * Transaction (provider-movement) methods of the internal adapter.
- *
- * Extracted from the `internal-adapter.ts` composition root as the first slice
- * of its domain decomposition (§18). Behavior is unchanged: the method bodies
- * are verbatim, the shared query operations and response/timestamp helpers are
- * injected, and the return is typed as a `Pick` of `InternalAdapter` so each
- * method keeps the exact contractual signature it had inline.
- */
-
 import type { AdapterOperations } from "@/core/db/hooks";
 import type { TransactionResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbTransaction } from "@/core/types/db/schema/db";
+
+import { createCursorPager, matchAny } from "./pagination";
 
 type TransactionMethodKeys =
 	| "createTransaction"
@@ -21,7 +13,8 @@ type TransactionMethodKeys =
 	| "listTransactions"
 	| "findTransactionsByCustomer"
 	| "findTransactionsByPaymentIntent"
-	| "updateTransactionStatus";
+	| "updateTransactionStatusIfCurrent"
+	| "replaceTransactionProviderReference";
 
 export interface TransactionMethodDeps {
 	ops: Pick<AdapterOperations, "create" | "findOne" | "findMany" | "update">;
@@ -34,6 +27,7 @@ export const createTransactionMethods = (
 ): Pick<InternalAdapter, TransactionMethodKeys> => {
 	const { transactionResponse, createTimestampPair } = deps;
 	const { create, findOne, findMany, update } = deps.ops;
+	const cursorPage = createCursorPager(deps.ops);
 
 	return {
 		createTransaction: async (transaction) => {
@@ -62,31 +56,34 @@ export const createTransactionMethods = (
 			return transactionResponse(result);
 		},
 
-		listTransactions: async (limit, starting_after, ending_before, where) => {
+		listTransactions: async (
+			limit,
+			starting_after,
+			ending_before,
+			where,
+			order,
+		) => {
 			const filters: Where[] = [];
 
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (where?.type) filters.push({ field: "type", value: where.type });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("transactions", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			filters.push(...matchAny("status", where?.status));
+			filters.push(...matchAny("type", where?.type));
+			const { rows: results, hasMore } = await cursorPage(
+				"transactions",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+					order,
+				},
+			);
 
 			return {
 				object: "list" as const,
 				data: results.map(transactionResponse),
 				has_more: hasMore,
-				url: "/v1/transactions",
 			};
 		},
 
@@ -104,14 +101,36 @@ export const createTransactionMethods = (
 			return results.map(transactionResponse);
 		},
 
-		updateTransactionStatus: async (transactionId, data) => {
+		updateTransactionStatusIfCurrent: async (
+			transactionId,
+			currentStatuses,
+			data,
+		) => {
 			const result = await update(
 				"transactions",
-				[{ field: "id", value: transactionId }],
+				[
+					{ field: "id", value: transactionId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
 				data,
 			);
-			if (!result) throw new Error(`Transaction ${transactionId} not found`);
-			return transactionResponse(result);
+			return result ? transactionResponse(result) : null;
+		},
+
+		replaceTransactionProviderReference: async (
+			transactionId,
+			currentReference,
+			reference,
+		) => {
+			const result = await update(
+				"transactions",
+				[
+					{ field: "id", value: transactionId },
+					{ field: "provider_reference", value: currentReference },
+				],
+				{ provider_reference: reference },
+			);
+			return result ? transactionResponse(result) : null;
 		},
 	};
 };

@@ -1,17 +1,31 @@
 import { ApiError, EndpointError } from "@senly/errors";
-import type { DatabaseDriverError } from "@senly/errors/types";
+import type { ErrorContext, ErrorContextValue } from "@senly/errors/types";
+import { isProductionEnv } from "@senly/std-env";
 import type {
 	EndpointContext,
 	EndpointOptions,
+	Status,
 	StrictEndpoint,
 } from "better-call";
-import { APIError, createEndpoint, createRouter } from "better-call";
+import {
+	APIError,
+	createEndpoint,
+	createMiddleware,
+	createRouter,
+	generator,
+	getHTML,
+} from "better-call";
 import * as z from "zod";
 
 import { runWithEndpointContext } from "../context/endpoint-context";
-import { isSenlyPluginError } from "../plugins/runtime";
+import type { PaymentMethodRouter } from "../payments/payment-method-router";
 import { createRateLimiters } from "../redis/rate-limit";
-import type { PaymentContext } from "../types/context";
+import { recordRoute } from "../tracing";
+import type {
+	PaymentContext,
+	PaymentEndpointContext,
+	PaymentRequestContext,
+} from "../types/context";
 import type { Awaitable } from "../types/helper";
 import type { SenlyOptions } from "../types/init";
 import type { RateLimiters } from "../types/redis";
@@ -20,13 +34,28 @@ import {
 	resolveResponseSchemaForVersion,
 	resolveSchemaValueForVersion,
 } from "../utils/schemas";
+import type { ApiVersion } from "../utils/version";
+import {
+	createMissingSchemaApiError,
+	createPersistenceApiError,
+	createUnavailableApiError,
+	errorResponse,
+	logPersistenceRefusal,
+	parseValidationError,
+	StoredErrorResponse,
+} from "./error-response";
 import {
 	createPaymentMiddleware,
 	optionsMiddleware,
 } from "./middlewares/middleware";
+import { withPublicNoStore } from "./middlewares/public-no-store";
+import { requestIdFor, withRequestIdHeader } from "./middlewares/request-id";
 import { toPaymentEndpoints } from "./payment-endpoints";
+import { isHiddenFromReference } from "./reference-visibility";
 import {
 	approveAgentOrder,
+	cancelAgentOrder,
+	cancelAgentQuote,
 	createAgentAuthorizationPolicy,
 	createAgentIdentity,
 	createAgentOrder,
@@ -46,6 +75,12 @@ import {
 	updateAgentIdentity,
 } from "./routes/agents";
 import {
+	createBenefitGrant,
+	listBenefitGrants,
+	retrieveBenefitGrant,
+	revokeBenefitGrant,
+} from "./routes/benefit-grants";
+import {
 	attachProductBenefit,
 	createBenefit,
 	deleteBenefit,
@@ -59,24 +94,71 @@ import {
 	uploadBenefitFile,
 } from "./routes/benefits";
 import {
+	createBenefitPortalSession,
 	retrieveBenefitPortal,
 	retrieveBenefitPortalFileDownload,
+	revokeBenefitPortalSession,
 } from "./routes/benefits-portal";
 import {
+	applyCheckoutSessionDiscountByPublicToken,
 	createCheckoutSession,
 	expireCheckoutSession,
 	listCheckoutSessionLineItems,
 	listCheckoutSessions,
+	payCheckoutSessionByPublicToken,
+	reportCheckoutSessionTransactionByPublicToken,
 	retrieveCheckoutSession,
+	retrieveCheckoutSessionAttemptByPublicToken,
 	retrieveCheckoutSessionByPublicToken,
+	retrieveCheckoutSessionPaymentOptionsByPublicToken,
+	switchCheckoutSessionCurrencyByPublicToken,
 } from "./routes/checkout-sessions";
+import {
+	createCreditNote,
+	listCreditNotes,
+	retrieveCreditNote,
+	retrieveCreditNotePdf,
+	voidCreditNote,
+} from "./routes/credit-notes";
+import {
+	createCustomerBalanceTransaction,
+	listCustomerBalanceTransactions,
+	retrieveCustomerBalanceTransaction,
+} from "./routes/customer-balance-transactions";
+import {
+	cancelCustomerPortalSubscription,
+	createCustomerPortalPaymentMethod,
+	createCustomerPortalSession,
+	listCustomerPortalInvoices,
+	listCustomerPortalPaymentMethods,
+	listCustomerPortalSessions,
+	listCustomerPortalSubscriptions,
+	listCustomerPortalUsage,
+	payCustomerPortalInvoice,
+	resumeCustomerPortalSubscription,
+	retrieveCustomerPortal,
+	retrieveCustomerPortalInvoicePdf,
+	retrieveCustomerPortalSession,
+	revokeAllCustomerPortalSessions,
+	revokeCustomerPortalSession,
+	setCustomerPortalDefaultPaymentMethod,
+} from "./routes/customer-portal";
 import {
 	createCustomer,
 	deleteCustomer,
 	listCustomers,
 	retrieveCustomer,
+	retrieveCustomerState,
+	retrieveCustomerStateByExternalId,
 	updateCustomer,
 } from "./routes/customers";
+import { changeLimitUsage } from "./routes/customers/limit-usage";
+import { anonymizeCustomer, exportCustomer } from "./routes/customers/privacy";
+import {
+	createDiscountCodes,
+	listDiscountCodes,
+	listDiscountRedemptions,
+} from "./routes/discount-codes";
 import {
 	createDiscount,
 	deleteDiscount,
@@ -93,48 +175,81 @@ import {
 	updateInvoiceItem,
 } from "./routes/invoice-items";
 import {
+	applyInvoiceBalance,
 	createInvoice,
 	finalizeInvoice,
 	listInvoices,
 	markUncollectible,
 	payInvoice,
+	recordVatBadDebtRelief,
 	retrieveInvoice,
 	updateInvoice,
 	voidInvoice,
 } from "./routes/invoices";
+import { retrieveInvoicePdf } from "./routes/invoices/documents";
+import { sendInvoice } from "./routes/invoices/send";
+import {
+	exportLedgerEntries,
+	listLedgerEntries,
+	listLedgerFindings,
+	retrieveLedgerBalances,
+} from "./routes/ledger";
 import {
 	deactivateLicenseKeyActivation,
 	listLicenseKeyActivations,
 	listLicenseKeys,
+	reissueLicenseKey,
 	retrieveLicenseKey,
 	updateLicenseKey,
 	validateLicenseKey,
 } from "./routes/license-keys";
 import { streamLogs } from "./routes/logs";
 import {
+	cancelMeterEvent,
 	createMeter,
 	createMeterEvent,
+	createMeterEventBatch,
 	getMeterUsage,
 	listMeterEvents,
 	listMeters,
+	rebuildMeterUsage,
 	retrieveMeter,
 	retrieveMeterEvent,
 	updateMeter,
 } from "./routes/meters";
 import {
+	approveOperatorApproval,
+	cancelOperatorApproval,
+	listOperatorApprovals,
+	retrieveOperatorApproval,
+} from "./routes/operator-approvals";
+import {
 	initiatePaymentByToken,
+	reportPaymentTransactionByToken,
+	retrievePaymentAttemptByToken,
 	retrievePaymentByToken,
-	retrievePaymentStatusByToken,
+	retrievePaymentOptionsByToken,
 } from "./routes/pay";
+import { retrieveCreditNotePdfByToken } from "./routes/pay/credit-note";
+import { retrieveReceiptPdfByToken } from "./routes/pay/receipt";
 import {
 	cancelPaymentIntent,
 	confirmPaymentIntent,
+	createExternalReversal,
 	createPaymentIntent,
 	listPaymentIntents,
 	receiveDarajaCallback,
 	retrievePaymentIntent,
 	updatePaymentIntent,
 } from "./routes/payment-intents";
+import {
+	createPaymentLink,
+	createPaymentLinkSession,
+	listPaymentLinks,
+	retrievePaymentLink,
+	retrievePaymentLinkByPublicToken,
+	updatePaymentLink,
+} from "./routes/payment-links";
 import {
 	attachPaymentMethod,
 	createPaymentMethod,
@@ -144,6 +259,22 @@ import {
 	retrievePaymentMethod,
 	updatePaymentMethod,
 } from "./routes/payment-methods";
+import {
+	creditPaymentReceipt,
+	listPaymentReceipts,
+	reassignPaymentReceiptCredit,
+	resolvePaymentReceipt,
+	retrievePaymentReceipt,
+} from "./routes/payment-receipts";
+import {
+	cancelPayout,
+	createPayout,
+	listPayouts,
+	processPayout,
+	requestAccountBalance,
+	retrieveLatestAccountBalance,
+	retrievePayout,
+} from "./routes/payouts";
 import {
 	createPriceTiers,
 	deletePriceTiers,
@@ -165,6 +296,10 @@ import {
 	updateProduct,
 } from "./routes/products";
 import {
+	listProviderCallbacks,
+	retrieveProviderCallback,
+} from "./routes/provider-callbacks";
+import {
 	receiveDarajaC2BConfirmation,
 	receiveDarajaC2BValidation,
 } from "./routes/providers/daraja-c2b";
@@ -176,12 +311,41 @@ import {
 	retrieveRefund,
 } from "./routes/refunds";
 import {
+	deleteCreditNoteReporting,
+	deleteInvoiceReporting,
+	deletePaymentIntentReporting,
+	deletePayoutReporting,
+	deleteRefundReporting,
+	setCreditNoteReporting,
+	setInvoiceReporting,
+	setPaymentIntentReporting,
+	setPayoutReporting,
+	setRefundReporting,
+} from "./routes/reporting";
+import {
+	exportChurnReport,
+	exportMrrReport,
+	exportRevenueReport,
+	exportUsageRevenueReport,
+	retrieveChurnReport,
+	retrieveMrrReport,
+	retrieveRevenueReport,
+	retrieveUsageRevenueReport,
+} from "./routes/reports";
+import {
 	createSubscriptionItem,
 	deleteSubscriptionItem,
 	listSubscriptionItems,
 	retrieveSubscriptionItem,
 	updateSubscriptionItem,
 } from "./routes/subscription-items";
+import {
+	cancelSubscriptionSchedule,
+	createSubscriptionSchedule,
+	listSubscriptionSchedules,
+	retrieveSubscriptionSchedule,
+	updateSubscriptionSchedule,
+} from "./routes/subscription-schedules";
 import {
 	assignSubscriptionSeat,
 	listSubscriptionSeats,
@@ -197,12 +361,35 @@ import {
 	updateSubscription,
 } from "./routes/subscriptions";
 import {
+	deleteEntitlementOverride,
+	listEntitlementOverrides,
+	setEntitlementOverride,
+} from "./routes/subscriptions/entitlement-overrides";
+import {
+	advanceTestClock,
+	createTestClock,
+	deleteTestClock,
+	listTestClocks,
+	queueTestClockOutcomes,
+	retrieveTestClock,
+	simulateTestClockTransfer,
+} from "./routes/test-clocks";
+import {
+	createUsageAlert,
+	deleteUsageAlert,
+	listUsageAlerts,
+	retrieveUsageAlert,
+	updateUsageAlert,
+} from "./routes/usage-alerts";
+import {
+	cancelUsageRecord,
 	createUsageRecord,
 	listUsageRecords,
 	retrieveUsageRecord,
 } from "./routes/usage-records";
 import {
 	listWebhookDeliveries,
+	replayFailedWebhookDeliveries,
 	replayWebhookDelivery,
 	retrieveWebhookDelivery,
 } from "./routes/webhook-deliveries";
@@ -211,239 +398,158 @@ import {
 	deleteWebhookEndpoint,
 	listWebhookEndpoints,
 	retrieveWebhookEndpoint,
+	retrieveWebhookEndpointSecret,
+	rotateWebhookEndpointSecret,
+	sendWebhookEndpointTest,
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
+import {
+	keepX402Payment,
+	listX402Payments,
+	retrieveX402Payment,
+} from "./routes/x402-payments";
+import {
+	type InputLocation,
+	rejectRouterValidation,
+	validationFailure,
+} from "./utils/validation-errors";
 
-const use = [optionsMiddleware];
+const createEndpointWithOptions = createEndpoint.create({
+	use: [optionsMiddleware],
+});
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-	return typeof value === "object" && value !== null;
-};
-
-const extractDatabaseDriverError = (
-	cause: unknown,
-): DatabaseDriverError | null => {
-	let currentError = cause as DatabaseDriverError | undefined;
-
-	while (currentError) {
-		if (currentError.code || currentError.constraint || currentError.detail) {
-			return currentError;
+// STRUCTURAL: request bodies have route-specific shapes normalized into ErrorContext for persistence error reporting.
+const toErrorContextValue = (
+	value: unknown,
+	seen: Set<unknown>,
+): ErrorContextValue => {
+	if (value === null || value === undefined || value instanceof Date) {
+		return value;
+	}
+	const tag = Object.prototype.toString.call(value);
+	if (
+		tag === "[object String]" ||
+		tag === "[object Number]" ||
+		tag === "[object Boolean]" ||
+		tag === "[object BigInt]"
+	) {
+		// SAFETY: Object.prototype.toString tag verified the primitive type above.
+		return value as string | number | boolean | bigint;
+	}
+	if (Array.isArray(value)) {
+		if (seen.has(value)) return "[Circular]";
+		seen.add(value);
+		return value.map((item) => toErrorContextValue(item, seen));
+	}
+	if (value instanceof Object) {
+		if (seen.has(value)) return "[Circular]";
+		seen.add(value);
+		const result: Record<string, ErrorContextValue> = {};
+		for (const [key, entryValue] of Object.entries(value)) {
+			result[key] = toErrorContextValue(entryValue, seen);
 		}
-
-		currentError = currentError.cause as DatabaseDriverError | undefined;
+		return result;
 	}
-
-	return null;
+	return String(value);
 };
 
-const extractConstraintField = (
-	databaseError: DatabaseDriverError,
-): string | undefined => {
-	const detailMatch = databaseError.detail?.match(/Key \(([^)]+)\)=/);
-
-	if (detailMatch?.[1]) {
-		return detailMatch[1];
+// STRUCTURAL: normalizes an arbitrary parsed request body object into an ErrorContext dictionary.
+const toErrorContext = (value: unknown): ErrorContext | undefined => {
+	if (!(value instanceof Object) || Array.isArray(value)) {
+		return undefined;
 	}
-
-	return databaseError.column;
+	const seen = new Set<unknown>([value]);
+	const result: Record<string, ErrorContextValue> = {};
+	for (const [key, entryValue] of Object.entries(value)) {
+		result[key] = toErrorContextValue(entryValue, seen);
+	}
+	return result;
 };
 
-const normalizeRequestFieldName = (
-	field: string,
-	body?: Record<string, unknown>,
-): string => {
-	if (field === "email" && body && "email" in body) {
-		return "email";
+// STRUCTURAL: catch-block error normalizer accepts any thrown value and returns non-API causes unchanged.
+export const toCallError = (thrown: unknown) => {
+	const error = thrown instanceof EndpointError ? thrown.cause : thrown;
+	if (error instanceof StoredErrorResponse) return error;
+
+	const persistenceError = createPersistenceApiError(thrown);
+	if (persistenceError) return persistenceError;
+
+	const unavailable = createUnavailableApiError(thrown);
+	if (unavailable) return unavailable;
+
+	const missingSchema = createMissingSchemaApiError(thrown);
+	if (missingSchema) return missingSchema;
+
+	if (!(error instanceof APIError)) return error;
+
+	const validation = parseValidationError(error);
+	if (validation) {
+		return new ApiError(validation.message, "VALIDATION_ERROR", 400, {
+			param: validation.param,
+			location: validation.location,
+			errors: validation.errors,
+		});
 	}
-
-	return field;
-};
-
-const formatResourceName = (table?: string): string => {
-	if (!table) return "Resource";
-
-	const singularName = table.endsWith("s") ? table.slice(0, -1) : table;
-
-	return singularName
-		.replace(/_/g, " ")
-		.replace(/\b\w/g, (character) => character.toUpperCase());
-};
-
-const formatErrorCodePrefix = (resource: string): string => {
-	return resource.toUpperCase().replace(/\s+/g, "_");
-};
-
-const getEndpointErrorDetails = (cause: unknown) => {
-	if (cause instanceof EndpointError) {
-		return {
-			originalError: cause.cause,
-			requestContext: cause.requestContext,
-		};
-	}
-
-	return {
-		originalError: cause,
-		requestContext: undefined,
-	};
-};
-
-const formatFieldName = (field: string): string => {
-	return field.replace(/_/g, " ");
-};
-
-const createPersistenceApiError = (cause: unknown): ApiError | null => {
-	const { originalError, requestContext } = getEndpointErrorDetails(cause);
-	const databaseError = extractDatabaseDriverError(originalError);
-
-	if (!databaseError) {
-		return null;
-	}
-
-	const rawField = extractConstraintField(databaseError);
-
-	const field = rawField
-		? normalizeRequestFieldName(rawField, requestContext?.body)
-		: undefined;
-
-	const resource = formatResourceName(databaseError.table);
-	const errorCodePrefix = formatErrorCodePrefix(resource);
-
-	if (databaseError.code === "23505") {
-		return new ApiError(
-			field
-				? `${resource} with this ${formatFieldName(field)} already exists`
-				: `${resource} already exists`,
-			`${errorCodePrefix}_ALREADY_EXISTS`,
-			409,
-			{
-				field,
-				table: databaseError.table,
-				request_id: requestContext?.requestId,
-			},
-		);
-	}
-
-	if (databaseError.code === "23514") {
-		return new ApiError(
-			field
-				? `Invalid value for '${field}'`
-				: "The request violates a database constraint",
-			"DATABASE_CONSTRAINT_VIOLATION",
-			400,
-			{
-				field,
-				constraint: databaseError.constraint,
-				table: databaseError.table,
-				detail: databaseError.detail,
-				request_id: requestContext?.requestId,
-			},
-		);
-	}
-
-	if (databaseError.code === "23502") {
-		const missingField = databaseError.column;
-
-		return new ApiError(
-			missingField
-				? `Missing required field '${missingField}'`
-				: "A required field is missing",
-			"REQUIRED_FIELD_MISSING",
-			400,
-			{
-				field: missingField,
-				table: databaseError.table,
-				request_id: requestContext?.requestId,
-			},
-		);
-	}
-
-	return null;
-};
-
-const serializeApiError = (apiError: ApiError): Response => {
-	return Response.json(
-		{
-			error: {
-				type: "api_error",
-				code: apiError.errorCode,
-				status: apiError.statusCode,
-				message: apiError.message,
-				request_id: apiError.requestId,
-				timestamp: apiError.timestamp ?? Date.now(),
-				...(apiError.context && { context: apiError.context }),
-			},
-		},
-		{ status: apiError.statusCode ?? 500 },
+	return new ApiError(
+		error.body?.message ?? error.message,
+		String(error.body?.code ?? error.status),
+		// SAFETY: better-call derives `statusCode` from the same HTTP status table `Status` lists.
+		error.statusCode as Status,
 	);
 };
 
-const toValidationMessage = (
-	location: "body" | "query",
-	error: z.ZodError,
-): string => {
-	return error.issues
-		.map((issue) => {
-			const path =
-				issue.path.length > 0
-					? `${location}.${issue.path.join(".")}`
-					: location;
-			return `[${path}] ${issue.message}`;
-		})
-		.join("; ");
-};
-
 const parseVersionedInput = (
-	location: "body" | "query",
+	location: InputLocation,
 	schema: z.ZodTypeAny,
 	value: unknown,
 ) => {
-	const result = schema.safeParse(value);
+	const result = schema.safeParse(value, { reportInput: true });
 
 	if (result.success) {
 		return result.data;
 	}
 
-	throw new APIError(400, {
-		message: toValidationMessage(location, result.error),
-		code: "VALIDATION_ERROR",
-	});
+	throw validationFailure(location, result.error.issues, true);
 };
 
-const buildVersionedValidationMiddleware = (options: EndpointOptions) => {
-	const hasVersionedInputs = Boolean(
+type VersionedInput = { body?: unknown; query?: unknown };
+
+const parseVersionedInputs = (
+	options: EndpointOptions,
+	version: ApiVersion,
+	input: { body: unknown; query: unknown },
+): VersionedInput => {
+	const parsed: VersionedInput = {};
+
+	if (options.body) {
+		const bodySchema = resolveSchemaValueForVersion(version, options.body);
+		if (bodySchema instanceof z.ZodType) {
+			parsed.body = parseVersionedInput("body", bodySchema, input.body);
+		}
+	}
+
+	if (options.query) {
+		const querySchema = resolveSchemaValueForVersion(version, options.query);
+		if (querySchema instanceof z.ZodType) {
+			parsed.query = parseVersionedInput("query", querySchema, input.query);
+		}
+	}
+
+	return parsed;
+};
+
+const hasVersionedInputs = (options: EndpointOptions) =>
+	Boolean(
 		getSchemaNameForValue(options.body) || getSchemaNameForValue(options.query),
 	);
 
-	if (!hasVersionedInputs) {
+const buildVersionedValidationMiddleware = (options: EndpointOptions) => {
+	if (!hasVersionedInputs(options)) {
 		return null;
 	}
 
 	return createPaymentMiddleware(async (ctx) => {
-		const version = ctx.context.options.version!;
-		const runtimeCtx = ctx as { body: unknown; query: unknown };
-
-		if (options.body) {
-			const bodySchema = resolveSchemaValueForVersion(version, options.body);
-			if ("safeParse" in (bodySchema as object)) {
-				runtimeCtx.body = parseVersionedInput(
-					"body",
-					bodySchema as z.ZodTypeAny,
-					ctx.body,
-				);
-			}
-		}
-
-		if (options.query) {
-			const querySchema = resolveSchemaValueForVersion(version, options.query);
-			if ("safeParse" in (querySchema as object)) {
-				runtimeCtx.query = parseVersionedInput(
-					"query",
-					querySchema as z.ZodTypeAny,
-					ctx.query,
-				);
-			}
-		}
-
+		parseVersionedInputs(options, ctx.context.options.version!, ctx);
 		return {};
 	});
 };
@@ -458,267 +564,507 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 	}
 
 	const bodySchemaName = getSchemaNameForValue(options.body);
+	const querySchemaName = getSchemaNameForValue(options.query);
 
 	return {
 		...options,
 		body: bodySchemaName ? z.any() : options.body,
-		query: getSchemaNameForValue(options.query) ? z.any() : options.query,
-		// Substituting `z.any()` erases the declared request schema from the
-		// endpoint, so a document generator walking the router can no longer see
-		// what the body actually is. Record the export NAME — never the schema
-		// object, which would pin the document to whatever the current module
-		// exports — under a namespaced key, so the generator can resolve it per
-		// API version through `getSchema(version, name)` and nothing that walks
-		// `metadata.openapi` sees a field it does not understand.
-		metadata: bodySchemaName
-			? { ...options.metadata, senly: { bodySchemaName } }
-			: options.metadata,
+		query: querySchemaName ? z.any() : options.query,
+		metadata: {
+			...options.metadata,
+			senly: {
+				...(bodySchemaName && { bodySchemaName }),
+				...(querySchemaName && { querySchemaName }),
+			},
+		},
 		use: [...(options.use || []), versionedValidationMiddleware],
 	};
 };
 
-export const createEndpointTree = (rateLimiters: RateLimiters) => {
-	return {
+type EndpointFactory = (rateLimiters: RateLimiters) => object;
+
+type EndpointFactoryTree = {
+	readonly [name: string]: EndpointFactory | EndpointFactoryTree;
+};
+
+type EndpointTreeOf<T> = {
+	readonly [K in keyof T]: T[K] extends EndpointFactory
+		? ReturnType<T[K]>
+		: EndpointTreeOf<T[K]>;
+};
+
+const endpointFactories = () =>
+	({
 		agents: {
 			identities: {
-				create: createAgentIdentity(rateLimiters),
-				retrieve: retrieveAgentIdentity(rateLimiters),
-				update: updateAgentIdentity(rateLimiters),
-				list: listAgentIdentities(rateLimiters),
+				create: createAgentIdentity,
+				retrieve: retrieveAgentIdentity,
+				update: updateAgentIdentity,
+				list: listAgentIdentities,
 			},
 			policies: {
-				create: createAgentAuthorizationPolicy(rateLimiters),
-				retrieve: retrieveAgentAuthorizationPolicy(rateLimiters),
-				update: updateAgentAuthorizationPolicy(rateLimiters),
-				list: listAgentAuthorizationPolicies(rateLimiters),
+				create: createAgentAuthorizationPolicy,
+				retrieve: retrieveAgentAuthorizationPolicy,
+				update: updateAgentAuthorizationPolicy,
+				list: listAgentAuthorizationPolicies,
 			},
 			quotes: {
-				create: createAgentQuote(rateLimiters),
-				retrieve: retrieveAgentQuote(rateLimiters),
-				list: listAgentQuotes(rateLimiters),
+				create: createAgentQuote,
+				retrieve: retrieveAgentQuote,
+				list: listAgentQuotes,
+				cancel: cancelAgentQuote,
 			},
 			orders: {
-				create: createAgentOrder(rateLimiters),
-				retrieve: retrieveAgentOrder(rateLimiters),
-				list: listAgentOrders(rateLimiters),
-				approve: approveAgentOrder(rateLimiters),
-				reject: rejectAgentOrder(rateLimiters),
-				listApprovals: listAgentOrderApprovals(rateLimiters),
-				createCheckoutSession: createAgentOrderCheckoutSession(rateLimiters),
+				create: createAgentOrder,
+				retrieve: retrieveAgentOrder,
+				list: listAgentOrders,
+				approve: approveAgentOrder,
+				reject: rejectAgentOrder,
+				cancel: cancelAgentOrder,
+				listApprovals: listAgentOrderApprovals,
+				createCheckoutSession: createAgentOrderCheckoutSession,
 			},
 		},
 		customers: {
-			create: createCustomer(rateLimiters),
-			retrieve: retrieveCustomer(rateLimiters),
-			update: updateCustomer(rateLimiters),
-			delete: deleteCustomer(rateLimiters),
-			list: listCustomers(rateLimiters),
+			create: createCustomer,
+			retrieve: retrieveCustomer,
+			update: updateCustomer,
+			delete: deleteCustomer,
+			anonymize: anonymizeCustomer,
+			export: exportCustomer,
+			list: listCustomers,
+			state: retrieveCustomerState,
+			stateByExternalId: retrieveCustomerStateByExternalId,
+			limitUsage: { change: changeLimitUsage },
+			balanceTransactions: {
+				list: listCustomerBalanceTransactions,
+				create: createCustomerBalanceTransaction,
+			},
+		},
+		customerBalanceTransactions: {
+			retrieve: retrieveCustomerBalanceTransaction,
+		},
+		creditNotes: {
+			create: createCreditNote,
+			retrieve: retrieveCreditNote,
+			pdf: retrieveCreditNotePdf,
+			list: listCreditNotes,
+			void: voidCreditNote,
+			reporting: {
+				set: setCreditNoteReporting,
+				delete: deleteCreditNoteReporting,
+			},
 		},
 		checkout: {
 			sessions: {
-				create: createCheckoutSession(rateLimiters),
-				retrieve: retrieveCheckoutSession(rateLimiters),
-				retrieveByPublicToken:
-					retrieveCheckoutSessionByPublicToken(rateLimiters),
-				list: listCheckoutSessions(rateLimiters),
-				expire: expireCheckoutSession(rateLimiters),
-				listLineItems: listCheckoutSessionLineItems(rateLimiters),
+				create: createCheckoutSession,
+				retrieve: retrieveCheckoutSession,
+				retrieveByPublicToken: retrieveCheckoutSessionByPublicToken,
+				paymentOptionsByPublicToken:
+					retrieveCheckoutSessionPaymentOptionsByPublicToken,
+				attemptByPublicToken: retrieveCheckoutSessionAttemptByPublicToken,
+				reportTransactionByPublicToken:
+					reportCheckoutSessionTransactionByPublicToken,
+				payByPublicToken: payCheckoutSessionByPublicToken,
+				switchCurrencyByPublicToken: switchCheckoutSessionCurrencyByPublicToken,
+				applyDiscountByPublicToken: applyCheckoutSessionDiscountByPublicToken,
+				list: listCheckoutSessions,
+				expire: expireCheckoutSession,
+				listLineItems: listCheckoutSessionLineItems,
 			},
 		},
 		products: {
-			create: createProduct(rateLimiters),
-			retrieve: retrieveProduct(rateLimiters),
-			update: updateProduct(rateLimiters),
-			delete: deleteProduct(rateLimiters),
-			list: listProducts(rateLimiters),
+			create: createProduct,
+			retrieve: retrieveProduct,
+			update: updateProduct,
+			delete: deleteProduct,
+			list: listProducts,
 			benefits: {
-				attach: attachProductBenefit(rateLimiters),
-				detach: detachProductBenefit(rateLimiters),
-				list: listProductBenefits(rateLimiters),
+				attach: attachProductBenefit,
+				detach: detachProductBenefit,
+				list: listProductBenefits,
 			},
 		},
 		benefits: {
-			create: createBenefit(rateLimiters),
-			retrieve: retrieveBenefit(rateLimiters),
-			update: updateBenefit(rateLimiters),
-			delete: deleteBenefit(rateLimiters),
-			list: listBenefits(rateLimiters),
+			create: createBenefit,
+			retrieve: retrieveBenefit,
+			update: updateBenefit,
+			delete: deleteBenefit,
+			list: listBenefits,
 			files: {
-				upload: uploadBenefitFile(rateLimiters),
-				list: listBenefitFiles(rateLimiters),
-				delete: deleteBenefitFile(rateLimiters),
+				upload: uploadBenefitFile,
+				list: listBenefitFiles,
+				delete: deleteBenefitFile,
 			},
+		},
+		benefitGrants: {
+			list: listBenefitGrants,
+			retrieve: retrieveBenefitGrant,
+			create: createBenefitGrant,
+			revoke: revokeBenefitGrant,
 		},
 		benefitsPortal: {
-			retrieve: retrieveBenefitPortal(rateLimiters),
-			fileDownload: retrieveBenefitPortalFileDownload(rateLimiters),
-		},
-		licenseKeys: {
-			validate: validateLicenseKey(rateLimiters),
-			retrieve: retrieveLicenseKey(rateLimiters),
-			list: listLicenseKeys(rateLimiters),
-			update: updateLicenseKey(rateLimiters),
-			listActivations: listLicenseKeyActivations(rateLimiters),
-			deactivateActivation: deactivateLicenseKeyActivation(rateLimiters),
-		},
-		discounts: {
-			create: createDiscount(rateLimiters),
-			retrieve: retrieveDiscount(rateLimiters),
-			update: updateDiscount(rateLimiters),
-			delete: deleteDiscount(rateLimiters),
-			list: listDiscounts(rateLimiters),
-		},
-		subscriptions: {
-			create: createSubscription(rateLimiters),
-			retrieve: retrieveSubscription(rateLimiters),
-			update: updateSubscription(rateLimiters),
-			cancel: cancelSubscription(rateLimiters),
-			pause: pauseSubscription(rateLimiters),
-			resume: resumeSubscription(rateLimiters),
-			list: listSubscriptions(rateLimiters),
-		},
-		subscriptionItems: {
-			create: createSubscriptionItem(rateLimiters),
-			retrieve: retrieveSubscriptionItem(rateLimiters),
-			update: updateSubscriptionItem(rateLimiters),
-			delete: deleteSubscriptionItem(rateLimiters),
-			list: listSubscriptionItems(rateLimiters),
-			seats: {
-				assign: assignSubscriptionSeat(rateLimiters),
-				revoke: revokeSubscriptionSeat(rateLimiters),
-				list: listSubscriptionSeats(rateLimiters),
+			retrieve: retrieveBenefitPortal,
+			fileDownload: retrieveBenefitPortalFileDownload,
+			sessions: {
+				create: createBenefitPortalSession,
+				revoke: revokeBenefitPortalSession,
 			},
 		},
+		customerPortal: {
+			sessions: {
+				create: createCustomerPortalSession,
+				list: listCustomerPortalSessions,
+				retrieve: retrieveCustomerPortalSession,
+				revoke: revokeCustomerPortalSession,
+				revokeAll: revokeAllCustomerPortalSessions,
+			},
+			retrieve: retrieveCustomerPortal,
+			invoices: {
+				list: listCustomerPortalInvoices,
+				pay: payCustomerPortalInvoice,
+				pdf: retrieveCustomerPortalInvoicePdf,
+			},
+			subscriptions: {
+				list: listCustomerPortalSubscriptions,
+				cancel: cancelCustomerPortalSubscription,
+				resume: resumeCustomerPortalSubscription,
+			},
+			paymentMethods: {
+				list: listCustomerPortalPaymentMethods,
+				create: createCustomerPortalPaymentMethod,
+				setDefault: setCustomerPortalDefaultPaymentMethod,
+			},
+			usage: listCustomerPortalUsage,
+		},
+		licenseKeys: {
+			validate: validateLicenseKey,
+			retrieve: retrieveLicenseKey,
+			list: listLicenseKeys,
+			update: updateLicenseKey,
+			reissue: reissueLicenseKey,
+			listActivations: listLicenseKeyActivations,
+			deactivateActivation: deactivateLicenseKeyActivation,
+		},
+		discounts: {
+			create: createDiscount,
+			retrieve: retrieveDiscount,
+			update: updateDiscount,
+			delete: deleteDiscount,
+			list: listDiscounts,
+			createCodes: createDiscountCodes,
+			listCodes: listDiscountCodes,
+			listRedemptions: listDiscountRedemptions,
+		},
+		subscriptions: {
+			create: createSubscription,
+			retrieve: retrieveSubscription,
+			update: updateSubscription,
+			cancel: cancelSubscription,
+			pause: pauseSubscription,
+			resume: resumeSubscription,
+			list: listSubscriptions,
+			entitlementOverrides: {
+				set: setEntitlementOverride,
+				list: listEntitlementOverrides,
+				delete: deleteEntitlementOverride,
+			},
+		},
+		subscriptionItems: {
+			create: createSubscriptionItem,
+			retrieve: retrieveSubscriptionItem,
+			update: updateSubscriptionItem,
+			delete: deleteSubscriptionItem,
+			list: listSubscriptionItems,
+			seats: {
+				assign: assignSubscriptionSeat,
+				revoke: revokeSubscriptionSeat,
+				list: listSubscriptionSeats,
+			},
+		},
+		subscriptionSchedules: {
+			create: createSubscriptionSchedule,
+			retrieve: retrieveSubscriptionSchedule,
+			list: listSubscriptionSchedules,
+			update: updateSubscriptionSchedule,
+			cancel: cancelSubscriptionSchedule,
+		},
 		prices: {
-			create: createPrice(rateLimiters),
-			retrieve: retrievePrice(rateLimiters),
-			update: updatePrice(rateLimiters),
-			archive: archivePrice(rateLimiters),
-			list: listPrices(rateLimiters),
+			create: createPrice,
+			retrieve: retrievePrice,
+			update: updatePrice,
+			archive: archivePrice,
+			list: listPrices,
 			tiers: {
-				create: createPriceTiers(rateLimiters),
-				replace: replacePriceTiers(rateLimiters),
-				list: listPriceTiers(rateLimiters),
-				delete: deletePriceTiers(rateLimiters),
+				create: createPriceTiers,
+				replace: replacePriceTiers,
+				list: listPriceTiers,
+				delete: deletePriceTiers,
 			},
 		},
 		paymentMethods: {
-			create: createPaymentMethod(rateLimiters),
-			retrieve: retrievePaymentMethod(rateLimiters),
-			update: updatePaymentMethod(rateLimiters),
-			attach: attachPaymentMethod(rateLimiters),
-			detach: detachPaymentMethod(rateLimiters),
-			delete: deletePaymentMethod(rateLimiters),
-			list: listPaymentMethods(rateLimiters),
+			create: createPaymentMethod,
+			retrieve: retrievePaymentMethod,
+			update: updatePaymentMethod,
+			attach: attachPaymentMethod,
+			detach: detachPaymentMethod,
+			delete: deletePaymentMethod,
+			list: listPaymentMethods,
 		},
 		invoices: {
-			create: createInvoice(rateLimiters),
-			retrieve: retrieveInvoice(rateLimiters),
-			update: updateInvoice(rateLimiters),
-			finalize: finalizeInvoice(rateLimiters),
-			pay: payInvoice(rateLimiters),
-			void: voidInvoice(rateLimiters),
-			markUncollectible: markUncollectible(rateLimiters),
-			list: listInvoices(rateLimiters),
+			create: createInvoice,
+			retrieve: retrieveInvoice,
+			pdf: retrieveInvoicePdf,
+			update: updateInvoice,
+			finalize: finalizeInvoice,
+			pay: payInvoice,
+			send: sendInvoice,
+			void: voidInvoice,
+			markUncollectible: markUncollectible,
+			vatBadDebtRelief: recordVatBadDebtRelief,
+			applyBalance: applyInvoiceBalance,
+			list: listInvoices,
+			reporting: {
+				set: setInvoiceReporting,
+				delete: deleteInvoiceReporting,
+			},
 		},
 		invoiceItems: {
-			create: createInvoiceItem(rateLimiters),
-			retrieve: retrieveInvoiceItem(rateLimiters),
-			update: updateInvoiceItem(rateLimiters),
-			delete: deleteInvoiceItem(rateLimiters),
-			list: listInvoiceItems(rateLimiters),
+			create: createInvoiceItem,
+			retrieve: retrieveInvoiceItem,
+			update: updateInvoiceItem,
+			delete: deleteInvoiceItem,
+			list: listInvoiceItems,
 		},
 		pay: {
-			retrieve: retrievePaymentByToken(rateLimiters),
-			status: retrievePaymentStatusByToken(rateLimiters),
-			initiate: initiatePaymentByToken(rateLimiters),
+			retrieve: retrievePaymentByToken,
+			paymentOptions: retrievePaymentOptionsByToken,
+			attempt: retrievePaymentAttemptByToken,
+			reportTransaction: reportPaymentTransactionByToken,
+			receipt: retrieveReceiptPdfByToken,
+			creditNotePdf: retrieveCreditNotePdfByToken,
+			initiate: initiatePaymentByToken,
+		},
+		paymentLinks: {
+			create: createPaymentLink,
+			retrieve: retrievePaymentLink,
+			update: updatePaymentLink,
+			list: listPaymentLinks,
+			retrieveByPublicToken: retrievePaymentLinkByPublicToken,
+			createSession: createPaymentLinkSession,
 		},
 		paymentIntents: {
-			create: createPaymentIntent(rateLimiters),
-			retrieve: retrievePaymentIntent(rateLimiters),
-			update: updatePaymentIntent(rateLimiters),
-			list: listPaymentIntents(rateLimiters),
-			confirm: confirmPaymentIntent(rateLimiters),
-			cancel: cancelPaymentIntent(rateLimiters),
-			callback: receiveDarajaCallback(rateLimiters),
+			create: createPaymentIntent,
+			retrieve: retrievePaymentIntent,
+			update: updatePaymentIntent,
+			list: listPaymentIntents,
+			confirm: confirmPaymentIntent,
+			cancel: cancelPaymentIntent,
+			callback: receiveDarajaCallback,
+			externalReversals: {
+				create: createExternalReversal,
+			},
+			reporting: {
+				set: setPaymentIntentReporting,
+				delete: deletePaymentIntentReporting,
+			},
+		},
+		paymentReceipts: {
+			list: listPaymentReceipts,
+			retrieve: retrievePaymentReceipt,
+			credit: creditPaymentReceipt,
+			resolve: resolvePaymentReceipt,
+			reassignCredit: reassignPaymentReceiptCredit,
+		},
+		operatorApprovals: {
+			list: listOperatorApprovals,
+			retrieve: retrieveOperatorApproval,
+			approve: approveOperatorApproval,
+			cancel: cancelOperatorApproval,
 		},
 		refunds: {
-			create: createRefund(rateLimiters),
-			retrieve: retrieveRefund(rateLimiters),
-			list: listRefunds(rateLimiters),
-			process: processRefund(rateLimiters),
-			cancel: cancelRefund(rateLimiters),
+			create: createRefund,
+			retrieve: retrieveRefund,
+			list: listRefunds,
+			process: processRefund,
+			cancel: cancelRefund,
+			reporting: {
+				set: setRefundReporting,
+				delete: deleteRefundReporting,
+			},
 		},
+		x402Payments: {
+			retrieve: retrieveX402Payment,
+			list: listX402Payments,
+			keep: keepX402Payment,
+		},
+		payouts: {
+			create: createPayout,
+			retrieve: retrievePayout,
+			list: listPayouts,
+			process: processPayout,
+			cancel: cancelPayout,
+			reporting: {
+				set: setPayoutReporting,
+				delete: deletePayoutReporting,
+			},
+		},
+		accountBalance: requestAccountBalance,
+		latestAccountBalance: retrieveLatestAccountBalance,
 		providers: {
 			daraja: {
 				c2b: {
-					validation: receiveDarajaC2BValidation(rateLimiters),
-					confirmation: receiveDarajaC2BConfirmation(rateLimiters),
+					validation: receiveDarajaC2BValidation,
+					confirmation: receiveDarajaC2BConfirmation,
 				},
 			},
 		},
 		webhooks: {
-			create: createWebhookEndpoint(rateLimiters),
-			retrieve: retrieveWebhookEndpoint(rateLimiters),
-			update: updateWebhookEndpoint(rateLimiters),
-			delete: deleteWebhookEndpoint(rateLimiters),
-			list: listWebhookEndpoints(rateLimiters),
+			create: createWebhookEndpoint,
+			retrieve: retrieveWebhookEndpoint,
+			update: updateWebhookEndpoint,
+			delete: deleteWebhookEndpoint,
+			list: listWebhookEndpoints,
+			retrieveSecret: retrieveWebhookEndpointSecret,
+			rotateSecret: rotateWebhookEndpointSecret,
+			test: sendWebhookEndpointTest,
+			replayFailed: replayFailedWebhookDeliveries,
 		},
 		webhookDeliveries: {
-			retrieve: retrieveWebhookDelivery(rateLimiters),
-			list: listWebhookDeliveries(rateLimiters),
-			replay: replayWebhookDelivery(rateLimiters),
+			retrieve: retrieveWebhookDelivery,
+			list: listWebhookDeliveries,
+			replay: replayWebhookDelivery,
+		},
+		providerCallbacks: {
+			retrieve: retrieveProviderCallback,
+			list: listProviderCallbacks,
 		},
 		events: {
-			retrieve: retrieveEvent(rateLimiters),
-			list: listEvents(rateLimiters),
-			stream: streamEvents(rateLimiters),
+			retrieve: retrieveEvent,
+			list: listEvents,
+			stream: streamEvents,
 		},
 		logs: {
-			stream: streamLogs(rateLimiters),
+			stream: streamLogs,
+		},
+		reports: {
+			mrr: retrieveMrrReport,
+			churn: retrieveChurnReport,
+			revenue: retrieveRevenueReport,
+			usageRevenue: retrieveUsageRevenueReport,
+			exportMrr: exportMrrReport,
+			exportChurn: exportChurnReport,
+			exportRevenue: exportRevenueReport,
+			exportUsageRevenue: exportUsageRevenueReport,
+		},
+		ledgerEntries: {
+			list: listLedgerEntries,
+			export: exportLedgerEntries,
+		},
+		ledgerBalances: {
+			retrieve: retrieveLedgerBalances,
+		},
+		ledgerFindings: {
+			list: listLedgerFindings,
 		},
 		usageRecords: {
-			create: createUsageRecord(rateLimiters),
-			retrieve: retrieveUsageRecord(rateLimiters),
-			list: listUsageRecords(rateLimiters),
+			create: createUsageRecord,
+			retrieve: retrieveUsageRecord,
+			cancel: cancelUsageRecord,
+			list: listUsageRecords,
 		},
 		meters: {
-			create: createMeter(rateLimiters),
-			retrieve: retrieveMeter(rateLimiters),
-			update: updateMeter(rateLimiters),
-			list: listMeters(rateLimiters),
-			usage: getMeterUsage(rateLimiters),
+			create: createMeter,
+			retrieve: retrieveMeter,
+			update: updateMeter,
+			list: listMeters,
+			usage: getMeterUsage,
+			rebuildUsage: rebuildMeterUsage,
 		},
 		meterEvents: {
-			create: createMeterEvent(rateLimiters),
-			retrieve: retrieveMeterEvent(rateLimiters),
-			list: listMeterEvents(rateLimiters),
+			create: createMeterEvent,
+			batch: createMeterEventBatch,
+			retrieve: retrieveMeterEvent,
+			list: listMeterEvents,
+			cancel: cancelMeterEvent,
 		},
-	} as const;
+		usageAlerts: {
+			create: createUsageAlert,
+			retrieve: retrieveUsageAlert,
+			update: updateUsageAlert,
+			list: listUsageAlerts,
+			delete: deleteUsageAlert,
+		},
+		testClocks: {
+			create: createTestClock,
+			list: listTestClocks,
+			retrieve: retrieveTestClock,
+			delete: deleteTestClock,
+			advance: advanceTestClock,
+			queueOutcomes: queueTestClockOutcomes,
+			simulateTransfer: simulateTestClockTransfer,
+		},
+	}) as const satisfies EndpointFactoryTree;
+
+export type SenlyEndpointTree = EndpointTreeOf<
+	ReturnType<typeof endpointFactories>
+>;
+
+const buildEndpointTree = <T extends EndpointFactoryTree>(
+	factories: T,
+	rateLimiters: RateLimiters,
+): EndpointTreeOf<T> =>
+	// SAFETY: each entry keeps its key and becomes its factory's endpoint or its subtree built the same way, which is the shape EndpointTreeOf derives.
+	Object.fromEntries(
+		Object.entries(factories).map(([name, value]) => [
+			name,
+			value instanceof Function
+				? value(rateLimiters)
+				: buildEndpointTree(value, rateLimiters),
+		]),
+	) as EndpointTreeOf<T>;
+
+export const createEndpointTree = (
+	rateLimiters: RateLimiters,
+): SenlyEndpointTree => buildEndpointTree(endpointFactories(), rateLimiters);
+
+export type FlattenedEndpointEntry =
+	| RouterEndpoints[string]
+	| {
+			readonly path?: string;
+			readonly options?: {
+				readonly method?: unknown;
+				readonly body?: unknown;
+				readonly params?: unknown;
+				readonly query?: unknown;
+				readonly operationId?: string;
+				readonly metadata?: unknown;
+			};
+	  };
+
+export interface FlattenedEndpointMap {
+	[key: string]: FlattenedEndpointEntry;
+}
+
+type EndpointTreeNode = {
+	readonly [key: string]: FlattenedEndpointEntry | EndpointTreeNode;
 };
 
-/**
- * The endpoint tree `createEndpointTree` builds: every built-in route keyed by
- * its namespace, with each leaf's own schemas and middleware chain. Named here,
- * at the module that owns the value, so consumers type against this contract
- * instead of reaching through `typeof createEndpointTree`.
- */
-export type SenlyEndpointTree = ReturnType<typeof createEndpointTree>;
+const isEndpointTreeNode = (
+	value: FlattenedEndpointEntry | EndpointTreeNode,
+): value is EndpointTreeNode => value instanceof Object && !("path" in value);
 
 const flattenEndpoints = (
-	obj: Record<string, unknown>,
+	tree: EndpointTreeNode,
 	prefix = "",
-): Record<string, unknown> => {
-	const result: Record<string, unknown> = {};
+): FlattenedEndpointMap => {
+	const result: FlattenedEndpointMap = {};
 
-	for (const [key, value] of Object.entries(obj)) {
+	for (const [key, value] of Object.entries(tree)) {
 		const flatKey = prefix ? `${prefix}.${key}` : key;
 
-		if (typeof value === "object" && value !== null && !("path" in value)) {
-			Object.assign(
-				result,
-				flattenEndpoints(value as Record<string, unknown>, flatKey),
-			);
+		if (isEndpointTreeNode(value)) {
+			Object.assign(result, flattenEndpoints(value, flatKey));
 		} else {
 			result[flatKey] = value;
 		}
@@ -727,126 +1073,305 @@ const flattenEndpoints = (
 	return result;
 };
 
-export const getEndpoints = <O extends SenlyOptions>(
-	ctx: Awaitable<PaymentContext<O>>,
-	rateLimiters: RateLimiters,
-) => {
-	const endpoints = createEndpointTree(rateLimiters);
-	const api = toPaymentEndpoints(
-		endpoints,
-		ctx as unknown as Awaitable<PaymentContext>,
-	);
-
-	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };
+type PaymentEndpointSet = {
+	api: SenlyEndpointTree;
 };
 
-/**
- * The exact flat endpoint map `router()` mounts: the built-in endpoint tree
- * plus the instance's plugin namespaces. Exposed so the OpenAPI generator
- * documents the same routes the router serves.
- */
+export const getEndpoints = <O extends SenlyOptions>(
+	ctx: Awaitable<PaymentContext<O>> | (() => Promise<PaymentContext<O>>),
+	rateLimiters: RateLimiters,
+): PaymentEndpointSet => {
+	const endpoints = createEndpointTree(rateLimiters);
+	const api = toPaymentEndpoints(endpoints, ctx);
+
+	// SAFETY: toPaymentEndpoints keeps every key of the tree and only wraps each endpoint's handler.
+	return { api: api as SenlyEndpointTree };
+};
+
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
-): Record<string, unknown> =>
+): FlattenedEndpointMap =>
 	flattenEndpoints({
-		...createEndpointTree(createRateLimiters()),
+		...createEndpointTree(createRateLimiters(ctx.options)),
 		...ctx.pluginNamespaces,
 	});
 
-export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
-	const flat = getRouterEndpoints(ctx);
-	const basePath = new URL(ctx.baseURL).pathname;
+const REFERENCE_PAGE = {
+	title: "Senly API",
+	description: "Senly API Description",
+	theme: "dark",
+};
 
-	return createRouter(flat as Parameters<typeof createRouter>[0], {
-		routerContext: ctx,
-		openapi: {
-			disabled: false,
-			path: "/reference",
-			scalar: {
-				title: "Senly API",
-				version: "1.0.0",
-				description: "Senly API Description",
-				theme: "dark",
-			},
+const createReferenceEndpoint = (flat: FlattenedEndpointMap) => {
+	const documentedEntries = Object.entries(flat).filter(([, endpoint]) => {
+		const metadata = endpoint.options?.metadata;
+		return !isHiddenFromReference(metadata);
+	});
+	// SAFETY: flat contains only better-call endpoints from createEndpointTree, pluginNamespaces, and router endpoints.
+	const documented = Object.fromEntries(documentedEntries) as Parameters<
+		typeof generator
+	>[0];
+
+	return createEndpoint("/reference", { method: "GET" }, async () =>
+		isProductionEnv()
+			? new Response("The API reference is served outside production.", {
+					headers: { "Content-Type": "text/plain; charset=utf-8" },
+				})
+			: new Response(getHTML(await generator(documented), REFERENCE_PAGE), {
+					headers: { "Content-Type": "text/html" },
+				}),
+	);
+};
+
+/**
+ * Serves the full Senly OpenAPI 3.x document as JSON so tools such as the
+ * Senly MCP server can discover core and plugin operations. Like `/reference`,
+ * it is served outside production only.
+ */
+const createOpenApiDocumentEndpoint = <O extends SenlyOptions>(
+	ctx: PaymentContext<O>,
+) =>
+	createEndpoint(
+		"/openapi.json",
+		{ method: "GET", metadata: { hideFromReference: true } },
+		async () => {
+			if (isProductionEnv()) {
+				return new Response(
+					JSON.stringify({
+						error: {
+							message: "The OpenAPI document is served outside production.",
+						},
+					}),
+					{
+						status: 404,
+						headers: { "Content-Type": "application/json" },
+					},
+				);
+			}
+			const { buildOpenApiDocument } = await import("./openapi/generate");
+			const document = await buildOpenApiDocument({ ctx });
+			return new Response(JSON.stringify(document), {
+				headers: { "Content-Type": "application/json" },
+			});
 		},
+	);
+
+const routeMatches = (routePath: string, segments: string[]) => {
+	const routeSegments = routePath.split("/").slice(1);
+	return (
+		routeSegments.length === segments.length &&
+		routeSegments.every(
+			(segment, index) =>
+				segment === segments[index] || /^:[\w-]+$/.test(segment),
+		)
+	);
+};
+
+type RouterEndpoints = Parameters<typeof createRouter>[0];
+
+const requestSegments = (basePath: string, request: Request) => {
+	const pathname = new URL(request.url).pathname;
+	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+	if (base && !pathname.startsWith(`${base}/`)) return null;
+	const path = pathname.slice(base.length);
+	if (path.length === 0 || /\/{2,}/.test(path) || path.endsWith("/")) {
+		return null;
+	}
+	return { path, segments: path.split("/").slice(1) };
+};
+
+const matchedEndpoint = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+) => {
+	const target = requestSegments(basePath, request);
+	if (!target) return null;
+	let best: {
+		path: string;
+		literals: number;
+		endpoint: RouterEndpoints[string];
+	} | null = null;
+	for (const endpoint of Object.values(endpoints)) {
+		if (!endpoint.path || !routeMatches(endpoint.path, target.segments)) {
+			continue;
+		}
+		const served = [endpoint.options.method]
+			.flat()
+			.some((method) => method === request.method || method === "*");
+		if (!served) continue;
+		const literals = endpoint.path
+			.split("/")
+			.filter((segment) => segment && !segment.startsWith(":")).length;
+		if (!best || literals > best.literals) {
+			best = { path: endpoint.path, literals, endpoint };
+		}
+	}
+	return best;
+};
+
+const loggedRoute = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+): string => {
+	const best = matchedEndpoint(endpoints, basePath, request);
+	return best
+		? `${request.method} ${best.path}`
+		: `${request.method} (unmatched route)`;
+};
+
+const methodNotAllowedResponse = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+	response: Response,
+): Response | null => {
+	if (response.status !== 404 || response.body !== null) return null;
+	const target = requestSegments(basePath, request);
+	if (!target) return null;
+	const { segments } = target;
+	const allowed = new Set<string>();
+	let bestMatch: { path: string; literals: number } | null = null;
+	for (const endpoint of Object.values(endpoints)) {
+		if (!endpoint.path || endpoint.options.metadata?.SERVER_ONLY) continue;
+		if (!routeMatches(endpoint.path, segments)) continue;
+		const literals = endpoint.path
+			.split("/")
+			.filter((segment) => segment && !segment.startsWith(":")).length;
+		if (!bestMatch || literals > bestMatch.literals) {
+			bestMatch = { path: endpoint.path, literals };
+		}
+		for (const method of [endpoint.options.method].flat()) {
+			if (method !== "*") allowed.add(method);
+		}
+	}
+	if (allowed.size === 0 || allowed.has(request.method)) return null;
+	const allow = [...allowed].sort().join(", ");
+	const error = new ApiError(
+		`${request.method} is not allowed on ${bestMatch?.path ?? "(unmatched route)"}. Allowed methods: ${allow}.`,
+		"METHOD_NOT_ALLOWED",
+		405,
+	);
+	error.headers = { Allow: allow };
+	const { body, status, headers } = errorResponse(error, requestIdFor(request));
+	return Response.json(body, { status, headers });
+};
+
+export type ServerOnlyRouting = "all" | "documented";
+
+export const withServerOnlyRouted = (
+	endpoints: RouterEndpoints,
+	scope: ServerOnlyRouting,
+): RouterEndpoints =>
+	Object.fromEntries(
+		Object.entries(endpoints).map(([key, endpoint]) => {
+			const metadata = endpoint.options.metadata;
+			if (
+				!metadata?.SERVER_ONLY ||
+				(scope === "documented" && isHiddenFromReference(metadata))
+			) {
+				return [key, endpoint];
+			}
+			return [
+				key,
+				Object.assign(
+					(inputCtx: Parameters<typeof endpoint>[0]) => endpoint(inputCtx),
+					{
+						path: endpoint.path,
+						options: {
+							...endpoint.options,
+							metadata: { ...metadata, SERVER_ONLY: false },
+						},
+					},
+				),
+			];
+		}),
+	);
+
+const mountInbound = (
+	endpoints: RouterEndpoints,
+	payments: PaymentMethodRouter,
+	scope: { testClock: boolean },
+): RouterEndpoints =>
+	Object.fromEntries(
+		Object.entries(endpoints).filter(
+			([, endpoint]) =>
+				endpoint.options.metadata?.inbound !== true ||
+				[endpoint.options.method]
+					.flat()
+					.some(
+						(method) =>
+							endpoint.path !== undefined &&
+							payments.byInboundPath(method, endpoint.path, scope) !== null,
+					),
+		),
+	);
+
+export const router = <O extends SenlyOptions>(
+	ctx: PaymentContext<O>,
+	{
+		routeServerOnly,
+		testClock = false,
+	}: { routeServerOnly?: ServerOnlyRouting; testClock?: boolean } = {},
+) => {
+	const flat = getRouterEndpoints(ctx);
+	flat.openapiDocument = createOpenApiDocumentEndpoint(ctx);
+	flat.openapi = createReferenceEndpoint(flat);
+	const basePath = new URL(ctx.baseURL).pathname;
+	// SAFETY: flat contains only better-call endpoints from createEndpointTree, pluginNamespaces, and the two built-in documentation endpoints.
+	const flatEndpoints = flat as RouterEndpoints;
+	const declared = routeServerOnly
+		? withServerOnlyRouted(flatEndpoints, routeServerOnly)
+		: flatEndpoints;
+	const endpoints = mountInbound(declared, ctx.paymentRegistry.router(), {
+		testClock,
+	});
+
+	return createRouter(endpoints, {
+		routerContext: ctx,
+		openapi: { disabled: true },
 		basePath,
 		routerMiddleware: [],
-		allowedMediaTypes: ["application/json", "text/event-stream"],
-		onError: (error) => {
-			const persistenceError = createPersistenceApiError(error);
-
-			if (persistenceError) {
-				return serializeApiError(persistenceError);
+		allowedMediaTypes: ["application/json"],
+		onResponse: (response, request) =>
+			withPublicNoStore(
+				withRequestIdHeader(
+					methodNotAllowedResponse(declared, basePath, request, response) ??
+						response,
+					requestIdFor(request),
+				),
+				request,
+				basePath,
+			),
+		onError: (thrown, request) => {
+			const requestId = requestIdFor(request);
+			const matched = matchedEndpoint(endpoints, basePath, request);
+			const isPublicRoute = matched?.endpoint.options.metadata?.public === true;
+			const response = errorResponse(thrown, requestId, {
+				omitGuidance: isPublicRoute,
+			});
+			const route = loggedRoute(endpoints, basePath, request);
+			if (response.refusal) {
+				logPersistenceRefusal(ctx.logger, route, requestId, response.refusal);
 			}
-
-			if (error instanceof APIError) {
-				if (
-					error.status === ("VALIDATION_ERROR" as string) ||
-					error.body?.code === "VALIDATION_ERROR"
-				) {
-					const msg = error.body?.message ?? error.message;
-					const match = msg?.match(/\[(\w+)\.(\w+)\]\s*(.*)/);
-					const location = match?.[1] ?? "body";
-					const field = match?.[2] ?? "unknown";
-					const message = match?.[3] ?? msg;
-					return Response.json(
-						{
-							error: {
-								type: "invalid_request_error",
-								code: "VALIDATION_ERROR",
-								status: 400,
-								message: `Invalid value for '${field}': ${message}`,
-								param: field,
-								location,
-								timestamp: Date.now(),
-							},
-						},
-						{ status: 400 },
-					);
+			if (response.unexpected) {
+				try {
+					ctx.logger.error(response.unexpected, {
+						request_id: requestId,
+						route,
+					});
+				} catch {
+					// A failing logger must not replace the 500 envelope with a thrown error.
 				}
-				return Response.json(
-					{
-						error: {
-							type: "api_error",
-							code: error.body?.code ?? error.status,
-							status: error.statusCode,
-							message: error.body?.message ?? error.message,
-							timestamp: Date.now(),
-						},
-					},
-					{ status: error.statusCode },
-				);
 			}
-
-			if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
-				return serializeApiError(error as ApiError);
-			}
-			if (isSenlyPluginError(error)) {
-				return Response.json(
-					{
-						error: {
-							type: "plugin_error",
-							code: error.code,
-							status: error.statusCode,
-							message: error.message,
-							plugin_id: error.pluginId,
-							timestamp: Date.now(),
-						},
-					},
-					{ status: error.statusCode },
-				);
-			}
-			return Response.json(
-				{
-					error: {
-						type: "server_error",
-						code: "INTERNAL_SERVER_ERROR",
-						status: 500,
-						message: "An unexpected error occurred",
-						timestamp: Date.now(),
-					},
-				},
-				{ status: 500 },
+			return withPublicNoStore(
+				Response.json(response.body, {
+					status: response.status,
+					headers: response.headers,
+				}),
+				request,
+				basePath,
 			);
 		},
 	});
@@ -856,58 +1381,134 @@ type EndpointHandler<
 	Path extends string,
 	Options extends EndpointOptions,
 	R,
-> = (context: EndpointContext<Path, Options, PaymentContext>) => Promise<R>;
+> = (
+	context: EndpointContext<Path, Options, PaymentRequestContext>,
+) => Promise<R>;
+
+type PaymentEndpointOptions = EndpointOptions & { params?: z.ZodTypeAny };
+
+type WithListURL<R> = R extends { object: "list" } ? R & { url: string } : R;
 
 export function createPaymentEndpoint<
 	Path extends string,
-	Options extends EndpointOptions,
+	Options extends PaymentEndpointOptions,
 	R,
 >(
 	path: Path,
 	options: Options,
 	handler: EndpointHandler<Path, Options, R>,
-): StrictEndpoint<Path, Options, R>;
+): StrictEndpoint<Path, Options, WithListURL<R>>;
 
 export function createPaymentEndpoint<
 	Path extends string,
-	Options extends EndpointOptions,
+	Opts extends PaymentEndpointOptions,
 	R,
->(
-	options: Options,
-	handler: EndpointHandler<Path, Options, R>,
-): StrictEndpoint<Path, Options, R>;
-
-export function createPaymentEndpoint<
-	Path extends string,
-	Opts extends EndpointOptions,
-	R,
->(
-	pathOrOptions: Path | Opts,
-	handlerOrOptions: EndpointHandler<Path, Opts, R> | Opts,
-	handlerOrNever?: EndpointHandler<Path, Opts, R>,
-) {
-	const path: Path | undefined =
-		typeof pathOrOptions === "string" ? pathOrOptions : undefined;
-	const options: Opts =
-		typeof handlerOrOptions === "object"
-			? handlerOrOptions
-			: (pathOrOptions as Opts);
-	const runtimeOptions = buildRuntimeEndpointOptions(options);
-	const handler: EndpointHandler<Path, Opts, R> =
-		typeof handlerOrOptions === "function"
-			? handlerOrOptions
-			: (handlerOrNever as EndpointHandler<Path, Opts, R>);
+>(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
+	const runtimeEndpointOptions = buildRuntimeEndpointOptions(options);
+	const runtimeOptions = {
+		...runtimeEndpointOptions,
+		metadata: {
+			...runtimeEndpointOptions.metadata,
+			SERVER_ONLY: runtimeEndpointOptions.metadata?.public !== true,
+		},
+		use: [
+			createMiddleware(async (ctx) => {
+				if (ctx.request) recordRoute(path, ctx.params);
+			}),
+			...(runtimeEndpointOptions.use ?? []),
+		],
+		onValidationError: rejectRouterValidation,
+	};
+	const versioned = hasVersionedInputs(options);
 	const runHandler = async (
-		ctx: EndpointContext<Path, Opts, PaymentContext>,
+		ctx: EndpointContext<Path, Opts, PaymentRequestContext>,
 	) => {
+		if (versioned) {
+			const parsed = parseVersionedInputs(
+				options,
+				ctx.context.options!.version!,
+				ctx,
+			);
+			const runtimeCtx: { body: unknown; query: unknown } = ctx;
+			if ("body" in parsed) runtimeCtx.body = parsed.body;
+			if ("query" in parsed) runtimeCtx.query = parsed.query;
+		}
+
 		try {
-			const result = await runWithEndpointContext(
-				ctx as unknown as Parameters<typeof runWithEndpointContext>[0],
-				() => handler(ctx),
+			if (options.params) {
+				const paramsSchema = resolveSchemaValueForVersion(
+					ctx.context.options!.version!,
+					options.params,
+				);
+				if (paramsSchema instanceof z.ZodType) {
+					const runtimeParams: { params: unknown } = ctx;
+					runtimeParams.params = parseVersionedInput(
+						"path",
+						paramsSchema,
+						ctx.params,
+					);
+				}
+			}
+
+			const endpointContext: PaymentEndpointContext = {
+				context: ctx.context,
+				path: ctx.path,
+				request: ctx.request,
+				headers: ctx.headers,
+				setHeader: ctx.setHeader,
+				setStatus: ctx.setStatus,
+				getHeader: ctx.getHeader,
+				getCookie: ctx.getCookie,
+				getSignedCookie: ctx.getSignedCookie,
+				setCookie: ctx.setCookie,
+				setSignedCookie: ctx.setSignedCookie,
+				redirect: ctx.redirect,
+				json: ctx.json,
+				error: ctx.error,
+			};
+			const result = await runWithEndpointContext(endpointContext, () =>
+				handler(ctx),
 			);
 
 			if (result instanceof Response) {
 				return result;
+			}
+
+			const isJsonFlagged =
+				result instanceof Object &&
+				"_flag" in result &&
+				result._flag === "json" &&
+				"body" in result;
+			const payload: unknown = isJsonFlagged ? result.body : result;
+			if (
+				payload instanceof Object &&
+				"object" in payload &&
+				payload.object === "list"
+			) {
+				const basePath = (
+					URL.canParse(ctx.context.baseURL)
+						? new URL(ctx.context.baseURL).pathname
+						: (ctx.context.options?.basePath ?? "")
+				).replace(/\/$/, "");
+				const paramsMap = new Map<string, string>();
+				if (ctx.params instanceof Object) {
+					for (const [key, value] of Object.entries(ctx.params)) {
+						const parsedParam = z.string().safeParse(value);
+						if (parsedParam.success) {
+							paramsMap.set(key, parsedParam.data);
+						}
+					}
+				}
+				const listUrl = `${basePath}${ctx.path.replace(
+					/:(\w+)/g,
+					(segment, name: string) => {
+						const paramValue = paramsMap.get(name);
+						return paramValue !== undefined
+							? encodeURIComponent(paramValue)
+							: segment;
+					},
+				)}`;
+				Object.assign(payload, { url: listUrl });
 			}
 
 			const responseSchema = resolveResponseSchemaForVersion(
@@ -915,48 +1516,23 @@ export function createPaymentEndpoint<
 				options,
 			);
 
-			if (responseSchema && "parse" in (responseSchema as object)) {
-				// `ctx.json()` returns better-call's flagged wrapper
-				// ({ _flag: "json", body }); validate the PAYLOAD, not the envelope.
-				// Validating the wrapper made every route whose OpenAPI $ref resolves
-				// fail with a 500 on SUCCESS responses (found via Senly Studio).
-				const resultRecord = result as { _flag?: string; body?: unknown };
-				const payload =
-					resultRecord._flag === "json" && "body" in resultRecord
-						? resultRecord.body
-						: result;
-				return (responseSchema as z.ZodTypeAny).parse(payload);
+			if (responseSchema instanceof z.ZodType) {
+				const parsed = responseSchema.parse(payload);
+				return isJsonFlagged ? { ...result, body: parsed } : parsed;
 			}
 
 			return result;
 		} catch (error) {
 			throw new EndpointError(error, {
-				path: ctx.path,
+				path,
 				method: ctx.request?.method,
-				body: isRecord(ctx.body) ? ctx.body : undefined,
+				body: toErrorContext(ctx.body),
 				requestId: ctx.context.requestId,
 			});
 		}
 	};
 
-	if (path) {
-		return createEndpoint(
-			path,
-			{
-				...runtimeOptions,
-				use: [...(runtimeOptions?.use || []), ...use],
-			},
-			runHandler,
-		);
-	}
-
-	return createEndpoint(
-		{
-			...runtimeOptions,
-			use: [...(runtimeOptions?.use || []), ...use],
-		},
-		runHandler,
-	);
+	return createEndpointWithOptions(path, runtimeOptions, runHandler);
 }
 
 export type PaymentEndpoint<

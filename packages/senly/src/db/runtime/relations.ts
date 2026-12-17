@@ -1,16 +1,13 @@
-import { relations } from "drizzle-orm";
+import type { Relation, Relations, Table } from "drizzle-orm";
+import { getTableColumns, relations } from "drizzle-orm";
 
 import type { SchemaIR } from "./drizzle-ir";
 import { toCamelIdentifier } from "./identifier";
 
-// Omit that distributes across a union, so each member keeps its own keys
-// (a plain `Omit<Union, K>` collapses to the members' common properties).
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>
 	: never;
 
-// One planned relation between two compiled tables. The forward ("one") side
-// always carries the joining columns; the reverse ("many") side never does.
 type PlannedRelation =
 	| {
 			key: string;
@@ -27,8 +24,6 @@ type PlannedRelation =
 			relationName: string;
 	  };
 
-// Look up a value that is guaranteed present by construction; throw a clear
-// error instead of silently producing `undefined` if that invariant is broken.
 const required = <K, V>(map: Map<K, V>, key: K, what: string): V => {
 	const value = map.get(key);
 	if (value === undefined) {
@@ -50,9 +45,6 @@ const uniqueKey = (base: string, used: Set<string>): string => {
 	return candidate;
 };
 
-// Plan the forward (one) and reverse (many) relations implied by every
-// single-column foreign key in the schema. A shared `relationName` pairs the two
-// sides, which also lets multiple foreign keys between the same two tables coexist.
 const planRelations = (
 	ir: SchemaIR,
 	propsByTable: Map<string, Map<string, string>>,
@@ -86,7 +78,6 @@ const planRelations = (
 			const sourceProp = props.get(col.name) ?? toCamelIdentifier(col.name);
 			const relationName = `${table.tableName}_${sourceProp}`;
 
-			// Forward side lives on the table holding the foreign key.
 			add(
 				table.tableName,
 				{
@@ -99,7 +90,6 @@ const planRelations = (
 				stripIdSuffix(sourceProp),
 			);
 
-			// Reverse side lives on the referenced table.
 			add(
 				ref.table,
 				{ kind: "many", targetPhysical: table.tableName, relationName },
@@ -112,64 +102,70 @@ const planRelations = (
 
 export const compileRelations = (
 	ir: SchemaIR,
-	tables: Record<string, unknown>,
+	tables: Record<string, Table>,
 	exportNames: Map<string, string>,
 	propsByTable: Map<string, Map<string, string>>,
-): Record<string, unknown> => {
+): Record<string, Relations> => {
 	const plan = planRelations(ir, propsByTable);
-	const result: Record<string, unknown> = {};
-
-	// STRUCTURAL: Drizzle's `relations` generics describe the exact relation map,
-	// which the compiler builds dynamically from the IR, so the `one`/`many`
-	// helpers it hands the callback have no statically known shape here.
-	type RelationHelpers = {
-		one: (...args: unknown[]) => unknown;
-		many: (...args: unknown[]) => unknown;
-	};
-	// STRUCTURAL: that same dynamic map makes `relations`' own overloads
-	// uncallable, so this view names the call without claiming its types.
-	const makeRelations = relations as unknown as (
-		table: unknown,
-		callback: (helpers: RelationHelpers) => Record<string, unknown>,
-	) => unknown;
+	const relationEntries: Array<[string, Relations]> = [];
 
 	for (const [tablePhysical, planned] of plan) {
 		const exportName = required(exportNames, tablePhysical, "export name");
 		const tableObj = tables[exportName];
-		result[`${exportName}Relations`] = makeRelations(
-			tableObj,
-			({ one, many }) => {
-				const obj: Record<string, unknown> = {};
-				for (const rel of planned) {
-					const targetObj = tables[
-						required(exportNames, rel.targetPhysical, "export name")
-					] as Record<string, unknown>;
-					if (rel.kind === "one") {
-						const sourceObj = tables[exportName] as Record<string, unknown>;
-						const sourceProp = required(
-							required(propsByTable, tablePhysical, "column props"),
-							rel.fieldColumn,
-							"source prop",
-						);
-						const targetProp = required(
-							required(propsByTable, rel.targetPhysical, "column props"),
-							rel.referenceColumn,
-							"target prop",
-						);
-						obj[rel.key] = one(targetObj, {
-							fields: [sourceObj[sourceProp]],
-							references: [targetObj[targetProp]],
-							relationName: rel.relationName,
-						});
-					} else {
-						obj[rel.key] = many(targetObj, { relationName: rel.relationName });
-					}
+		if (!tableObj) {
+			throw new Error(`Missing table for "${exportName}"`);
+		}
+		const sourceColumns = getTableColumns(tableObj);
+		const tableRelations = relations(tableObj, ({ one, many }) => {
+			const entries: Array<[string, Relation]> = [];
+			for (const rel of planned) {
+				const targetExportName = required(
+					exportNames,
+					rel.targetPhysical,
+					"export name",
+				);
+				const targetObj = tables[targetExportName];
+				if (!targetObj) {
+					throw new Error(`Missing table for "${targetExportName}"`);
 				}
-				return obj;
-			},
-		);
+				if (rel.kind === "one") {
+					const sourceProp = required(
+						required(propsByTable, tablePhysical, "column props"),
+						rel.fieldColumn,
+						"source prop",
+					);
+					const targetProp = required(
+						required(propsByTable, rel.targetPhysical, "column props"),
+						rel.referenceColumn,
+						"target prop",
+					);
+					const sourceCol = sourceColumns[sourceProp];
+					const targetCol = getTableColumns(targetObj)[targetProp];
+					if (!sourceCol || !targetCol) {
+						throw new Error(
+							`Missing relation column for "${tablePhysical}.${rel.fieldColumn}" -> "${rel.targetPhysical}.${rel.referenceColumn}"`,
+						);
+					}
+					entries.push([
+						rel.key,
+						one(targetObj, {
+							fields: [sourceCol],
+							references: [targetCol],
+							relationName: rel.relationName,
+						}),
+					]);
+				} else {
+					entries.push([
+						rel.key,
+						many(targetObj, { relationName: rel.relationName }),
+					]);
+				}
+			}
+			return Object.fromEntries(entries);
+		});
+		relationEntries.push([`${exportName}Relations`, tableRelations]);
 	}
-	return result;
+	return Object.fromEntries(relationEntries);
 };
 
 export const generateRelationsSource = (
@@ -181,7 +177,6 @@ export const generateRelationsSource = (
 	if (plan.size === 0) return "";
 
 	const blocks: string[] = [];
-	// Emit in table declaration order for stable output.
 	for (const table of Object.values(ir.tables)) {
 		const planned = plan.get(table.tableName);
 		if (!planned || planned.length === 0) continue;

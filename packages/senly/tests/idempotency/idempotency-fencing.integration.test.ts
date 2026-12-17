@@ -1,26 +1,21 @@
-/**
- * Real-Postgres fencing tests for idempotency ownership.
- *
- * Proves the two audited invariants against the actual database:
- *  1. a stale owner cannot complete/fail after a legitimate takeover, and
- *  2. a stale completion inside a transaction rolls the whole transaction back.
- *
- *   node --import tsx --test src/core/idempotency/idempotency-fencing.integration.test.ts
- */
-
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
-import { IdempotencyOwnershipLostError } from "@senly/errors";
+import { ApiError, IdempotencyOwnershipLostError } from "@senly/errors";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
 
 import { runWithTransaction } from "@/core/context";
 import {
 	acquireIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	renewIdempotencyLock,
+	settleIdempotencyFailure,
 } from "@/core/idempotency/index";
-import type { IdempotencyRecord } from "@/core/types/context";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -29,37 +24,40 @@ import {
 
 const skip = integrationUnavailableReason();
 
-describe(
+describe.skipIf(skip !== null)(
 	"idempotency ownership fencing (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let database: TestDatabase;
 
-		before(async () => {
+		beforeAll(async () => {
 			database = await createTestDatabase();
-		});
+		}, 120_000);
 
-		after(async () => {
-			await database.teardown();
+		afterAll(async () => {
+			await database?.teardown();
 		});
 
 		beforeEach(async () => {
 			await database.reset();
 		});
 
-		const ctx = () => ({ internalAdapter: database.internalAdapter });
+		const ctx = () => ({
+			internalAdapter: database.internalAdapter,
+			logger: { error: () => {} },
+		});
 		const scope = "payment_intent.create:cus_1";
 		const requestHash = hashIdempotencyRequest({ amount: 100 });
 		const acquired = (
 			result: Awaited<ReturnType<typeof acquireIdempotencyRecord>>,
 		) => {
-			assert.equal(result.kind, "acquired");
-			return result as { kind: "acquired"; record: IdempotencyRecord };
+			expect(result.kind).toBe("acquired");
+			if (result.kind !== "acquired") {
+				throw new Error(`expected acquired, got ${result.kind}`);
+			}
+			return result;
 		};
 
-		it("fences a stale completion after a legitimate takeover", async () => {
+		test("fences a stale completion after a legitimate takeover", async () => {
 			const ownerA = acquired(
 				await acquireIdempotencyRecord(ctx(), {
 					scope,
@@ -79,17 +77,16 @@ describe(
 				}),
 			);
 			const tokenB = ownerB.record.locked_until!;
-			assert.notEqual(tokenB, tokenA);
+			expect(tokenB).not.toBe(tokenA);
 
-			await assert.rejects(
+			await expect(
 				completeIdempotencyRecord(ctx(), {
 					recordId: ownerA.record.id,
 					lockToken: tokenA,
 					responseBody: { id: "pi_stale" },
 					responseStatus: 201,
 				}),
-				IdempotencyOwnershipLostError,
-			);
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
 			const completed = await completeIdempotencyRecord(ctx(), {
 				recordId: ownerB.record.id,
@@ -97,10 +94,10 @@ describe(
 				responseBody: { id: "pi_winner" },
 				responseStatus: 201,
 			});
-			assert.equal(completed.status, "completed");
+			expect(completed.status).toBe("completed");
 		});
 
-		it("fences a stale failure after a legitimate takeover", async () => {
+		test("fences a stale failure after a legitimate takeover", async () => {
 			const ownerA = acquired(
 				await acquireIdempotencyRecord(ctx(), {
 					scope,
@@ -121,24 +118,96 @@ describe(
 			);
 			const tokenB = ownerB.record.locked_until!;
 
-			await assert.rejects(
-				failIdempotencyRecord(ctx(), {
+			await expect(
+				settleIdempotencyFailure(ctx(), {
 					recordId: ownerA.record.id,
 					lockToken: tokenA,
-					errorBody: { message: "stale" },
+					error: new ApiError("Stale.", "VALIDATION_ERROR", 400),
+					requestId: "req_stale",
 				}),
-				IdempotencyOwnershipLostError,
-			);
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
-			const failed = await failIdempotencyRecord(ctx(), {
+			await settleIdempotencyFailure(ctx(), {
 				recordId: ownerB.record.id,
 				lockToken: tokenB,
-				errorBody: { message: "legit" },
+				error: new ApiError("Legit.", "VALIDATION_ERROR", 400),
+				requestId: "req_legit",
 			});
-			assert.equal(failed.status, "failed");
+			const failed = await database.internalAdapter.findIdempotencyRecord(
+				scope,
+				"idem_fence_fail",
+			);
+			expect(failed?.status).toBe("failed");
 		});
 
-		it("rolls back the enclosing transaction when a stale completion throws", async () => {
+		test("a renewed lock fences the token it replaced", async () => {
+			const owner = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew",
+					requestHash,
+					lockedUntil: new Date(Date.now() + 1_000),
+				}),
+			);
+			const original = owner.record.locked_until!;
+
+			const renewed = await renewIdempotencyLock(ctx(), {
+				recordId: owner.record.id,
+				lockToken: original,
+			});
+
+			expect(renewed).toBeGreaterThan(original);
+			await expect(
+				completeIdempotencyRecord(ctx(), {
+					recordId: owner.record.id,
+					lockToken: original,
+					responseBody: { id: "pi_old_token" },
+					responseStatus: 200,
+				}),
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
+			const completed = await completeIdempotencyRecord(ctx(), {
+				recordId: owner.record.id,
+				lockToken: renewed,
+				responseBody: { id: "pi_renewed" },
+				responseStatus: 200,
+			});
+			expect(completed.status).toBe("completed");
+		});
+
+		test("refuses to renew a lock another request took over", async () => {
+			const ownerA = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew_lost",
+					requestHash,
+					lockedUntil: new Date(Date.now() - 1_000),
+				}),
+			);
+			const ownerB = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew_lost",
+					requestHash,
+					lockedUntil: new Date(Date.now() + 60_000),
+				}),
+			);
+
+			await expect(
+				renewIdempotencyLock(ctx(), {
+					recordId: ownerA.record.id,
+					lockToken: ownerA.record.locked_until!,
+				}),
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
+			const completed = await completeIdempotencyRecord(ctx(), {
+				recordId: ownerB.record.id,
+				lockToken: ownerB.record.locked_until!,
+				responseBody: { id: "pi_winner" },
+				responseStatus: 200,
+			});
+			expect(completed.status).toBe("completed");
+		});
+
+		test("rolls back the enclosing transaction when a stale completion throws", async () => {
 			const ownerA = acquired(
 				await acquireIdempotencyRecord(ctx(), {
 					scope,
@@ -149,7 +218,6 @@ describe(
 			);
 			const tokenA = ownerA.record.locked_until!;
 
-			// A later worker takes over, rotating the generation.
 			await acquireIdempotencyRecord(ctx(), {
 				scope,
 				key: "idem_rollback",
@@ -157,9 +225,8 @@ describe(
 				lockedUntil: new Date(Date.now() + 60_000),
 			});
 
-			await assert.rejects(
+			await expect(
 				runWithTransaction(database.adapter, async () => {
-					// A durable write that must not survive the stale completion.
 					await database.internalAdapter.createIdempotencyRecord({
 						scope: "other:scope",
 						key: "rolled_back",
@@ -175,17 +242,16 @@ describe(
 						responseStatus: 201,
 					});
 				}),
-				IdempotencyOwnershipLostError,
-			);
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
 			const rolledBack = await database.internalAdapter.findIdempotencyRecord(
 				"other:scope",
 				"rolled_back",
 			);
-			assert.equal(rolledBack, null);
+			expect(rolledBack).toBeNull();
 		});
 
-		it("an actually abandoned record can still be taken over", async () => {
+		test("an actually abandoned record can still be taken over", async () => {
 			const ownerA = acquired(
 				await acquireIdempotencyRecord(ctx(), {
 					scope,
@@ -204,8 +270,10 @@ describe(
 				}),
 			);
 
-			assert.equal(ownerB.record.id, ownerA.record.id);
-			assert.ok(ownerB.record.locked_until! > ownerA.record.locked_until!);
+			expect(ownerB.record.id).toBe(ownerA.record.id);
+			expect(ownerB.record.locked_until!).toBeGreaterThan(
+				ownerA.record.locked_until!,
+			);
 		});
 	},
 );

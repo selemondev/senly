@@ -1,18 +1,10 @@
-/**
- * The connector's system-lane mount, against a real connector booted on a
- * free port: the guard, the 404/405/501 translations and the one journal
- * line a stream settles into are socket facts, and only the booted
- * connector proves them. The lane's own suite covers frame shape through
- * fake responses; this one covers the wiring between http, guard, lane and
- * journal, so every case here drives the fake sources through a real
- * socket.
- */
 import { mkdtempSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { createSystemLane } from "../src/lanes/system";
 import type {
@@ -46,17 +38,6 @@ afterEach(async () => {
 	);
 });
 
-/**
- * Wait for a condition the connector reaches on its own schedule.
- *
- * The journal line lands from the response's close listener through a
- * serialized append chain, after `fetch` has already resolved — there is no
- * promise the test can await for it. Fake timers cannot drive the work
- * either: it is a real http server and real filesystem writes, not a timer
- * in code under test. So the case polls the observable condition instead
- * of sleeping a guessed duration — a failure then names the condition, not
- * a timeout.
- */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -70,12 +51,43 @@ const until = async (
 	throw new Error(`${what} never happened`);
 };
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type LogRecord = { [key: string]: JsonValue };
+
+const rpcJournalEntrySchema: z.ZodType<RpcJournalEntry> = z.object({
+	at: z.string(),
+	lane: z.enum([
+		"handshake",
+		"domain",
+		"database",
+		"reference",
+		"system",
+		"jobs",
+	]),
+	op: z.string(),
+	actor: z.string(),
+	outcome: z.enum(["ok", "error"]),
+	status: z.number(),
+	method: z.string(),
+	path: z.string(),
+	writeCount: z.number().optional(),
+	applied: z.number().optional(),
+	streamMs: z.number().optional(),
+	events: z.number().optional(),
+});
+
 const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		// SAFETY: the journal writes one entry per line.
-		.map((line) => JSON.parse(line) as RpcJournalEntry);
+		.map((line) => rpcJournalEntrySchema.parse(JSON.parse(line)));
 
 const entries = async (
 	root: string,
@@ -88,11 +100,7 @@ const entries = async (
 	return readEntries(root);
 };
 
-const record = (
-	id: string,
-	level: string,
-	message: string,
-): Record<string, unknown> => ({
+const record = (id: string, level: string, message: string) => ({
 	id,
 	level,
 	domain: "billing",
@@ -100,37 +108,24 @@ const record = (
 	message,
 });
 
-/** Fakes @senly/logger's default stream; `push` is its live half. */
-const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const subscriptions: Array<{
-		listener: (event: Record<string, unknown>) => void;
-		options?: { filter?: (event: Record<string, unknown>) => boolean };
-	}> = [];
+const fakeLogSource = (records: LogRecord[]) => {
+	const listeners: Array<(event: LogRecord) => void> = [];
 	const source: LogStreamSource = {
-		recent: (filter) =>
-			filter === undefined ? [...records] : records.filter(filter),
-		subscribe: (listener, options) => {
-			subscriptions.push({ listener, options });
+		recent: () => [...records],
+		subscribe: (listener) => {
+			listeners.push(listener);
 			return () => {
-				const at = subscriptions.findIndex(
-					(subscription) => subscription.listener === listener,
-				);
-				if (at >= 0) subscriptions.splice(at, 1);
+				const at = listeners.indexOf(listener);
+				if (at >= 0) listeners.splice(at, 1);
 			};
 		},
 	};
-	const push = (entry: Record<string, unknown>): void => {
-		for (const subscription of [...subscriptions]) {
-			if (subscription.options?.filter && !subscription.options.filter(entry)) {
-				continue;
-			}
-			subscription.listener(entry);
-		}
+	const push = (entry: LogRecord): void => {
+		for (const listener of listeners.slice()) listener(entry);
 	};
 	return { source, push };
 };
 
-/** Fakes the booted context's runtime-event bus; `emit` is its live half. */
 const fakeContext = () => {
 	const listeners: Array<(event: RuntimeEventFrame) => void> = [];
 	const ctx: SystemContext = {
@@ -145,7 +140,7 @@ const fakeContext = () => {
 		},
 	};
 	const emit = (frame: RuntimeEventFrame): void => {
-		for (const listener of [...listeners]) listener(frame);
+		for (const listener of listeners.slice()) listener(frame);
 	};
 	return { ctx, emit };
 };
@@ -153,25 +148,22 @@ const fakeContext = () => {
 const handshake = () =>
 	buildHandshake({
 		connectorVersion: "0.0.0",
-		apiVersion: "2026-08-27",
+		apiVersion: "2026-11-26",
 		appName: "system-routes-test",
 		nodeEnv: "development",
 		readOnly: false,
+		testClocks: false,
+		billingTimeZone: "Africa/Nairobi",
 	});
 
-/**
- * Boot a connector with a system lane over the fake sources. `ctxPromise`
- * defaults to a resolved fake context; a rejecting one exercises the lane's
- * `no_context` degrade through the real socket.
- */
 const bootSystem = async (
-	records: Array<Record<string, unknown>> = [],
+	records: LogRecord[] = [],
 	ctxPromise?: Promise<SystemContext>,
 ): Promise<{
 	url: string;
 	token: string;
 	root: string;
-	push(entry: Record<string, unknown>): void;
+	push(entry: LogRecord): void;
 }> => {
 	const root = mkdtempSync(join(tmpdir(), "senly-studio-system-"));
 	sandboxes.push(root);
@@ -203,11 +195,6 @@ const bootBare = async (): Promise<{ url: string; token: string }> => {
 	return { url: server.url, token };
 };
 
-/**
- * One opened tail: the reader pumps the body while `seen` accumulates the
- * decoded bytes, so a case can wait for a frame by its text and then keep
- * asserting over everything that crossed the wire.
- */
 const openStream = async (input: {
 	url: string;
 	token: string;
@@ -236,7 +223,6 @@ const openStream = async (input: {
 	};
 };
 
-/** Read until `arrived` accepts everything pumped so far. */
 const tail = async (
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	seen: { text: string },
@@ -260,7 +246,7 @@ describe("studio connector system routes", () => {
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
-			actor: "studio:dev",
+			actor: "studio:development",
 			outcome: "error",
 			status: 401,
 			method: "GET",
@@ -312,19 +298,17 @@ describe("studio connector system routes", () => {
 		const lines = await entries(root, 1);
 		const entry = lines[lines.length - 1];
 		if (entry === undefined) throw new Error("the stream left no journal line");
-		// The sentinel counts with the lane's own rule, so connected plus one
-		// log frame is two events — the number Task 2 pinned.
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
-			actor: "studio:dev",
+			actor: "studio:development",
 			outcome: "ok",
 			status: 200,
 			method: "GET",
 			path: LOGS_STREAM_PATH,
 			events: 2,
 		});
-		expect(typeof entry.streamMs).toBe("number");
+		expect(Number.isFinite(entry.streamMs)).toBe(true);
 		expect(entry.streamMs).toBeGreaterThanOrEqual(0);
 		expect(entry.writeCount).toBeUndefined();
 		expect(entry.applied).toBeUndefined();
@@ -374,8 +358,6 @@ describe("studio connector system routes", () => {
 		});
 		await tail(stream.reader, stream.seen, (text) => text.includes("third"));
 
-		// The replay section is record 3 only: the sentinel carries no id, and
-		// exactly one log frame crossed the wire.
 		expect(stream.seen.text).not.toContain("first");
 		expect(stream.seen.text).not.toContain("second");
 		expect(stream.seen.text.match(/event: log\n/g)).toHaveLength(1);

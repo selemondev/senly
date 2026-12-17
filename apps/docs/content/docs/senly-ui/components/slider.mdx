@@ -1,0 +1,92 @@
+---
+title: "Slider"
+description: "Range slider for selecting a single numeric value or a min-max range."
+---
+
+Slider lets users pick a numeric value or a range along a horizontal track. Pass a single number for one thumb, or a two-element array (`[min, max]`) for a range slider.
+
+<ComponentPreview name="slider" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/alert-threshold-slider.tsx"
+import { Slider } from "@senlys/ui/react/slider";
+
+export function AlertThresholdSlider() {
+	return <Slider defaultValue={80} min={10} max={100} step={5} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/AlertThresholdSlider.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Slider } from "@senlys/ui/vue/slider";
+
+const threshold = ref([80]);
+</script>
+
+<template>
+	<Slider v-model="threshold" :min="10" :max="100" :step="5" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/AlertThresholdSlider.svelte"
+<script lang="ts">
+	import { Slider } from "@senlys/ui/svelte/slider";
+
+	let threshold = $state(80);
+</script>
+
+<Slider type="single" bind:value={threshold} min={10} max={100} step={5} />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="slider"
+		label="Single thumb"
+		hint="Pick one numeric value"
+	/>
+	<PreviewTile
+		name="slider-range"
+		label="Range"
+		hint="Select lower and upper bounds"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop           | Type                 | Default     | Description                      |
+| -------------- | -------------------- | ----------- | -------------------------------- |
+| `value`        | `number \| number[]` | `undefined` | Controlled value or range.       |
+| `defaultValue` | `number \| number[]` | `undefined` | Initial value when uncontrolled. |
+| `min`          | `number`             | `0`         | Minimum allowed value.           |
+| `max`          | `number`             | `100`       | Maximum allowed value.           |
+| `step`         | `number`             | `1`         | Increment per step.              |
+| `disabled`     | `boolean`            | `false`     | Prevents interaction.            |
+
+## Exports
+
+- `Slider`: Track, filled range, and one or more draggable thumbs.
+
+## Accessibility
+
+- Supports `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, and `PageDown`.

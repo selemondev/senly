@@ -1,13 +1,15 @@
 {
   "name": "@senly/ui",
   "version": "0.0.0",
-  "description": "Accessible React UI components for Senly applications.",
+  "description": "Accessible UI components for Senly applications, for React, Vue and Svelte.",
   "keywords": [
     "components",
     "react",
     "senly",
+    "svelte",
     "typescript",
-    "ui"
+    "ui",
+    "vue"
   ],
   "bugs": {
     "url": "https://github.com/selemondev/senly/issues"
@@ -29,21 +31,28 @@
   ],
   "type": "module",
   "sideEffects": [
+    "./dist/*.js",
+    "./dist/vue/*.js",
+    "./dist/svelte/*.js",
     "./dist/components/*.css",
     "./dist/tokens.css",
+    "./src/*.ts",
+    "./src/vue/*.ts",
+    "./src/svelte/*.ts",
     "./src/components/*.css",
-    "./src/styles/*.css"
+    "./src/styles/*.css",
+    "./src/vue/*.css",
+    "./src/svelte/*.css",
+    "./dist/vue/*.css",
+    "./dist/svelte/*.css"
   ],
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "imports": {
     "#components/*": "./src/components/*.tsx",
     "#hooks/*": "./src/hooks/*.ts",
     "#lib/*": "./src/lib/*.ts"
   },
   "exports": {
-    ".": {
+    "./react": {
       "dev-source": {
         "types": "./src/index.ts",
         "default": "./src/index.ts"
@@ -52,7 +61,7 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./accordion": {
+    "./react/accordion": {
       "dev-source": {
         "types": "./src/components/accordion.tsx",
         "default": "./src/accordion.ts"
@@ -61,7 +70,7 @@
       "import": "./dist/accordion.js",
       "default": "./dist/accordion.js"
     },
-    "./alert": {
+    "./react/alert": {
       "dev-source": {
         "types": "./src/components/alert.tsx",
         "default": "./src/alert.ts"
@@ -70,7 +79,7 @@
       "import": "./dist/alert.js",
       "default": "./dist/alert.js"
     },
-    "./alert-dialog": {
+    "./react/alert-dialog": {
       "dev-source": {
         "types": "./src/components/alert-dialog.tsx",
         "default": "./src/alert-dialog.ts"
@@ -79,7 +88,7 @@
       "import": "./dist/alert-dialog.js",
       "default": "./dist/alert-dialog.js"
     },
-    "./aspect-ratio": {
+    "./react/aspect-ratio": {
       "dev-source": {
         "types": "./src/components/aspect-ratio.tsx",
         "default": "./src/aspect-ratio.ts"
@@ -88,7 +97,7 @@
       "import": "./dist/aspect-ratio.js",
       "default": "./dist/aspect-ratio.js"
     },
-    "./avatar": {
+    "./react/avatar": {
       "dev-source": {
         "types": "./src/components/avatar.tsx",
         "default": "./src/avatar.ts"
@@ -97,7 +106,7 @@
       "import": "./dist/avatar.js",
       "default": "./dist/avatar.js"
     },
-    "./badge": {
+    "./react/badge": {
       "dev-source": {
         "types": "./src/components/badge.tsx",
         "default": "./src/badge.ts"
@@ -106,7 +115,7 @@
       "import": "./dist/badge.js",
       "default": "./dist/badge.js"
     },
-    "./breadcrumb": {
+    "./react/breadcrumb": {
       "dev-source": {
         "types": "./src/components/breadcrumb.tsx",
         "default": "./src/breadcrumb.ts"
@@ -115,7 +124,7 @@
       "import": "./dist/breadcrumb.js",
       "default": "./dist/breadcrumb.js"
     },
-    "./button": {
+    "./react/button": {
       "dev-source": {
         "types": "./src/components/button.tsx",
         "default": "./src/button.ts"
@@ -124,7 +133,7 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
-    "./calendar": {
+    "./react/calendar": {
       "dev-source": {
         "types": "./src/components/calendar.tsx",
         "default": "./src/calendar.ts"
@@ -133,7 +142,7 @@
       "import": "./dist/calendar.js",
       "default": "./dist/calendar.js"
     },
-    "./card": {
+    "./react/card": {
       "dev-source": {
         "types": "./src/components/card.tsx",
         "default": "./src/card.ts"
@@ -142,7 +151,7 @@
       "import": "./dist/card.js",
       "default": "./dist/card.js"
     },
-    "./carousel": {
+    "./react/carousel": {
       "dev-source": {
         "types": "./src/components/carousel.tsx",
         "default": "./src/carousel.ts"
@@ -151,7 +160,7 @@
       "import": "./dist/carousel.js",
       "default": "./dist/carousel.js"
     },
-    "./chart": {
+    "./react/chart": {
       "dev-source": {
         "types": "./src/components/chart.tsx",
         "default": "./src/chart.ts"
@@ -160,7 +169,7 @@
       "import": "./dist/chart.js",
       "default": "./dist/chart.js"
     },
-    "./checkbox": {
+    "./react/checkbox": {
       "dev-source": {
         "types": "./src/components/checkbox.tsx",
         "default": "./src/checkbox.ts"
@@ -169,7 +178,7 @@
       "import": "./dist/checkbox.js",
       "default": "./dist/checkbox.js"
     },
-    "./collapsible": {
+    "./react/collapsible": {
       "dev-source": {
         "types": "./src/components/collapsible.tsx",
         "default": "./src/collapsible.ts"
@@ -178,7 +187,7 @@
       "import": "./dist/collapsible.js",
       "default": "./dist/collapsible.js"
     },
-    "./combobox": {
+    "./react/combobox": {
       "dev-source": {
         "types": "./src/components/combobox.tsx",
         "default": "./src/combobox.ts"
@@ -187,7 +196,7 @@
       "import": "./dist/combobox.js",
       "default": "./dist/combobox.js"
     },
-    "./context-menu": {
+    "./react/context-menu": {
       "dev-source": {
         "types": "./src/components/context-menu.tsx",
         "default": "./src/context-menu.ts"
@@ -196,7 +205,16 @@
       "import": "./dist/context-menu.js",
       "default": "./dist/context-menu.js"
     },
-    "./date-picker": {
+    "./react/copy-button": {
+      "dev-source": {
+        "types": "./src/components/copy-button.tsx",
+        "default": "./src/copy-button.ts"
+      },
+      "types": "./dist/components/copy-button.d.ts",
+      "import": "./dist/copy-button.js",
+      "default": "./dist/copy-button.js"
+    },
+    "./react/date-picker": {
       "dev-source": {
         "types": "./src/components/date-picker.tsx",
         "default": "./src/date-picker.ts"
@@ -205,7 +223,7 @@
       "import": "./dist/date-picker.js",
       "default": "./dist/date-picker.js"
     },
-    "./date-range-picker": {
+    "./react/date-range-picker": {
       "dev-source": {
         "types": "./src/components/date-range-picker.tsx",
         "default": "./src/date-range-picker.ts"
@@ -214,7 +232,16 @@
       "import": "./dist/date-range-picker.js",
       "default": "./dist/date-range-picker.js"
     },
-    "./dialog": {
+    "./react/date-time-picker": {
+      "dev-source": {
+        "types": "./src/components/date-time-picker.tsx",
+        "default": "./src/date-time-picker.ts"
+      },
+      "types": "./dist/components/date-time-picker.d.ts",
+      "import": "./dist/date-time-picker.js",
+      "default": "./dist/date-time-picker.js"
+    },
+    "./react/dialog": {
       "dev-source": {
         "types": "./src/components/dialog.tsx",
         "default": "./src/dialog.ts"
@@ -223,7 +250,7 @@
       "import": "./dist/dialog.js",
       "default": "./dist/dialog.js"
     },
-    "./drawer": {
+    "./react/drawer": {
       "dev-source": {
         "types": "./src/components/drawer.tsx",
         "default": "./src/drawer.ts"
@@ -232,7 +259,7 @@
       "import": "./dist/drawer.js",
       "default": "./dist/drawer.js"
     },
-    "./dropdown-menu": {
+    "./react/dropdown-menu": {
       "dev-source": {
         "types": "./src/components/dropdown-menu.tsx",
         "default": "./src/dropdown-menu.ts"
@@ -241,7 +268,7 @@
       "import": "./dist/dropdown-menu.js",
       "default": "./dist/dropdown-menu.js"
     },
-    "./field": {
+    "./react/field": {
       "dev-source": {
         "types": "./src/components/field.tsx",
         "default": "./src/field.ts"
@@ -250,7 +277,7 @@
       "import": "./dist/field.js",
       "default": "./dist/field.js"
     },
-    "./hover-card": {
+    "./react/hover-card": {
       "dev-source": {
         "types": "./src/components/hover-card.tsx",
         "default": "./src/hover-card.ts"
@@ -259,7 +286,7 @@
       "import": "./dist/hover-card.js",
       "default": "./dist/hover-card.js"
     },
-    "./input": {
+    "./react/input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
         "default": "./src/input.ts"
@@ -268,7 +295,16 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
-    "./input-otp": {
+    "./react/input-group": {
+      "dev-source": {
+        "types": "./src/components/input-group.tsx",
+        "default": "./src/input-group.ts"
+      },
+      "types": "./dist/components/input-group.d.ts",
+      "import": "./dist/input-group.js",
+      "default": "./dist/input-group.js"
+    },
+    "./react/input-otp": {
       "dev-source": {
         "types": "./src/components/input-otp.tsx",
         "default": "./src/input-otp.ts"
@@ -277,7 +313,7 @@
       "import": "./dist/input-otp.js",
       "default": "./dist/input-otp.js"
     },
-    "./kbd": {
+    "./react/kbd": {
       "dev-source": {
         "types": "./src/components/kbd.tsx",
         "default": "./src/kbd.ts"
@@ -286,7 +322,7 @@
       "import": "./dist/kbd.js",
       "default": "./dist/kbd.js"
     },
-    "./label": {
+    "./react/label": {
       "dev-source": {
         "types": "./src/components/label.tsx",
         "default": "./src/label.ts"
@@ -295,7 +331,7 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
-    "./menubar": {
+    "./react/menubar": {
       "dev-source": {
         "types": "./src/components/menubar.tsx",
         "default": "./src/menubar.ts"
@@ -304,7 +340,7 @@
       "import": "./dist/menubar.js",
       "default": "./dist/menubar.js"
     },
-    "./navigation-menu": {
+    "./react/navigation-menu": {
       "dev-source": {
         "types": "./src/components/navigation-menu.tsx",
         "default": "./src/navigation-menu.ts"
@@ -313,7 +349,7 @@
       "import": "./dist/navigation-menu.js",
       "default": "./dist/navigation-menu.js"
     },
-    "./number-field": {
+    "./react/number-field": {
       "dev-source": {
         "types": "./src/components/number-field.tsx",
         "default": "./src/number-field.ts"
@@ -322,7 +358,7 @@
       "import": "./dist/number-field.js",
       "default": "./dist/number-field.js"
     },
-    "./pagination": {
+    "./react/pagination": {
       "dev-source": {
         "types": "./src/components/pagination.tsx",
         "default": "./src/pagination.ts"
@@ -331,7 +367,7 @@
       "import": "./dist/pagination.js",
       "default": "./dist/pagination.js"
     },
-    "./popover": {
+    "./react/popover": {
       "dev-source": {
         "types": "./src/components/popover.tsx",
         "default": "./src/popover.ts"
@@ -340,7 +376,7 @@
       "import": "./dist/popover.js",
       "default": "./dist/popover.js"
     },
-    "./progress": {
+    "./react/progress": {
       "dev-source": {
         "types": "./src/components/progress.tsx",
         "default": "./src/progress.ts"
@@ -349,7 +385,7 @@
       "import": "./dist/progress.js",
       "default": "./dist/progress.js"
     },
-    "./radio-group": {
+    "./react/radio-group": {
       "dev-source": {
         "types": "./src/components/radio-group.tsx",
         "default": "./src/radio-group.ts"
@@ -358,7 +394,7 @@
       "import": "./dist/radio-group.js",
       "default": "./dist/radio-group.js"
     },
-    "./resizable": {
+    "./react/resizable": {
       "dev-source": {
         "types": "./src/components/resizable.tsx",
         "default": "./src/resizable.ts"
@@ -367,7 +403,7 @@
       "import": "./dist/resizable.js",
       "default": "./dist/resizable.js"
     },
-    "./scroll-area": {
+    "./react/scroll-area": {
       "dev-source": {
         "types": "./src/components/scroll-area.tsx",
         "default": "./src/scroll-area.ts"
@@ -376,7 +412,7 @@
       "import": "./dist/scroll-area.js",
       "default": "./dist/scroll-area.js"
     },
-    "./select": {
+    "./react/select": {
       "dev-source": {
         "types": "./src/components/select.tsx",
         "default": "./src/select.ts"
@@ -385,7 +421,7 @@
       "import": "./dist/select.js",
       "default": "./dist/select.js"
     },
-    "./separator": {
+    "./react/separator": {
       "dev-source": {
         "types": "./src/components/separator.tsx",
         "default": "./src/separator.ts"
@@ -394,7 +430,7 @@
       "import": "./dist/separator.js",
       "default": "./dist/separator.js"
     },
-    "./sheet": {
+    "./react/sheet": {
       "dev-source": {
         "types": "./src/components/sheet.tsx",
         "default": "./src/sheet.ts"
@@ -403,7 +439,7 @@
       "import": "./dist/sheet.js",
       "default": "./dist/sheet.js"
     },
-    "./sidebar": {
+    "./react/sidebar": {
       "dev-source": {
         "types": "./src/components/sidebar.tsx",
         "default": "./src/sidebar.ts"
@@ -412,7 +448,7 @@
       "import": "./dist/sidebar.js",
       "default": "./dist/sidebar.js"
     },
-    "./skeleton": {
+    "./react/skeleton": {
       "dev-source": {
         "types": "./src/components/skeleton.tsx",
         "default": "./src/skeleton.ts"
@@ -421,7 +457,7 @@
       "import": "./dist/skeleton.js",
       "default": "./dist/skeleton.js"
     },
-    "./slider": {
+    "./react/slider": {
       "dev-source": {
         "types": "./src/components/slider.tsx",
         "default": "./src/slider.ts"
@@ -430,7 +466,7 @@
       "import": "./dist/slider.js",
       "default": "./dist/slider.js"
     },
-    "./switch": {
+    "./react/switch": {
       "dev-source": {
         "types": "./src/components/switch.tsx",
         "default": "./src/switch.ts"
@@ -439,7 +475,7 @@
       "import": "./dist/switch.js",
       "default": "./dist/switch.js"
     },
-    "./table": {
+    "./react/table": {
       "dev-source": {
         "types": "./src/components/table.tsx",
         "default": "./src/table.ts"
@@ -448,7 +484,7 @@
       "import": "./dist/table.js",
       "default": "./dist/table.js"
     },
-    "./tabs": {
+    "./react/tabs": {
       "dev-source": {
         "types": "./src/components/tabs.tsx",
         "default": "./src/tabs.ts"
@@ -457,7 +493,7 @@
       "import": "./dist/tabs.js",
       "default": "./dist/tabs.js"
     },
-    "./textarea": {
+    "./react/textarea": {
       "dev-source": {
         "types": "./src/components/textarea.tsx",
         "default": "./src/textarea.ts"
@@ -466,7 +502,7 @@
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
     },
-    "./toast": {
+    "./react/toast": {
       "dev-source": {
         "types": "./src/components/toast.tsx",
         "default": "./src/toast.ts"
@@ -475,7 +511,7 @@
       "import": "./dist/toast.js",
       "default": "./dist/toast.js"
     },
-    "./toggle": {
+    "./react/toggle": {
       "dev-source": {
         "types": "./src/components/toggle.tsx",
         "default": "./src/toggle.ts"
@@ -484,7 +520,7 @@
       "import": "./dist/toggle.js",
       "default": "./dist/toggle.js"
     },
-    "./toggle-group": {
+    "./react/toggle-group": {
       "dev-source": {
         "types": "./src/components/toggle-group.tsx",
         "default": "./src/toggle-group.ts"
@@ -493,7 +529,7 @@
       "import": "./dist/toggle-group.js",
       "default": "./dist/toggle-group.js"
     },
-    "./toolbar": {
+    "./react/toolbar": {
       "dev-source": {
         "types": "./src/components/toolbar.tsx",
         "default": "./src/toolbar.ts"
@@ -502,7 +538,7 @@
       "import": "./dist/toolbar.js",
       "default": "./dist/toolbar.js"
     },
-    "./tooltip": {
+    "./react/tooltip": {
       "dev-source": {
         "types": "./src/components/tooltip.tsx",
         "default": "./src/tooltip.ts"
@@ -511,9 +547,1062 @@
       "import": "./dist/tooltip.js",
       "default": "./dist/tooltip.js"
     },
+    "./vue": {
+      "dev-source": {
+        "types": "./src/vue/index.ts",
+        "default": "./src/vue/index.ts"
+      },
+      "types": "./dist/vue/index.d.ts",
+      "import": "./dist/vue/index.js",
+      "default": "./dist/vue/index.js"
+    },
+    "./vue/accordion": {
+      "dev-source": {
+        "types": "./src/vue/accordion.ts",
+        "default": "./src/vue/accordion.ts"
+      },
+      "types": "./dist/vue/accordion.d.ts",
+      "import": "./dist/vue/accordion.js",
+      "default": "./dist/vue/accordion.js"
+    },
+    "./vue/alert": {
+      "dev-source": {
+        "types": "./src/vue/alert.ts",
+        "default": "./src/vue/alert.ts"
+      },
+      "types": "./dist/vue/alert.d.ts",
+      "import": "./dist/vue/alert.js",
+      "default": "./dist/vue/alert.js"
+    },
+    "./vue/alert-dialog": {
+      "dev-source": {
+        "types": "./src/vue/alert-dialog.ts",
+        "default": "./src/vue/alert-dialog.ts"
+      },
+      "types": "./dist/vue/alert-dialog.d.ts",
+      "import": "./dist/vue/alert-dialog.js",
+      "default": "./dist/vue/alert-dialog.js"
+    },
+    "./vue/aspect-ratio": {
+      "dev-source": {
+        "types": "./src/vue/aspect-ratio.ts",
+        "default": "./src/vue/aspect-ratio.ts"
+      },
+      "types": "./dist/vue/aspect-ratio.d.ts",
+      "import": "./dist/vue/aspect-ratio.js",
+      "default": "./dist/vue/aspect-ratio.js"
+    },
+    "./vue/avatar": {
+      "dev-source": {
+        "types": "./src/vue/avatar.ts",
+        "default": "./src/vue/avatar.ts"
+      },
+      "types": "./dist/vue/avatar.d.ts",
+      "import": "./dist/vue/avatar.js",
+      "default": "./dist/vue/avatar.js"
+    },
+    "./vue/badge": {
+      "dev-source": {
+        "types": "./src/vue/badge.ts",
+        "default": "./src/vue/badge.ts"
+      },
+      "types": "./dist/vue/badge.d.ts",
+      "import": "./dist/vue/badge.js",
+      "default": "./dist/vue/badge.js"
+    },
+    "./vue/breadcrumb": {
+      "dev-source": {
+        "types": "./src/vue/breadcrumb.ts",
+        "default": "./src/vue/breadcrumb.ts"
+      },
+      "types": "./dist/vue/breadcrumb.d.ts",
+      "import": "./dist/vue/breadcrumb.js",
+      "default": "./dist/vue/breadcrumb.js"
+    },
+    "./vue/button": {
+      "dev-source": {
+        "types": "./src/vue/button.ts",
+        "default": "./src/vue/button.ts"
+      },
+      "types": "./dist/vue/button.d.ts",
+      "import": "./dist/vue/button.js",
+      "default": "./dist/vue/button.js"
+    },
+    "./vue/calendar": {
+      "dev-source": {
+        "types": "./src/vue/calendar.ts",
+        "default": "./src/vue/calendar.ts"
+      },
+      "types": "./dist/vue/calendar.d.ts",
+      "import": "./dist/vue/calendar.js",
+      "default": "./dist/vue/calendar.js"
+    },
+    "./vue/card": {
+      "dev-source": {
+        "types": "./src/vue/card.ts",
+        "default": "./src/vue/card.ts"
+      },
+      "types": "./dist/vue/card.d.ts",
+      "import": "./dist/vue/card.js",
+      "default": "./dist/vue/card.js"
+    },
+    "./vue/carousel": {
+      "dev-source": {
+        "types": "./src/vue/carousel.ts",
+        "default": "./src/vue/carousel.ts"
+      },
+      "types": "./dist/vue/carousel.d.ts",
+      "import": "./dist/vue/carousel.js",
+      "default": "./dist/vue/carousel.js"
+    },
+    "./vue/chart": {
+      "dev-source": {
+        "types": "./src/vue/chart.ts",
+        "default": "./src/vue/chart.ts"
+      },
+      "types": "./dist/vue/chart.d.ts",
+      "import": "./dist/vue/chart.js",
+      "default": "./dist/vue/chart.js"
+    },
+    "./vue/checkbox": {
+      "dev-source": {
+        "types": "./src/vue/checkbox.ts",
+        "default": "./src/vue/checkbox.ts"
+      },
+      "types": "./dist/vue/checkbox.d.ts",
+      "import": "./dist/vue/checkbox.js",
+      "default": "./dist/vue/checkbox.js"
+    },
+    "./vue/collapsible": {
+      "dev-source": {
+        "types": "./src/vue/collapsible.ts",
+        "default": "./src/vue/collapsible.ts"
+      },
+      "types": "./dist/vue/collapsible.d.ts",
+      "import": "./dist/vue/collapsible.js",
+      "default": "./dist/vue/collapsible.js"
+    },
+    "./vue/combobox": {
+      "dev-source": {
+        "types": "./src/vue/combobox.ts",
+        "default": "./src/vue/combobox.ts"
+      },
+      "types": "./dist/vue/combobox.d.ts",
+      "import": "./dist/vue/combobox.js",
+      "default": "./dist/vue/combobox.js"
+    },
+    "./vue/context-menu": {
+      "dev-source": {
+        "types": "./src/vue/context-menu.ts",
+        "default": "./src/vue/context-menu.ts"
+      },
+      "types": "./dist/vue/context-menu.d.ts",
+      "import": "./dist/vue/context-menu.js",
+      "default": "./dist/vue/context-menu.js"
+    },
+    "./vue/copy-button": {
+      "dev-source": {
+        "types": "./src/vue/copy-button.ts",
+        "default": "./src/vue/copy-button.ts"
+      },
+      "types": "./dist/vue/copy-button.d.ts",
+      "import": "./dist/vue/copy-button.js",
+      "default": "./dist/vue/copy-button.js"
+    },
+    "./vue/date-picker": {
+      "dev-source": {
+        "types": "./src/vue/date-picker.ts",
+        "default": "./src/vue/date-picker.ts"
+      },
+      "types": "./dist/vue/date-picker.d.ts",
+      "import": "./dist/vue/date-picker.js",
+      "default": "./dist/vue/date-picker.js"
+    },
+    "./vue/date-range-picker": {
+      "dev-source": {
+        "types": "./src/vue/date-range-picker.ts",
+        "default": "./src/vue/date-range-picker.ts"
+      },
+      "types": "./dist/vue/date-range-picker.d.ts",
+      "import": "./dist/vue/date-range-picker.js",
+      "default": "./dist/vue/date-range-picker.js"
+    },
+    "./vue/date-time-picker": {
+      "dev-source": {
+        "types": "./src/vue/date-time-picker.ts",
+        "default": "./src/vue/date-time-picker.ts"
+      },
+      "types": "./dist/vue/date-time-picker.d.ts",
+      "import": "./dist/vue/date-time-picker.js",
+      "default": "./dist/vue/date-time-picker.js"
+    },
+    "./vue/dialog": {
+      "dev-source": {
+        "types": "./src/vue/dialog.ts",
+        "default": "./src/vue/dialog.ts"
+      },
+      "types": "./dist/vue/dialog.d.ts",
+      "import": "./dist/vue/dialog.js",
+      "default": "./dist/vue/dialog.js"
+    },
+    "./vue/drawer": {
+      "dev-source": {
+        "types": "./src/vue/drawer.ts",
+        "default": "./src/vue/drawer.ts"
+      },
+      "types": "./dist/vue/drawer.d.ts",
+      "import": "./dist/vue/drawer.js",
+      "default": "./dist/vue/drawer.js"
+    },
+    "./vue/dropdown-menu": {
+      "dev-source": {
+        "types": "./src/vue/dropdown-menu.ts",
+        "default": "./src/vue/dropdown-menu.ts"
+      },
+      "types": "./dist/vue/dropdown-menu.d.ts",
+      "import": "./dist/vue/dropdown-menu.js",
+      "default": "./dist/vue/dropdown-menu.js"
+    },
+    "./vue/field": {
+      "dev-source": {
+        "types": "./src/vue/field.ts",
+        "default": "./src/vue/field.ts"
+      },
+      "types": "./dist/vue/field.d.ts",
+      "import": "./dist/vue/field.js",
+      "default": "./dist/vue/field.js"
+    },
+    "./vue/hover-card": {
+      "dev-source": {
+        "types": "./src/vue/hover-card.ts",
+        "default": "./src/vue/hover-card.ts"
+      },
+      "types": "./dist/vue/hover-card.d.ts",
+      "import": "./dist/vue/hover-card.js",
+      "default": "./dist/vue/hover-card.js"
+    },
+    "./vue/input": {
+      "dev-source": {
+        "types": "./src/vue/input.ts",
+        "default": "./src/vue/input.ts"
+      },
+      "types": "./dist/vue/input.d.ts",
+      "import": "./dist/vue/input.js",
+      "default": "./dist/vue/input.js"
+    },
+    "./vue/input-group": {
+      "dev-source": {
+        "types": "./src/vue/input-group.ts",
+        "default": "./src/vue/input-group.ts"
+      },
+      "types": "./dist/vue/input-group.d.ts",
+      "import": "./dist/vue/input-group.js",
+      "default": "./dist/vue/input-group.js"
+    },
+    "./vue/input-otp": {
+      "dev-source": {
+        "types": "./src/vue/input-otp.ts",
+        "default": "./src/vue/input-otp.ts"
+      },
+      "types": "./dist/vue/input-otp.d.ts",
+      "import": "./dist/vue/input-otp.js",
+      "default": "./dist/vue/input-otp.js"
+    },
+    "./vue/kbd": {
+      "dev-source": {
+        "types": "./src/vue/kbd.ts",
+        "default": "./src/vue/kbd.ts"
+      },
+      "types": "./dist/vue/kbd.d.ts",
+      "import": "./dist/vue/kbd.js",
+      "default": "./dist/vue/kbd.js"
+    },
+    "./vue/label": {
+      "dev-source": {
+        "types": "./src/vue/label.ts",
+        "default": "./src/vue/label.ts"
+      },
+      "types": "./dist/vue/label.d.ts",
+      "import": "./dist/vue/label.js",
+      "default": "./dist/vue/label.js"
+    },
+    "./vue/menubar": {
+      "dev-source": {
+        "types": "./src/vue/menubar.ts",
+        "default": "./src/vue/menubar.ts"
+      },
+      "types": "./dist/vue/menubar.d.ts",
+      "import": "./dist/vue/menubar.js",
+      "default": "./dist/vue/menubar.js"
+    },
+    "./vue/navigation-menu": {
+      "dev-source": {
+        "types": "./src/vue/navigation-menu.ts",
+        "default": "./src/vue/navigation-menu.ts"
+      },
+      "types": "./dist/vue/navigation-menu.d.ts",
+      "import": "./dist/vue/navigation-menu.js",
+      "default": "./dist/vue/navigation-menu.js"
+    },
+    "./vue/number-field": {
+      "dev-source": {
+        "types": "./src/vue/number-field.ts",
+        "default": "./src/vue/number-field.ts"
+      },
+      "types": "./dist/vue/number-field.d.ts",
+      "import": "./dist/vue/number-field.js",
+      "default": "./dist/vue/number-field.js"
+    },
+    "./vue/pagination": {
+      "dev-source": {
+        "types": "./src/vue/pagination.ts",
+        "default": "./src/vue/pagination.ts"
+      },
+      "types": "./dist/vue/pagination.d.ts",
+      "import": "./dist/vue/pagination.js",
+      "default": "./dist/vue/pagination.js"
+    },
+    "./vue/popover": {
+      "dev-source": {
+        "types": "./src/vue/popover.ts",
+        "default": "./src/vue/popover.ts"
+      },
+      "types": "./dist/vue/popover.d.ts",
+      "import": "./dist/vue/popover.js",
+      "default": "./dist/vue/popover.js"
+    },
+    "./vue/progress": {
+      "dev-source": {
+        "types": "./src/vue/progress.ts",
+        "default": "./src/vue/progress.ts"
+      },
+      "types": "./dist/vue/progress.d.ts",
+      "import": "./dist/vue/progress.js",
+      "default": "./dist/vue/progress.js"
+    },
+    "./vue/radio-group": {
+      "dev-source": {
+        "types": "./src/vue/radio-group.ts",
+        "default": "./src/vue/radio-group.ts"
+      },
+      "types": "./dist/vue/radio-group.d.ts",
+      "import": "./dist/vue/radio-group.js",
+      "default": "./dist/vue/radio-group.js"
+    },
+    "./vue/resizable": {
+      "dev-source": {
+        "types": "./src/vue/resizable.ts",
+        "default": "./src/vue/resizable.ts"
+      },
+      "types": "./dist/vue/resizable.d.ts",
+      "import": "./dist/vue/resizable.js",
+      "default": "./dist/vue/resizable.js"
+    },
+    "./vue/scroll-area": {
+      "dev-source": {
+        "types": "./src/vue/scroll-area.ts",
+        "default": "./src/vue/scroll-area.ts"
+      },
+      "types": "./dist/vue/scroll-area.d.ts",
+      "import": "./dist/vue/scroll-area.js",
+      "default": "./dist/vue/scroll-area.js"
+    },
+    "./vue/select": {
+      "dev-source": {
+        "types": "./src/vue/select.ts",
+        "default": "./src/vue/select.ts"
+      },
+      "types": "./dist/vue/select.d.ts",
+      "import": "./dist/vue/select.js",
+      "default": "./dist/vue/select.js"
+    },
+    "./vue/separator": {
+      "dev-source": {
+        "types": "./src/vue/separator.ts",
+        "default": "./src/vue/separator.ts"
+      },
+      "types": "./dist/vue/separator.d.ts",
+      "import": "./dist/vue/separator.js",
+      "default": "./dist/vue/separator.js"
+    },
+    "./vue/sheet": {
+      "dev-source": {
+        "types": "./src/vue/sheet.ts",
+        "default": "./src/vue/sheet.ts"
+      },
+      "types": "./dist/vue/sheet.d.ts",
+      "import": "./dist/vue/sheet.js",
+      "default": "./dist/vue/sheet.js"
+    },
+    "./vue/sidebar": {
+      "dev-source": {
+        "types": "./src/vue/sidebar.ts",
+        "default": "./src/vue/sidebar.ts"
+      },
+      "types": "./dist/vue/sidebar.d.ts",
+      "import": "./dist/vue/sidebar.js",
+      "default": "./dist/vue/sidebar.js"
+    },
+    "./vue/skeleton": {
+      "dev-source": {
+        "types": "./src/vue/skeleton.ts",
+        "default": "./src/vue/skeleton.ts"
+      },
+      "types": "./dist/vue/skeleton.d.ts",
+      "import": "./dist/vue/skeleton.js",
+      "default": "./dist/vue/skeleton.js"
+    },
+    "./vue/slider": {
+      "dev-source": {
+        "types": "./src/vue/slider.ts",
+        "default": "./src/vue/slider.ts"
+      },
+      "types": "./dist/vue/slider.d.ts",
+      "import": "./dist/vue/slider.js",
+      "default": "./dist/vue/slider.js"
+    },
+    "./vue/switch": {
+      "dev-source": {
+        "types": "./src/vue/switch.ts",
+        "default": "./src/vue/switch.ts"
+      },
+      "types": "./dist/vue/switch.d.ts",
+      "import": "./dist/vue/switch.js",
+      "default": "./dist/vue/switch.js"
+    },
+    "./vue/table": {
+      "dev-source": {
+        "types": "./src/vue/table.ts",
+        "default": "./src/vue/table.ts"
+      },
+      "types": "./dist/vue/table.d.ts",
+      "import": "./dist/vue/table.js",
+      "default": "./dist/vue/table.js"
+    },
+    "./vue/tabs": {
+      "dev-source": {
+        "types": "./src/vue/tabs.ts",
+        "default": "./src/vue/tabs.ts"
+      },
+      "types": "./dist/vue/tabs.d.ts",
+      "import": "./dist/vue/tabs.js",
+      "default": "./dist/vue/tabs.js"
+    },
+    "./vue/textarea": {
+      "dev-source": {
+        "types": "./src/vue/textarea.ts",
+        "default": "./src/vue/textarea.ts"
+      },
+      "types": "./dist/vue/textarea.d.ts",
+      "import": "./dist/vue/textarea.js",
+      "default": "./dist/vue/textarea.js"
+    },
+    "./vue/toast": {
+      "dev-source": {
+        "types": "./src/vue/toast.ts",
+        "default": "./src/vue/toast.ts"
+      },
+      "types": "./dist/vue/toast.d.ts",
+      "import": "./dist/vue/toast.js",
+      "default": "./dist/vue/toast.js"
+    },
+    "./vue/toggle": {
+      "dev-source": {
+        "types": "./src/vue/toggle.ts",
+        "default": "./src/vue/toggle.ts"
+      },
+      "types": "./dist/vue/toggle.d.ts",
+      "import": "./dist/vue/toggle.js",
+      "default": "./dist/vue/toggle.js"
+    },
+    "./vue/toggle-group": {
+      "dev-source": {
+        "types": "./src/vue/toggle-group.ts",
+        "default": "./src/vue/toggle-group.ts"
+      },
+      "types": "./dist/vue/toggle-group.d.ts",
+      "import": "./dist/vue/toggle-group.js",
+      "default": "./dist/vue/toggle-group.js"
+    },
+    "./vue/toolbar": {
+      "dev-source": {
+        "types": "./src/vue/toolbar.ts",
+        "default": "./src/vue/toolbar.ts"
+      },
+      "types": "./dist/vue/toolbar.d.ts",
+      "import": "./dist/vue/toolbar.js",
+      "default": "./dist/vue/toolbar.js"
+    },
+    "./vue/tooltip": {
+      "dev-source": {
+        "types": "./src/vue/tooltip.ts",
+        "default": "./src/vue/tooltip.ts"
+      },
+      "types": "./dist/vue/tooltip.d.ts",
+      "import": "./dist/vue/tooltip.js",
+      "default": "./dist/vue/tooltip.js"
+    },
+    "./svelte": {
+      "dev-source": {
+        "types": "./src/svelte/index.ts",
+        "svelte": "./src/svelte/index.ts",
+        "default": "./src/svelte/index.ts"
+      },
+      "types": "./dist/svelte/index.d.ts",
+      "svelte": "./dist/svelte/index.js",
+      "default": "./dist/svelte/index.js"
+    },
+    "./svelte/accordion": {
+      "dev-source": {
+        "types": "./src/svelte/accordion.ts",
+        "svelte": "./src/svelte/accordion.ts",
+        "default": "./src/svelte/accordion.ts"
+      },
+      "types": "./dist/svelte/accordion.d.ts",
+      "svelte": "./dist/svelte/accordion.js",
+      "default": "./dist/svelte/accordion.js"
+    },
+    "./svelte/alert": {
+      "dev-source": {
+        "types": "./src/svelte/alert.ts",
+        "svelte": "./src/svelte/alert.ts",
+        "default": "./src/svelte/alert.ts"
+      },
+      "types": "./dist/svelte/alert.d.ts",
+      "svelte": "./dist/svelte/alert.js",
+      "default": "./dist/svelte/alert.js"
+    },
+    "./svelte/alert-dialog": {
+      "dev-source": {
+        "types": "./src/svelte/alert-dialog.ts",
+        "svelte": "./src/svelte/alert-dialog.ts",
+        "default": "./src/svelte/alert-dialog.ts"
+      },
+      "types": "./dist/svelte/alert-dialog.d.ts",
+      "svelte": "./dist/svelte/alert-dialog.js",
+      "default": "./dist/svelte/alert-dialog.js"
+    },
+    "./svelte/aspect-ratio": {
+      "dev-source": {
+        "types": "./src/svelte/aspect-ratio.ts",
+        "svelte": "./src/svelte/aspect-ratio.ts",
+        "default": "./src/svelte/aspect-ratio.ts"
+      },
+      "types": "./dist/svelte/aspect-ratio.d.ts",
+      "svelte": "./dist/svelte/aspect-ratio.js",
+      "default": "./dist/svelte/aspect-ratio.js"
+    },
+    "./svelte/avatar": {
+      "dev-source": {
+        "types": "./src/svelte/avatar.ts",
+        "svelte": "./src/svelte/avatar.ts",
+        "default": "./src/svelte/avatar.ts"
+      },
+      "types": "./dist/svelte/avatar.d.ts",
+      "svelte": "./dist/svelte/avatar.js",
+      "default": "./dist/svelte/avatar.js"
+    },
+    "./svelte/badge": {
+      "dev-source": {
+        "types": "./src/svelte/badge.ts",
+        "svelte": "./src/svelte/badge.ts",
+        "default": "./src/svelte/badge.ts"
+      },
+      "types": "./dist/svelte/badge.d.ts",
+      "svelte": "./dist/svelte/badge.js",
+      "default": "./dist/svelte/badge.js"
+    },
+    "./svelte/breadcrumb": {
+      "dev-source": {
+        "types": "./src/svelte/breadcrumb.ts",
+        "svelte": "./src/svelte/breadcrumb.ts",
+        "default": "./src/svelte/breadcrumb.ts"
+      },
+      "types": "./dist/svelte/breadcrumb.d.ts",
+      "svelte": "./dist/svelte/breadcrumb.js",
+      "default": "./dist/svelte/breadcrumb.js"
+    },
+    "./svelte/button": {
+      "dev-source": {
+        "types": "./src/svelte/button.ts",
+        "svelte": "./src/svelte/button.ts",
+        "default": "./src/svelte/button.ts"
+      },
+      "types": "./dist/svelte/button.d.ts",
+      "svelte": "./dist/svelte/button.js",
+      "default": "./dist/svelte/button.js"
+    },
+    "./svelte/calendar": {
+      "dev-source": {
+        "types": "./src/svelte/calendar.ts",
+        "svelte": "./src/svelte/calendar.ts",
+        "default": "./src/svelte/calendar.ts"
+      },
+      "types": "./dist/svelte/calendar.d.ts",
+      "svelte": "./dist/svelte/calendar.js",
+      "default": "./dist/svelte/calendar.js"
+    },
+    "./svelte/card": {
+      "dev-source": {
+        "types": "./src/svelte/card.ts",
+        "svelte": "./src/svelte/card.ts",
+        "default": "./src/svelte/card.ts"
+      },
+      "types": "./dist/svelte/card.d.ts",
+      "svelte": "./dist/svelte/card.js",
+      "default": "./dist/svelte/card.js"
+    },
+    "./svelte/carousel": {
+      "dev-source": {
+        "types": "./src/svelte/carousel.ts",
+        "svelte": "./src/svelte/carousel.ts",
+        "default": "./src/svelte/carousel.ts"
+      },
+      "types": "./dist/svelte/carousel.d.ts",
+      "svelte": "./dist/svelte/carousel.js",
+      "default": "./dist/svelte/carousel.js"
+    },
+    "./svelte/chart": {
+      "dev-source": {
+        "types": "./src/svelte/chart.ts",
+        "svelte": "./src/svelte/chart.ts",
+        "default": "./src/svelte/chart.ts"
+      },
+      "types": "./dist/svelte/chart.d.ts",
+      "svelte": "./dist/svelte/chart.js",
+      "default": "./dist/svelte/chart.js"
+    },
+    "./svelte/checkbox": {
+      "dev-source": {
+        "types": "./src/svelte/checkbox.ts",
+        "svelte": "./src/svelte/checkbox.ts",
+        "default": "./src/svelte/checkbox.ts"
+      },
+      "types": "./dist/svelte/checkbox.d.ts",
+      "svelte": "./dist/svelte/checkbox.js",
+      "default": "./dist/svelte/checkbox.js"
+    },
+    "./svelte/collapsible": {
+      "dev-source": {
+        "types": "./src/svelte/collapsible.ts",
+        "svelte": "./src/svelte/collapsible.ts",
+        "default": "./src/svelte/collapsible.ts"
+      },
+      "types": "./dist/svelte/collapsible.d.ts",
+      "svelte": "./dist/svelte/collapsible.js",
+      "default": "./dist/svelte/collapsible.js"
+    },
+    "./svelte/combobox": {
+      "dev-source": {
+        "types": "./src/svelte/combobox.ts",
+        "svelte": "./src/svelte/combobox.ts",
+        "default": "./src/svelte/combobox.ts"
+      },
+      "types": "./dist/svelte/combobox.d.ts",
+      "svelte": "./dist/svelte/combobox.js",
+      "default": "./dist/svelte/combobox.js"
+    },
+    "./svelte/context-menu": {
+      "dev-source": {
+        "types": "./src/svelte/context-menu.ts",
+        "svelte": "./src/svelte/context-menu.ts",
+        "default": "./src/svelte/context-menu.ts"
+      },
+      "types": "./dist/svelte/context-menu.d.ts",
+      "svelte": "./dist/svelte/context-menu.js",
+      "default": "./dist/svelte/context-menu.js"
+    },
+    "./svelte/copy-button": {
+      "dev-source": {
+        "types": "./src/svelte/copy-button.ts",
+        "svelte": "./src/svelte/copy-button.ts",
+        "default": "./src/svelte/copy-button.ts"
+      },
+      "types": "./dist/svelte/copy-button.d.ts",
+      "svelte": "./dist/svelte/copy-button.js",
+      "default": "./dist/svelte/copy-button.js"
+    },
+    "./svelte/date-picker": {
+      "dev-source": {
+        "types": "./src/svelte/date-picker.ts",
+        "svelte": "./src/svelte/date-picker.ts",
+        "default": "./src/svelte/date-picker.ts"
+      },
+      "types": "./dist/svelte/date-picker.d.ts",
+      "svelte": "./dist/svelte/date-picker.js",
+      "default": "./dist/svelte/date-picker.js"
+    },
+    "./svelte/date-range-picker": {
+      "dev-source": {
+        "types": "./src/svelte/date-range-picker.ts",
+        "svelte": "./src/svelte/date-range-picker.ts",
+        "default": "./src/svelte/date-range-picker.ts"
+      },
+      "types": "./dist/svelte/date-range-picker.d.ts",
+      "svelte": "./dist/svelte/date-range-picker.js",
+      "default": "./dist/svelte/date-range-picker.js"
+    },
+    "./svelte/date-time-picker": {
+      "dev-source": {
+        "types": "./src/svelte/date-time-picker.ts",
+        "svelte": "./src/svelte/date-time-picker.ts",
+        "default": "./src/svelte/date-time-picker.ts"
+      },
+      "types": "./dist/svelte/date-time-picker.d.ts",
+      "svelte": "./dist/svelte/date-time-picker.js",
+      "default": "./dist/svelte/date-time-picker.js"
+    },
+    "./svelte/dialog": {
+      "dev-source": {
+        "types": "./src/svelte/dialog.ts",
+        "svelte": "./src/svelte/dialog.ts",
+        "default": "./src/svelte/dialog.ts"
+      },
+      "types": "./dist/svelte/dialog.d.ts",
+      "svelte": "./dist/svelte/dialog.js",
+      "default": "./dist/svelte/dialog.js"
+    },
+    "./svelte/drawer": {
+      "dev-source": {
+        "types": "./src/svelte/drawer.ts",
+        "svelte": "./src/svelte/drawer.ts",
+        "default": "./src/svelte/drawer.ts"
+      },
+      "types": "./dist/svelte/drawer.d.ts",
+      "svelte": "./dist/svelte/drawer.js",
+      "default": "./dist/svelte/drawer.js"
+    },
+    "./svelte/dropdown-menu": {
+      "dev-source": {
+        "types": "./src/svelte/dropdown-menu.ts",
+        "svelte": "./src/svelte/dropdown-menu.ts",
+        "default": "./src/svelte/dropdown-menu.ts"
+      },
+      "types": "./dist/svelte/dropdown-menu.d.ts",
+      "svelte": "./dist/svelte/dropdown-menu.js",
+      "default": "./dist/svelte/dropdown-menu.js"
+    },
+    "./svelte/field": {
+      "dev-source": {
+        "types": "./src/svelte/field.ts",
+        "svelte": "./src/svelte/field.ts",
+        "default": "./src/svelte/field.ts"
+      },
+      "types": "./dist/svelte/field.d.ts",
+      "svelte": "./dist/svelte/field.js",
+      "default": "./dist/svelte/field.js"
+    },
+    "./svelte/hover-card": {
+      "dev-source": {
+        "types": "./src/svelte/hover-card.ts",
+        "svelte": "./src/svelte/hover-card.ts",
+        "default": "./src/svelte/hover-card.ts"
+      },
+      "types": "./dist/svelte/hover-card.d.ts",
+      "svelte": "./dist/svelte/hover-card.js",
+      "default": "./dist/svelte/hover-card.js"
+    },
+    "./svelte/input": {
+      "dev-source": {
+        "types": "./src/svelte/input.ts",
+        "svelte": "./src/svelte/input.ts",
+        "default": "./src/svelte/input.ts"
+      },
+      "types": "./dist/svelte/input.d.ts",
+      "svelte": "./dist/svelte/input.js",
+      "default": "./dist/svelte/input.js"
+    },
+    "./svelte/input-group": {
+      "dev-source": {
+        "types": "./src/svelte/input-group.ts",
+        "svelte": "./src/svelte/input-group.ts",
+        "default": "./src/svelte/input-group.ts"
+      },
+      "types": "./dist/svelte/input-group.d.ts",
+      "svelte": "./dist/svelte/input-group.js",
+      "default": "./dist/svelte/input-group.js"
+    },
+    "./svelte/input-otp": {
+      "dev-source": {
+        "types": "./src/svelte/input-otp.ts",
+        "svelte": "./src/svelte/input-otp.ts",
+        "default": "./src/svelte/input-otp.ts"
+      },
+      "types": "./dist/svelte/input-otp.d.ts",
+      "svelte": "./dist/svelte/input-otp.js",
+      "default": "./dist/svelte/input-otp.js"
+    },
+    "./svelte/kbd": {
+      "dev-source": {
+        "types": "./src/svelte/kbd.ts",
+        "svelte": "./src/svelte/kbd.ts",
+        "default": "./src/svelte/kbd.ts"
+      },
+      "types": "./dist/svelte/kbd.d.ts",
+      "svelte": "./dist/svelte/kbd.js",
+      "default": "./dist/svelte/kbd.js"
+    },
+    "./svelte/label": {
+      "dev-source": {
+        "types": "./src/svelte/label.ts",
+        "svelte": "./src/svelte/label.ts",
+        "default": "./src/svelte/label.ts"
+      },
+      "types": "./dist/svelte/label.d.ts",
+      "svelte": "./dist/svelte/label.js",
+      "default": "./dist/svelte/label.js"
+    },
+    "./svelte/menubar": {
+      "dev-source": {
+        "types": "./src/svelte/menubar.ts",
+        "svelte": "./src/svelte/menubar.ts",
+        "default": "./src/svelte/menubar.ts"
+      },
+      "types": "./dist/svelte/menubar.d.ts",
+      "svelte": "./dist/svelte/menubar.js",
+      "default": "./dist/svelte/menubar.js"
+    },
+    "./svelte/navigation-menu": {
+      "dev-source": {
+        "types": "./src/svelte/navigation-menu.ts",
+        "svelte": "./src/svelte/navigation-menu.ts",
+        "default": "./src/svelte/navigation-menu.ts"
+      },
+      "types": "./dist/svelte/navigation-menu.d.ts",
+      "svelte": "./dist/svelte/navigation-menu.js",
+      "default": "./dist/svelte/navigation-menu.js"
+    },
+    "./svelte/number-field": {
+      "dev-source": {
+        "types": "./src/svelte/number-field.ts",
+        "svelte": "./src/svelte/number-field.ts",
+        "default": "./src/svelte/number-field.ts"
+      },
+      "types": "./dist/svelte/number-field.d.ts",
+      "svelte": "./dist/svelte/number-field.js",
+      "default": "./dist/svelte/number-field.js"
+    },
+    "./svelte/pagination": {
+      "dev-source": {
+        "types": "./src/svelte/pagination.ts",
+        "svelte": "./src/svelte/pagination.ts",
+        "default": "./src/svelte/pagination.ts"
+      },
+      "types": "./dist/svelte/pagination.d.ts",
+      "svelte": "./dist/svelte/pagination.js",
+      "default": "./dist/svelte/pagination.js"
+    },
+    "./svelte/popover": {
+      "dev-source": {
+        "types": "./src/svelte/popover.ts",
+        "svelte": "./src/svelte/popover.ts",
+        "default": "./src/svelte/popover.ts"
+      },
+      "types": "./dist/svelte/popover.d.ts",
+      "svelte": "./dist/svelte/popover.js",
+      "default": "./dist/svelte/popover.js"
+    },
+    "./svelte/progress": {
+      "dev-source": {
+        "types": "./src/svelte/progress.ts",
+        "svelte": "./src/svelte/progress.ts",
+        "default": "./src/svelte/progress.ts"
+      },
+      "types": "./dist/svelte/progress.d.ts",
+      "svelte": "./dist/svelte/progress.js",
+      "default": "./dist/svelte/progress.js"
+    },
+    "./svelte/radio-group": {
+      "dev-source": {
+        "types": "./src/svelte/radio-group.ts",
+        "svelte": "./src/svelte/radio-group.ts",
+        "default": "./src/svelte/radio-group.ts"
+      },
+      "types": "./dist/svelte/radio-group.d.ts",
+      "svelte": "./dist/svelte/radio-group.js",
+      "default": "./dist/svelte/radio-group.js"
+    },
+    "./svelte/resizable": {
+      "dev-source": {
+        "types": "./src/svelte/resizable.ts",
+        "svelte": "./src/svelte/resizable.ts",
+        "default": "./src/svelte/resizable.ts"
+      },
+      "types": "./dist/svelte/resizable.d.ts",
+      "svelte": "./dist/svelte/resizable.js",
+      "default": "./dist/svelte/resizable.js"
+    },
+    "./svelte/scroll-area": {
+      "dev-source": {
+        "types": "./src/svelte/scroll-area.ts",
+        "svelte": "./src/svelte/scroll-area.ts",
+        "default": "./src/svelte/scroll-area.ts"
+      },
+      "types": "./dist/svelte/scroll-area.d.ts",
+      "svelte": "./dist/svelte/scroll-area.js",
+      "default": "./dist/svelte/scroll-area.js"
+    },
+    "./svelte/select": {
+      "dev-source": {
+        "types": "./src/svelte/select.ts",
+        "svelte": "./src/svelte/select.ts",
+        "default": "./src/svelte/select.ts"
+      },
+      "types": "./dist/svelte/select.d.ts",
+      "svelte": "./dist/svelte/select.js",
+      "default": "./dist/svelte/select.js"
+    },
+    "./svelte/separator": {
+      "dev-source": {
+        "types": "./src/svelte/separator.ts",
+        "svelte": "./src/svelte/separator.ts",
+        "default": "./src/svelte/separator.ts"
+      },
+      "types": "./dist/svelte/separator.d.ts",
+      "svelte": "./dist/svelte/separator.js",
+      "default": "./dist/svelte/separator.js"
+    },
+    "./svelte/sheet": {
+      "dev-source": {
+        "types": "./src/svelte/sheet.ts",
+        "svelte": "./src/svelte/sheet.ts",
+        "default": "./src/svelte/sheet.ts"
+      },
+      "types": "./dist/svelte/sheet.d.ts",
+      "svelte": "./dist/svelte/sheet.js",
+      "default": "./dist/svelte/sheet.js"
+    },
+    "./svelte/sidebar": {
+      "dev-source": {
+        "types": "./src/svelte/sidebar.ts",
+        "svelte": "./src/svelte/sidebar.ts",
+        "default": "./src/svelte/sidebar.ts"
+      },
+      "types": "./dist/svelte/sidebar.d.ts",
+      "svelte": "./dist/svelte/sidebar.js",
+      "default": "./dist/svelte/sidebar.js"
+    },
+    "./svelte/skeleton": {
+      "dev-source": {
+        "types": "./src/svelte/skeleton.ts",
+        "svelte": "./src/svelte/skeleton.ts",
+        "default": "./src/svelte/skeleton.ts"
+      },
+      "types": "./dist/svelte/skeleton.d.ts",
+      "svelte": "./dist/svelte/skeleton.js",
+      "default": "./dist/svelte/skeleton.js"
+    },
+    "./svelte/slider": {
+      "dev-source": {
+        "types": "./src/svelte/slider.ts",
+        "svelte": "./src/svelte/slider.ts",
+        "default": "./src/svelte/slider.ts"
+      },
+      "types": "./dist/svelte/slider.d.ts",
+      "svelte": "./dist/svelte/slider.js",
+      "default": "./dist/svelte/slider.js"
+    },
+    "./svelte/switch": {
+      "dev-source": {
+        "types": "./src/svelte/switch.ts",
+        "svelte": "./src/svelte/switch.ts",
+        "default": "./src/svelte/switch.ts"
+      },
+      "types": "./dist/svelte/switch.d.ts",
+      "svelte": "./dist/svelte/switch.js",
+      "default": "./dist/svelte/switch.js"
+    },
+    "./svelte/table": {
+      "dev-source": {
+        "types": "./src/svelte/table.ts",
+        "svelte": "./src/svelte/table.ts",
+        "default": "./src/svelte/table.ts"
+      },
+      "types": "./dist/svelte/table.d.ts",
+      "svelte": "./dist/svelte/table.js",
+      "default": "./dist/svelte/table.js"
+    },
+    "./svelte/tabs": {
+      "dev-source": {
+        "types": "./src/svelte/tabs.ts",
+        "svelte": "./src/svelte/tabs.ts",
+        "default": "./src/svelte/tabs.ts"
+      },
+      "types": "./dist/svelte/tabs.d.ts",
+      "svelte": "./dist/svelte/tabs.js",
+      "default": "./dist/svelte/tabs.js"
+    },
+    "./svelte/textarea": {
+      "dev-source": {
+        "types": "./src/svelte/textarea.ts",
+        "svelte": "./src/svelte/textarea.ts",
+        "default": "./src/svelte/textarea.ts"
+      },
+      "types": "./dist/svelte/textarea.d.ts",
+      "svelte": "./dist/svelte/textarea.js",
+      "default": "./dist/svelte/textarea.js"
+    },
+    "./svelte/toast": {
+      "dev-source": {
+        "types": "./src/svelte/toast.ts",
+        "svelte": "./src/svelte/toast.ts",
+        "default": "./src/svelte/toast.ts"
+      },
+      "types": "./dist/svelte/toast.d.ts",
+      "svelte": "./dist/svelte/toast.js",
+      "default": "./dist/svelte/toast.js"
+    },
+    "./svelte/toggle": {
+      "dev-source": {
+        "types": "./src/svelte/toggle.ts",
+        "svelte": "./src/svelte/toggle.ts",
+        "default": "./src/svelte/toggle.ts"
+      },
+      "types": "./dist/svelte/toggle.d.ts",
+      "svelte": "./dist/svelte/toggle.js",
+      "default": "./dist/svelte/toggle.js"
+    },
+    "./svelte/toggle-group": {
+      "dev-source": {
+        "types": "./src/svelte/toggle-group.ts",
+        "svelte": "./src/svelte/toggle-group.ts",
+        "default": "./src/svelte/toggle-group.ts"
+      },
+      "types": "./dist/svelte/toggle-group.d.ts",
+      "svelte": "./dist/svelte/toggle-group.js",
+      "default": "./dist/svelte/toggle-group.js"
+    },
+    "./svelte/toolbar": {
+      "dev-source": {
+        "types": "./src/svelte/toolbar.ts",
+        "svelte": "./src/svelte/toolbar.ts",
+        "default": "./src/svelte/toolbar.ts"
+      },
+      "types": "./dist/svelte/toolbar.d.ts",
+      "svelte": "./dist/svelte/toolbar.js",
+      "default": "./dist/svelte/toolbar.js"
+    },
+    "./svelte/tooltip": {
+      "dev-source": {
+        "types": "./src/svelte/tooltip.ts",
+        "svelte": "./src/svelte/tooltip.ts",
+        "default": "./src/svelte/tooltip.ts"
+      },
+      "types": "./dist/svelte/tooltip.d.ts",
+      "svelte": "./dist/svelte/tooltip.js",
+      "default": "./dist/svelte/tooltip.js"
+    },
+    "./svelte/select.css": {
+      "dev-source": "./src/svelte/select.css",
+      "default": "./dist/svelte/select.css"
+    },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"
+    },
+    "./css/*.css": {
+      "dev-source": "./src/components/*.css",
+      "default": "./dist/components/*.css"
     },
     "./package.json": "./package.json"
   },
@@ -521,44 +1610,133 @@
     "access": "public"
   },
   "scripts": {
-    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
-    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "clean": "rm -rf dist node_modules/.cache/ts",
+    "build": "bun run clean && bun run build:assets && bun run build:types && bun run build:vue && bun run build:vue-types && bun run build:svelte",
     "build:assets": "NODE_ENV=production bun scripts/build.ts",
-    "build:types": "tsc --project tsconfig.build.json",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
-    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && vue-tsc --noEmit --project tsconfig.vue.json && svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
+    "test": "bun run test:react && bun run test:vue && bun run test:svelte",
     "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
-    "prepack": "bun run build"
+    "prepack": "bun run build",
+    "build:vue": "vite build && cp src/vue/*.css dist/vue/",
+    "build:vue-types": "vue-tsc --project tsconfig.vue.build.json",
+    "build:svelte": "svelte-package --input src/svelte --output dist/svelte --tsconfig tsconfig.svelte.json",
+    "test:react": "bun --cwd=../.. test --parallel ./packages/ui/tests/react",
+    "test:vue": "bun test --parallel --timeout=30000 --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/vue/setup.ts ./tests/vue",
+    "test:svelte": "bun test --parallel --timeout=30000 --conditions=browser --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts --path-ignore-patterns='**/*-ssr.test.ts' ./tests/svelte && bun test --parallel --timeout=30000 --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts ./tests/svelte/*-ssr.test.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.7.0",
     "@fontsource-variable/inter": "^5.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "embla-carousel": "^8.6.0",
-    "embla-carousel-react": "^8.6.0",
-    "react-day-picker": "^10.0.1",
-    "react-resizable-panels": "^4.12.4",
-    "recharts": "^3.10.1",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.5",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "shadcn": "^4.19.1",
+    "@base-ui/react": "^1.9.0",
+    "@internationalized/date": "^3.12.4",
+    "@sveltejs/package": "^3.0.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@testing-library/svelte": "^5.4.2",
+    "@testing-library/user-event": "^14.6.10",
+    "@types/bun": "^1.4.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "@vue/test-utils": "^2.6.0",
+    "axe-core": "^4.14.0",
+    "bits-ui": "^2.22.0",
+    "embla-carousel": "^8.6.0",
+    "embla-carousel-react": "^8.6.0",
+    "embla-carousel-svelte": "^8.6.0",
+    "embla-carousel-vue": "^8.6.0",
+    "happy-dom": "^21.0.3",
+    "paneforge": "^1.0.2",
+    "react": "^19.3.1",
+    "react-day-picker": "^10.0.2",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.18.1",
+    "recharts": "^3.10.1",
+    "reka-ui": "^2.12.0",
+    "shadcn": "^4.23.0",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.7.8",
     "tailwindcss": "^4.3.3",
     "tw-animate-css": "^1.4.0",
-    "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "typescript": "6.0.3",
+    "vite": "^8.3.8",
+    "vue": "^3.5.45",
+    "vue-tsc": "^3.3.14"
   },
   "peerDependencies": {
-    "react": ">=18.2.0"
+    "@base-ui/react": "^1.9.0",
+    "@internationalized/date": "^3.12.4",
+    "bits-ui": "^2.20.6",
+    "embla-carousel": "^8.6.0",
+    "embla-carousel-react": "^8.6.0",
+    "embla-carousel-svelte": "^8.6.0",
+    "embla-carousel-vue": "^8.6.0",
+    "paneforge": "^1.0.2",
+    "react": ">=18.2.0",
+    "react-day-picker": "^10.0.2",
+    "react-dom": ">=18.2.0",
+    "react-resizable-panels": "^4.18.1",
+    "recharts": "^3.10.1",
+    "reka-ui": "^2.11.0",
+    "svelte": ">=5.57.0",
+    "vue": ">=3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@base-ui/react": {
+      "optional": true
+    },
+    "@internationalized/date": {
+      "optional": true
+    },
+    "bits-ui": {
+      "optional": true
+    },
+    "embla-carousel": {
+      "optional": true
+    },
+    "embla-carousel-react": {
+      "optional": true
+    },
+    "embla-carousel-svelte": {
+      "optional": true
+    },
+    "embla-carousel-vue": {
+      "optional": true
+    },
+    "paneforge": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-day-picker": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-resizable-panels": {
+      "optional": true
+    },
+    "recharts": {
+      "optional": true
+    },
+    "reka-ui": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   }
 }

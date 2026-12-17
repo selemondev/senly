@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import type { Transition, Variants } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
@@ -11,7 +8,7 @@ export interface HistoryIconHandle {
 	stopAnimation: () => void;
 }
 
-interface HistoryIconProps extends HTMLAttributes<HTMLDivElement> {
+interface HistoryIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -80,7 +77,7 @@ const HistoryIcon = forwardRef<HistoryIconHandle, HistoryIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -91,7 +88,7 @@ const HistoryIcon = forwardRef<HistoryIconHandle, HistoryIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -102,7 +99,7 @@ const HistoryIcon = forwardRef<HistoryIconHandle, HistoryIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -148,7 +145,7 @@ const HistoryIcon = forwardRef<HistoryIconHandle, HistoryIconProps>(
 						y2="14"
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

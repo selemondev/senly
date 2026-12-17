@@ -1,0 +1,73 @@
+---
+title: "Indexes"
+description: "Create single-column and composite non-unique B-tree indexes with portable key-width rules."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Use `index(name).on(...columns)` inside a table's `extras` callback to create non-unique B-tree indexes.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, index } from "@senlys/schema";
+
+export const ledgerEntries = defineTable(
+	"ledger_entries",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		index("ledger_entries_workspace_currency_idx").on(
+			table.workspaceId,
+			table.currency,
+			table.createdAt,
+		),
+	],
+);
+```
+
+For single-column indexes where `<table>_<column>_idx` fits your naming convention, you can chain `.index()` directly on the column builder.
+
+## Metadata
+
+Attach custom metadata to an index with `.metadata(...)`:
+
+```ts title="src/schema.ts"
+import { column, defineTable, index } from "@senlys/schema";
+
+export const events = defineTable(
+	"events",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+	},
+	(table) => [
+		index("events_customer_idx")
+			.on(table.customerId)
+			.metadata({ queryPattern: "customer-timeline" }),
+	],
+);
+```
+
+## Portability rules
+
+`buildSchema` inspects every index before it emits SQL:
+
+| Rule                             | Details                                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| At least one column              | Calling `.on()` with no columns fails with `empty_key_columns`.                                                                                                                                                                                  |
+| No non-unique `WHERE` predicates | Calling `.where(...)` or `.when(...)` on `index()` fails with `unportable_partial_index` because MySQL lacks non-unique partial indexes. Use `unique(...).on(...).where(...)` for [partial unique indexes](/docs/schema/tables/partial-indexes). |
+| No expression keys               | Indexing SQL expressions instead of physical columns fails with `unsupported_key_expression`.                                                                                                                                                    |
+| Key-width limits                 | The combined key width must fit within the 2,600-byte shared B-tree ceiling (`unportable_btree_index_width`) and MySQL's 16-column limit (`unportable_mysql_table_limit`).                                                                       |
+| No duplicate indexes             | Two indexes with the same column list on one table fail with `duplicate_index`.                                                                                                                                                                  |
+
+<Callout type="info">
+	On MySQL, InnoDB requires an index to back every foreign key. If an existing
+	index or primary key starts with the foreign key's columns, MySQL reuses it.
+	That reuse avoids counting an extra secondary index against the 64-index
+	limit.
+</Callout>

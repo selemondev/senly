@@ -1,0 +1,97 @@
+---
+title: "Toggle Group"
+description: "Set of connected toggle buttons supporting single or multiple active selections."
+---
+
+Toggle Group links related toggle buttons into one segmented control. Use it for view switchers, time ranges, or formatting buttons.
+
+<ComponentPreview name="toggle-group" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/range-toggle-group.tsx"
+import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/react/toggle-group";
+
+export function RangeToggleGroup() {
+	return (
+		<ToggleGroup defaultValue={["30d"]}>
+			<ToggleGroupItem value="7d">7D</ToggleGroupItem>
+			<ToggleGroupItem value="30d">30D</ToggleGroupItem>
+			<ToggleGroupItem value="90d">90D</ToggleGroupItem>
+		</ToggleGroup>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/RangeToggleGroup.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/vue/toggle-group";
+
+const range = ref("30d");
+</script>
+
+<template>
+	<ToggleGroup v-model="range" type="single">
+		<ToggleGroupItem value="7d">7D</ToggleGroupItem>
+		<ToggleGroupItem value="30d">30D</ToggleGroupItem>
+		<ToggleGroupItem value="90d">90D</ToggleGroupItem>
+	</ToggleGroup>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/RangeToggleGroup.svelte"
+<script lang="ts">
+	import { ToggleGroup, ToggleGroupItem } from "@senlys/ui/svelte/toggle-group";
+
+	let range = $state("30d");
+</script>
+
+<ToggleGroup type="single" bind:value={range}>
+	<ToggleGroupItem value="7d">7D</ToggleGroupItem>
+	<ToggleGroupItem value="30d">30D</ToggleGroupItem>
+	<ToggleGroupItem value="90d">90D</ToggleGroupItem>
+</ToggleGroup>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="toggle-group"
+		label="Single selection"
+		hint="Exclusive alignment picker"
+	/>
+	<PreviewTile
+		name="toggle-group-multiple"
+		label="Multiple selection"
+		hint="Combine bold, italic, underline"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `ToggleGroup`: Container coordinating active items and roving keyboard focus.
+- `ToggleGroupItem`: Individual toggle button inside the group.
+
+## Accessibility
+
+- Arrow keys move focus across items in the group.
+- `Space` or `Enter` toggles the focused item.

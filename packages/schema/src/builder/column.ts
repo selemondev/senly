@@ -1,9 +1,11 @@
 import type {
+	BaseColumnBuilder,
 	ColumnBuilder,
 	ColumnDataType,
 	ColumnIR,
 	DefaultColumnPatch,
 	DefaultValueForColumn,
+	JsonValue,
 	MergeColumn,
 } from "../engine/ir.js";
 import { immutableSnapshot } from "../internal/snapshot.js";
@@ -12,11 +14,7 @@ const COLUMN_BUILDER = Symbol("column-builder");
 
 type NewColumn<TType extends ColumnDataType, TName extends string = string> = {
 	kind: "column";
-	/**
-	 * Physical column name, kept as a literal so row types can be keyed by it.
-	 * Adapters return rows keyed by the physical name — that is the portable
-	 * contract, since an adapter that is not an ORM has no other name to use.
-	 */
+	/** Physical column name, kept literal so row types can be keyed by it. */
 	name: TName;
 	type: TType;
 	nullable: true;
@@ -98,7 +96,7 @@ type RuntimeColumnBuilder<T extends ColumnIR> = {
 	primaryKey(): ColumnBuilder<
 		MergeColumn<T, { primaryKey: true; nullable: false }>
 	>;
-	/** Installed only for JSON; see the capability table below. */
+	/** Installed only for JSON columns. */
 	$type?: <TValue>() => ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>>;
 	unique?: () => ColumnBuilder<MergeColumn<T, { unique: true }>>;
 	index?: () => ColumnBuilder<MergeColumn<T, { indexed: true }>>;
@@ -120,24 +118,29 @@ type RuntimeColumnBuilder<T extends ColumnIR> = {
 	$ir(): T;
 };
 
-type ColumnBuilderMarker = {
-	readonly [COLUMN_BUILDER]?: unknown;
-};
+interface ColumnBuilderTag {
+	readonly kind: "column_builder";
+}
 
 type ColumnPatch = Partial<Omit<ColumnIR, "kind" | "name" | "type">>;
 
 const castBuilder = <T extends ColumnIR>(
-	builder: RuntimeColumnBuilder<T>,
+	builder: BaseColumnBuilder<T>,
 ): ColumnBuilder<T> =>
-	// ColumnBuilder is intentionally capability-based. Runtime method installation follows
-	// the same capability tables, so this single cast connects the dynamic object shape to
-	// the conditional TypeScript type without spreading assertions through each method.
-	builder as unknown as ColumnBuilder<T>;
+	// SAFETY: createBuilder installs every capability method matching `column.type` and `column.array` before calling castBuilder.
+	builder as ColumnBuilder<T>;
+
+const castTypeHintBuilder = <T extends ColumnIR, TValue>(
+	builder: ColumnBuilderTag,
+): ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>> =>
+	// SAFETY: `$type` is a phantom type-level hint on JSON columns; the runtime builder already carries all JSON capabilities.
+	builder as ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>>;
 
 const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 	const next = <const TPatch extends ColumnPatch>(
 		patch: TPatch,
 	): ColumnBuilder<MergeColumn<T, TPatch>> =>
+		// SAFETY: Spreading `patch` over `column` preserves all fields of `ColumnIR` and overrides exactly `keyof TPatch`.
 		createBuilder({ ...column, ...patch } as MergeColumn<T, TPatch>);
 
 	const builder: RuntimeColumnBuilder<T> = {
@@ -146,8 +149,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 		column,
 		notNull: () => next({ nullable: false }),
 		nullable: () => {
-			// The capability type hides this chain, but JavaScript and erased callers
-			// still need the runtime guard to preserve primary-key non-nullability.
+			// Erased JavaScript callers can bypass the capability type, so this guard keeps primary keys non-null.
 			if (column.primaryKey) {
 				throw new Error(
 					`nullable_primary_key: column "${column.name}" is already a primary key. A primary-key column is never nullable on either target — drop .nullable() or .primaryKey().`,
@@ -166,6 +168,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 
 	if (defaultCapable.has(column.type)) {
 		builder.default = (value: DefaultValueForColumn<T>) =>
+			// SAFETY: Branching on `column.type === "json"` produces the exact `DefaultColumnPatch<T>` variant for json vs literal columns.
 			next({
 				default:
 					column.type === "json"
@@ -189,12 +192,8 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 	}
 
 	if (column.type === "json") {
-		// Type-level only: returns the same column untouched, so the declared shape
-		// can never reach the IR the generators read and never affects DDL.
-		builder.$type = <TValue>() =>
-			builder as unknown as ColumnBuilder<
-				MergeColumn<T, { $typeHint: TValue }>
-			>;
+		// Type-level only: returns the same column, so the hint never reaches the IR or the DDL.
+		builder.$type = <TValue>() => castTypeHintBuilder<T, TValue>(builder);
 	}
 
 	if (!column.array && autoIncrementCapable.has(column.type)) {
@@ -278,28 +277,33 @@ const maxCharacterLength = (values: readonly string[]): number => {
 	return maximum;
 };
 
-export type ColumnOptions = { metadata?: Record<string, unknown> };
-/** `uuid` additionally accepts the runtime-generated marker. */
+export type ColumnOptions = { metadata?: Record<string, JsonValue> };
 export type UuidColumnOptions = ColumnOptions & {
 	generated?: { kind: "uuidv7" };
 };
-/** Temporal columns additionally accept the runtime on-update marker. */
 export type TemporalColumnOptions = ColumnOptions & {
 	onUpdate?: { kind: "runtime_now" };
 };
 
+function idColumn(): ColumnBuilder<IdColumn<"id">>;
+function idColumn<const TName extends string>(
+	name: TName,
+): ColumnBuilder<IdColumn<TName>>;
+function idColumn(name = "id"): ColumnBuilder<IdColumn> {
+	return createBuilder({
+		kind: "column",
+		name,
+		type: "id",
+		nullable: false,
+		primaryKey: true,
+		unique: false,
+		indexed: false,
+		autoIncrement: true,
+	} satisfies IdColumn);
+}
+
 export const column = {
-	id: <const TName extends string = "id">(name: TName = "id" as TName) =>
-		createBuilder({
-			kind: "column",
-			name,
-			type: "id",
-			nullable: false,
-			primaryKey: true,
-			unique: false,
-			indexed: false,
-			autoIncrement: true,
-		} satisfies IdColumn<TName>),
+	id: idColumn,
 	uuid: <const TName extends string>(
 		name: TName,
 		options: UuidColumnOptions = {},
@@ -328,9 +332,7 @@ export const column = {
 		name: TName,
 		options: TemporalColumnOptions = {},
 	) => createColumn(name, "timestamp", options),
-	// Timezone-aware timestamp. PostgreSQL renders `timestamp(6) with time zone`;
-	// MySQL renders `datetime(6)`. The required UTC session and generated domain
-	// checks preserve the shared temporal contract on both targets.
+	// PostgreSQL renders `timestamp(6) with time zone`, MySQL `datetime(6)`; the UTC session keeps them equivalent.
 	timestamptz: <const TName extends string>(
 		name: TName,
 		options: TemporalColumnOptions = {},
@@ -347,16 +349,7 @@ export const column = {
 		name: TName,
 		options: { precision: number; scale: number },
 	) => createColumn(name, "decimal", options),
-	/**
-	 * An enum column declared from a TypeScript enum (or any const string map).
-	 *
-	 * `enum` infers a literal union, which does not unify with a nominal TS
-	 * string enum — so a row value would not be assignable to a domain type that
-	 * uses one, even though they describe the same values. Declaring the column
-	 * from the enum itself makes the row type *be* the domain type, and makes the
-	 * two impossible to drift apart. The emitted DDL is identical: the values are
-	 * `Object.values(...)`, in declaration order.
-	 */
+	/** Enum column from a TS enum or const map, so the row type is the enum type itself, not a literal union. */
 	enumOf: <
 		const TEnum extends Record<string, string>,
 		const TName extends string,
@@ -365,15 +358,22 @@ export const column = {
 		values: keyof TEnum extends never ? never : TEnum,
 		options: { enumName?: string; length?: number } = {},
 	) => {
-		const enumValues = Object.values(values) as unknown as readonly [
-			TEnum[keyof TEnum],
-			...TEnum[keyof TEnum][],
-		];
-		if (enumValues.length === 0) {
+		const rawValues: TEnum[keyof TEnum][] = [];
+		for (const key of Object.keys(values)) {
+			// SAFETY: `Object.keys(values)` yields own enumerable string keys of `TEnum`.
+			const typedKey = key as Extract<keyof TEnum, string>;
+			rawValues.push(values[typedKey]);
+		}
+		const [firstValue, ...restValues] = rawValues;
+		if (firstValue === undefined) {
 			throw new Error(
 				"invalid_enum_values: enumOf() requires at least one value.",
 			);
 		}
+		const enumValues: readonly [TEnum[keyof TEnum], ...TEnum[keyof TEnum][]] = [
+			firstValue,
+			...restValues,
+		];
 		return createBuilder({
 			kind: "column",
 			name,
@@ -429,10 +429,15 @@ export const json = column.json;
 export const decimal = column.decimal;
 export const enumColumn = column.enum;
 
+interface ColumnBuilderMarker {
+	readonly [COLUMN_BUILDER]?: boolean;
+}
+
 export const isColumnBuilder = (value: unknown): value is ColumnBuilder =>
-	typeof value === "object" &&
-	value !== null &&
+	value instanceof Object &&
+	COLUMN_BUILDER in value &&
+	// SAFETY: `COLUMN_BUILDER in value` confirms the private column-builder brand symbol exists on this object.
 	(value as ColumnBuilderMarker)[COLUMN_BUILDER] === true;
 
 export const toColumnIR = (value: ColumnIR | ColumnBuilder): ColumnIR =>
-	isColumnBuilder(value) ? value.$ir() : value;
+	value.kind === "column_builder" ? value.$ir() : value;

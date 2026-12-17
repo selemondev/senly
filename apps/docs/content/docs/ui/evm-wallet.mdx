@@ -1,0 +1,154 @@
+---
+title: "Pay from an EVM wallet"
+description: "Let buyers approve ERC-20 stablecoin transfers from EVM browser or mobile wallets inside Checkout."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="EVM wallets"
+	headline="Approve ERC-20 transfers from browser and mobile wallets"
+	summary="Pass `evmWallets` to `Checkout` to support EIP-6963 browser extensions, existing wagmi providers, and WalletConnect mobile wallets. Buyers connect and approve the ERC-20 transfer in one step."
+/>
+
+## Install peer dependencies
+
+Install `viem` for EVM provider calls. If you want buyers to connect from mobile wallets, install `@walletconnect/universal-provider`:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install viem @walletconnect/universal-provider
+```
+
+```bash tab="pnpm"
+pnpm add viem @walletconnect/universal-provider
+```
+
+```bash tab="yarn"
+yarn add viem @walletconnect/universal-provider
+```
+
+```bash tab="bun"
+bun add viem @walletconnect/universal-provider
+```
+
+## Configure `evmWallets`
+
+Import `evmWallets` and `walletConnect` from your framework `/wallets/*` subpaths and pass them to `Checkout`:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout, type CheckoutClient } from "@senlys/react";
+import { evmWallets } from "@senlys/react/wallets/evm";
+import { walletConnect } from "@senlys/react/wallets/walletconnect";
+
+const wallets = [
+	evmWallets({
+		walletConnect: walletConnect({
+			app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+		}),
+	}),
+];
+
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} wallets={wallets} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CheckoutPage.vue"
+<script setup lang="ts">
+import { Checkout, type CheckoutClient } from "@senlys/vue";
+import { evmWallets } from "@senlys/vue/wallets/evm";
+import { walletConnect } from "@senlys/vue/wallets/walletconnect";
+
+defineProps<{ client: CheckoutClient }>();
+
+const wallets = [
+	evmWallets({
+		walletConnect: walletConnect({
+			app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+		}),
+	}),
+];
+</script>
+
+<template>
+	<Checkout :client="client" :wallets="wallets" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CheckoutPage.svelte"
+<script lang="ts">
+	import { Checkout, type CheckoutClient } from "@senlys/svelte";
+	import { evmWallets } from "@senlys/svelte/wallets/evm";
+	import { walletConnect } from "@senlys/svelte/wallets/walletconnect";
+
+	let { client }: { client: CheckoutClient } = $props();
+
+	const wallets = [
+		evmWallets({
+			walletConnect: walletConnect({
+				app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+			}),
+		}),
+	];
+</script>
+
+<Checkout {client} {wallets} />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Wallet discovery
+
+| Source                    | Behavior                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EIP-6963 extensions       | `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.                                                                                                                                              |
+| Legacy fallback           | If no EIP-6963 wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.                                                                                                                           |
+| Existing provider (wagmi) | Pass `evmWallets({ provider })` with a connected EIP-1193 provider to skip discovery and use that provider directly.                                                                                                                        |
+| WalletConnect             | Appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project for your checkout origin. `@walletconnect/universal-provider` loads lazily on first click. |
+
+## Chain switching and transfer flow
+
+1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and reads the active chain.
+2. If the wallet uses another chain, `evmWallets` calls `wallet_switchEthereumChain`. If the wallet lacks that chain, it calls `wallet_addEthereumChain` or reports `network_switch_unavailable`.
+3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
+4. Senly requests transfer approval only and never asks the wallet to sign a personal or typed-data message.
+
+## Error handling
+
+Wallet rejections and balance errors map to normalized `WalletConnectorErrorCode` values:
+
+- `user_rejected`: Buyer dismissed the connection or transaction prompt (`4001` or `5000`).
+- `network_switch_unavailable`: Wallet refused or failed to switch to the required EVM chain.
+- `insufficient_funds`: Token balance is lower than the invoice amount.
+- `insufficient_fee_funds`: Native gas balance is too low to pay transaction fees.
+- `outcome_unknown`: Submission status is uncertain. `Checkout` keeps polling the server for settlement.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Wallet buttons"
+		description="Combine EVM, Solana, and Tron wallet adapters inside Checkout."
+		href="/docs/ui/wallets"
+	/>
+	<Card
+		title="EVM stablecoin payments"
+		description="Configure EVM networks, RPC endpoints, and confirmations on the server."
+		href="/docs/payments/evm"
+	/>
+</Cards>

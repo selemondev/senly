@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscriptions
- *
- * Source of truth for `subscriptionSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -22,6 +16,10 @@ export const subscriptionSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		paymentMethodId: column.uuid("payment_method_id"),
 		discountId: column.uuid("discount_id"),
+		additionalDiscountIds: column
+			.json("additional_discount_ids")
+			.default([])
+			.notNull(),
 		status: column
 			.enum(
 				"status",
@@ -59,15 +57,17 @@ export const subscriptionSchema = defineTable(
 			.notNull(),
 		daysUntilDue: column.integer("days_until_due"),
 		endedAt: column.timestamptz("ended_at"),
-		// Accumulated pending proration in KES minor units, applied to the next
-		// renewal invoice. Modeled as a plain integer (not bigint) so the value
-		// marshals as a JS number for atomic CAS arithmetic; KES minor units for a
-		// single subscription's proration fit comfortably within int4 range.
 		pendingProrationAdjustment: column
-			.integer("pending_proration_adjustment")
-			.default(0)
+			.bigint("pending_proration_adjustment")
+			.default(0n)
+			.notNull(),
+		pendingProrationTax: column
+			.bigint("pending_proration_tax")
+			.default(0n)
 			.notNull(),
 		metadata: column.json("metadata"),
+		testClockId: column.uuid("test_clock_id"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -76,13 +76,39 @@ export const subscriptionSchema = defineTable(
 			.runtimeOnUpdateNow(),
 		pausedAt: column.timestamptz("paused_at"),
 		resumesAt: column.timestamptz("resumes_at"),
+		resumeProratedPeriodEnd: column.timestamptz("resume_prorated_period_end"),
+		billingCycleAnchor: column.timestamptz("billing_cycle_anchor"),
+		billingTimeZone: column
+			.string("billing_time_zone", { length: 64 })
+			.default("UTC")
+			.notNull(),
+		finalInvoiceDueAt: column.timestamptz("final_invoice_due_at"),
+		trialReminderSentFor: column.timestamptz("trial_reminder_sent_for"),
+		renewalReminderSentFor: column.timestamptz("renewal_reminder_sent_for"),
+		trialMissingPaymentMethod: column
+			.enum(
+				"trial_missing_payment_method",
+				["CANCEL", "CREATE_INVOICE"] as const,
+				{
+					enumName: "trial_missing_payment_method_type",
+				},
+			)
+			.default("CREATE_INVOICE")
+			.notNull(),
+		usageInvoiceDueAt: column.timestamptz("usage_invoice_due_at"),
+		usagePeriodStart: column.timestamptz("usage_period_start"),
+		usagePeriodEnd: column.timestamptz("usage_period_end"),
+		billingThresholdAmountGte: column.bigint("billing_threshold_amount_gte"),
+		dunning: column.json("dunning"),
 	},
 	(table) => ({
+		subscriptionsCurrencyCheck: check(
+			"subscriptions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		subscriptionsCustomerStatusIdxIndex: index(
 			"subscriptions_customer_status_idx",
 		).on(table.customerId, table.status),
-		// Plain index (partial predicates are not portable on non-unique keys);
-		// sweepers filter by status in the query itself.
 		subscriptionsResumesAtIdxIndex: index("subscriptions_resumes_at_idx").on(
 			table.resumesAt,
 			table.status,
@@ -90,6 +116,12 @@ export const subscriptionSchema = defineTable(
 		subscriptionsStatusIdxIndex: index("subscriptions_status_idx").on(
 			table.status,
 		),
+		subscriptionsDiscountStatusIdxIndex: index(
+			"subscriptions_discount_status_idx",
+		).on(table.discountId, table.status),
+		subscriptionsPaymentMethodIdxIndex: index(
+			"subscriptions_payment_method_idx",
+		).on(table.paymentMethodId),
 		subscriptionsPeriodEndIdxIndex: index("subscriptions_period_end_idx").on(
 			table.currentPeriodEnd,
 			table.status,
@@ -139,5 +171,14 @@ export const subscriptionSchema = defineTable(
 			.columns(table.discountId)
 			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("set_null"),
+		subscriptionsTestClockIdxIndex: index("subscriptions_test_clock_idx").on(
+			table.testClockId,
+		),
+		subscriptionsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"subscriptions_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

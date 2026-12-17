@@ -1,0 +1,124 @@
+---
+title: "listen"
+description: "Stream live payment events from a local dev server or forward signed webhooks to a local endpoint."
+---
+
+The `listen` command connects to an active dev server to stream payment callbacks from the dev tunnel. You can also use it to forward recorded billing events to a local webhook handler.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next listen
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next listen
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next listen
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next listen
+```
+
+The `listen` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Flags
+
+| Flag                   | Value    | Description                                                                                                             |
+| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `--url <URL>`          | URL      | Active application URL. Defaults to `baseURL` in the billing file, then `SENLY_URL` and framework-prefixed equivalents. |
+| `--forward-to <URL>`   | URL      | Forward each new billing event to this `http` or `https` URL as a signed webhook. Requires no tunnel.                   |
+| `--secret <VALUE>`     | `whsec_` | Sign forwarded events with this secret instead of the derived CLI signing secret.                                       |
+| `--timeout <DURATION>` | duration | Stop listening after this window (`30s`, `2m`) and exit `0`. Required when `CI` is set.                                 |
+
+## Stream payment events
+
+When you omit `--forward-to`, `listen` connects to the `/tunnel/events` stream on your application. This mode requires three things:
+
+- The dev server starts with `NODE_ENV` set to `development`.
+- The dev tunnel is set up (`npx @senlys/cli@next init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
+- The `.env` file sets `SENLY_SECRET` to match the active application.
+
+The `listen` command prints the public callback URL and streams each tunnel and payment lifecycle event:
+
+```txt title="Payment stream output"
+Callback URL: https://dev.acme.com/api/billing/payment_intents/callback
+
+Listening for payments. Press Ctrl+C to stop.
+09:15:02  Callback received   1.2s after the prompt · pi_…4c21
+09:15:03  Payment succeeded   USD 10.00 · receipt TXN123 · 1.4s · pi_…4c21
+```
+
+The tunnel serves only configured payment callback routes under the application `basePath`. All other paths and test-clock routes return `404` on the public tunnel URL.
+
+The tunnel plugin deploys a Cloudflare Worker and `SenlyRelay` Durable Object through the Cloudflare API. It reads `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`, and the optional `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME`.
+
+## Forward events to a local route
+
+Pass `--forward-to` to poll recorded billing events and deliver each one to a local webhook handler without a tunnel:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next listen --forward-to http://localhost:3000/webhooks
+```
+
+The `listen` command logs each delivery status code and round-trip latency:
+
+```txt title="Webhook forwarding output"
+Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
+Signing secret: whsec_…
+09:15:02  customer.created          evt_…4c21  200  12ms
+09:15:09  invoice.paid              evt_…9a07  200  18ms
+```
+
+Each forwarded request includes `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, `senly-attempt`, and `senly-endpoint-id` (`listen`). Every forwarded request passes `verifyWebhookFromRequest`.
+
+When you omit `--secret`, `listen` derives a `whsec_` signing secret from `SENLY_SECRET` and prints it at startup. It never signs with `SENLY_SECRET` itself. If you pass a `--secret` that uses the same key as `SENLY_SECRET`, the command fails with `invalid_secret`. See [Forward events to a local application](/docs/cli/local-webhooks).
+
+## Reconnection and JSON streaming
+
+If the dev server restarts or drops the stream, `listen` warns that you can miss events. It retries with exponential backoff from `1s` up to `30s`. After 5 minutes without a connection, `listen` exits with code `1` (`stream_closed`).
+
+With `--json`, `listen` writes newline-delimited JSON to stdout:
+
+```json title="Payment stream JSON"
+{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}
+{"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}
+```
+
+With `--forward-to --json`, `listen` emits `listening`, `forwarded`, `forward_failed`, and `stopped` objects:
+
+```json title="Webhook forwarding JSON"
+{"event":"listening","forwardTo":"http://localhost:3000/webhooks","secret":"whsec_..."}
+{"event":"forwarded","id":"evt_0192a7c45e1b7c3a9f203b8d1e6a4c21","type":"invoice.paid","status":200,"latencyMs":18}
+```
+
+Payment events include `amount` in integer minor units, `currency`, and `reference`. Checkout payments also include `checkoutSessionId`. Press `Ctrl+C` to stop with exit code `130`, or pass `--timeout` to emit `stopped` and exit `0`.
+
+## Common errors
+
+| Code                 | Exit | Cause                                                                                 |
+| -------------------- | ---- | ------------------------------------------------------------------------------------- |
+| `timeout_required`   | `2`  | `CI` is set without `--timeout`.                                                      |
+| `invalid_url`        | `2`  | `--forward-to` is not an `http` or `https` URL.                                       |
+| `missing_secret`     | `2`  | `SENLY_SECRET` (and `--secret` when forwarding) is not set.                           |
+| `invalid_secret`     | `2`  | The signing secret is invalid or uses the same key as `SENLY_SECRET`.                 |
+| `secret_rejected`    | `1`  | The active application returned `401` for `SENLY_SECRET`.                             |
+| `events_unavailable` | `1`  | The application returned `404` on `/tunnel/events` (`NODE_ENV` is not `development`). |
+| `tunnel_disabled`    | `1`  | The tunnel route is missing or tunnel environment variables are unset.                |
+| `tunnel_connecting`  | `1`  | The tunnel is still connecting. Retry after a few seconds.                            |
+| `stream_closed`      | `1`  | The event stream or event list stayed unreachable for 5 minutes.                      |

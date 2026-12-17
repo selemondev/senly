@@ -1,0 +1,52 @@
+---
+title: "Request and event schemas"
+description: "Parse API payloads in Node or the browser and type webhook events using @senlys/core/schemas."
+---
+
+`@senlys/core/schemas` exports Zod schemas and TypeScript types for Senly API requests, API responses, and webhook events.
+
+## Validate requests and forms
+
+The `@senlys/core/schemas` subpath ships a browser-safe build with no database or Node.js dependencies. You can reuse the exact same schemas in client forms and server handlers:
+
+```ts title="src/forms/customer.ts"
+import {
+	customerCreateSchema,
+	type CustomerCreate,
+} from "@senlys/core/schemas";
+
+export function parseCustomerInput(input: unknown) {
+	return customerCreateSchema.safeParse(input);
+}
+
+export type NewCustomerPayload = CustomerCreate;
+```
+
+## Currency rule in money schemas
+
+Money inputs in `@senlys/core/schemas` always pair an integer `amount` in minor units with an ISO currency code. For example, pass `{ amount: 150000, currency: "KES" }` for `KES 1,500.00` or `{ amount: 1200, currency: "USD" }` for `12.00 USDC` or `12.00 USDT` at 1:1. Senly never accepts floating-point amounts or exchange-rate conversions in request payloads.
+
+## Type webhook events
+
+Use `SenlyWebhookEvent<T>` and `SenlyThinWebhookEvent<T>` to narrow incoming webhook payloads by event type:
+
+```ts title="src/webhooks/handle-invoice.ts"
+import type { SenlyWebhookEvent } from "@senlys/core/schemas";
+
+export function onInvoicePaid(event: SenlyWebhookEvent<"invoice.paid">) {
+	return {
+		invoiceId: event.data.invoice.id,
+		currency: event.data.invoice.currency,
+		total: event.data.invoice.total,
+	};
+}
+```
+
+| Export                     | Description                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `SenlyWebhookEvent<T>`     | Full snapshot webhook payload for event type `T` (defaults to all core event types). |
+| `SenlyThinWebhookEvent<T>` | Thin webhook payload where `data` is optional.                                       |
+| `WebhookEventData<T>`      | Inner `data` payload type for a single event type `T`.                               |
+| `webhookEventSchemaFor`    | Returns the Zod schema that parses one webhook event envelope at runtime.            |
+
+For custom plugins that declare `webhook: true` events, use `InferWebhookEvents<typeof billing>` from `@senlys/core`. See [Webhooks](/docs/webhooks) for signature inspection and replay protection.

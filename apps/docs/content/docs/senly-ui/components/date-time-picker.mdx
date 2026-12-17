@@ -1,0 +1,115 @@
+---
+title: DateTimePicker
+description: Combined date and time input with keyboard segments and a calendar popover.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`DateTimePicker` edits an ISO-like local timestamp (`YYYY-MM-DDTHH:mm`) or date string (`YYYY-MM-DD`) using typed date input, hour/minute segments, and a month-and-year calendar popover.
+
+<Callout type="info">
+	React projects require `react-day-picker` as a peer dependency.
+</Callout>
+
+<ComponentPlayground name="date-time-picker" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { useState } from "react";
+import { DateTimePicker } from "@senlys/ui/react/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/react/field";
+
+export function ScheduledPayoutField() {
+	const [scheduledAt, setScheduledAt] = useState("2026-06-01T09:00");
+
+	return (
+		<Field>
+			<FieldLabel htmlFor="payout-at">Scheduled payout</FieldLabel>
+			<DateTimePicker
+				id="payout-at"
+				value={scheduledAt}
+				onValueChange={setScheduledAt}
+				clearable
+			/>
+		</Field>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import { DateTimePicker } from "@senlys/ui/vue/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/vue/field";
+
+const scheduledAt = ref("2026-06-01T09:00");
+</script>
+
+<template>
+	<Field>
+		<FieldLabel for="payout-at">Scheduled payout</FieldLabel>
+		<DateTimePicker id="payout-at" v-model="scheduledAt" clearable />
+	</Field>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { DateTimePicker } from "@senlys/ui/svelte/date-time-picker";
+import { Field, FieldLabel } from "@senlys/ui/svelte/field";
+
+let scheduledAt = $state("2026-06-01T09:00");
+</script>
+
+<Field>
+	<FieldLabel for="payout-at">Scheduled payout</FieldLabel>
+	<DateTimePicker id="payout-at" bind:value={scheduledAt} clearable />
+</Field>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<ComponentPreview
+	name="date-time-picker-date"
+	title="Date-only mode"
+	description="Hide time segments with date-only mode."
+/>
+
+## Props
+
+| Prop            | Type                      | Default          | Description                                                                            |
+| --------------- | ------------------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| `value`         | `string`                  | Required         | Controlled value formatted as `YYYY-MM-DDTHH:mm` (or `YYYY-MM-DD` when `mode="date"`). |
+| `onValueChange` | `(value: string) => void` | Required (React) | Called whenever the date or time changes.                                              |
+| `mode`          | `"datetime" \| "date"`    | `"datetime"`     | Shows both date and time controls, or date only.                                       |
+| `min`           | `string`                  | `undefined`      | Lower bound in the same string format as `value`.                                      |
+| `max`           | `string`                  | `undefined`      | Upper bound in the same string format as `value`.                                      |
+| `clearable`     | `boolean`                 | `false`          | Renders a clear button when a value is present.                                        |
+| `disabled`      | `boolean`                 | `false`          | Disables typing, time segments, and the calendar popover.                              |
+| `invalid`       | `boolean`                 | `false`          | Applies invalid border styling and `aria-invalid="true"`.                              |
+| `placeholder`   | `string`                  | `undefined`      | Placeholder text for the text input.                                                   |
+| `locale`        | `string`                  | `undefined`      | BCP 47 locale tag for month and weekday formatting.                                    |
+| `name`          | `string`                  | `undefined`      | Form field name for native HTML form submission.                                       |
+
+## Accessibility
+
+- Hour and minute segments support up/down arrow stepping as well as direct numeric entry.
+- Pass `id` to associate the control with a `FieldLabel`, or pass `aria-label` when no visible label is present.

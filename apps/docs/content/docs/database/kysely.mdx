@@ -1,0 +1,152 @@
+---
+title: "Kysely"
+description: "Connect Senly to PostgreSQL using an existing Kysely instance or PostgresDialect."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+An application that already queries PostgreSQL through Kysely can pass that Kysely instance or dialect directly to `createSenly()`. Senly supports Kysely on PostgreSQL only.
+
+<Steps>
+<Step>
+
+### Install packages
+
+```bash tab="npm" tab-group="senly-pm"
+npm install kysely pg
+```
+
+```bash tab="pnpm"
+pnpm add kysely pg
+```
+
+```bash tab="yarn"
+yarn add kysely pg
+```
+
+```bash tab="bun"
+bun add kysely pg
+```
+
+</Step>
+<Step>
+
+### Configure Kysely
+
+Pass your Kysely instance as `db`:
+
+```ts title="src/db.ts"
+// @filename: schema.ts
+export interface Database {
+	projects: { id: string; name: string };
+}
+// @filename: db.ts
+// ---cut---
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+
+import type { Database } from "./schema";
+
+export const db = new Kysely<Database>({
+	dialect: new PostgresDialect({
+		pool: new Pool({ connectionString: process.env.DATABASE_URL }),
+	}),
+});
+```
+
+```ts title="src/billing.ts"
+// @filename: db.ts
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+export const db = new Kysely<{ projects: { id: string; name: string } }>({
+	dialect: new PostgresDialect({ pool: new Pool() }),
+});
+// @filename: billing.ts
+// ---cut---
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+
+import { db } from "./db";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: { db, type: "postgres" },
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+To give Senly its own Kysely instance on the same pool, pass `dialect` instead:
+
+```ts title="src/billing.ts"
+import { PostgresDialect } from "kysely";
+const config: Partial<import("@senlys/core").SenlyOptions> = {
+	// ---cut---
+	database: {
+		dialect: new PostgresDialect({ pool }),
+		type: "postgres",
+	},
+	// ---cut-after---
+};
+```
+
+</Step>
+<Step>
+
+### Apply migrations
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next migrate
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next migrate
+```
+
+The CLI loads the Kysely configuration from your billing file in either `{ db, type }` or `{ dialect, type }` form.
+
+</Step>
+</Steps>
+
+## Options
+
+| Key           | Value                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| `db`          | A `Kysely` instance. Provide either `db` or `dialect`.                                              |
+| `dialect`     | A Kysely `PostgresDialect`. Passing `PostgresDialect` directly without a wrapper object also works. |
+| `type`        | `"postgres"`, the only accepted value.                                                              |
+| `transaction` | Leave unset. Setting `false` disables transaction support and stops Senly at startup.               |
+
+Senly queries its own billing tables and does not require them in your application's `Database` type.
+
+## MySQL restriction
+
+Passing a Kysely instance or dialect backed by MySQL stops startup with this error:
+
+```txt title="Startup error"
+Senly does not support the Kysely adapter on MySQL. Pass the mysql2 pool itself as the database option to run on MySQL, or use Kysely with PostgreSQL.
+```
+
+On MySQL, pass the `mysql2` pool to `createSenly()` as shown in [MySQL](/docs/database/mysql). Your application can still use Kysely for its own tables.
+
+## Startup checks
+
+With Kysely, Senly tests the stored schema version and decimal parsing at startup, the same way it does with a `pg` pool. See [PostgreSQL](/docs/database/postgresql#startup-checks).
+
+## Next steps
+
+- [Migrations](/docs/database/migrations): Keep Senly's schema aligned across releases.
+- [PostgreSQL](/docs/database/postgresql): Review plain `pg` pool setup.
+- [Drizzle](/docs/database/drizzle): Share a pool alongside Drizzle ORM.

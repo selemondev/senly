@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash benefits: sha256:75fda68ae00025a0 */
+/* source-hash benefits: sha256:363b5955a5cbd317 */
 
 import { sql } from "drizzle-orm";
 import {
@@ -49,7 +49,9 @@ export const benefitSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("benefits_type_active_idx").on(table.type, table.active),

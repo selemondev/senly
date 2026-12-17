@@ -1,9 +1,3 @@
-/**
- * Senly pins one date-based api version per instance. The reference opens on
- * the version the connected instance actually serves (`current`) and lets the
- * reader page through every version the schema registry knows, so the control
- * grows on its own the day a second version registers.
- */
 export const VersionSelect = (props: {
 	versions: readonly string[];
 	value: string;

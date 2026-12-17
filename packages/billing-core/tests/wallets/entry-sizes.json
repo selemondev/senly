@@ -1,0 +1,18 @@
+{
+  "wallets/evm": {
+    "minified": 217699,
+    "gzipped": 70881
+  },
+  "wallets/walletconnect": {
+    "minified": 483425,
+    "gzipped": 147652
+  },
+  "wallets/solana": {
+    "minified": 275219,
+    "gzipped": 88099
+  },
+  "wallets/tron": {
+    "minified": 17346,
+    "gzipped": 10474
+  }
+}

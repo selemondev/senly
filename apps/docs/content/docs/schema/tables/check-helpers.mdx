@@ -1,0 +1,111 @@
+---
+title: "Check helpers"
+description: "Built-in constraint helpers for positive numbers, date ranges, and conditional field rules."
+---
+
+Senly Schema exports eight constraint helpers that compile to standard portable `CheckIR` constraints inside `defineTable`.
+
+## Numeric helpers
+
+| Helper                              | SQL condition             | `NULL` handling                            |
+| ----------------------------------- | ------------------------- | ------------------------------------------ |
+| `positive(name, col)`               | `col > 0`                 | `NULL` passes (`CHECK` three-valued logic) |
+| `nonNegative(name, col)`            | `col >= 0`                | `NULL` passes                              |
+| `positiveWhenPresent(name, col)`    | `col is null or col > 0`  | Explicitly allows `NULL`                   |
+| `nonNegativeWhenPresent(name, col)` | `col is null or col >= 0` | Explicitly allows `NULL`                   |
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	nonNegative,
+	positiveWhenPresent,
+} from "@senlys/schema";
+
+export const lineItems = defineTable(
+	"line_items",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		quantity: column.integer("quantity").notNull(),
+		unitAmount: column.bigint("unit_amount").notNull(),
+		discountAmount: column.bigint("discount_amount"),
+		currency: column.string("currency", { length: 3 }).notNull(),
+	},
+	(table) => [
+		nonNegative("line_items_quantity_non_neg", table.quantity),
+		nonNegative("line_items_unit_amount_non_neg", table.unitAmount),
+		positiveWhenPresent("line_items_discount_pos", table.discountAmount),
+	],
+);
+```
+
+## Date range helper
+
+`dateRange(name, { start, end, nullable? })` enforces `start < end`. By default (when `nullable` is omitted or `true`), rows pass if either `start` or `end` is `NULL`. Set `nullable: false` to emit `start < end` directly. Add SQL `NOT NULL` if both columns must be present:
+
+```ts title="src/schema.ts"
+import { column, dateRange, defineTable } from "@senlys/schema";
+
+export const billingPeriods = defineTable(
+	"billing_periods",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		startsAt: column.timestamptz("starts_at").notNull(),
+		endsAt: column.timestamptz("ends_at").notNull(),
+	},
+	(table) => [
+		dateRange("billing_periods_window_chk", {
+			start: table.startsAt,
+			end: table.endsAt,
+			nullable: false,
+		}),
+	],
+);
+```
+
+## Conditional and presence helpers
+
+| Helper                                                | Behavior                                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `requiredWhen(name, { when, require })`               | When `when` is true, every column in `require` (one column or an array) must be `NOT NULL`. Alias: `requiredIf`.   |
+| `exclusiveFields(name, { when?, require?, forbid? })` | Enforces `require` columns are `NOT NULL` and `forbid` columns are `NULL` (globally, or only when `when` is true). |
+| `atLeastOne(name, columns)`                           | At least one column in `columns` must be `NOT NULL`.                                                               |
+
+```ts title="src/schema.ts"
+import {
+	atLeastOne,
+	column,
+	defineTable,
+	exclusiveFields,
+	requiredWhen,
+} from "@senlys/schema";
+
+export const payouts = defineTable(
+	"payouts",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		status: column.enum("status", ["pending", "paid", "failed"]).notNull(),
+		paidAt: column.timestamptz("paid_at"),
+		failureReason: column.text("failure_reason"),
+		customerId: column.uuid("customer_id"),
+		merchantAccountId: column.uuid("merchant_account_id"),
+	},
+	(table) => [
+		requiredWhen("payouts_paid_at_required", {
+			when: table.status.eq("paid"),
+			require: table.paidAt,
+		}),
+		exclusiveFields("payouts_failed_state_chk", {
+			when: table.status.eq("failed"),
+			require: [table.failureReason],
+			forbid: [table.paidAt],
+		}),
+		atLeastOne("payouts_owner_required", [
+			table.customerId,
+			table.merchantAccountId,
+		]),
+	],
+);
+```
+
+Passing an empty array to `atLeastOne` or omitting both `require` and `forbid` in `exclusiveFields` fails compilation with `empty_expression`.

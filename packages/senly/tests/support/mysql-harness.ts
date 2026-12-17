@@ -1,62 +1,115 @@
-/**
- * Disposable MySQL harness for integration tests.
- *
- * Spins up a throwaway MySQL container (Docker) for live-dialect parity
- * checks — primarily the product-schema smoke test, which applies the DDL the
- * app's engine generates for MySQL and compares the resulting table set
- * against the registry.
- *
- * Unlike `pg-harness.ts`, this harness deliberately exposes only a raw
- * `mysql2` connection and a couple of DDL helpers: the Senly query-layer stack
- * is wired for Postgres (`drizzleAdapter` → `createInternalAdapter`), and there
- * is no MySQL business-stack twin. What MySQL contributes to parity is that its
- * dialect actually accepts and materialises the generated DDL — which is
- * exactly what this harness exists to prove.
- *
- * The image pin (mysql:9.7, the LTS track) matches every other pin site in the
- * repo; see `packages/schema/src/harness/oracle/docker.ts` for the reasoning.
- */
+import { createHash, randomBytes } from "node:crypto";
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import type {
+	Connection,
+	ConnectionOptions,
+	Pool,
+	RowDataPacket,
+} from "mysql2/promise";
+import { createConnection, createPool } from "mysql2/promise";
 
-import type { Connection, RowDataPacket } from "mysql2/promise";
-import { createConnection } from "mysql2/promise";
+import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 
-export const MYSQL_IMAGE = "mysql:9.7";
+const PINNED_MYSQL_VERSION = process.env.SENLY_TEST_MYSQL_VERSION;
+
+export const MYSQL_IMAGE = `mysql:${PINNED_MYSQL_VERSION ?? "9.7"}`;
+
+export const isTestedMysqlImage = (image: string): boolean =>
+	PINNED_MYSQL_VERSION === undefined || image === MYSQL_IMAGE;
 
 const READY_TIMEOUT_MS = 180_000;
 const READY_POLL_MS = 750;
 
-const docker = (args: string[]): string =>
-	execFileSync("docker", args, { encoding: "utf8" }).trim();
-
-const isDockerAvailable = (): boolean => {
-	const result = spawnSync("docker", ["info"], { stdio: "ignore" });
-	return result.status === 0;
-};
-
 const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
 
-const randomPort = (): number =>
-	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
+interface ProvisionedMySQL {
+	host: string;
+	port: number;
+	user: string;
+	password: string;
+	database: string;
+	release: () => Promise<void>;
+}
 
-/**
- * Skip-aware guard, mirroring `pg-harness.ts`. Returns the reason the harness
- * cannot run, or `null` when it can.
- */
+const sharedServerUrl = (image: string): string | undefined => {
+	const [repository, tag] = image.split(":");
+	if (repository !== "mysql" || !tag) return undefined;
+	return process.env[`SENLY_TEST_MYSQL_URL_${tag.replace(/\W/g, "_")}`];
+};
+
+const localSharedServerUrl = (image: string): string => {
+	if (!isDockerAvailable()) {
+		throw new Error("Docker is not available; cannot start a test database.");
+	}
+	const { host, port } = ensureSharedServer({
+		image,
+		containerPort: 3306,
+		dataDir: "/var/lib/mysql",
+		env: { MYSQL_ROOT_PASSWORD: "senly" },
+		command: ["--max-connections=2000"],
+	});
+	return `mysql://root:senly@${host}:${port}`;
+};
+
+const connectWhenReady = async (
+	options: ConnectionOptions,
+): Promise<Connection> => {
+	const deadline = Date.now() + READY_TIMEOUT_MS;
+	let lastError: unknown;
+	while (Date.now() < deadline) {
+		try {
+			const connection = await createConnection({
+				...options,
+				connectTimeout: 5_000,
+			});
+			await connection.query("select 1");
+			return connection;
+		} catch (error) {
+			lastError = error;
+			await sleep(READY_POLL_MS);
+		}
+	}
+	throw new Error(
+		`MySQL did not become ready within ${READY_TIMEOUT_MS}ms: ${String(lastError)}`,
+	);
+};
+
+const createSharedServerMySQL = async (
+	serverUrl: string,
+): Promise<ProvisionedMySQL> => {
+	const url = new URL(serverUrl);
+	const server = {
+		host: url.hostname,
+		port: Number(url.port || 3306),
+		user: decodeURIComponent(url.username),
+		password: decodeURIComponent(url.password),
+	};
+	const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
+	const admin = await connectWhenReady(server);
+	try {
+		await admin.query(`create database \`${database}\``);
+	} finally {
+		await admin.end().catch(() => {});
+	}
+	return {
+		...server,
+		database,
+		release: async () => {
+			const dropper = await createConnection(server).catch(() => undefined);
+			await dropper
+				?.query(`drop database if exists \`${database}\``)
+				.catch(() => {});
+			await dropper?.end().catch(() => {});
+		},
+	};
+};
+
 export const integrationUnavailableReason = (): string | null =>
-	isDockerAvailable() ? null : "Docker is not available";
+	sharedServerUrl(MYSQL_IMAGE) || isDockerAvailable()
+		? null
+		: "Docker is not available";
 
-/**
- * Expand a generated statement list into what the `mysql` client would send.
- *
- * `delimiter $$` / `delimiter ;` are client directives, not SQL: the
- * statements between them are MySQL trigger bodies terminated with `$$`, which
- * must reach the server as single statements with the `$$` stripped. Applied
- * here exactly as the shared oracle does for the same generated artifact.
- */
 export const expandMysqlStatements = (
 	statements: readonly string[],
 ): string[] => {
@@ -70,78 +123,146 @@ export const expandMysqlStatements = (
 	return out;
 };
 
+const FILLED_TABLES = "senly_cache_filled_tables";
+
+type Row = RowDataPacket & Record<string, string>;
+
+const ensureCachedDatabase = async (
+	server: ConnectionOptions,
+	statements: readonly string[],
+): Promise<string> => {
+	const cache = `senly_cache_${createHash("sha256")
+		.update(statements.join("\n"))
+		.digest("hex")
+		.slice(0, 16)}`;
+	const admin = await createConnection(server);
+	try {
+		const [[lock]] = await admin.query<Row[]>(
+			"select get_lock(?, 600) as acquired",
+			[cache],
+		);
+		if (Number(lock?.acquired) !== 1) {
+			throw new Error(
+				`Timed out waiting for another process to build ${cache}.`,
+			);
+		}
+		const [ready] = await admin.query<Row[]>(
+			"select 1 from information_schema.tables where table_schema = ? and table_name = ?",
+			[cache, FILLED_TABLES],
+		);
+		if (ready.length > 0) return cache;
+		await admin.query(`drop database if exists \`${cache}\``);
+		await admin.query(`create database \`${cache}\``);
+		await admin.query(`use \`${cache}\``);
+		for (const statement of statements) await admin.query(statement);
+		const [tables] = await admin.query<Row[]>(
+			"select table_name as name from information_schema.tables where table_schema = ? and table_type = 'BASE TABLE'",
+			[cache],
+		);
+		const [filled] =
+			tables.length === 0
+				? [[]]
+				: await admin.query<Row[]>(
+						tables
+							.map(
+								({ name }) =>
+									`select '${name}' as name from dual where exists (select 1 from \`${name}\`)`,
+							)
+							.join(" union all "),
+					);
+		await admin.query(
+			`create table \`${FILLED_TABLES}\` (name varchar(64) primary key)`,
+		);
+		if (filled.length > 0) {
+			await admin.query(`insert into \`${FILLED_TABLES}\` (name) values ?`, [
+				filled.map(({ name }) => [name]),
+			]);
+		}
+		return cache;
+	} finally {
+		await admin.query("select release_lock(?)", [cache]).catch(() => {});
+		await admin.end().catch(() => {});
+	}
+};
+
+const copyDatabase = async (target: Connection, from: string) => {
+	await target.query("set foreign_key_checks = 0");
+	const [objects] = await target.query<Row[]>(
+		`select table_name as name, table_type as type from information_schema.tables where table_schema = ? and table_name <> ?
+		 union all select routine_name, routine_type from information_schema.routines where routine_schema = ?
+		 union all select event_name, 'EVENT' from information_schema.events where event_schema = ?`,
+		[from, FILLED_TABLES, from, from],
+	);
+	const unsupported = objects.find(({ type }) => type !== "BASE TABLE");
+	if (unsupported) {
+		throw new Error(
+			`${from} holds the ${unsupported.type} ${unsupported.name}, which the copy does not recreate.`,
+		);
+	}
+	for (const { name } of objects) {
+		const [[created]] = await target.query<Row[]>(
+			`show create table \`${from}\`.\`${name}\``,
+		);
+		await target.query(created?.["Create Table"] ?? "");
+	}
+	const [filled] = await target.query<Row[]>(
+		`select name from \`${from}\`.\`${FILLED_TABLES}\``,
+	);
+	if (filled.length > 0) {
+		const [columns] = await target.query<Row[]>(
+			"select table_name as table_name, column_name as name from information_schema.columns where table_schema = ? and table_name in (?) and extra not like '%GENERATED%' order by ordinal_position",
+			[from, filled.map(({ name }) => name)],
+		);
+		for (const { name: table } of filled) {
+			const list = columns
+				.filter((column) => column.table_name === table)
+				.map((column) => `\`${column.name}\``)
+				.join(", ");
+			await target.query(
+				`insert into \`${table}\` (${list}) select ${list} from \`${from}\`.\`${table}\``,
+			);
+		}
+	}
+	const [triggers] = await target.query<Row[]>(
+		`select trigger_name as name, action_timing as timing, event_manipulation as event, event_object_table as table_name, action_statement as body, sql_mode as mode
+		 from information_schema.triggers where trigger_schema = ?
+		 order by event_object_table, action_timing, event_manipulation, action_order`,
+		[from],
+	);
+	for (const trigger of triggers) {
+		await target.query("set session sql_mode = ?", [trigger.mode]);
+		await target.query(
+			`create trigger \`${trigger.name}\` ${trigger.timing} ${trigger.event} on \`${trigger.table_name}\` for each row ${trigger.body}`,
+		);
+	}
+};
+
 export interface MySQLHarness {
-	/** mysql2 connection to the disposable database. */
 	connection: Connection;
-	/** Apply generated SQL statements, expanding DELIMITER regions first. */
+	connectionOptions: ConnectionOptions;
+	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
-	/** Stop the container and close the connection. */
+	seed(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
 }
 
-export const createMySQLHarness = async (): Promise<MySQLHarness> => {
-	if (!isDockerAvailable()) {
-		throw new Error("Docker is not available; cannot start a test database.");
-	}
+export const createMySQLHarness = async (
+	image: string = MYSQL_IMAGE,
+): Promise<MySQLHarness> => {
+	const { host, port, user, password, database, release } =
+		await createSharedServerMySQL(
+			sharedServerUrl(image) ?? localSharedServerUrl(image),
+		);
 
-	const containerName = `senly-test-mysql-${process.pid}-${randomBytes(4).toString("hex")}`;
-	const password = "senly";
-	const database = "senly_test";
-	const port = randomPort();
-
-	docker([
-		"run",
-		"-d",
-		"--name",
-		containerName,
-		"-e",
-		`MYSQL_ROOT_PASSWORD=${password}`,
-		"-e",
-		`MYSQL_DATABASE=${database}`,
-		"-p",
-		`127.0.0.1:${port}:3306`,
-		MYSQL_IMAGE,
-	]);
-
-	const removeContainer = () => {
-		spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
-	};
-
-	const connect = () =>
-		createConnection({
-			host: "127.0.0.1",
+	try {
+		const readyConnection = await connectWhenReady({
+			host,
 			port,
-			user: "root",
+			user,
 			password,
 			database,
 			multipleStatements: false,
-			connectTimeout: 5_000,
 		});
-
-	try {
-		const deadline = Date.now() + READY_TIMEOUT_MS;
-		let lastError: unknown;
-		let connection: Connection | undefined;
-		while (Date.now() < deadline) {
-			let probe: Connection | undefined;
-			try {
-				probe = await connect();
-				await probe.query("select 1");
-				await probe.end();
-				connection = await connect();
-				break;
-			} catch (error) {
-				lastError = error;
-				await probe?.end().catch(() => {});
-				await sleep(READY_POLL_MS);
-			}
-		}
-		if (!connection) {
-			throw new Error(
-				`MySQL container did not become ready within ${READY_TIMEOUT_MS}ms: ${String(lastError)}`,
-			);
-		}
-		const readyConnection = connection;
 
 		await readyConnection.query("set foreign_key_checks = 0");
 		const [rows] = await readyConnection.query<
@@ -162,16 +283,40 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 			}
 		};
 
+		const connectionOptions: ConnectionOptions = {
+			host,
+			port,
+			user,
+			password,
+			database,
+		};
+		const pool = createPool({ ...connectionOptions, connectionLimit: 20 });
+
 		return {
 			connection: readyConnection,
+			connectionOptions,
+			pool,
 			apply,
+			seed: async (statements) => {
+				const cache = await ensureCachedDatabase(
+					{ host, port, user, password },
+					statements,
+				);
+				const target = await createConnection(connectionOptions);
+				try {
+					await copyDatabase(target, cache);
+				} finally {
+					await target.end().catch(() => {});
+				}
+			},
 			teardown: async () => {
+				await pool.end().catch(() => {});
 				await readyConnection.end().catch(() => {});
-				removeContainer();
+				await release();
 			},
 		};
 	} catch (error) {
-		removeContainer();
+		await release();
 		throw error;
 	}
 };

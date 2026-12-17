@@ -1,20 +1,7 @@
-/*
- * Domain screens: the customers list and one customer's detail. Component
- * styling lives in @senly/ui; everything here is layout plus reads of the
- * `--senly-*` token layer, each with its light default as a fallback so the
- * screen survives a token rename.
- *
- * These are Layer A: a customer is a person, not a row. So the rhythm is
- * deliberately not the explorer's — 44px rows instead of 32px, sentence-case
- * headers instead of column names, and monospace reserved for the things that
- * really are identifiers (ids, external keys) rather than applied to every
- * value on screen.
- */
-
-/* --- skeleton lines (list rows, detail fields) ---------------------------- */
-
 .domain-line {
+	display: inline-block;
 	height: 12px;
+	vertical-align: middle;
 }
 
 .domain-line--title {
@@ -22,29 +9,12 @@
 	height: 20px;
 }
 
-.domain-line--name {
-	width: 128px;
-	height: 13px;
-}
-
 .domain-line--email {
 	width: 176px;
 }
 
-.domain-line--phone {
-	width: 104px;
-}
-
 .domain-line--id {
 	width: 232px;
-}
-
-.domain-line--external {
-	width: 88px;
-}
-
-.domain-line--date {
-	width: 92px;
 }
 
 .domain-line--row {
@@ -52,165 +22,298 @@
 	height: 24px;
 }
 
-/* --- customers list ------------------------------------------------------- */
-
-/*
- * The page fills the shell's content column so the search box and the pager
- * stay put and only the rows scroll: a pager the reader has to scroll to
- * reach is a pager they will not find.
- */
 .domain-list {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
 	height: 100%;
 	min-height: 0;
-	max-width: 1200px;
+	container: domain-list / inline-size;
 }
 
 .domain-list__head {
+	display: flow-root;
+	margin-bottom: -10px;
+}
+
+.domain-list__heading {
+	float: left;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
-	flex-wrap: wrap;
+	min-width: 0;
+	min-height: 32px;
+	margin: 0 0 10px;
+}
+
+.domain-list__primary {
+	float: right;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	margin: 0 0 10px 16px;
+}
+
+.domain-list__head .domain-list__tools {
+	float: right;
+	justify-content: flex-end;
+	max-width: calc(100% - 16px);
+	margin: 0 0 10px 16px;
+}
+
+@supports (min-width: calc-size(max-content, size)) {
+	.domain-list__head .domain-list__tools {
+		float: none;
+		max-width: none;
+		min-width: calc-size(max-content, min(size, 100%));
+		margin-left: -16px;
+		padding-left: 16px;
+	}
+
+	.domain-list__head :is(.domain-search, .invoice-customer-filter) {
+		contain-intrinsic-inline-size: var(--domain-field-basis, 10rem);
+	}
+}
+
+@container domain-list (width < 25rem) {
+	.domain-list__head:has(> .domain-list__primary) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px 16px;
+	}
+
+	.domain-list__head:has(> .domain-list__primary)
+		> .domain-list__heading:has(> [data-slot="tabs"]) {
+		display: contents;
+	}
+
+	.domain-list__head:has(> .domain-list__primary)
+		> .domain-list__heading
+		> [data-slot="tabs"] {
+		grid-column: 1 / -1;
+	}
+
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__primary {
+		grid-row: 1;
+		grid-column: 2;
+	}
+
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__heading,
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__primary,
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__tools {
+		margin-inline: 0;
+		padding-left: 0;
+	}
+
+	.domain-list__head:has(> .domain-list__primary) .domain-list__tools {
+		grid-column: 1 / -1;
+		max-width: none;
+	}
 }
 
 .domain-list__title {
 	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	letter-spacing: var(--senly-tracking-lg);
 	text-wrap: balance;
 }
 
-/*
- * The tools take whatever the title leaves and sit at its far end; when the
- * column is too narrow for both they drop to a row of their own and wrap
- * inside it, still right-aligned, rather than pushing the page sideways.
- */
 .domain-list__tools {
 	display: flex;
 	flex: 1 1 auto;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: flex-end;
 	gap: 6px;
 	min-width: 0;
 }
 
 .domain-search {
-	position: relative;
+	flex: 1 1 var(--domain-field-basis, 10rem);
+	max-width: 288px;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 288px;
+}
+
+.domain-filter {
+	width: auto;
+	min-width: 8rem;
+}
+
+.invoice-customer-filter {
+	flex: 1 1 var(--domain-field-basis, 10rem);
+	min-width: 0;
+	max-width: 240px;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 240px;
+}
+
+.domain-list__group {
+	--domain-group-gap: 6px;
 	display: flex;
-	flex: 0 1 288px;
+	flex: 0 1 auto;
 	align-items: center;
+	gap: var(--domain-group-gap);
 	min-width: 0;
 }
 
-.domain-search__icon {
-	position: absolute;
-	left: 10px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	pointer-events: none;
+.domain-list__group:has(
+	> :is(.domain-search, .invoice-customer-filter, .meter-usage__customer-box)
+) {
+	--domain-group-buttons: calc(
+		var(--domain-group-clear, 0px) + var(--domain-group-refresh, 0px)
+	);
+	flex: 1 1 calc(var(--domain-field-basis, 10rem) + var(--domain-group-buttons));
+	max-width: calc(var(--domain-group-field) + var(--domain-group-buttons));
 }
 
-.domain-search__input {
-	padding-left: 30px;
-	padding-right: 30px;
+.domain-list__group:has(> .domain-search) {
+	--domain-group-field: 288px;
 }
 
-.domain-search__clear {
-	position: absolute;
-	right: 4px;
+.domain-list__group:has(> .invoice-customer-filter) {
+	--domain-group-field: 240px;
 }
 
-/*
- * The list toolbar's status/type Selects, sized so the filters line up. The
- * trigger fills its container by default, which in a wrapping toolbar is the
- * whole row; here it takes its content's width instead.
- */
-.domain-filter {
-	width: auto;
-	min-width: 150px;
+.domain-list__group:has(> .meter-usage__customer-box) {
+	--domain-group-field: 220px;
 }
 
-/*
- * Phone width: the search takes the whole toolbar row and the filters share
- * one, so the controls stay full-size touch targets instead of a ragged wrap.
- */
+.domain-list__group:has(> [data-slot="button"][data-size="icon-xs"]) {
+	--domain-group-clear: calc(1.5rem + var(--domain-group-gap));
+}
+
+.domain-list__group:has(> [data-slot="button"][data-size="icon"]) {
+	--domain-group-refresh: calc(2rem + var(--domain-group-gap));
+}
+
 @media (max-width: 40rem) {
-	.domain-search {
-		flex-basis: 100%;
+	.domain-list__group {
+		flex: 1 1 auto;
+	}
+
+	.domain-list__group:has(> .domain-filter ~ .domain-filter) {
+		flex-wrap: wrap;
 	}
 
 	.domain-filter {
-		flex: 1 1 0;
+		flex: 1 0 auto;
 		min-width: 0;
+	}
+
+	.domain-list__tools:has(.domain-search, .invoice-customer-filter)
+		.domain-filter {
+		flex: none;
+	}
+
+	.domain-list__tools:has(.domain-filter) {
+		--domain-field-basis: 7.5rem;
 	}
 }
 
-/*
- * The rows are one table, framed by the table's own container (its border,
- * radius and fill) so the list reads as one object. A refetch dims it
- * instead of replacing it with a skeleton: the page the reader is looking at
- * stays where it is.
- */
 .domain-rows {
 	display: flex;
 	flex-direction: column;
-	flex: 1;
+	flex: 0 1 auto;
 	min-height: 0;
-	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
 }
 
 .domain-rows[data-busy="true"] {
 	opacity: 0.6;
 }
 
-/*
- * Inside a detail section the section's Card already draws the edge, so the
- * table's own frame would be a box inside a box. `@senly/ui`'s Table has no
- * frameless variant yet; until it does, the frame is dropped here.
- */
-.domain-panel .senly-table__container,
 .domain-card .senly-table__container {
+	width: calc(100% + 2.5rem);
+	margin-inline: -1.25rem;
 	border: 0;
+	border-top: 1px solid var(--senly-color-border);
 	border-radius: 0;
-	background: transparent;
+	background: var(--senly-color-card);
 }
 
-/*
- * The table's own container is the vertical scrollport, which is what lets
- * the column headers stick to the top of the card while the rows move under
- * them (a `sticky` header sticks to its nearest scroll container).
- */
+.domain-card > .senly-table__container:last-child,
+.domain-card > :last-child > .senly-table__container:last-child {
+	margin-bottom: -1.25rem;
+}
+
+.domain-card .senly-table thead th {
+	background: color-mix(
+		in srgb,
+		var(--senly-color-muted) 45%,
+		var(--senly-color-card)
+	);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-card .senly-table :is(th, td):first-child {
+	padding-inline-start: 1.25rem;
+}
+
+.domain-card .senly-table :is(th, td):last-child {
+	padding-inline-end: 1.25rem;
+}
+
+.domain-card .senly-table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
 .domain-rows .senly-table__container {
-	flex: 1;
+	flex: 0 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+	container-type: inline-size;
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	background: var(--senly-color-card);
 }
 
 .domain-rows__table th {
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	background: var(--senly-color-card, #ffffff);
-	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	background: color-mix(
+		in srgb,
+		var(--senly-color-muted) 45%,
+		var(--senly-color-card)
+	);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-rows__table tbody tr:last-child td {
+	border-bottom: 0;
 }
 
 .domain-rows__row td {
-	height: 44px;
-	padding-top: 0;
-	padding-bottom: 0;
+	padding-block: 10px;
 	font-variant-numeric: tabular-nums;
 }
 
-/*
- * The whole row opens the record for the pointer; the primary cell carries
- * the real link, so keyboard, Cmd/Ctrl-click and middle-click all work.
- */
-.domain-rows__row--link {
+.domain-rows__table th:first-child {
+	z-index: 2;
+}
+
+@container (width < 64rem) {
+	.domain-rows__table :is([data-priority="3"], [data-priority="4"]) {
+		display: none;
+	}
+}
+
+@container (width < 40rem) {
+	.domain-rows__table [data-priority="2"] {
+		display: none;
+	}
+}
+
+.domain-rows__row:has(.domain-rows__link) {
 	cursor: pointer;
 }
 
@@ -219,20 +322,54 @@
 	text-decoration: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.domain-rows__link:hover {
 		text-decoration: underline;
 	}
 }
 
 .domain-rows__link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-rows__row--empty td {
 	height: auto;
+	white-space: normal;
+}
+
+.domain-rows__row--empty:is(:hover, :has(:focus-visible)) {
+	background-color: transparent;
+}
+
+.domain-rows__row--empty .domain-empty {
+	box-sizing: border-box;
+	position: sticky;
+	left: 0.75rem;
+	width: calc(100cqi - 1.5rem);
+}
+
+.domain-http-route {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	vertical-align: middle;
+}
+
+.domain-http-method {
+	flex: none;
+}
+
+.domain-http-route__url {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
 .domain-rows__name {
@@ -243,45 +380,6 @@
 	white-space: nowrap;
 }
 
-.domain-rows__email {
-	max-width: 280px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.domain-rows__phone {
-	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-}
-
-/*
- * The id is the handle every API call and log line uses, so it is set in the
- * mono face and allowed to truncate: recognisable at a glance, complete in
- * the title and on the detail page.
- */
-.domain-rows__id {
-	max-width: 260px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.domain-rows__external {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	white-space: nowrap;
-}
-
-.domain-rows__created {
-	white-space: nowrap;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
 .domain-empty {
 	display: flex;
 	flex-direction: column;
@@ -289,6 +387,17 @@
 	gap: 6px;
 	padding: 48px 16px;
 	text-align: center;
+}
+
+.domain-empty__icon {
+	display: inline-flex;
+	margin-bottom: 2px;
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-empty__icon > svg {
+	width: 1.25rem;
+	height: 1.25rem;
 }
 
 .domain-empty__title {
@@ -301,8 +410,8 @@
 .domain-empty__body {
 	margin: 0 0 4px;
 	max-width: 44ch;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-wrap: pretty;
 }
 
@@ -312,11 +421,11 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-sm);
 }
 
 .domain-pager__range {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -331,13 +440,97 @@
 	width: auto;
 }
 
-/* --- customer detail ------------------------------------------------------ */
+@container domain-list (width < 36rem) {
+	.domain-pager--list {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+
+	.domain-pager--list .domain-pager__controls {
+		display: contents;
+	}
+
+	.domain-pager--list .domain-pager__size-field,
+	.domain-pager--list .domain-pager__buttons {
+		grid-column: 2;
+		justify-self: end;
+	}
+
+	.domain-pager--list .domain-pager__page {
+		grid-column: 1;
+		white-space: normal;
+	}
+
+	.domain-pager--list .domain-pager__range {
+		text-wrap: balance;
+	}
+}
 
 .domain-detail {
+	--domain-detail-gap: 16px;
+	container: domain-detail / inline-size;
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
-	max-width: 1100px;
+	gap: var(--domain-detail-gap);
+}
+
+.domain-tabs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--domain-detail-gap);
+	min-width: 0;
+}
+
+.domain-tabs__list {
+	align-self: flex-start;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.domain-tabs__list [data-slot="tabs-trigger"][data-active],
+.domain-tabs__list [role="tab"][aria-selected="true"] {
+	color: var(--senly-color-brand-emphasis);
+}
+
+.domain-tabs__panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--domain-detail-gap);
+	min-width: 0;
+	margin-top: 0;
+}
+
+.domain-detail__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--domain-detail-gap);
+	min-width: 0;
+}
+
+.domain-detail__attention {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.domain-detail__attention:empty {
+	display: none;
+}
+
+.domain-detail__main {
+	display: flex;
+	flex-direction: column;
+	gap: var(--domain-detail-gap);
+	min-width: 0;
+}
+
+/* Trade-off: sections after a section still on its first load stay hidden, giving up their skeletons so its final height never moves them. */
+:is(.domain-detail__main, .domain-detail__aside, .domain-list, .jobs-overview)
+	> [data-pending]
+	~ * {
+	display: none;
 }
 
 .domain-detail__back {
@@ -346,28 +539,30 @@
 	gap: 4px;
 	align-self: flex-start;
 	min-height: 24px;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-decoration: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.domain-detail__back:hover {
-		color: var(--senly-color-foreground, #131316);
+		color: var(--senly-color-brand-emphasis);
 	}
 }
 
 .domain-detail__back:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-detail__head {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: 12px;
 	flex-wrap: wrap;
+	min-height: 28px;
 }
 
 .domain-detail__heading {
@@ -377,11 +572,6 @@
 	min-width: 0;
 }
 
-/*
- * Shared by the customers heading (a lone h1) and the money-lane detail
- * header (a figure, its status and its id on one row); the flex is inert on
- * a single child and lays the row out when there are several.
- */
 .domain-detail__title {
 	display: flex;
 	align-items: center;
@@ -389,27 +579,17 @@
 	flex-wrap: wrap;
 	min-width: 0;
 	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	letter-spacing: var(--senly-tracking-lg);
 	text-wrap: balance;
+	overflow-wrap: break-word;
 }
 
-/*
- * The headline figure is the page's h1, set in the title row's type rather
- * than the browser's heading size; money reads straighter in tabular figures.
- */
-.domain-detail__amount {
-	margin: 0;
-	font: inherit;
-	letter-spacing: inherit;
-	font-variant-numeric: tabular-nums;
-}
-
-/* The detail's whole body while it loads, before its cards take shape. */
-.domain-detail__skeleton {
-	height: 320px;
+.domain-detail__title:focus,
+.domain-error__title:focus {
+	outline: none;
 }
 
 .domain-detail__meta {
@@ -417,24 +597,15 @@
 	align-items: center;
 	gap: 10px;
 	flex-wrap: wrap;
+	min-height: 24px;
 }
 
 .domain-detail__stamp {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
 }
 
-/* The cross-lane link wears the stock outline button; this only places it. */
-.domain-detail__database {
-	margin-left: auto;
-}
-
-/*
- * Chips. An id to copy is a stock secondary `xs` Button, a value to read is
- * an outline Badge; neither is restyled. What lives here is placement and
- * the value's mono face, which truncates so a long id never pushes the row
- * past a phone-width column — the full id stays in the copy and the title.
- */
 .domain-chip-group {
 	display: inline-flex;
 	flex-wrap: wrap;
@@ -444,7 +615,6 @@
 	max-width: 100%;
 }
 
-/* A removable filter chip keeps its clear button beside it: the chip gives. */
 .domain-chip-group--filter {
 	flex-wrap: nowrap;
 }
@@ -456,102 +626,57 @@
 	max-width: 100%;
 }
 
-/* Raw ids are set in the mono face; the chip's own type is left alone. */
 .domain-chip__value,
 .domain-idchip__value {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 }
 
-/* The copy → check swap's slot: one icon wide, so the chip never jumps. */
-.domain-copy-icon {
+.domain-chip__value--name {
+	font-family: inherit;
+}
+
+.domain-swap-icon {
 	display: inline-flex;
 	flex: none;
 }
 
-.domain-chip__flash {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-/*
- * Detail sections: a stock Card (its own block padding and gap), with the
- * inline inset its `CardContent` would give, since these sections lay their
- * heading, fields and tables straight into the card. `.domain-panel` (the
- * customer detail) and `.domain-card` (the money-lane and event details) are
- * the same section and share every rule so the two detail families match.
- */
-.domain-panel,
 .domain-card {
 	padding-inline: 1.25rem;
+	overflow: clip;
 }
 
-.domain-panel__head,
 .domain-card__title {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-}
-
-.domain-panel__title,
-.domain-card__title {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
+	font-size: var(--senly-text-base);
 	font-weight: 600;
 	text-wrap: balance;
 }
 
 .domain-panel__empty {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-wrap: pretty;
 }
 
-.domain-panel__skeleton {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
 .domain-card__subtitle {
-	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 600;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	margin: 16px 0 0;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
 }
 
-/*
- * A labelled JSON block: the subtitle sits above the frame, the frame bounds
- * and scrolls the document so a long payload never pushes the card off screen.
- * `.senly-json` inside owns the mono face and the code colours.
- */
-.domain-card__json {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+.domain-card__subtitle + .domain-fields {
+	margin-block-start: -10px;
 }
 
-.domain-card__json .senly-json {
-	margin: 0;
-	padding: 10px 12px;
-	max-height: 320px;
-	overflow: auto;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-background, #f7f7f8);
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: 1.45;
-	tab-size: 2;
-}
-
-/*
- * A transaction's ledger, one balanced set of legs per group. Groups after
- * the first are ruled off from the one above so the double-entry pairs read
- * as distinct events rather than one long table.
- */
 .domain-ledger-group {
 	display: flex;
 	flex-direction: column;
@@ -560,7 +685,7 @@
 
 .domain-ledger-group + .domain-ledger-group {
 	padding-top: 14px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-top: 1px solid var(--senly-color-border);
 }
 
 .domain-ledger-group__head {
@@ -571,44 +696,53 @@
 }
 
 .domain-ledger-group__id {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-foreground, #131316);
-}
-
-.domain-ledger-group__count {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-foreground);
 }
 
 .domain-fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-	gap: 14px;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	container-type: inline-size;
 }
 
 .domain-field {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
+	display: grid;
+	grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+	align-items: start;
+	column-gap: 16px;
 	min-width: 0;
 }
 
+@container (width < 26rem) {
+	.domain-field {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 3px;
+	}
+}
+
 .domain-field__label {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	padding-block: 3px;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	overflow-wrap: break-word;
 }
 
 .domain-field__value {
-	overflow-wrap: anywhere;
+	display: block;
+	padding-block: 3px;
+	overflow-wrap: break-word;
+	font-variant-numeric: tabular-nums;
 }
 
 .domain-field__value--mono {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	overflow-wrap: anywhere;
 }
 
-/* A long identifier: one line, cut with an ellipsis, whole in its title. */
 .domain-field__value--truncate {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -616,80 +750,77 @@
 }
 
 .domain-field__value--empty {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
-/*
- * Field links are text, not buttons, so they keep the value's line; the
- * inline padding grows the hit area to 24px without moving the line box.
- */
+.domain-field__list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	line-height: 1.4;
+	overflow-wrap: break-word;
+}
+
+.domain-card__toggle {
+	align-self: flex-start;
+}
+
+.domain-card > .domain-card__toggle {
+	margin-inline-start: -11px;
+}
+
 .domain-field__link {
+	display: inline-block;
+	max-width: 100%;
 	padding-block: 3px;
-	color: inherit;
+	margin-block: -3px;
+	color: var(--senly-color-brand-emphasis);
 	text-decoration: none;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
+	transition: color var(--senly-duration-control) var(--senly-ease-control);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.domain-field__link:hover {
+		color: var(--senly-color-brand);
 		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 }
 
 .domain-field__link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
-/*
- * Metadata is arbitrary JSON, so the block is bounded and scrolls; `Expand`
- * raises the bound for a long document instead of letting it push the related
- * sections off the screen.
- */
-.domain-metadata {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-top: 12px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+.domain-field__value--truncate:has(> .domain-field__link) {
+	overflow: visible;
 }
 
-.domain-metadata__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+.domain-field__value--truncate > .domain-field__link {
+	display: block;
+	width: fit-content;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	overflow-wrap: normal;
 }
 
-.domain-metadata__actions {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-}
-
-/* The frame only: `.senly-json` inside owns the font family and the colours. */
 .domain-metadata__json {
 	margin: 0;
 	padding: 10px 12px;
 	max-height: 168px;
 	overflow: auto;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-background, #f7f7f8);
-	font-size: var(--senly-text-sm, 0.75rem);
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
 	line-height: 1.45;
 	tab-size: 2;
 }
 
-.domain-metadata__json[data-expanded="true"] {
-	max-height: 440px;
-}
-
-/*
- * A table set straight into a detail section: its first and last columns sit
- * on the section's own inset, so the column heads line up with the section
- * title above them instead of starting a cell's padding further in.
- */
 .domain-related-table th:first-child,
 .domain-related-table td:first-child {
 	padding-left: 0;
@@ -704,19 +835,22 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.domain-related-table td code {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+}
+
+:where(.domain-rows__table, .domain-related-table) :is(th, td) {
+	white-space: nowrap;
+}
+
 .domain-cell--amount {
 	text-align: right;
 	font-variant-numeric: tabular-nums;
 }
 
 .domain-cell--muted {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.domain-cell__stack {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-cell__lead {
@@ -725,8 +859,8 @@
 
 .domain-note {
 	margin-left: 6px;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-row-link {
@@ -734,34 +868,45 @@
 	align-items: center;
 	gap: 4px;
 	min-height: 24px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 	text-decoration: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.domain-row-link:hover {
-		color: var(--senly-color-foreground, #131316);
+		color: var(--senly-color-brand-emphasis);
 		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.senly-table tbody tr:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 4%,
+			transparent
+		);
 	}
 }
 
 .domain-row-link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-row-link__id {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
-/* --- error panel ---------------------------------------------------------- */
+.domain-cell__clip {
+	display: block;
+	width: fit-content;
+	max-width: 12rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 
-/*
- * The error panel is a stock destructive Alert; this only bounds its width,
- * lays the title row out and spaces the ways out of the screen.
- */
 .domain-error {
 	max-width: 560px;
 }
@@ -779,9 +924,9 @@
 }
 
 .domain-error__code {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-error__body,
@@ -792,10 +937,10 @@
 
 .domain-error__detail {
 	margin-top: 4px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 
 .domain-error__actions {
@@ -805,34 +950,35 @@
 	margin-top: 8px;
 }
 
-/*
- * Status tones. `@senly/ui`'s emphasis variant is the brand fill, which on a
- * payment status reads as a warning, and it has no success badge yet, so
- * tone is carried here: enough colour to sort good from bad at a glance,
- * quiet enough not to turn a table into a traffic light. Every value is a
- * status token, defined for both themes, so there is no per-theme block.
- */
 .domain-status[data-tone="positive"] {
-	border-color: color-mix(in srgb, var(--senly-color-success) 24%, transparent);
-	background: var(--senly-color-success-subtle);
+	background-color: var(--senly-color-success-subtle);
 	color: var(--senly-color-success-subtle-foreground);
 }
 
+.domain-status[data-tone="info"] {
+	background-color: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
+.domain-status[data-tone="warning"] {
+	background-color: var(--senly-color-warning-subtle);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
 .domain-status[data-tone="negative"] {
-	border-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive) 24%,
-		transparent
-	);
-	background: var(--senly-color-destructive-subtle);
+	background-color: var(--senly-color-destructive-subtle);
 	color: var(--senly-color-destructive-subtle-foreground);
 }
 
-/*
- * The write affordances. The detail header's actions share one row with the
- * cross-lane link so the reader sees "leave this lane" and "act in this lane"
- * as one set of choices, told apart by weight rather than position.
- */
+.domain-status:not([data-tone="neutral"]):not(:has(> svg))::before {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background-color: currentColor;
+}
+
 .domain-detail__actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -840,77 +986,85 @@
 	gap: 8px;
 }
 
-.domain-write {
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
-	width: min(30rem, calc(100vw - 32px));
+.domain-detail__head > .domain-detail__actions {
+	margin-left: auto;
 }
 
-/* --- customer write sheet ------------------------------------------------- */
+.domain-detail__actions-end {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
 
-/*
- * The write surface is a right-side sheet rather than a centre dialog: a
- * customer form is a column of paired fields plus an open-ended metadata
- * list, which grows downwards, and a panel anchored to one edge can grow
- * with it without the page jumping around underneath.
- *
- * The sheet primitive owns position, padding, animation and z-index; this
- * sets its width and makes the body the one scrollport between the stock
- * header and footer, so the primary action never scrolls out of reach.
- */
+.domain-write__choice {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.domain-write__choice-label {
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
+}
+
 .customer-sheet {
-	width: min(27rem, calc(100vw - 3rem));
+	width: min(26rem, calc(100vw - 0.75rem));
 	overflow: hidden;
+	overflow-wrap: anywhere;
 }
 
-/*
- * The only scrollport in the sheet. It bleeds 4px past the sheet's inset on
- * each side and pads it back, so a focused field's ring is not cut off by
- * the scroll edge.
- */
+.customer-sheet .senly-sheet__footer {
+	flex: none;
+	flex-wrap: wrap;
+}
+
 .customer-sheet__body {
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
-	gap: 18px;
+	gap: 1rem;
 	flex: 1;
 	min-height: 0;
-	margin-inline: -4px;
-	padding: 4px;
+	margin-inline: -1.5rem;
+	margin-block: -1rem;
+	padding: 1rem 1.5rem;
+	scroll-padding-block: 1rem;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 
-/*
- * Groups are told apart by a hairline and breathing room rather than by a
- * card each: four boxes stacked in a 38rem column read as four screens.
- */
+.customer-sheet__body > * {
+	min-width: 0;
+	flex-shrink: 0;
+}
+
 .customer-sheet__section {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 12px;
 }
 
 .customer-sheet__section + .customer-sheet__section {
-	padding-top: 18px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	padding-top: 1rem;
+	border-top: 1px solid var(--senly-color-border);
 }
 
 .customer-sheet__section-title {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-caps, 0.06em);
-	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-foreground);
 }
 
-/*
- * One field per row, at every width. A form read top to bottom has one
- * reading order; two columns give it two, and the reader has to decide which
- * one the labels mean.
- */
+@container (min-width: 20rem) {
+	.customer-sheet__grid.customer-sheet__grid--name {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
 .customer-sheet__grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -921,78 +1075,6 @@
 	grid-column: 1 / -1;
 }
 
-/*
- * Every phone number in the system is +254, so the prefix is chrome rather
- * than input. The wrapper carries the border, radius and focus ring an input
- * would draw for itself (`input.css`), and the input inside gives all three
- * up: the reader focuses one control, not a label beside a box.
- */
-.customer-sheet__phone {
-	box-sizing: border-box;
-	display: flex;
-	align-items: stretch;
-	width: 100%;
-	min-width: 0;
-	height: 2rem;
-	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-card, #ffffff);
-	overflow: hidden;
-	transition-property: border-color, box-shadow;
-	transition-duration: var(--senly-duration-control, 150ms);
-	transition-timing-function: var(
-		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
-	);
-}
-
-.customer-sheet__phone:focus-within {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
-}
-
-.senly-field[data-invalid] .customer-sheet__phone,
-.customer-sheet__phone:has(.senly-input[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-.senly-field[data-invalid] .customer-sheet__phone:focus-within,
-.customer-sheet__phone:has(.senly-input[aria-invalid="true"]):focus-within {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
-}
-
-.customer-sheet__phone .senly-input {
-	height: 100%;
-	border: 0;
-	border-radius: 0;
-	background: transparent;
-	padding-left: 0.5rem;
-}
-
-.customer-sheet__phone .senly-input:focus-visible {
-	border-color: transparent;
-	box-shadow: none;
-}
-
-.customer-sheet__phone-prefix {
-	display: inline-flex;
-	align-items: center;
-	padding: 0 0.5rem 0 0.625rem;
-	border-right: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	background: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-base, 0.8125rem);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	pointer-events: none;
-}
-
-/*
- * Metadata is a list the reader builds, so the row is the unit: key, value
- * and its remove, under one pair of column labels.
- */
 .customer-sheet__meta {
 	display: flex;
 	flex-direction: column;
@@ -1006,14 +1088,12 @@
 	gap: 8px;
 }
 
-/* The column labels the key and value boxes sit under. */
 .customer-sheet__meta-head {
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-sm);
 	font-weight: 500;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
-/* Narrow: key and value split the row evenly rather than favouring value. */
 @media (max-width: 30rem) {
 	.customer-sheet__meta-row {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2rem;
@@ -1024,242 +1104,1097 @@
 	align-self: flex-start;
 }
 
-/* A pending write's spinner, beside the label it does not replace. */
-@media (prefers-reduced-motion: no-preference) {
-	.domain-spin {
-		animation: domain-spin 0.8s linear infinite;
-	}
+.customer-benefits__name {
+	display: block;
+	min-width: 6rem;
+	max-width: 16rem;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+	line-height: 1.4;
 }
 
-@keyframes domain-spin {
-	to {
-		rotate: 360deg;
-	}
+.customer-benefits__access {
+	min-width: 12rem;
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.customer-sheet__phone {
-		transition-duration: 0.01ms;
-	}
+.customer-benefits__stack {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	min-width: 0;
+	line-height: 1.4;
 }
 
-/* The live-tail indicator shared by the events strip and the logs tail: a
-   dot that pulses while a stream is open. Its keyframe is named for the
-   design system so a second live surface reuses it rather than redefining. */
-.domain-live {
+.customer-benefits__list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.customer-benefits__item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+	line-height: 1.4;
+}
+
+.customer-benefits__key {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.product-sheet__feature-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 2rem;
+	align-items: start;
+	gap: 8px;
+}
+
+.checkout-sheet__line {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.checkout-sheet__line + .checkout-sheet__line {
+	margin-top: 10px;
+}
+
+.checkout-sheet__line-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.checkout-sheet__line-title {
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+.checkout-link,
+.domain-field__inline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.product-sheet__check {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.4rem;
+	min-height: 24px;
+	gap: 8px;
+	justify-self: start;
+	font-size: var(--senly-text-base);
 }
 
-.domain-live__dot {
-	width: 0.5rem;
-	height: 0.5rem;
-	border-radius: 9999px;
-	background: var(--senly-color-muted-foreground);
-}
-
-.domain-live[data-state="open"] .domain-live__dot {
-	background: var(--senly-color-success, #16a34a);
-	animation: senly-pulse 1.6s ease-in-out infinite;
-}
-
-.domain-live[data-state="reconnecting"] .domain-live__dot {
-	background: var(--senly-color-warning, #d97706);
-}
-
-@keyframes senly-pulse {
-	0%,
-	100% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.35;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.domain-live[data-state="open"] .domain-live__dot {
-		animation: none;
-	}
-}
-
-/* The live delivery queue's rows: a six-column grid — response code, status,
-   event type, endpoint host, attempts, delivered — that a whole row links
-   from. The columns live on the scroller and every row is a subgrid of them,
-   so a narrow content column scrolls the whole table sideways inside its own
-   box (rows, borders, hover and the sticky head all span the full width)
-   instead of pushing the page. The head row sticks so the columns stay named
-   while the feed scrolls. */
-.webhook-queue__capped {
-	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.webhook-queue__rows {
-	display: grid;
-	grid-template-columns:
-		5rem 7rem minmax(8rem, 1fr) minmax(10rem, 2fr) 5rem
-		10rem;
-	align-content: start;
-	column-gap: 10px;
-	min-height: 0;
-	overflow: auto;
-	container-type: inline-size;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-large, 0.5rem);
-	background: var(--senly-color-card, #ffffff);
-	transition: opacity var(--senly-duration-control, 150ms) ease;
-}
-
-.webhook-queue__rows[data-busy="true"] {
-	opacity: 0.6;
-}
-
-.webhook-queue__row {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
+.domain-live-control {
+	display: inline-flex;
 	align-items: center;
-	padding: 10px 12px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	gap: 0.5rem;
 }
 
-/* The empty state spans the grid but pins to the visible box, so its copy
-   stays centred in view when the columns are wider than the scroller. */
-.webhook-queue__rows > .domain-empty {
-	grid-column: 1 / -1;
-	position: sticky;
-	left: 0;
-	width: 100cqi;
-	box-sizing: border-box;
-}
-
-.webhook-queue__row:last-child {
-	border-bottom: 0;
-}
-
-.webhook-queue__row--head {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-	background: var(--senly-color-card, #ffffff);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.webhook-queue__row--link {
-	color: inherit;
-	text-decoration: none;
-	cursor: pointer;
-	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
-}
-
-@media (hover: hover) {
-	.webhook-queue__row--link:hover {
-		background: var(--senly-color-muted, #f0f0f2);
+@container domain-list (width < 30rem) {
+	.domain-pager__unit,
+	.domain-live-control__subject {
+		display: none;
 	}
 }
 
-.webhook-queue__row--link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: -2px;
-	background: var(--senly-color-muted, #f0f0f2);
+.webhook-delivery__header-name {
+	width: 1%;
+	white-space: nowrap;
 }
 
-.webhook-queue__cell {
+.webhook-delivery__header-value {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.webhook-secret {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.webhook-secret__row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.webhook-secret__value {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.webhook-secret__error {
+	color: var(--senly-color-destructive-subtle-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
+}
+
+.webhook-secret-dialog__footer {
+	flex-wrap: wrap;
+}
+
+.price-sheet__segments {
+	display: flex;
+	width: 100%;
+}
+
+.price-sheet__segment {
+	flex: 1 1 0;
+	min-width: 0;
+	white-space: nowrap;
+}
+
+.price-sheet__option {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	white-space: normal;
+}
+
+.price-sheet__option-hint {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+.price-sheet__block {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.price-sheet__label {
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+}
+
+.price-sheet__pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+.price-sheet__notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+.price-sheet__check {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	justify-self: start;
+	min-height: 24px;
+	font-size: var(--senly-text-base);
+}
+
+.refund-sheet__payer {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: var(--senly-text-sm);
+	line-height: 1.4;
+}
+
+.refund-sheet__address {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-foreground);
+	overflow-wrap: anywhere;
+}
+
+.refund-sheet__lead {
+	margin: 0;
+	font-size: var(--senly-text-base);
+}
+
+.refund-sheet__matches {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--senly-text-base);
+	font-variant-numeric: tabular-nums;
+}
+
+.refund-sheet__matches li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.price-sheet__tiers {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	container: price-tiers / inline-size;
+}
+
+.price-sheet__tier-row {
+	display: grid;
+	grid-template-columns: 4rem repeat(3, minmax(0, 1fr)) 2rem;
+	align-items: start;
+	gap: 8px;
+}
+
+.price-sheet__tier-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.price-sheet__tier-head,
+.price-sheet__tier-label {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+
+.price-sheet__tier-head {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.price-sheet__tier-label {
+	display: none;
+}
+
+.price-sheet__tier-from,
+.price-sheet__tier-open {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+	min-width: 0;
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.price-sheet__tier-open {
+	color: var(--senly-color-muted-foreground);
+}
+
+.price-sheet__tier-head.price-sheet__tier-from {
+	min-height: 0;
+}
+
+@container price-tiers not (min-width: 24rem) {
+	.price-sheet__tier-row:not(.price-sheet__tier-heads)
+		+ .price-sheet__tier-row {
+		margin-top: 8px;
+	}
+
+	.price-sheet__tier-heads {
+		display: none;
+	}
+
+	.price-sheet__tier-row {
+		grid-template-columns: repeat(2, minmax(0, 1fr)) 2rem;
+		grid-template-areas:
+			"from up-to remove"
+			"unit flat .";
+	}
+
+	.price-sheet__tier-label {
+		display: block;
+	}
+
+	.price-sheet__tier-cell[data-cell="from"] {
+		grid-area: from;
+	}
+
+	.price-sheet__tier-cell[data-cell="up-to"] {
+		grid-area: up-to;
+	}
+
+	.price-sheet__tier-cell[data-cell="unit"] {
+		grid-area: unit;
+	}
+
+	.price-sheet__tier-cell[data-cell="flat"] {
+		grid-area: flat;
+	}
+
+	.price-sheet__tier-remove {
+		grid-area: remove;
+		margin-top: calc(var(--senly-leading-sm) + 4px);
+	}
+}
+
+.price-partial__body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.price-partial__message {
+	margin: 0;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+.price-partial__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+
+.catalog-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.catalog-picker__chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.catalog-picker__chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.catalog-picker__chip-badge {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.catalog-picker__chip-label {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.webhook-queue__cell--type,
-.webhook-queue__cell--host {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+.catalog-picker__chip-remove {
+	flex: none;
 }
 
-.webhook-queue__cell--num {
-	font-variant-numeric: tabular-nums;
-}
-
-.webhook-queue__cell--delivered {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-variant-numeric: tabular-nums;
-}
-
-/* A detail page's headline h1 when it is a name, not a figure: the event's
-   type, the endpoint's host and path. Set in the title row's type, and one
-   unbroken run, so it wraps anywhere rather than pushing the header past a
-   narrow column. */
-.events-detail__type,
-.webhook-endpoint__host {
+.catalog-picker__checklist {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 	min-width: 0;
-	margin: 0;
-	font: inherit;
-	letter-spacing: inherit;
+}
+
+.catalog-picker__check-label {
+	min-width: 0;
 	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
 }
 
-/* The endpoint's delivery table dims while a page refetches, as the list
-   tables do, rather than blanking to a skeleton. */
-.webhook-endpoint__deliveries {
-	min-width: 0;
-	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
-}
-
-.webhook-endpoint__deliveries[data-busy="true"] {
-	opacity: 0.6;
-}
-
-/* A delivery's headers: names stay on one line; values (signatures, long
-   tokens) wrap inside their cell instead of widening the table. */
-.webhook-delivery__header-name {
+.domain-cell--actions {
+	text-align: right;
 	white-space: nowrap;
 }
 
-.webhook-delivery__header-value {
-	overflow-wrap: anywhere;
+.domain-cell__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 }
 
-/* The events list's live-tail strip: the toggle and its state on one line,
-   the refresh/clear pair pushed to the end, wrapping under them when the
-   column is narrow. Each frame wraps its type · object · time instead of
-   running past the card on a long object id. */
-.events-live__bar {
+.usage-events__head {
+	display: grid;
+	grid-template-columns: auto 1fr auto auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.usage-events__head > [data-slot="tabs"] {
+	justify-self: start;
+}
+
+.usage-events__head .domain-live-control {
+	justify-self: end;
+}
+
+@container domain-list (width < 32rem) {
+	.usage-events__head {
+		grid-template-columns: 1fr auto;
+	}
+
+	.usage-events__head > button {
+		grid-column: 2;
+		grid-row: 1;
+	}
+}
+
+.usage-events__filters {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	max-width: 48rem;
+}
+
+.usage-events__filters
+	> :is(.domain-filter, .invoice-customer-filter, .usage-date-filter) {
+	width: 100%;
+	min-width: 0;
+	max-width: none;
+}
+
+@container data-table-toolbar (width >= 60rem) {
+	.usage-events__filters {
+		grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 10rem);
+	}
+}
+
+.usage-date-filter {
+	flex: 0 0 auto;
+	width: 10rem;
+}
+
+.usage-date-error {
+	margin: 0;
+	color: var(--senly-color-destructive-subtle-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+
+.meter-usage__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px 24px;
+}
+
+.meter-usage__heading {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.meter-usage__caption {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+.meter-usage__filters {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.meter-usage__period {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem 0.75rem;
+	gap: 6px;
+	min-width: 0;
 }
 
-.events-live__actions {
+.meter-usage__customer-box {
+	flex: 1 1 var(--domain-field-basis, 10rem);
+	min-width: 0;
+	max-width: 220px;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 220px;
+}
+
+.meter-usage__swatch {
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background-color: var(--senly-color-brand);
+}
+
+.meter-usage__stat-skeleton {
+	width: 72px;
+	height: 16px;
+}
+
+.meter-usage__plot,
+.meter-usage__placeholder,
+.meter-usage__empty {
+	height: 216px;
+}
+
+.meter-usage__placeholder {
+	width: 100%;
+}
+
+.meter-usage__chart {
+	--meter-usage-active: color-mix(
+		in srgb,
+		var(--senly-color-brand) 70%,
+		var(--senly-color-foreground)
+	);
+}
+
+.meter-usage__chart .recharts-surface:focus,
+.meter-usage__chart .recharts-wrapper:focus {
+	outline: none;
+}
+
+.meter-usage__chart .recharts-surface:focus-visible,
+.meter-usage__chart .recharts-wrapper:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.meter-usage__empty {
 	display: flex;
+	flex-direction: column;
 	align-items: center;
-	gap: 0.5rem;
+	justify-content: center;
+	gap: 8px;
+	margin: 0;
+	padding: 16px;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--senly-color-muted);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	text-align: center;
+	text-wrap: pretty;
+}
+
+.meter-usage__empty-title {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+
+.meter-usage__empty-body {
+	max-width: 44ch;
+	margin: 0;
+	line-height: 1.5;
+}
+
+.meter-usage__empty code {
+	font-family: var(--senly-font-mono);
+}
+
+@media (max-width: 40rem) {
+	.meter-usage__period > .usage-date-filter {
+		flex: 1 1 0;
+		min-width: 9.5rem;
+	}
+
+	.domain-list__group.usage-date-to {
+		flex: 1 1 38px;
+		min-width: min-content;
+	}
+
+	.meter-usage__filters,
+	.meter-usage__period {
+		flex: 1 1 100%;
+	}
+
+	.domain-list__group.meter-usage__customer {
+		flex: 1 1 100%;
+		max-width: none;
+	}
+
+	.meter-usage__customer-box {
+		flex: 1 1 auto;
+		max-width: none;
+	}
+}
+
+.domain-cell--mono {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+}
+
+.domain-cell--id {
+	width: 1%;
+	max-width: 12rem;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-cell__empty {
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-sans);
+	font-size: var(--senly-text-base);
+}
+
+.domain-id {
+	max-width: calc(100% + 16px);
+	margin-inline: -8px;
+}
+
+@container (width < 40rem) {
+	.domain-id {
+		max-width: calc(100% + 12px);
+		margin-inline: -6px;
+	}
+}
+
+.domain-id__text {
+	white-space: nowrap;
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-rows__expand {
+	width: 1%;
+	padding-inline: 4px;
+}
+
+.domain-rows__chevron {
+	width: 14px;
+	height: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.domain-rows__chevron {
+		transition: rotate 150ms ease-out;
+	}
+}
+
+.domain-rows__chevron[data-expanded="true"] {
+	rotate: 90deg;
+}
+
+.domain-rows__row--expanded td {
+	width: 100%;
+	max-width: 0;
+	height: auto;
+	white-space: normal;
+}
+
+.domain-money {
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-time {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.domain-clock-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: var(--senly-radius-small);
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-clock-badge svg {
+	width: 14px;
+	height: 14px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.domain-clock-badge:hover {
+		color: var(--senly-color-foreground);
+	}
+}
+
+.domain-clock-badge:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.domain-row-link--deleted {
+	text-decoration: line-through;
+	cursor: default;
+}
+
+.domain-cell--time {
+	white-space: nowrap;
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-cell__clip--short {
+	max-width: 8rem;
+}
+
+.domain-cell__clip--medium {
+	max-width: 10rem;
+}
+
+.domain-cell__label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	vertical-align: middle;
+}
+
+.domain-cell__label > .domain-rows__link {
+	min-width: 0;
+}
+
+@container (width < 40rem) {
+	:is(.domain-rows__table, .domain-related-table) :is(th, td) {
+		padding-inline: 6px;
+	}
+
+	.domain-rows__table :is(.price-default-badge, .payment-method-default-badge) {
+		display: none;
+	}
+
+	:is(.domain-rows__table, .domain-related-table)
+		:is(.domain-cell__clip, .domain-rows__name) {
+		max-width: 7rem;
+	}
+}
+
+@container (width < 20rem) {
+	.domain-rows__table :is(.domain-rows__name, .domain-money) {
+		font-size: var(--senly-text-sm);
+	}
+
+	.domain-rows__table .domain-money {
+		white-space: normal;
+	}
+
+	:is(.domain-rows__table, .domain-related-table)
+		:is(.domain-cell__clip, .domain-rows__name) {
+		max-width: 5.5rem;
+	}
+}
+
+.domain-line[data-kind="id"] {
+	width: 96px;
+}
+
+.domain-line[data-kind="text"] {
+	width: 128px;
+}
+
+.domain-line[data-kind="money"] {
+	width: 72px;
 	margin-inline-start: auto;
 }
 
-.events-live__feed {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	margin: 0;
-	padding: 0;
-	list-style: none;
+.domain-line[data-kind="count"] {
+	width: 32px;
+	margin-inline-start: auto;
 }
 
-.events-live__frame {
+.domain-line[data-kind="status"] {
+	width: 64px;
+	height: 20px;
+}
+
+.domain-line[data-kind="date"] {
+	width: 72px;
+}
+
+.domain-line[data-kind="datetime"] {
+	width: 104px;
+}
+
+.domain-row-link--lead {
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+}
+
+.domain-live-banner {
+	flex: none;
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
-	column-gap: 0.4rem;
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+@media (min-width: 40rem) {
+	.domain-detail {
+		--domain-detail-gap: 24px;
+	}
+}
+
+.domain-detail__header {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	min-width: 0;
+}
+
+.domain-detail__title-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	min-width: 0;
+	min-height: 28px;
+}
+
+.domain-detail__title--money {
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-detail__failure {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+.domain-card__title + .domain-card__subtitle {
+	margin-block-start: 0;
+}
+
+.domain-card .senly-table__container {
+	container-type: inline-size;
+}
+
+.domain-card .senly-table__container:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+@container (width < 56rem) {
+	.domain-related-table :is([data-priority="3"], [data-priority="4"]) {
+		display: none;
+	}
+
+	.domain-related-table :is(th, td)[data-last-below-56] {
+		padding-right: 0;
+	}
+}
+
+@container (width < 40rem) {
+	.domain-related-table [data-priority="2"] {
+		display: none;
+	}
+
+	.domain-related-table :is(th, td)[data-last-below-40] {
+		padding-right: 0;
+	}
+}
+
+.domain-related-table td:first-child .domain-row-link {
+	color: var(--senly-color-foreground);
+}
+
+.domain-related__head {
+	display: flex;
+	align-items: center;
+	gap: 8px 6px;
+	flex-wrap: wrap;
+}
+
+.domain-related__actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+.domain-related__empty,
+.domain-related__summary,
+.domain-related__cap {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-json-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.domain-json-section + .domain-json-section {
+	margin-block-start: 16px;
+}
+
+.domain-json-section--card {
+	gap: 16px;
+}
+
+.domain-json-section--card > .domain-json-section__head {
+	margin-block: -3px;
+}
+
+.domain-json-section__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 24px;
+}
+
+.domain-json-section__title {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+}
+
+.domain-json-section__actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.domain-json {
+	margin: 0;
+	padding: 10px 12px;
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
+	line-height: 1.45;
+	tab-size: 2;
+	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+.domain-json[data-collapsed="true"] {
+	max-height: calc(12lh + 20px);
+	overflow: clip;
+	overflow-clip-margin: content-box;
+}
+
+.domain-totals {
+	display: grid;
+	grid-template-columns: auto auto;
+	justify-content: end;
+	column-gap: 0;
+	row-gap: 6px;
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-totals dt {
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-totals dd {
+	margin: 0;
+	padding-left: 24px;
+	text-align: right;
+}
+
+.domain-totals [data-emphasis="true"] {
+	font-weight: 600;
+	color: var(--senly-color-foreground);
+}
+
+.domain-totals [data-rule="true"] {
+	padding-top: 6px;
+	border-top: 1px solid var(--senly-color-border);
+}
+
+.domain-action-reason {
+	display: inline-flex;
+}
+
+.domain-menu-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.domain-menu-item__reason {
+	max-width: 32ch;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: normal;
+}
+
+.domain-skeleton-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.domain-line--block {
+	width: 100%;
+	height: 120px;
+}
+
+.domain-line--label {
+	width: 64px;
+}
+
+.subscription-change__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.domain-cell__wrap {
+	display: block;
+	min-width: 12rem;
+	max-width: 24rem;
+	line-height: 1.4;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
 }

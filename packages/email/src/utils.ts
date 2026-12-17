@@ -28,12 +28,24 @@ export const validateEmailAdapterOptions: (
 	if (options.replyTo !== undefined) {
 		validateEmailField(provider, "replyTo", options.replyTo);
 	}
+	if (options.brand !== undefined) {
+		validateEmailField(provider, "brand.name", options.brand.name);
+	}
 	if (options.brand?.supportEmail !== undefined) {
 		validateEmailField(
 			provider,
 			"brand.supportEmail",
 			options.brand.supportEmail,
 		);
+	}
+	if (options.brand?.logoUrl !== undefined) {
+		validateEmailField(provider, "brand.logoUrl", options.brand.logoUrl);
+		const logoUrl = options.brand.logoUrl.trim();
+		if (!URL.canParse(logoUrl) || new URL(logoUrl).protocol !== "https:") {
+			throw new SenlyError(
+				`${provider} email adapter requires brand.logoUrl to be an absolute https address`,
+			);
+		}
 	}
 };
 
@@ -88,6 +100,46 @@ export const parseSenderAddress = (
 	const email = match?.[2]?.trim();
 	return name && email ? { name, email } : { name: "", email: from.trim() };
 };
+
+const isObjectLike = (cause: unknown): cause is object =>
+	Object(cause) === cause && !(cause instanceof Function);
+
+const isNumberValue = (value: unknown): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]" &&
+	!(value instanceof Number);
+
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	!(value instanceof String);
+
+// STRUCTURAL: inspects an arbitrary own property on a caught third-party email SDK error.
+export const readErrorField = (cause: unknown, key: string): unknown =>
+	isObjectLike(cause)
+		? Object.entries(cause).find(([name]) => name === key)?.[1]
+		: undefined;
+
+export const readErrorNumber = (
+	cause: unknown,
+	key: string,
+): number | undefined => {
+	const value = readErrorField(cause, key);
+	return isNumberValue(value) ? value : undefined;
+};
+
+export const readErrorString = (
+	cause: unknown,
+	key: string,
+): string | undefined => {
+	const value = readErrorField(cause, key);
+	return isStringValue(value) ? value : undefined;
+};
+
+export const isTransientHttpStatus = (status: number): boolean =>
+	status === 408 || status === 429 || status >= 500;
+
+// STRUCTURAL: classifies an untyped HTTP status value read from a caught third-party email SDK error.
+export const isRetryableHttpStatus = (status: unknown): boolean =>
+	!isNumberValue(status) || status < 400 || isTransientHttpStatus(status);
 
 export const createEmailAdapterError = (
 	provider: string,

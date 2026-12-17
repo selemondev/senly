@@ -1,22 +1,12 @@
-/**
- * Derived names must fit each database limit without truncation. PostgreSQL
- * silently truncates names after 63 bytes, which can collapse distinct names
- * into one object. MySQL rejects identifiers longer than 64 characters.
- *
- * Validation applies the same limits to authored and derived names.
- */
+// PostgreSQL silently truncates names past 63 bytes, which can merge distinct objects, so nothing is truncated.
 
 import { utf8ByteLength } from "../../internal/utf8.js";
 import type { SchemaIssue, TableIR } from "../ir.js";
 import { IDENTIFIER_MAX_LENGTH } from "./identifiers.js";
 
-/** MySQL identifiers are capped at 64 characters. */
 export const MYSQL_IDENTIFIER_LIMIT = 64;
 
-/**
- * Sanitize a derived MySQL identifier without truncating it. Validation rejects
- * over-limit results because truncation can make distinct names collide.
- */
+/** Sanitizes a derived MySQL name without truncating, since truncation could make names collide. */
 export const mysqlDerivedIdentifier = (name: string): string =>
 	name.replace(/[^a-zA-Z0-9_]/g, "_");
 
@@ -52,15 +42,7 @@ export const mysqlPredicateColumnName = (indexName: string): string =>
 export const mysqlHashColumnName = (columnName: string): string =>
 	mysqlDerivedIdentifier(`senly_hash_${columnName}`);
 
-/**
- * FNV-1a, 32-bit, as 8 lowercase hex characters.
- *
- * Deterministic and dependency-free: `node:crypto` would make the engine
- * Node-only, and this is not a security boundary. It is not collision-PROOF and
- * does not need to be — `validateDerivedNames` below already refuses two
- * derived names that would become one, so a collision fails the compile
- * instead of silently merging two constraints.
- */
+// Not collision-proof by design: `validateDerivedNames` refuses collisions, and `node:crypto` would tie the engine to Node.
 const fnv1a = (value: string): string => {
 	let hash = 0x811c9dc5;
 	for (let index = 0; index < value.length; index += 1) {
@@ -83,55 +65,29 @@ export const portableDomainCheckName = (
 	type: string,
 ): string => `senly_domain_${fnv1a(`${table}.${column}.${type}`)}`;
 
-/**
- * MySQL CHECK constraint re-stating an enum column's domain.
- *
- * MySQL's native `ENUM` enforcement is `sql_mode`-dependent: under a relaxed
- * mode an out-of-list value is silently coerced to `''` rather than rejected.
- * The CHECK is not, so the two together hold the domain even against a session
- * that has turned strict mode off. See `renderMysqlEnumDomainChecks`.
- */
+/** MySQL CHECK that holds an enum domain even when a session turns strict mode off. */
 export const mysqlEnumCheckName = (table: string, column: string): string => {
 	const natural = mysqlDerivedIdentifier(`senly_enum_${table}_${column}`);
 	if (natural.length <= MYSQL_IDENTIFIER_LIMIT) return natural;
-	// "." cannot appear in a sanitised identifier, so it is an unambiguous
-	// separator: without it, table "a_b" column "c" and table "a" column "b_c"
-	// would hash identically.
+	// "." can't appear in a sanitised name, so table "a_b" column "c" and table "a" column "b_c" hash apart.
 	return `senly_enum_${fnv1a(`${table}.${column}`)}`;
 };
 
-/** The implicit index a column's `.index()` produces. */
 export const columnIndexName = (table: string, column: string): string =>
 	`${table}_${column}_idx`;
 
 export interface DerivedName {
 	name: string;
-	/** Human description used in the diagnostic. */
 	kind: string;
 	dialect: "postgres" | "mysql";
 	limit: number;
-	/** The authored identifier the name is derived FROM — what the author renames. */
+	/** The authored identifier this name derives from, which is what the author renames. */
 	source: string;
-	/**
-	 * The rule an author can apply without doing the arithmetic, e.g. "a table
-	 * declaring immutable() may be at most 42 characters". Set wherever the
-	 * budget is a stable, documentable constraint on the public API rather than a
-	 * one-off subtraction.
-	 */
+	/** A plain-language limit for the author, set when the budget is a stable public constraint. */
 	rule?: string;
 }
 
-/**
- * The longest name a guard derives, and therefore the real limit on the name of
- * a table that declares one.
- *
- * `immutable()` and `undeletable()` also emit a PostgreSQL `BEFORE TRUNCATE`
- * trigger, whose `_truncate` suffix is the longest, so they cost 21 characters
- * against PostgreSQL's 63 — leaving 42. `freezeWhen()` emits no truncate
- * trigger (a statement-level event has no `OLD` to test), so it costs 19 and
- * leaves 44. Exported so the limit can be documented and tested as one number
- * rather than restated.
- */
+/** Longest table name a guard allows: 42 when it emits the PostgreSQL `_truncate` trigger, 44 for `freezeWhen()`. */
 export const guardedTableNameLimit = (guard: {
 	operations: readonly string[];
 	predicate: { kind: string };
@@ -149,7 +105,6 @@ const guardHelper = (guard: {
 	return guard.operations.includes("update") ? "immutable()" : "undeletable()";
 };
 
-/** The author-facing rule for a guarded table's name. */
 const guardNameRule = (guard: {
 	operations: readonly string[];
 	predicate: { kind: string };
@@ -160,7 +115,6 @@ const guardNameRule = (guard: {
 	`over ${IDENTIFIER_MAX_LENGTH} bytes silently ` +
 	`(https://www.postgresql.org/docs/current/sql-syntax-lexical.html).`;
 
-/** Every name the generators will derive for one table. */
 export const derivedNamesForTable = (table: TableIR): DerivedName[] => {
 	const out: DerivedName[] = [];
 	const guard = table.mutationGuard;
@@ -182,8 +136,7 @@ export const derivedNamesForTable = (table: TableIR): DerivedName[] => {
 		}
 		for (const operation of operations) {
 			for (const dialect of ["postgres", "mysql"] as const) {
-				// The truncate trigger is PostgreSQL-only: MySQL has no statement-level
-				// trigger to emit it as.
+				// MySQL has no statement-level trigger for TRUNCATE.
 				if (operation === "truncate" && dialect === "mysql") continue;
 				out.push({
 					name: guardTriggerName(table.name, operation),
@@ -250,10 +203,7 @@ export const derivedNamesForTable = (table: TableIR): DerivedName[] => {
 	}
 
 	for (const column of Object.values(table.columns)) {
-		// The enum-domain CHECK is MySQL-only: PostgreSQL's named enum type rejects
-		// an out-of-list value itself, and has no session switch that turns that
-		// off. An array-of-enum lowers to `json` on MySQL, so there is no enum
-		// column to constrain.
+		// Only MySQL needs the enum CHECK, and array-of-enum lowers to `json` there, leaving no enum column.
 		if (column.type !== "enum" || column.array || !column.enumValues?.length) {
 			continue;
 		}
@@ -320,10 +270,7 @@ export const derivedNamesForSchema = (
 		derivedNamesForTable(table).map((derived) => ({ table, derived })),
 	);
 
-/**
- * Refuse any derived name that would not survive its target intact, and any two
- * that would become one.
- */
+/** Refuses derived names that exceed their target's limit or collide with each other. */
 export const validateDerivedNames = (
 	tables: TableIR[],
 	issues: SchemaIssue[],

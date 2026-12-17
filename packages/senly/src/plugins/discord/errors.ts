@@ -1,11 +1,5 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/**
- * Discord plugin error contract. Mirrors `better-auth/errors.ts`: each entry
- * becomes a typed factory producing a plugin-scoped `SenlyPluginError` that the
- * API layer normalizes into a `plugin_error` response. Messages never carry
- * tokens or user PII.
- */
 export const discordErrors = defineSenlyErrors("discord", {
 	portalTokenInvalid: {
 		code: "DISCORD_PORTAL_TOKEN_INVALID",
@@ -20,6 +14,11 @@ export const discordErrors = defineSenlyErrors("discord", {
 	tokenExchangeFailed: {
 		code: "DISCORD_TOKEN_EXCHANGE_FAILED",
 		message: "Discord rejected the OAuth authorization code exchange.",
+		statusCode: 502,
+	},
+	tokenRefreshFailed: {
+		code: "DISCORD_TOKEN_REFRESH_FAILED",
+		message: "Discord rejected the OAuth refresh token.",
 		statusCode: 502,
 	},
 	apiError: {

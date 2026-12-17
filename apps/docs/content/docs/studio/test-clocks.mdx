@@ -1,0 +1,63 @@
+---
+title: "Test clocks"
+description: "Create test clocks, attach customers, advance billing time in steps or to custom timestamps, and inspect renewal and dunning timelines in Studio."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+The Test clocks view (`G` then `K`) moves billing time forward for isolated test customers. Multi-month renewals, trial endings, and dunning retries finish in seconds.
+
+## Turn on test clocks
+
+Test clocks require `testClocks: true` in `createSenly` and `NODE_ENV` set to `development`:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	testClocks: process.env.NODE_ENV === "development",
+});
+```
+
+If `testClocks` is disabled on the instance, Studio reports `test_clocks_disabled` (`404`).
+
+## Create a clock and inspect state
+
+Click Create test clock in Test clocks to set a name and starting `frozenTime`. Each row in the list shows three details:
+
+| Field                 | Meaning                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| Status                | `READY`, `ADVANCING`, or `FAILED`.                                                    |
+| Clock time and Offset | Current `frozenTime` and how far ahead or behind real time the clock sits.            |
+| Next event            | The next scheduled renewal, trial end, or dunning attempt for customers on the clock. |
+
+Open a clock to inspect its attached Customers, Subscriptions, upcoming events, advance history, and emitted Events.
+
+## Advance billing time
+
+On a clock detail page, use the Advance card to move `frozenTime` forward:
+
+- Click a quick step button, or select a specific date and time with the picker.
+- While the background advance executes, the clock switches to `ADVANCING` and blocks concurrent advances with `test_clock_advancing`.
+- When the advance finishes, the clock returns to `READY` and displays new invoices, payment intents, and events in the timeline.
+
+<Callout type="info">
+	Studio disables clock advancement when launched with `--read-only`. Restart
+	without `--read-only` to advance time from the UI.
+</Callout>
+
+## Failures and cleanup
+
+If an advance fails, the clock moves to `FAILED` and displays the failure code, message, and context at the top of the detail page.
+
+Before deleting a test clock, make sure that every payment, refund, and invoice on that clock settled. Studio refuses deletion with `test_clock_payment_in_progress` if any payment or refund stays open or an invoice is partly paid.
+
+## Related
+
+- [Test clocks guide](/docs/test-clocks): Test clock API, simulated payment outcomes, and testing recipes.
+- [CLI clock](/docs/cli/clock): Create, advance, and delete test clocks from the terminal.
+- [Subscriptions](/docs/studio/subscriptions): Inspect subscriptions attached to test clocks.

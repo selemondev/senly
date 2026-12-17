@@ -12,47 +12,52 @@ import {
 } from "@/core/api/routes/meters/index";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const pass = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: pass,
 	create: pass,
 	update: pass,
-} as unknown as RateLimiters;
+});
 const meterId = "mtr_01923f3a-7c2e-7000-8000-000000000001";
 const meter = { id: meterId, object: "meter" as const };
-const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
-	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+const context = (methods: Fake<PaymentContext["internalAdapter"]>) =>
+	partialFake<PaymentContext>({
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
-		runtimeEvents: { emit: () => undefined },
-	}) as unknown as PaymentContext;
+		adapter: { findMany: async () => [] },
+		internalQueues: { subscription: { add: async () => ({}) } },
+		runtimeEvents: { emit: () => ({}) },
+	});
 
 describe("meter routes", () => {
 	test("creates, lists, and updates meters", async () => {
 		let created: unknown;
 		let listed: unknown[] = [];
-		let updated: unknown;
+		let updated:
+			| Parameters<PaymentContext["internalAdapter"]["updateMeter"]>
+			| undefined;
 		const ctx = context({
 			createMeter: async (input) => {
 				created = input;
-				return meter as never;
+				return meter;
 			},
 			listMeters: async (...args) => {
 				listed = args;
 				return {
-					object: "list",
+					object: "list" as const,
 					data: [],
 					has_more: false,
 					url: "/meters",
-				} as never;
+				};
 			},
-			findMeterById: async () => meter as never,
+			findMeterById: async () => meter,
 			updateMeter: async (id, input) => {
 				updated = [id, input];
-				return meter as never;
+				return meter;
 			},
 		});
 		await createMeter(rateLimiters)({
@@ -92,19 +97,22 @@ describe("meter routes", () => {
 		const ctx = context({
 			createUsageEvent: async (input) => {
 				eventInput = input;
-				return {} as never;
+				return {
+					properties: input.properties,
+					timestamp: Math.floor(input.timestamp.getTime() / 1000),
+				};
 			},
 			listUsageEvents: async (...args) => {
 				filters = args;
 				return {
-					object: "list",
+					object: "list" as const,
 					data: [],
 					has_more: false,
 					url: "/meter_events",
-				} as never;
+				};
 			},
 		});
-		const timestamp = new Date("2026-01-01T00:00:00Z");
+		const timestamp = new Date(Date.now() - 60_000);
 		await createMeterEvent(rateLimiters)({
 			body: {
 				external_customer_id: "cust",
@@ -142,24 +150,26 @@ describe("meter routes", () => {
 			},
 		]);
 	});
-	test("forwards usage period as Date values", async () => {
+	test("forwards a query-string usage period as Date values", async () => {
 		let args: unknown[] = [];
 		const ctx = context({
-			findMeterById: async () => meter as never,
+			findMeterById: async () => meter,
 			getMeterUsage: async (...input) => {
 				args = input;
-				return {} as never;
+				return {};
 			},
 		});
 		const start = new Date("2026-01-01T00:00:00Z");
 		const end = new Date("2026-02-01T00:00:00Z");
+		// SAFETY: simulates raw ISO query-string parameters before Zod date coercion.
+		const rawQuery = {
+			customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+			period_start: "2026-01-01T00:00:00Z",
+			period_end: "2026-02-01T00:00:00Z",
+		} as never;
 		await getMeterUsage(rateLimiters)({
 			params: { id: meterId },
-			query: {
-				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-				period_start: start,
-				period_end: end,
-			},
+			query: rawQuery,
 			context: ctx,
 			asResponse: true,
 		});

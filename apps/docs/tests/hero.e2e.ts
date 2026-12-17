@@ -1,0 +1,200 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+function captureClipboard() {
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: async (value: string) => {
+				document.documentElement.dataset.copied = value;
+			},
+		},
+	});
+	return null;
+}
+
+test("the hero and closing section copy setup for new and existing projects", async ({
+	app,
+	browser,
+}) => {
+	await app.open("/");
+	await browser.evaluate(captureClipboard);
+	for (const id of ["#hero", "#get-started"]) {
+		const section = browser.locator(id);
+		await section.scrollIntoView();
+		await expect(section).toContainText(
+			"Add Senly to a new or existing project",
+		);
+		await section.getByRole("button", "Copy prompt").tap();
+		await expect(section.getByRole("button", "Copied")).toBeVisible();
+		const prompt = await browser.evaluate(() => {
+			const text = document.documentElement.dataset.copied ?? "";
+			delete document.documentElement.dataset.copied;
+			return text;
+		});
+		for (const step of [
+			"one at a time",
+			"wait for each answer",
+			"monorepo",
+			"Deno is not supported",
+			"empty folder without a package.json",
+			"Enter the new project folder",
+			"Grok Build / Cursor (cursor)",
+			'version: "2026-11-26"',
+			"UPSTASH_REDIS_REST_URL",
+			"queueConnection",
+			'testClocks: process.env.NODE_ENV === "development"',
+			"Run the database migration now?",
+			"/docs/cli/new-app.md",
+			"npx -y @senlys/mcp@next --mode read-only --transport stdio",
+			"pnpm dlx @senlys/mcp@next",
+			"yarn dlx @senlys/mcp@next",
+			"bunx @senlys/mcp@next",
+			"senly_search_docs",
+			"senly_env_check",
+			"senly_scan_leaks",
+			"senly_search_api",
+			"senly_lookup_error",
+			"/docs/mcp/installation.md",
+			"npm install -D @senlys/cli@next",
+			"pnpm add -D @senlys/cli@next",
+			"yarn add -D @senlys/cli@next",
+			"bun add -D @senlys/cli@next",
+			"senly init --dry-run --no-migrate",
+			"@senlys/core",
+			"senly migrate --dry-run",
+			"senly trigger invoice.paid",
+			"Never assume mobile money only",
+			"senly dev pay <attempt_id>",
+			"/docs/payments.md",
+			"/docs/payments/evm.md",
+			"/docs/payments/solana.md",
+			"/docs/payments/tron.md",
+			"/docs/cli/dev.md",
+			"/docs/checkout.md",
+			"/docs/subscriptions.md",
+			"/docs/metering.md",
+			"/docs/invoices.md",
+		])
+			expect(prompt).toContain(step);
+		expect(prompt.match(/^[^\n?]+\?/gm)?.slice(0, 7)).toEqual([
+			"Which framework or runtime?",
+			"What is the project name?",
+			"Which package manager?",
+			"Which database?",
+			"Set DATABASE_URL locally now or later?",
+			"Which Redis client?",
+			"Which coding agents need Senly instructions?",
+		]);
+		expect(prompt).not.toContain("tunnel");
+		for (const [manager, runner] of [
+			["npm", "npx"],
+			["pnpm", "pnpm dlx"],
+			["yarn", "yarn dlx"],
+			["bun", "bunx"],
+		]) {
+			expect(prompt).toContain(
+				`${runner} @senlys/cli@next init --framework <framework> --name <name> --package-manager ${manager} --dialect <dialect> --redis <client> --agent "<agents>" --no-migrate\n`,
+			);
+		}
+	}
+});
+
+test("previewing the setup shows the same steps that get copied", async ({
+	app,
+	browser,
+}) => {
+	await app.open("/");
+	await browser.evaluate(captureClipboard);
+	const hero = browser.locator("#hero");
+	await hero.getByRole("button", "Preview MCP + CLI setup").tap();
+	const dialog = browser.locator('[role="dialog"]');
+	await expect(dialog).toContainText("Connect Senly MCP in read-only mode");
+	await dialog.getByRole("button", "9 Guides").tap();
+	await expect(dialog.getByRole("button", "9 Guides")).toHaveAttribute(
+		"data-active",
+		"true",
+	);
+	await dialog.getByRole("button", "Copy prompt").tap();
+	await expect(dialog.getByRole("button", "Copied")).toBeVisible();
+	const matches = await browser.evaluate(() => {
+		const shown = document.querySelector<HTMLElement>(
+			'[aria-label="Setup instructions"]',
+		)?.innerText;
+		const copied = document.documentElement.dataset.copied ?? "";
+		return (
+			!!shown &&
+			copied.replace(/\s+/g, " ").endsWith(shown.replace(/\s+/g, " "))
+		);
+	});
+	expect(matches).toBe(true);
+	await browser.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+});
+
+test("mobile visitors can copy the prompt manually without clipboard access", async ({
+	app,
+	browser,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/");
+	await browser.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: undefined,
+		});
+		return null;
+	});
+	const hero = browser.locator("#hero");
+	await hero.getByRole("button", "Copy prompt").tap();
+	const dialog = browser.locator('[role="dialog"]');
+	const prompt = dialog.getByRole("textbox", "Billing prompt");
+	await expect(prompt).toBeVisible();
+	await expect(dialog.getByRole("button", "Select all")).toBeVisible();
+	expect(
+		await browser.evaluate(
+			() =>
+				document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')
+					?.value ?? "",
+		),
+	).toContain("Add Senly to a new or existing project.");
+	await dialog.getByRole("button", "Close").tap();
+	await expect(prompt).toHaveCount(0);
+});
+
+for (const width of [360, 1440]) {
+	test(`Senly setup keeps its height when switching files at ${width}px`, async ({
+		app,
+		browser,
+		screen,
+	}) => {
+		await browser.setViewport({ width, height: 900 });
+		await app.open("/");
+		const tabs = screen.getByRole("tablist", "Senly setup");
+		await expect(
+			browser.locator("#hero .code-window .code-window__indicator"),
+		).toBeVisible({
+			timeout: 15000,
+		});
+		const height = () =>
+			browser.evaluate(
+				() =>
+					document.querySelector("#hero .code-window")!.getBoundingClientRect()
+						.height,
+			);
+		const initial = await height();
+		for (const [file, snippet] of [
+			["billing.ts", 'version: "2026-11-26"'],
+			["auth.ts", "betterAuth("],
+			["db.ts", "new Pool("],
+			["checkout.ts", "billing.checkout.sessions.create("],
+		] as const) {
+			await tabs.getByRole("tab", file).tap();
+			await expect(browser.locator("#hero .code-window__code")).toContainText(
+				snippet,
+			);
+			await expect(browser.locator("#hero .code-leaving")).toHaveCount(0);
+			expect(await height()).toBe(initial);
+		}
+	});
+}

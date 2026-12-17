@@ -1,0 +1,93 @@
+---
+title: "timestamp, timestamptz and date"
+description: "Store UTC timestamps and calendar dates consistently across PostgreSQL and MySQL."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Senly Schema provides `column.timestamptz()`, `column.timestamp()`, and `column.date()`. Each builder emits microsecond precision on timestamps and adds portable range `CHECK` constraints. Both PostgreSQL and MySQL accept the exact same date range (`1000-01-01` through `9999-12-31`).
+
+## Signatures
+
+```ts title="Signatures"
+import type { ColumnBuilder } from "@senlys/schema";
+// ---cut---
+declare function timestamptz(
+	name: string,
+	options?: {
+		onUpdate?: { kind: "runtime_now" };
+		metadata?: Record<string, unknown>;
+	},
+): ColumnBuilder;
+
+declare function timestamp(
+	name: string,
+	options?: {
+		onUpdate?: { kind: "runtime_now" };
+		metadata?: Record<string, unknown>;
+	},
+): ColumnBuilder;
+
+declare function date(
+	name: string,
+	options?: { metadata?: Record<string, unknown> },
+): ColumnBuilder;
+```
+
+| Builder                | PostgreSQL type                  | MySQL type    | TypeScript type | Domain bounds                                                             |
+| ---------------------- | -------------------------------- | ------------- | --------------- | ------------------------------------------------------------------------- |
+| `column.timestamptz()` | `timestamp(6) with time zone`    | `datetime(6)` | `Date`          | `1000-01-01 00:00:00.000000` to `9999-12-31 23:59:59.499999` UTC (finite) |
+| `column.timestamp()`   | `timestamp(6) without time zone` | `datetime(6)` | `Date`          | `1000-01-01 00:00:00.000000` to `9999-12-31 23:59:59.499999` (finite)     |
+| `column.date()`        | `date`                           | `date`        | `string`        | `1000-01-01` to `9999-12-31` (finite)                                     |
+
+## Why session UTC matters
+
+Every SQL script that Senly Schema generates starts with session settings that lock the connection timezone to UTC. PostgreSQL executes `set timezone = 'UTC'`, and MySQL executes `set session time_zone = '+00:00'`. Under a UTC session, PostgreSQL `timestamp(6) with time zone` and MySQL `datetime(6)` store and compare identical UTC instants.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable, dateRange } from "@senlys/schema";
+
+export const subscriptions = defineTable(
+	"subscriptions",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		billingDate: column.date("billing_date").notNull(),
+		periodStart: column.timestamptz("period_start").notNull(),
+		periodEnd: column.timestamptz("period_end").notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.notNull()
+			.defaultNow()
+			.runtimeOnUpdateNow(),
+	},
+	(table) => [
+		dateRange("subscriptions_period_valid", {
+			start: table.periodStart,
+			end: table.periodEnd,
+			nullable: false,
+		}),
+	],
+);
+```
+
+## Defaults and updates
+
+| Builder                    | Supported defaults and updates                                                                                                                                                                     | Restrictions                                                                                                                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `timestamp`, `timestamptz` | Supports `.defaultNow()` and `.runtimeOnUpdateNow()`. `.defaultNow()` emits `statement_timestamp()` or `timezone('UTC', statement_timestamp())` on PostgreSQL and `CURRENT_TIMESTAMP(6)` on MySQL. | Rejects literal `.default()` values with `invalid_default_column`.                                                                                                                   |
+| `date`                     | Does not support `.defaultNow()` or literal `.default()`.                                                                                                                                          | Throws `invalid_default_now_column` for `.defaultNow()`. Rejects `date` literals outside `1000-01-01` to `9999-12-31` in `YYYY-MM-DD` format with `invalid_expression_domain_value`. |
+
+<Callout type="info">
+	`.runtimeOnUpdateNow()` stores metadata for application adapters. It does not
+	emit a MySQL `ON UPDATE` clause or a PostgreSQL trigger, so both databases
+	behave identically.
+</Callout>
+
+## Next steps
+
+- [Defaults](/docs/schema/modifiers/defaults) documents `.defaultNow()` SQL rendering.
+- [`onUpdate`](/docs/schema/modifiers/on-update) documents `.runtimeOnUpdateNow()`.
+- [`CHECK` helpers](/docs/schema/tables/check-helpers) documents `dateRange()`.

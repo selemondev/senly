@@ -1,69 +1,55 @@
-import { Buffer } from "node:buffer";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
-/**
- * Stateless bearer token for the customer benefit portal (`/benefits/:token`).
- *
- * The token is a keyed HMAC of the customer id, mirroring the Daraja callback
- * token pattern: `token = customerId . HMAC(secret, "benefit-portal:" + customerId)`.
- * It is self-validating and stores NOTHING at rest — the strongest secure-by-
- * default posture for a bearer capability: a database dump reveals no live portal
- * links, because there is nothing to reveal. The portal route recomputes the HMAC
- * from the id carried in the token and compares in constant time.
- *
- * Per-customer and stable (the same customer always gets the same link across
- * renewals and additional benefits), so it can be minted once and emailed as a
- * durable magic link. The domain-separated info prefix ("benefit-portal:")
- * ensures a token minted here can never be confused with the Daraja callback
- * token even though both are HMACs of an id under the same instance secret.
- *
- * REVOCATION: individual revocation would require a per-customer nonce column
- * folded into the HMAC input (rotate the nonce to invalidate). Deferred; today,
- * rotating the instance secret invalidates all portal tokens at once.
- */
+import { constantTimeEqual } from "@/core/security/constant-time";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 
 const SEPARATOR = ".";
-const INFO_PREFIX = "benefit-portal:";
+const SESSION_ID_PATTERN =
+	/^bps_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EXPIRY_PATTERN = /^[0-9]{1,12}$/;
 
-const sign = (customerId: string, secret: string): string =>
-	createHmac("sha256", secret)
-		.update(`${INFO_PREFIX}${customerId}`)
-		.digest("hex");
-
-/** The portal token for a customer (an unauthenticated bearer capability). */
-export const signBenefitPortalToken = (
-	customerId: string,
-	secret: string,
-): string => {
-	if (!customerId || !secret) {
-		throw new Error(
-			"benefit-portal-token: customerId and secret are both required",
-		);
-	}
-	return `${customerId}${SEPARATOR}${sign(customerId, secret)}`;
+export type BenefitPortalTokenClaims = {
+	sessionId: string;
+	expiresAt: number;
 };
 
-/**
- * Verify a portal token in constant time. Returns the customer id it attests to
- * when valid, or null when malformed or the signature does not match — the
- * caller rejects on null.
- */
+const sign = (payload: string, secret: string): string =>
+	createHmac("sha256", deriveInstanceKey(secret, "benefit-portal-token"))
+		.update(`benefit-portal:${payload}`)
+		.digest("base64url");
+
+export const signBenefitPortalToken = (
+	claims: BenefitPortalTokenClaims,
+	secret: string,
+): string => {
+	if (!claims.sessionId || !claims.expiresAt || !secret) {
+		throw new Error(
+			"benefit-portal-token: sessionId, expiresAt and secret are all required",
+		);
+	}
+	const payload = [claims.sessionId, claims.expiresAt].join(SEPARATOR);
+	return `${payload}${SEPARATOR}${sign(payload, secret)}`;
+};
+
 export const verifyBenefitPortalToken = (
 	token: string | undefined | null,
 	secret: string,
-): string | null => {
+): BenefitPortalTokenClaims | null => {
 	if (!token || !secret) return null;
-	const separatorIndex = token.lastIndexOf(SEPARATOR);
-	if (separatorIndex <= 0) return null;
-
-	const customerId = token.slice(0, separatorIndex);
-	const provided = token.slice(separatorIndex + 1);
-	const expected = sign(customerId, secret);
-
-	if (provided.length !== expected.length) return null;
-	const matches = timingSafeEqual(
-		Buffer.from(provided, "utf8"),
-		Buffer.from(expected, "utf8"),
-	);
-	return matches ? customerId : null;
+	const [sessionId, expiry, provided, ...rest] = token.split(SEPARATOR);
+	if (
+		rest.length > 0 ||
+		sessionId === undefined ||
+		expiry === undefined ||
+		provided === undefined ||
+		!SESSION_ID_PATTERN.test(sessionId) ||
+		!EXPIRY_PATTERN.test(expiry)
+	) {
+		return null;
+	}
+	const expected = sign(`${sessionId}${SEPARATOR}${expiry}`, secret);
+	if (!constantTimeEqual(provided, expected)) {
+		return null;
+	}
+	return { sessionId, expiresAt: Number(expiry) };
 };

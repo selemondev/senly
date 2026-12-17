@@ -1,17 +1,9 @@
-/**
- * Contract tests for Senly's own OpenAPI generator. Each assertion pins one
- * behaviour better-call's built-in `generator()` got wrong: dropped
- * PUT/PATCH/DELETE endpoints, colliding same-path methods, rou3 `:id` syntax
- * leaking into the document, `operationId` read from the wrong place, an
- * always-empty `components.schemas`, and a module-level accumulator that made
- * consecutive calls diverge.
- */
-
 import { SenlyError } from "@senly/errors";
+import { EventsEnum } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
 
-import { getRouterEndpoints } from "@/core/api";
+import { getRouterEndpoints, router } from "@/core/api";
 import type { OpenApiDocument } from "@/core/api/openapi/generate";
 import {
 	assertNoDanglingRefs,
@@ -19,47 +11,58 @@ import {
 	listApiVersions,
 	readVersionedSchema,
 } from "@/core/api/openapi/generate";
+import { apiErrorType } from "@/core/api/utils/error-type";
+import type { OpenApiJsonValue } from "@/core/api/utils/openapi";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
+import { partialFake } from "@/test-support/partial-fake";
 
-const VERSION = "2026-08-27";
+import {
+	mutationPolicies,
+	matchMutation,
+} from "../../../../mcp/src/security/mutation-policy";
 
-/**
- * The generator reads exactly four context fields, so the document is built
- * from the real endpoint tree and the real schema registry without booting a
- * database or Redis.
- * SAFETY: intentional partial context — `buildOpenApiDocument` touches only
- * `options`, `appName`, `baseURL` and `pluginNamespaces`.
- */
-const testContext = {
+const VERSION = "2026-11-26";
+
+// STRUCTURAL: checks whether an arbitrary JSON value is a string.
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const testContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
 	tunnelURL: "",
 	version: "0.0.0-test",
+	plugins: [],
 	pluginNamespaces: {},
+	paymentRegistry: new ProviderRegistry(),
 	options: {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",
 		basePath: "/api/billing",
 		version: VERSION,
 	},
-} as unknown as PaymentContext;
+});
 
 type Operation = {
 	operationId: string;
 	summary?: string;
 	description?: string;
 	tags?: string[];
-	parameters?: { name: string; in: string }[];
+	parameters?: {
+		name: string;
+		in: string;
+		required?: boolean;
+		schema?: { type?: string; format?: string; pattern?: string };
+	}[];
 	requestBody?: unknown;
-	responses?: Record<string, unknown>;
+	responses?: Record<string, OpenApiJsonValue>;
+	"x-senly-server-only"?: boolean;
 };
 
-/**
- * SAFETY: `OpenApiDocument.paths` is deliberately `Record<string, unknown>` so
- * the connector can serialize it without depending on operation internals; the
- * generator always emits each path item as a `method -> operation` record.
- */
+// SAFETY: the generator always emits each path item as a method-to-operation record.
 const pathItem = (
 	source: OpenApiDocument,
 	template: string,
@@ -81,6 +84,7 @@ const readOperations = (
 	return rows;
 };
 
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to collect $ref strings.
 const collectRefs = (node: unknown, out: Set<string>) => {
 	if (Array.isArray(node)) {
 		for (const item of node) {
@@ -89,12 +93,12 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 		return;
 	}
 
-	if (typeof node !== "object" || node === null) {
+	if (!(node instanceof Object)) {
 		return;
 	}
 
 	for (const [key, value] of Object.entries(node)) {
-		if (key === "$ref" && typeof value === "string") {
+		if (key === "$ref" && isString(value)) {
 			out.add(value);
 			continue;
 		}
@@ -103,29 +107,55 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 	}
 };
 
+const documentedLastError = z.object({
+	properties: z.object({ type: z.object({ enum: z.unknown() }) }),
+});
+
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to collect last_error.type enums.
+const collectLastErrorTypeEnums = (node: unknown, out: unknown[]) => {
+	if (!(node instanceof Object)) {
+		return;
+	}
+
+	for (const [key, value] of Object.entries(node)) {
+		const schema =
+			key === "last_error" ? documentedLastError.safeParse(value) : null;
+		if (schema?.success) {
+			out.push(schema.data.properties.type.enum);
+			continue;
+		}
+
+		collectLastErrorTypeEnums(value, out);
+	}
+};
+
 type RouterEndpoint = {
 	path: string;
 	options: {
 		method?: unknown;
 		body?: unknown;
+		params?: unknown;
+		query?: unknown;
 		operationId?: string;
 		metadata?: {
-			SERVER_ONLY?: boolean;
-			senly?: { bodySchemaName?: string };
-			openapi?: { requestBody?: unknown };
+			hideFromReference?: boolean;
+			senly?: { bodySchemaName?: string; querySchemaName?: string };
+			openapi?: {
+				summary?: string;
+				description?: string;
+				parameters?: { name?: unknown; in?: unknown; schema?: unknown }[];
+				requestBody?: unknown;
+				requestBodyExample?: unknown;
+				responses?: Record<string, { description: string }>;
+			};
 		};
 	};
 };
 
-/**
- * SAFETY: better-call endpoints are callable objects carrying the `path` and
- * `options` the route declared — exactly the fields the generator reads, so
- * these assertions read the same source of truth the generator does.
- */
 const routerEndpoints = (): RouterEndpoint[] =>
 	Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
-			typeof value === "function" && "path" in value && "options" in value,
+			value instanceof Function && "path" in value && "options" in value,
 	);
 
 const routerEndpoint = (operationId: string): RouterEndpoint => {
@@ -140,10 +170,44 @@ const routerEndpoint = (operationId: string): RouterEndpoint => {
 	return found;
 };
 
+const webhookTags = z.array(z.string());
+
 const document = await buildOpenApiDocument({ ctx: testContext });
 const operations = readOperations(document);
 
 describe("buildOpenApiDocument", () => {
+	test("MCP reviews every mounted mutation, including routes hidden from OpenAPI", () => {
+		const mounted = routerEndpoints().flatMap(({ path, options }) => {
+			const methods = z
+				.union([z.string(), z.array(z.string())])
+				.parse(options.method);
+			return [methods]
+				.flat()
+				.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
+				.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
+		});
+		expect([...new Set(mounted)].sort()).toEqual(
+			Object.keys(mutationPolicies).sort(),
+		);
+		for (const [template, policy] of Object.entries(mutationPolicies)) {
+			const [method, path] = template.split(" ");
+			expect(
+				matchMutation(method!, path!.replace(/\{\w+\}/g, "id_1"))?.policy,
+				template,
+			).toBe(policy);
+		}
+		expect(listApiVersions().versions).toEqual([VERSION]);
+		for (const { method, template } of operations) {
+			if (!["get", "head", "options"].includes(method))
+				expect(
+					Object.hasOwn(
+						mutationPolicies,
+						method.toUpperCase() + " " + template,
+					),
+					template,
+				).toBe(true);
+		}
+	});
 	test("emits every declared HTTP method, not just GET and POST", () => {
 		const byMethod = new Map<string, string[]>();
 		for (const { method, operation } of operations) {
@@ -191,6 +255,106 @@ describe("buildOpenApiDocument", () => {
 		}
 	});
 
+	test("documents each path param with the schema the endpoint validates", () => {
+		const parameters = (template: string, method: string) =>
+			pathItem(document, template)[method]?.parameters ?? [];
+
+		expect(
+			parameters("/payment_intents/{id}", "get").find(
+				(parameter) => parameter.in === "path" && parameter.name === "id",
+			),
+		).toMatchObject({
+			required: true,
+			schema: {
+				type: "string",
+				pattern:
+					"^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+			},
+		});
+
+		const uuidFormatted = operations.flatMap(
+			({ template, method, operation }) =>
+				(operation.parameters ?? []).flatMap((parameter) =>
+					parameter.in === "path" && parameter.schema?.format === "uuid"
+						? [`${method.toUpperCase()} ${template} {${parameter.name}}`]
+						: [],
+				),
+		);
+		expect(uuidFormatted).toEqual([]);
+	});
+
+	test("documents every id field with its prefixed public id pattern", () => {
+		const prefixedIdPattern = (prefix: string) =>
+			`^${prefix}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`;
+		const idName = /^(id|.+_ids?|starting_after|ending_before)$/;
+		// STRUCTURAL: inspects arbitrary JSON Schema nodes for uuid format.
+		const isUuid = (schema: unknown): boolean =>
+			schema instanceof Object &&
+			(("format" in schema && schema.format === "uuid") ||
+				("items" in schema && isUuid(schema.items)));
+
+		const uuidIds: string[] = [];
+		// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to find uuid-formatted id schemas.
+		const walk = (node: unknown, at: string) => {
+			if (!(node instanceof Object)) {
+				return;
+			}
+			if (
+				"name" in node &&
+				"in" in node &&
+				"schema" in node &&
+				isString(node.name) &&
+				idName.test(node.name) &&
+				isUuid(node.schema)
+			) {
+				uuidIds.push(`${at} ${String(node.in)}:${node.name}`);
+			}
+			if ("properties" in node && node.properties instanceof Object) {
+				for (const [name, schema] of Object.entries(node.properties)) {
+					if (idName.test(name) && isUuid(schema)) {
+						uuidIds.push(`${at}.${name}`);
+					}
+				}
+			}
+			for (const [key, value] of Object.entries(node)) {
+				walk(value, `${at}/${key}`);
+			}
+		};
+		walk(document, "#");
+
+		expect(uuidIds).toEqual(["#/components/schemas/CustomerCreate.id"]);
+
+		const listPaymentIntents = pathItem(document, "/payment_intents").get;
+		expect(
+			listPaymentIntents?.parameters?.find(
+				(parameter) => parameter.name === "customer_id",
+			)?.schema,
+		).toMatchObject({ type: "string", pattern: prefixedIdPattern("cus") });
+		expect(listPaymentIntents?.responses?.["200"]).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							data: {
+								items: {
+									properties: {
+										customer_id: { pattern: prefixedIdPattern("cus") },
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		});
+		expect(document.components.schemas.InvoiceCreateRequest).toMatchObject({
+			properties: {
+				customer_id: { pattern: prefixedIdPattern("cus") },
+				subscription_id: { pattern: prefixedIdPattern("sub") },
+			},
+		});
+	});
+
 	test("leaves no rou3 syntax or wildcard in any path template", () => {
 		for (const template of Object.keys(document.paths)) {
 			expect(template).not.toMatch(/[:*]/);
@@ -208,53 +372,35 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("lifts operationId from the endpoint's top-level options", () => {
-		// `retrieveCustomer` is declared at the endpoint's top level, never
-		// inside `metadata.openapi` — the only place better-call looked.
 		expect(pathItem(document, "/customers/{id}").get?.operationId).toBe(
 			"retrieveCustomer",
 		);
 	});
 
 	test("carries the endpoint's openapi metadata through verbatim", () => {
-		const declared = Object.values(getRouterEndpoints(testContext)).find(
-			(endpoint) =>
-				typeof endpoint === "function" &&
-				"options" in endpoint &&
-				// SAFETY: endpoint options are the better-call options object.
-				(endpoint.options as { operationId?: string }).operationId ===
-					"createCheckoutSession",
-		);
+		const source = routerEndpoint("createCustomer").options.metadata?.openapi;
+		const emitted = pathItem(document, "/customers").post;
 
-		expect(declared).toBeDefined();
-		// SAFETY: guarded above; the endpoint declares `metadata.openapi`.
-		const source = (
-			declared as {
-				options: {
-					metadata: {
-						openapi: {
-							summary: string;
-							description: string;
-							requestBody: unknown;
-							responses: Record<string, unknown>;
-						};
-					};
-				};
-			}
-		).options.metadata.openapi;
-		const emitted = pathItem(document, "/checkout/sessions").post;
-
-		expect(emitted?.summary).toBe(source.summary);
-		expect(emitted?.description).toBe(source.description);
-		// Deep equality covers the media-type `example` payloads, which the
-		// reference playground renders as the pre-filled request body.
-		expect(emitted?.requestBody).toEqual(source.requestBody);
-		expect(emitted?.responses).toEqual(source.responses);
-		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
+		expect(source?.requestBodyExample).toBeDefined();
+		expect(emitted?.summary).toBe(source?.summary);
+		expect(emitted?.description).toBe(source?.description);
+		expect(emitted?.requestBody).toEqual({
+			required: true,
+			content: {
+				"application/json": {
+					schema: { $ref: "#/components/schemas/CustomerCreate" },
+					example: source?.requestBodyExample,
+				},
+			},
+		});
+		for (const [status, { description }] of Object.entries(
+			source?.responses ?? {},
+		)) {
+			expect(emitted?.responses?.[status]).toMatchObject({ description });
+		}
 	});
 
 	test("synthesizes a request body from the schema the endpoint validates", () => {
-		// Neither endpoint hand-wrote `metadata.openapi.requestBody`, so both
-		// rendered in the reference with no body and an empty playground.
 		expect(pathItem(document, "/refunds").post?.requestBody).toEqual({
 			required: true,
 			content: {
@@ -272,21 +418,20 @@ describe("buildOpenApiDocument", () => {
 			},
 		});
 
-		// A `$ref` the components block does not answer renders as an empty
-		// schema, so the referenced body has to be the real thing.
 		expect(document.components.schemas.RefundCreateRequest).toMatchObject({
 			type: "object",
 			required: ["payment_intent_id"],
 			properties: {
-				payment_intent_id: { type: "string" },
+				payment_intent_id: {
+					type: "string",
+					example: "pi_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+				},
 				amount: { type: "integer" },
 			},
 		});
 	});
 
 	test("marks a body required only when the schema refuses an absent one", () => {
-		// `refundProcessRequestSchema` accepts `undefined`, so the body is
-		// omittable and must not be advertised as required.
 		expect(
 			pathItem(document, "/refunds/{id}/process").post?.requestBody,
 		).toEqual({
@@ -298,19 +443,57 @@ describe("buildOpenApiDocument", () => {
 		});
 	});
 
-	test("never overwrites a hand-written requestBody", () => {
-		const endpoint = routerEndpoint("createCheckoutSession");
+	test("names every route that hand-writes OpenAPI type info its validation schemas generate", () => {
+		const handWrittenBodies = [
+			"initiatePaymentByToken",
+			"payCheckoutSessionByToken",
+		];
+		const offenders: string[] = [];
 
-		// Synthesis would otherwise have fired here: the endpoint's body schema
-		// is registered, so the runtime options recorded its export name.
-		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
-			"CheckoutSessionCreateRequestSchema",
-		);
+		for (const { path, options } of routerEndpoints()) {
+			const route = options.operationId ?? path;
+			const openapi = options.metadata?.openapi;
+			const validatesBody =
+				options.metadata?.senly?.bodySchemaName !== undefined ||
+				options.body instanceof z.ZodType;
+			if (
+				openapi?.requestBody !== undefined &&
+				(validatesBody || !handWrittenBodies.includes(route))
+			) {
+				offenders.push(`${route}: requestBody`);
+			}
 
-		const emitted = pathItem(document, "/checkout/sessions").post?.requestBody;
+			const validated = new Set<string>();
+			for (const [location, schema] of [
+				["path", options.params],
+				["query", options.query],
+			] as const) {
+				if (schema instanceof z.ZodObject) {
+					for (const name of Object.keys(schema.shape)) {
+						validated.add(`${location}:${name}`);
+					}
+				}
+			}
+			for (const parameter of openapi?.parameters ?? []) {
+				const key = `${String(parameter.in)}:${String(parameter.name)}`;
+				if (parameter.schema !== undefined && validated.has(key)) {
+					offenders.push(`${route}: parameter ${key}`);
+				}
+			}
+		}
 
-		expect(emitted).toEqual(endpoint.options.metadata?.openapi?.requestBody);
-		expect(JSON.stringify(emitted)).not.toContain("#/components/schemas/");
+		expect(offenders).toEqual([]);
+	});
+
+	test("uses a hand-written requestBody only for an endpoint that validates no body", () => {
+		const source = routerEndpoint("payCheckoutSessionByToken").options.metadata
+			?.openapi?.requestBody;
+		const emitted = operations.find(
+			({ operation }) => operation.operationId === "payCheckoutSessionByToken",
+		)?.operation.requestBody;
+
+		expect(source).toBeDefined();
+		expect(emitted).toEqual(source);
 	});
 
 	test("documents a body for every operation whose endpoint validates one", () => {
@@ -318,10 +501,7 @@ describe("buildOpenApiDocument", () => {
 		let covered = 0;
 
 		for (const endpoint of routerEndpoints()) {
-			if (
-				!endpoint.options.metadata?.senly?.bodySchemaName ||
-				endpoint.options.metadata.SERVER_ONLY === true
-			) {
+			if (!endpoint.options.metadata?.senly?.bodySchemaName) {
 				continue;
 			}
 
@@ -339,16 +519,12 @@ describe("buildOpenApiDocument", () => {
 		}
 
 		expect(missing).toEqual([]);
-		// Guards the assertion against going vacuous if the seam is removed.
 		expect(covered).toBeGreaterThan(40);
 	});
 
 	test("reads the recorded schema name, never re-validating at the endpoint", () => {
 		const endpoint = routerEndpoint("createRefund");
 
-		// The version middleware owns runtime body validation, so a registered
-		// body schema MUST stay erased to `z.any()` on the endpoint. The
-		// generator documents it from the recorded export name instead.
 		expect(endpoint.options.body).toBeInstanceOf(z.ZodAny);
 		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
 			"refundCreateRequestSchema",
@@ -356,14 +532,9 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("never documents a default it computed from the clock", () => {
-		// `usageEventCreateSchema.timestamp` is `.default(() => new Date())` and
-		// zod evaluates that getter while converting, so emitting the value
-		// would document the moment of generation as the field's default — and
-		// make two builds of the same document differ.
 		const usageEvent = document.components.schemas.UsageEventCreate;
 
 		expect(usageEvent).toHaveProperty("properties.timestamp", {});
-		// The literal default next to it is a real constant and stays.
 		expect(usageEvent).toHaveProperty("properties.properties.default", {});
 	});
 
@@ -379,6 +550,11 @@ describe("buildOpenApiDocument", () => {
 				used.add(tag);
 			}
 		}
+		for (const { post } of Object.values(document.webhooks)) {
+			for (const tag of webhookTags.parse(post.tags)) {
+				used.add(tag);
+			}
+		}
 
 		const declared = document.tags.map((tag) => tag.name);
 
@@ -390,28 +566,37 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("derives tag and path parameters for an endpoint declaring neither", async () => {
-		// SAFETY: same intentional partial context as `testContext`, plus one
-		// plugin namespace mounted the way a real plugin mounts routes; the
-		// endpoint deliberately declares no `tags` and no `parameters`.
-		const withPlugin = {
+		const withPlugin: PaymentContext = {
 			...testContext,
-			pluginNamespaces: {
+			pluginNamespaces: partialFake<PaymentContext["pluginNamespaces"]>({
 				demo: {
-					retrieveWidget: {
+					grantWidget: Object.assign(async () => undefined, {
+						path: "/demo_widgets/:widget_id/grant",
+						options: {
+							method: "POST" as const,
+							operationId: "grantDemoWidget",
+						},
+					}),
+					retrieveWidget: Object.assign(async () => undefined, {
 						path: "/demo_widgets/:widget_id",
 						options: {
-							method: "GET",
+							method: "GET" as const,
 							operationId: "retrieveDemoWidget",
 							metadata: {
 								openapi: { description: "Retrieve a demo widget." },
 							},
 						},
-					},
+					}),
 				},
-			},
-		} as unknown as PaymentContext;
+			}),
+		};
 
 		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
+		expect(
+			pathItem(pluginDocument, "/demo_widgets/{widget_id}/grant").post
+				?.operationId,
+		).toBe("grantDemoWidget");
+		expect(matchMutation("POST", "/demo_widgets/w_1/grant")).toBeNull();
 		const widget = pathItem(pluginDocument, "/demo_widgets/{widget_id}").get;
 
 		expect(widget?.operationId).toBe("retrieveDemoWidget");
@@ -429,6 +614,140 @@ describe("buildOpenApiDocument", () => {
 		);
 	});
 
+	test("documents each query parameter the endpoint validates", () => {
+		const parameters = pathItem(document, "/products").get?.parameters ?? [];
+
+		expect(
+			parameters.map(({ name, in: location }) => [location, name]),
+		).toEqual([
+			["query", "active"],
+			["query", "limit"],
+			["query", "starting_after"],
+			["query", "ending_before"],
+		]);
+		expect(parameters.find(({ name }) => name === "limit")).toEqual({
+			name: "limit",
+			in: "query",
+			required: false,
+			schema: {
+				type: "integer",
+				exclusiveMinimum: 0,
+				maximum: 100,
+				default: 10,
+			},
+			description: "Number of objects to return.",
+		});
+		expect(
+			parameters.find(({ name }) => name === "starting_after"),
+		).toMatchObject({
+			required: false,
+			schema: {
+				type: "string",
+				pattern: expect.stringMatching(/^\^prod_/),
+				example: "prod_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+			},
+		});
+	});
+
+	test("documents exactly the query fields of every list the router validates", () => {
+		const mismatched = routerEndpoints().flatMap((endpoint) => {
+			const { metadata, query } = endpoint.options;
+			const name = metadata?.senly?.querySchemaName;
+			const schema = name
+				? // SAFETY: route metadata holds the name `getSchemaNameForValue` returned for this query schema.
+					getSchema(VERSION, name as Parameters<typeof getSchema>[1])
+				: query;
+			if (
+				metadata?.hideFromReference === true ||
+				!(schema instanceof z.ZodObject)
+			) {
+				return [];
+			}
+
+			const template = endpoint.path.replace(/:([^/]+)/g, "{$1}");
+			const method = String(endpoint.options.method).toLowerCase();
+			const documented = (
+				pathItem(document, template)[method]?.parameters ?? []
+			)
+				.flatMap((parameter) =>
+					parameter.in === "query" ? [parameter.name] : [],
+				)
+				.sort();
+			const validated = Object.keys(schema.shape).sort();
+			return JSON.stringify(documented) === JSON.stringify(validated)
+				? []
+				: [`${endpoint.options.operationId}: ${documented} != ${validated}`];
+		});
+
+		expect(mismatched).toEqual([]);
+	});
+
+	test("derives the 400 and overlays from the inputs an endpoint validates", () => {
+		const operation = (operationId: string) =>
+			operations.find((row) => row.operation.operationId === operationId)
+				?.operation;
+
+		expect(operation("listDiscountCodes")?.responses?.["400"]).toMatchObject({
+			description: "Invalid path parameter or query parameter",
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							error: {
+								properties: {
+									code: { enum: ["VALIDATION_ERROR", "INVALID_CURSOR"] },
+									param: { type: "string" },
+								},
+							},
+						},
+					},
+				},
+			},
+		});
+		expect(
+			operation("listSubscriptionItems")?.parameters?.find(
+				({ name }) => name === "subscription_id",
+			),
+		).toMatchObject({ in: "query", required: true });
+		expect(
+			operation("createPaymentLink")?.parameters?.map(({ name }) => name),
+		).toContain("Idempotency-Key");
+	});
+
+	test("documents a server-only endpoint and marks it x-senly-server-only", async () => {
+		const withPlugin: PaymentContext = {
+			...testContext,
+			pluginNamespaces: partialFake<PaymentContext["pluginNamespaces"]>({
+				demo: {
+					listWidgets: Object.assign(async () => undefined, {
+						path: "/demo_widgets",
+						options: {
+							method: "GET" as const,
+							operationId: "listDemoWidgets",
+							metadata: { SERVER_ONLY: true },
+						},
+					}),
+					retrieveWidget: Object.assign(async () => undefined, {
+						path: "/demo_widgets/:widget_id",
+						options: {
+							method: "GET" as const,
+							operationId: "retrieveDemoWidget",
+						},
+					}),
+				},
+			}),
+		};
+
+		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
+
+		expect(
+			pathItem(pluginDocument, "/demo_widgets").get?.["x-senly-server-only"],
+		).toBe(true);
+		expect(
+			pathItem(pluginDocument, "/demo_widgets/{widget_id}").get,
+		).not.toHaveProperty("x-senly-server-only");
+	});
+
 	test("populates components.schemas with no dangling $ref", () => {
 		const names = Object.keys(document.components.schemas);
 
@@ -436,6 +755,7 @@ describe("buildOpenApiDocument", () => {
 
 		const refs = new Set<string>();
 		collectRefs(document.paths, refs);
+		collectRefs(document.webhooks, refs);
 		collectRefs(document.components.schemas, refs);
 
 		expect(refs.size).toBeGreaterThan(0);
@@ -450,11 +770,51 @@ describe("buildOpenApiDocument", () => {
 		expect(() => assertNoDanglingRefs(document)).not.toThrow();
 	});
 
+	test("documents a nullable test_clock_id on every resource that returns it", () => {
+		// STRUCTURAL: traverses arbitrary nested OpenAPI JSON document nodes by key path.
+		const at = (node: unknown, ...keys: string[]): unknown =>
+			keys.reduce<unknown>(
+				(current, key) =>
+					current instanceof Object
+						? Object.entries(current).find(
+								([entryKey]) => entryKey === key,
+							)?.[1]
+						: undefined,
+				node,
+			);
+
+		const undocumented = [
+			"/customers/{id}",
+			"/subscriptions/{id}",
+			"/invoices/{id}",
+			"/payment_intents/{id}",
+			"/refunds/{id}",
+			"/checkout/sessions/{id}",
+		].filter((template) => {
+			const response = at(
+				pathItem(document, template).get,
+				"responses",
+				"200",
+				"content",
+				"application/json",
+				"schema",
+			);
+			const ref = at(response, "$ref");
+			const schema = isString(ref)
+				? document.components.schemas[ref.slice("#/components/schemas/".length)]
+				: response;
+			const property = at(schema, "properties", "test_clock_id");
+			const nullable =
+				at(property, "nullable") === true ||
+				JSON.stringify(at(property, "anyOf") ?? []).includes('"type":"null"');
+			return !nullable;
+		});
+
+		expect(undocumented).toEqual([]);
+	});
+
 	test("reports a component with no registered schema instead of throwing", () => {
-		// SAFETY: a name the schema registry does not export. `getSchema`
-		// throws on it; the generator's guarded read must degrade to `null` so
-		// the component is simply absent and the dangling-`$ref` check names
-		// it, rather than turning the whole document into a 500.
+		// SAFETY: a deliberately unregistered name; getSchema throws on it, and the generator must leave the component absent.
 		const unregistered = "notARegisteredSchema" as Parameters<
 			typeof readVersionedSchema
 		>[1];
@@ -489,25 +849,39 @@ describe("buildOpenApiDocument", () => {
 		);
 	});
 
-	test("excludes SERVER_ONLY endpoints that the router still mounts", () => {
+	test("leaves out the Daraja callbacks the router serves over HTTP", () => {
 		const mounted = Object.values(getRouterEndpoints(testContext)).flatMap(
 			(endpoint) =>
-				typeof endpoint === "function" &&
+				endpoint instanceof Function &&
 				"path" in endpoint &&
-				typeof endpoint.path === "string"
+				isString(endpoint.path)
 					? [endpoint.path]
 					: [],
 		);
 
-		// Guards against the assertion going vacuous if the routes are renamed.
 		expect(mounted).toContain("/payment_intents/callback");
 		expect(mounted).toContain("/providers/daraja/c2b/validation");
+		expect(mounted).toContain("/providers/daraja/c2b/confirmation");
 
 		expect(document.paths["/payment_intents/callback"]).toBeUndefined();
 		expect(document.paths["/providers/daraja/c2b/validation"]).toBeUndefined();
 		expect(
 			document.paths["/providers/daraja/c2b/confirmation"],
 		).toBeUndefined();
+	});
+
+	test("keeps server-only routes and the Daraja callbacks off the router's /reference page", async () => {
+		const response = await router(testContext).handler(
+			new Request(`${testContext.baseURL}/reference`),
+		);
+		const html = await response.text();
+
+		expect(response.status).toBe(200);
+		expect(html).toContain('"/checkout/sessions/public/:token"');
+		expect(html).not.toContain('"/checkout/sessions"');
+		expect(html).not.toContain('"/payment_intents/callback"');
+		expect(html).not.toContain('"/providers/daraja/c2b/validation"');
+		expect(html).not.toContain('"/providers/daraja/c2b/confirmation"');
 	});
 
 	test("stamps the resolved API version into info and servers", () => {
@@ -544,6 +918,299 @@ describe("buildOpenApiDocument", () => {
 		expect(second).toEqual(first);
 		expect(Object.keys(second.paths)).toEqual(Object.keys(first.paths));
 	});
+
+	const errorBodySchema = z.object({
+		content: z.object({
+			"application/json": z.object({
+				schema: z.object({
+					properties: z.object({
+						error: z.object({
+							properties: z.object({
+								type: z.object({ enum: z.array(z.string()).optional() }),
+								code: z
+									.object({ enum: z.array(z.string()).optional() })
+									.optional(),
+								param: z.unknown().optional(),
+								location: z.unknown().optional(),
+								errors: z.unknown().optional(),
+							}),
+							required: z.array(z.string()).optional(),
+						}),
+					}),
+				}),
+			}),
+		}),
+	});
+
+	const errorResponses = operations.flatMap(({ operation }) =>
+		Object.entries(operation.responses ?? {}).flatMap(([status, response]) => {
+			const parsed = errorBodySchema.safeParse(response);
+			return Number(status) >= 400 && parsed.success
+				? [
+						{
+							operationId: operation.operationId,
+							status,
+							error:
+								parsed.data.content["application/json"].schema.properties.error,
+						},
+					]
+				: [];
+		}),
+	);
+
+	test("documents each error type the server sends for that status", () => {
+		const mismatched = errorResponses
+			.filter(
+				({ status, error }) =>
+					JSON.stringify(error.properties.type.enum) !==
+					JSON.stringify([apiErrorType(Number(status))]),
+			)
+			.map(
+				({ operationId, status, error }) =>
+					`${operationId} ${status}: ${JSON.stringify(error.properties.type.enum)}`,
+			);
+
+		expect(errorResponses.length).toBeGreaterThan(100);
+		expect(mismatched).toEqual([]);
+	});
+
+	test("documents last_error.type with the lower-case error envelope types", () => {
+		const enums: unknown[] = [];
+		collectLastErrorTypeEnums(document, enums);
+
+		expect(enums.length).toBeGreaterThan(0);
+		for (const values of enums) {
+			expect(values).toEqual([
+				"invalid_request_error",
+				"payment_error",
+				"authentication_error",
+				"rate_limit_error",
+				"provider_error",
+				"api_error",
+			]);
+		}
+	});
+
+	test("marks request_id required on every error body", () => {
+		const missing = errorResponses
+			.filter(({ error }) => !error.required?.includes("request_id"))
+			.map(({ operationId, status }) => `${operationId} ${status}`);
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the code the server sends for an unexpected failure", () => {
+		const codes = new Set(
+			errorResponses
+				.filter(({ status }) => status === "500")
+				.flatMap(({ error }) => error.properties.code?.enum ?? []),
+		);
+
+		expect([...codes].sort()).toEqual([
+			"DATABASE_TRANSACTIONS_REQUIRED",
+			"INTERNAL_ERROR",
+			"INTERNAL_SERVER_ERROR",
+		]);
+	});
+
+	test("documents 422 only for a request that parses but cannot be carried out", () => {
+		expect(
+			[
+				...new Set(
+					errorResponses
+						.filter(({ status }) => status === "422")
+						.flatMap(({ error }) => error.properties.code?.enum ?? []),
+				),
+			].sort(),
+		).toEqual([
+			"BENEFIT_INVALID_PROPERTIES",
+			"DISCOUNT_NOT_APPLICABLE",
+			"DISCOUNT_STACK_LIMIT_EXCEEDED",
+			"IDEMPOTENCY_KEY_REUSE",
+			"INVOICE_PAYMENT_AMOUNT_INVALID",
+		]);
+	});
+
+	test("documents the 400 a malformed body gets on every operation that validates one", () => {
+		const missing: string[] = [];
+
+		for (const endpoint of routerEndpoints()) {
+			if (
+				endpoint.options.metadata?.hideFromReference === true ||
+				!endpoint.options.metadata?.senly?.bodySchemaName
+			) {
+				continue;
+			}
+			const operationId = endpoint.options.operationId;
+			const error = errorResponses.find(
+				(row) => row.operationId === operationId && row.status === "400",
+			)?.error;
+			for (const code of ["VALIDATION_ERROR", "INVALID_JSON"]) {
+				if (!error?.properties.code?.enum?.includes(code)) {
+					missing.push(`${operationId} ${code}`);
+				}
+			}
+			for (const field of ["param", "location", "errors"] as const) {
+				if (!error?.properties[field]) missing.push(`${operationId} ${field}`);
+			}
+		}
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the shared errors on every operation and 415 on every body", () => {
+		const missing = operations.flatMap(({ operation }) => [
+			...["403", "429", "500", "503"].flatMap((status) =>
+				operation.responses?.[status]
+					? []
+					: [`${operation.operationId} ${status}`],
+			),
+			...(operation.requestBody && !operation.responses?.["415"]
+				? [`${operation.operationId} 415`]
+				: []),
+		]);
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the 400 INVALID_CURSOR on every list that takes starting_after", () => {
+		const lists = routerEndpoints().filter((endpoint) => {
+			const { metadata, query } = endpoint.options;
+			const name = metadata?.senly?.querySchemaName;
+			const schema = name
+				? // SAFETY: route metadata holds the name `getSchemaNameForValue` returned for this query schema.
+					getSchema(VERSION, name as Parameters<typeof getSchema>[1])
+				: query;
+			return (
+				metadata?.hideFromReference !== true &&
+				schema instanceof z.ZodObject &&
+				"starting_after" in schema.shape
+			);
+		});
+		const missing = lists.flatMap((endpoint) => {
+			const operationId = endpoint.options.operationId;
+			const error = errorResponses.find(
+				(row) => row.operationId === operationId && row.status === "400",
+			)?.error;
+			return error?.properties.code?.enum?.includes("INVALID_CURSOR") &&
+				error.properties.param
+				? []
+				: [operationId];
+		});
+
+		expect(lists.length).toBeGreaterThan(25);
+		expect(missing).toEqual([]);
+	});
+
+	test.each(["payCheckoutSessionByToken", "initiatePaymentByToken"])(
+		"lists every code %s returns",
+		(operationId) => {
+			const codes = (status: string) =>
+				errorResponses.find(
+					(row) => row.operationId === operationId && row.status === status,
+				)?.error.properties.code?.enum;
+
+			expect(codes("400")).toEqual(
+				expect.arrayContaining([
+					"PHONE_NUMBER_REQUIRED",
+					"INVALID_PHONE_NUMBER",
+				]),
+			);
+			expect(codes("409")).toEqual(
+				expect.arrayContaining(["PAYMENT_INTENT_ALREADY_PROCESSING"]),
+			);
+		},
+	);
+});
+
+const webhookOperation = z.object({
+	post: z.object({
+		operationId: z.string(),
+		tags: webhookTags,
+		requestBody: z.object({
+			required: z.literal(true),
+			content: z.object({
+				"application/json": z.object({
+					schema: z.object({
+						required: z.array(z.string()),
+						properties: z.object({
+							type: z.object({ const: z.string() }),
+							data: z.looseObject({
+								properties: z.record(z.string(), z.unknown()).optional(),
+							}),
+						}),
+					}),
+				}),
+			}),
+		}),
+	}),
+});
+
+const webhookPost = (source: OpenApiDocument, type: string) => {
+	const { post } = webhookOperation.parse(source.webhooks[type]);
+	return { ...post, body: post.requestBody.content["application/json"].schema };
+};
+
+describe("buildOpenApiDocument webhooks", () => {
+	test("documents one webhook for every core event type", () => {
+		expect(Object.keys(document.webhooks)).toEqual(
+			Object.values(EventsEnum).sort((left, right) =>
+				left.localeCompare(right),
+			),
+		);
+		expect(document.tags.map((tag) => tag.name)).toContain("Webhook Events");
+	});
+
+	test("documents invoice.paid data as the Invoice component plus has_more_lines", () => {
+		const { body, operationId, tags } = webhookPost(document, "invoice.paid");
+
+		expect(operationId).toBe("webhook_invoice_paid");
+		expect(tags).toEqual(["Webhook Events"]);
+		expect(body.properties.type.const).toBe("invoice.paid");
+		expect(body.required).toContain("data");
+		expect(body.properties.data.properties?.invoice).toEqual({
+			allOf: [
+				{ $ref: "#/components/schemas/Invoice" },
+				{
+					type: "object",
+					properties: { has_more_lines: { type: "boolean" } },
+					required: ["has_more_lines"],
+				},
+			],
+		});
+		expect(document.components.schemas).toHaveProperty("Invoice");
+	});
+
+	test("documents plugin events sent to webhooks and leaves out the rest", async () => {
+		const ledgerSync: Pick<ResolvedSenlyPlugin, "id" | "namespace" | "events"> =
+			{
+				id: "ledger-sync",
+				namespace: "ledgerSync",
+				events: {
+					synced: {
+						name: "ledger.synced",
+						schema: z.object({ batch_id: z.string() }),
+						webhook: true,
+					},
+					drafted: {
+						name: "ledger.drafted",
+						schema: z.object({ batch_id: z.string() }),
+					},
+				},
+			};
+
+		const pluginDocument = await buildOpenApiDocument({
+			// SAFETY: the generator reads only each resolved plugin's events.
+			ctx: { ...testContext, plugins: [ledgerSync as ResolvedSenlyPlugin] },
+		});
+		const { body, operationId } = webhookPost(pluginDocument, "ledger.synced");
+
+		expect(operationId).toBe("webhook_ledger_synced");
+		expect(body.properties.data.properties).toEqual({
+			batch_id: { type: "string" },
+		});
+		expect(pluginDocument.webhooks).not.toHaveProperty(["ledger.drafted"]);
+	});
 });
 
 describe("listApiVersions", () => {
@@ -556,9 +1223,6 @@ describe("listApiVersions", () => {
 	});
 
 	test("drops deprecated versions and lands current on the newest live one", () => {
-		// The real registry is a compile-time constant with no registration
-		// API, so passing a snapshot is the only way to reach the deprecated
-		// branch without mutating module state.
 		const { versions, current } = listApiVersions({
 			"2025-01-01": { deprecated: true },
 			"2026-08-27": { deprecated: false },

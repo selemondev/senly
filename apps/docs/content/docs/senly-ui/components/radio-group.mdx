@@ -1,0 +1,112 @@
+---
+title: "Radio Group"
+description: "Mutually exclusive list of options where only one item can be selected at a time."
+---
+
+Radio Group lets the user pick one option from a short list of visible choices.
+
+<ComponentPreview name="radio-group" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/billing-interval.tsx"
+import { Label } from "@senlys/ui/react/label";
+import { RadioGroup, RadioGroupItem } from "@senlys/ui/react/radio-group";
+
+export function BillingInterval() {
+	return (
+		<RadioGroup defaultValue="monthly">
+			<RadioGroupItem value="monthly" id="interval-monthly" />
+			<Label htmlFor="interval-monthly">Monthly</Label>
+			<RadioGroupItem value="yearly" id="interval-yearly" />
+			<Label htmlFor="interval-yearly">Yearly</Label>
+		</RadioGroup>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/BillingInterval.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Label } from "@senlys/ui/vue/label";
+import { RadioGroup, RadioGroupItem } from "@senlys/ui/vue/radio-group";
+
+const interval = ref("monthly");
+</script>
+
+<template>
+	<RadioGroup v-model="interval">
+		<RadioGroupItem value="monthly" id="interval-monthly" />
+		<Label for="interval-monthly">Monthly</Label>
+		<RadioGroupItem value="yearly" id="interval-yearly" />
+		<Label for="interval-yearly">Yearly</Label>
+	</RadioGroup>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/BillingInterval.svelte"
+<script lang="ts">
+	import { Label } from "@senlys/ui/svelte/label";
+	import { RadioGroup, RadioGroupItem } from "@senlys/ui/svelte/radio-group";
+
+	let interval = $state("monthly");
+</script>
+
+<RadioGroup bind:value={interval}>
+	<RadioGroupItem value="monthly" id="interval-monthly" />
+	<Label for="interval-monthly">Monthly</Label>
+	<RadioGroupItem value="yearly" id="interval-yearly" />
+	<Label for="interval-yearly">Yearly</Label>
+</RadioGroup>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="radio-group"
+		label="List items"
+		hint="Compact vertical radio list"
+	/>
+	<PreviewTile
+		name="radio-group-cards"
+		label="Card options"
+		hint="Selectable plan cards"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop           | Component                      | Type      | Default     | Description                                                           |
+| -------------- | ------------------------------ | --------- | ----------- | --------------------------------------------------------------------- |
+| `value`        | `RadioGroup`                   | `string`  | `undefined` | Controlled selected value (`v-model` in Vue, `bind:value` in Svelte). |
+| `defaultValue` | `RadioGroup`                   | `string`  | `undefined` | Initial selected value when uncontrolled.                             |
+| `disabled`     | `RadioGroup`, `RadioGroupItem` | `boolean` | `false`     | Disables the entire group or a single item.                           |
+| `value`        | `RadioGroupItem`               | `string`  | Required    | Unique value for the option.                                          |
+
+## Exports
+
+- `RadioGroup`: Container managing roving focus and selection.
+- `RadioGroupItem`: Single selectable radio button.
+
+## Accessibility
+
+- Arrow keys move focus and update the selected item.
+- `Tab` enters and exits the group as a single tab stop.

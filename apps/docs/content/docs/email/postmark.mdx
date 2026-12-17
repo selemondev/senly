@@ -1,0 +1,70 @@
+---
+title: "Postmark"
+description: "Send Senly billing, invoice, dunning, and benefit emails through Postmark."
+---
+
+Use `@senlys/email/postmark-adapter` to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/email@next postmark
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/email@next postmark
+```
+
+```bash tab="yarn"
+yarn add @senlys/email@next postmark
+```
+
+```bash tab="bun"
+bun add @senlys/email@next postmark
+```
+
+## Configure
+
+Set `POSTMARK_SERVER_TOKEN` in your environment:
+
+```bash title=".env"
+POSTMARK_SERVER_TOKEN=...
+```
+
+Pass `postmarkAdapter()` to `createSenly()`:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { postmarkAdapter } from "@senlys/email/postmark-adapter";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email: postmarkAdapter({
+		serverToken: process.env.POSTMARK_SERVER_TOKEN!,
+		from: "Acme Billing <billing@acme.example>",
+		messageStream: "outbound",
+		brand: {
+			name: "Acme",
+			logoUrl: "https://acme.example/logo.png",
+			supportEmail: "support@acme.example",
+		},
+	}),
+});
+```
+
+## Options
+
+| Option          | Required | Meaning                                                                         |
+| --------------- | -------- | ------------------------------------------------------------------------------- |
+| `serverToken`   | Yes      | Postmark server API token.                                                      |
+| `from`          | Yes      | Registered sender signature.                                                    |
+| `messageStream` | No       | Postmark message stream ID (for example, `"outbound"`).                         |
+| `replyTo`       | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`         | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
+
+## Next steps
+
+- [Email overview](/docs/email): Review automated email triggers, `emailWriters`, and custom adapters.
+- [Failed payments & dunning](/docs/subscriptions/dunning): Configure failed-payment notification emails.

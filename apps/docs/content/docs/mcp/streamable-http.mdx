@@ -1,0 +1,116 @@
+---
+title: Streamable HTTP & embedding
+description: Serve @senlys/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Node.js, or Bun.
+---
+
+`@senlys/mcp` implements the official MCP Streamable HTTP specification with `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`. It requires Node.js `>=24` or Bun because its CLI runner and local workspace tools depend on `node:child_process` and `node:fs`.
+
+## CLI HTTP server
+
+Start the built-in HTTP server with Bearer authentication:
+
+```bash tab="npm" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+npx @senlys/mcp@next \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+pnpm dlx @senlys/mcp@next \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+yarn dlx @senlys/mcp@next \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+```bash tab="bun" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+bunx @senlys/mcp@next \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+By default, HTTP mode operates statelessly with one isolated `McpServer` and transport per request. It returns `application/json` responses because `enableJsonResponse` defaults to `true` in stateless mode. Pass `--stateful` (or `stateless: false`) to track sessions in memory with the `mcp-session-id` header. In stateful mode, `enableJsonResponse` defaults to `false` for Server-Sent Events (SSE) streaming.
+
+## Embedding in Web Standard frameworks
+
+Use `createSenlyMcpHttpHandler` to mount `@senlys/mcp` directly in any Web Standard `Request` or `Response` framework on Node.js `>=24` or Bun:
+
+```ts title="src/mcp.ts"
+import { createSenlyMcpHttpHandler } from "@senlys/mcp";
+
+const mcpHandler = createSenlyMcpHttpHandler({
+	mode: "read-only",
+	baseUrl: process.env.SENLY_URL,
+	bearerToken: process.env.SENLY_MCP_AGENT_TOKEN,
+	expectedAuthToken: process.env.SENLY_MCP_SERVER_TOKEN,
+	allowedOrigins: ["https://studio.example.com"],
+	allowedHosts: ["billing.example.com"],
+	stateless: true,
+	enableJsonResponse: true,
+});
+```
+
+`createSenlyMcpHttpHandler` returns a `SenlyMcpHttpHandler` object with four members:
+
+- `handleRequest(request)` inspects security headers, dispatches stateless or stateful MCP requests, and returns a Web Standard `Response`.
+- `getActiveSessionCount()` returns the number of active in-memory stateful sessions (`0` in stateless mode).
+- `close()` stops the idle-session sweep timer and closes all active stateful sessions and transports.
+- `runtime` exposes the shared `SenlyMcpRuntime` (`auditLog`, `policyGate`, `redactor`, `credentialProxy`, `docsIndex`, and `resolveOperationIndex`).
+
+### Hono
+
+```ts title="src/server.ts"
+import type { Hono } from "hono";
+declare const app: Hono;
+declare const mcpHandler: import("@senlys/mcp").SenlyMcpHttpHandler;
+// ---cut---
+app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
+```
+
+### Next.js App Router (`app/api/mcp/route.ts`)
+
+```ts title="app/api/mcp/route.ts"
+declare const mcpHandler: import("@senlys/mcp").SenlyMcpHttpHandler;
+// ---cut---
+export async function POST(request: Request) {
+	return mcpHandler.handleRequest(request);
+}
+
+export async function GET(request: Request) {
+	return mcpHandler.handleRequest(request);
+}
+
+export async function DELETE(request: Request) {
+	return mcpHandler.handleRequest(request);
+}
+```
+
+## Security controls & HTTP responses
+
+| Control                                 | Behavior                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Constant-time Bearer comparison         | The server compares `expectedAuthToken` using SHA-256 digests and `timingSafeEqual`. Missing or invalid tokens receive HTTP `401`.                                                                                                                                                                                                                                        |
+| Host allow-listing                      | Supply `allowedHosts` (such as `127.0.0.1:3845`) to refuse DNS-rebinding requests with HTTP `403`. `senly-mcp --transport http` populates loopback hosts (`127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`) automatically on loopback binds only. Non-loopback binds (such as `--host 0.0.0.0`) require explicit `--allowed-host` flags to enforce `Host` matching. |
+| Origin allow-listing                    | A request with an `Origin` header fails with HTTP `403` unless `allowedOrigins` (`--allowed-origin`) lists that origin. When `allowedOrigins` is unset, the origin host must appear in `allowedHosts`. `allowedOrigins` inspects incoming requests only. `@senlys/mcp` emits no CORS headers and does not answer `OPTIONS` preflight requests.                            |
+| No unauthenticated remote listener      | `senly-mcp --transport http` refuses to bind to a non-loopback host unless `SENLY_MCP_SERVER_TOKEN` is set.                                                                                                                                                                                                                                                               |
+| One runtime per handler                 | The handler creates the audit chain, redactor, and indexes once and shares them across every stateless request. Stateful sessions close after 30 minutes idle (`sessionIdleTimeoutMs`).                                                                                                                                                                                   |
+| Response mode (`enableJsonResponse`)    | Defaults to `true` in stateless mode (`application/json`) and `false` in stateful mode (SSE streaming). Pass `enableJsonResponse` explicitly to override either default.                                                                                                                                                                                                  |
+| Stateful session errors                 | In stateful mode, a non-`POST` request without an `mcp-session-id` header receives HTTP `400`. An unknown or expired `mcp-session-id` receives HTTP `404`.                                                                                                                                                                                                                |
+| Human approvals                         | Elicitation requires a stateful session (`--stateful` or `stateless: false`). In stateless mode, an over-cap action always blocks.                                                                                                                                                                                                                                        |
+| Body size limit & CLI HTTP status codes | `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport. The CLI HTTP server returns HTTP `404` for paths other than `--path`. It returns HTTP `413` when a body exceeds `4 MiB`, and HTTP `500` for unhandled errors.                                                                                                                                |

@@ -1,16 +1,39 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-/** The hosted UI origin; the only non-localhost origin the connector serves. */
-export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.app";
+export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.dev";
 
 export const generatePairingToken = (): string =>
 	randomBytes(32).toString("base64url");
 
-export const studioOriginAllowlist = (port: number): string[] => [
-	HOSTED_STUDIO_ORIGIN,
-	`http://127.0.0.1:${port}`,
-	`http://localhost:${port}`,
-];
+export const DEFAULT_STUDIO_HOST = "127.0.0.1";
+
+export const bareHost = (host: string): string =>
+	host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+
+export const isWildcardHost = (host: string): boolean =>
+	host === "0.0.0.0" || host === "::";
+
+export const isLoopbackHost = (host: string): boolean =>
+	host === "localhost" || host === "::1" || host.startsWith("127.");
+
+export const studioUrl = (host: string, port: number): string => {
+	if (host === "0.0.0.0") return `http://127.0.0.1:${port}`;
+	if (host === "::") return `http://[::1]:${port}`;
+	return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+};
+
+export const studioOriginAllowlist = (
+	port: number,
+	host: string = DEFAULT_STUDIO_HOST,
+): string[] => {
+	const origins = [
+		HOSTED_STUDIO_ORIGIN,
+		`http://127.0.0.1:${port}`,
+		`http://localhost:${port}`,
+	];
+	const own = studioUrl(host, port);
+	return origins.includes(own) ? origins : [...origins, own];
+};
 
 export type StudioGuardResult =
 	| { ok: true }
@@ -27,13 +50,6 @@ export type StudioGuard = {
 
 const utf8 = new TextEncoder();
 
-/**
- * Constant-time token comparison. This is the one check standing between a
- * caller and arbitrary SQL, so it must not leak how much of the token was
- * guessed through how long the compare took. `timingSafeEqual` throws on a
- * length mismatch, so lengths are checked first: the length of a fixed-width
- * per-boot token is not the secret, its bytes are.
- */
 const tokenMatches = (presented: string | null, token: string): boolean => {
 	if (presented === null) return false;
 	const offered = utf8.encode(presented);
@@ -46,6 +62,7 @@ const tokenMatches = (presented: string | null, token: string): boolean => {
 export const createStudioGuard = (
 	token: string,
 	allowedOrigins: string[],
+	options: { acceptRequestHost?: boolean } = {},
 ): StudioGuard => ({
 	authorize(request) {
 		const presented = request.headers.get("x-studio-token");
@@ -57,10 +74,15 @@ export const createStudioGuard = (
 			};
 		}
 
-		// Origin pinning closes the Drizzle hole: a token leaked into another
-		// page's fetches still cannot pass the browser-enforced origin check.
 		const origin = request.headers.get("origin");
-		if (origin !== null && !allowedOrigins.includes(origin)) {
+		if (
+			origin !== null &&
+			!allowedOrigins.includes(origin) &&
+			!(
+				options.acceptRequestHost === true &&
+				origin === `http://${request.headers.get("host")}`
+			)
+		) {
 			return { ok: false, status: 403, reason: `origin ${origin} not allowed` };
 		}
 		return { ok: true };

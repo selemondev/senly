@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import type { DomainRoute } from "../src/lanes/domain";
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain";
@@ -9,18 +10,24 @@ import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
 
+const handshakeResponseSchema = z.object({
+	protocolVersion: z.string(),
+	apiVersion: z.string(),
+	testClocks: z.boolean(),
+});
+
+const errorResponseSchema = z.object({
+	code: z.string(),
+	message: z.string(),
+});
+
+type StreamingRequestInit = RequestInit & { duplex: "half" };
+
 const servers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
 	await Promise.all(servers.splice(0).map((stop) => stop()));
 });
-
-// Each test boots its connector on a fresh port inside the studio range.
-// Sharing one port lets fetch's keep-alive pool hand a later test the socket
-// it opened against the previous (now-stopped) server, which undici surfaces
-// as UND_ERR_SOCKET; distinct ports mean distinct origins and fresh sockets.
-// Probing for a free one (rather than counting up from the range floor) also
-// keeps the suite green while a developer runs their own connector.
 
 const bootConnector = async (
 	readOnly = false,
@@ -30,10 +37,12 @@ const bootConnector = async (
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: "0.0.0",
-		apiVersion: "2026-08-27",
+		apiVersion: "2026-11-26",
 		appName,
 		nodeEnv: "development",
 		readOnly,
+		testClocks: false,
+		billingTimeZone: "Africa/Nairobi",
 	});
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
@@ -41,9 +50,6 @@ const bootConnector = async (
 			token,
 			handshake,
 			domain,
-			// `/` serves the shell bundle wherever one is built, so these
-			// cases aim at a root that never exists: what they are about is
-			// the banner page the connector falls back to.
 			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
 		}),
 	);
@@ -52,6 +58,30 @@ const bootConnector = async (
 };
 
 describe("studio connector", () => {
+	it("listens on the requested host", async () => {
+		const token = generatePairingToken();
+		const server = await startStudioConnector({
+			port: 0,
+			host: "0.0.0.0",
+			token,
+			handshake: buildHandshake({
+				connectorVersion: "0.0.0",
+				apiVersion: "2026-11-26",
+				appName: "connector-host-test",
+				nodeEnv: "development",
+				readOnly: false,
+				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
+			}),
+			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
+		});
+		servers.push(server.stop);
+		const response = await fetch(`${server.url}/api/studio/handshake`, {
+			headers: { "x-studio-token": token },
+		});
+		expect(response.status).toBe(200);
+	});
+
 	it("serves the shell page with an environment banner", async () => {
 		const { url } = await bootConnector();
 		const page = await (await fetch(url)).text();
@@ -75,11 +105,10 @@ describe("studio connector", () => {
 			headers: { "x-studio-token": token },
 		});
 		expect(granted.status).toBe(200);
-		// SAFETY: The connector serves this route as JSON; only two fields are
-		// asserted, so the parsed body is read through a string-indexed view.
-		const info = (await granted.json()) as Record<string, unknown>;
+		const info = handshakeResponseSchema.parse(await granted.json());
 		expect(info.protocolVersion).toBe("1.0");
-		expect(info.apiVersion).toBe("2026-08-27");
+		expect(info.apiVersion).toBe("2026-11-26");
+		expect(info.testClocks).toBe(false);
 	});
 
 	it("answers hosted-origin preflights with private-network access", async () => {
@@ -87,14 +116,14 @@ describe("studio connector", () => {
 		const preflight = await fetch(`${url}/api/studio/handshake`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 				"access-control-request-method": "GET",
 				"access-control-request-headers": "x-studio-token",
 			},
 		});
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 		);
 		expect(preflight.headers.get("access-control-allow-private-network")).toBe(
 			"true",
@@ -114,7 +143,6 @@ describe("studio connector", () => {
 });
 
 describe("studio connector domain dispatch", () => {
-	/** A route table that records what the connector handed it. */
 	const stubRoutes = () => {
 		const seen: Array<{ op: string; body: unknown }> = [];
 		const routes: DomainRoute[] = [
@@ -198,8 +226,6 @@ describe("studio connector domain dispatch", () => {
 		expect(updated.status).toBe(200);
 		expect(await updated.json()).toEqual({ id: "cus_1", updated: true });
 
-		// A delete sends nothing, and "nothing" has to reach the route as
-		// `undefined` rather than as an empty string it would have to parse.
 		const deleted = await fetch(detail, {
 			method: "DELETE",
 			headers: { "x-studio-token": token },
@@ -225,10 +251,8 @@ describe("studio connector domain dispatch", () => {
 
 		expect(response.status).toBe(403);
 		expect(await response.json()).toMatchObject({ code: "read_only" });
-		// Nothing ran: not the route, and not a partial write behind it.
 		expect(seen).toEqual([]);
 
-		// Reads are unaffected — read-only is not "closed".
 		const read = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
 			headers: { "x-studio-token": token },
 		});
@@ -239,27 +263,24 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(true, "read-only-order", routes);
 
-		// An upload that is opened and never finished. A connector that read
-		// the body before deciding would still be waiting for the last chunk
-		// when this assertion runs, so an answer here is the ordering proof
-		// the previous case cannot give: a short body fits in the socket
-		// buffer whether or not anyone reads it.
 		let finish: (() => void) | undefined;
 		const body = new ReadableStream<Uint8Array>({
 			start(controller) {
 				controller.enqueue(new TextEncoder().encode('{"email":"ada@exa'));
 				finish = () => controller.close();
 			},
+			cancel() {
+				finish = undefined;
+			},
 		});
 
-		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
+		const init: StreamingRequestInit = {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: streaming a request body needs `duplex`, which node
-			// implements and the dom's `RequestInit` does not yet name.
 			duplex: "half",
-		} as RequestInit);
+		};
+		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, init);
 
 		expect(response.status).toBe(403);
 		expect(await response.json()).toMatchObject({ code: "read_only" });
@@ -293,7 +314,7 @@ describe("studio connector domain dispatch", () => {
 		);
 
 		expect(response.status).toBe(400);
-		const body = (await response.json()) as { code: string; message: string };
+		const body = errorResponseSchema.parse(await response.json());
 		expect(body.code).toBe("invalid_input");
 		expect(body.message).toMatch(/65536 bytes/);
 		expect(seen).toEqual([]);
@@ -303,9 +324,6 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(false, "huge-chunked", routes);
 
-		// No `content-length`: the declared-size check above cannot fire, so
-		// only the counter over the stream stands between the connector and
-		// an unbounded buffer.
 		const chunk = new TextEncoder().encode("x".repeat(8 * 1024));
 		let sent = 0;
 		const body = new ReadableStream<Uint8Array>({
@@ -319,25 +337,18 @@ describe("studio connector domain dispatch", () => {
 			},
 		});
 
-		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
+		const init: StreamingRequestInit = {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: streaming a request body needs `duplex`, which node
-			// implements and the dom's `RequestInit` does not yet name.
 			duplex: "half",
-		} as RequestInit);
+		};
+		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, init);
 
 		expect(response.status).toBe(400);
-		const refused = (await response.json()) as {
-			code: string;
-			message: string;
-		};
+		const refused = errorResponseSchema.parse(await response.json());
 		expect(refused.code).toBe("invalid_input");
 		expect(refused.message).toMatch(/65536 bytes/);
-		// How much of the upload the client had already pushed into the socket
-		// is not the connector's to decide; what is, is that nothing behind
-		// the cap ran.
 		expect(seen).toEqual([]);
 	});
 
@@ -372,12 +383,11 @@ describe("studio connector domain dispatch", () => {
 		const preflight = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 				"access-control-request-method": "PUT",
 				"access-control-request-headers": "x-studio-token, content-type",
 			},
 		});
-		// A browser that is not told PUT is allowed never sends the PUT.
 		expect(preflight.headers.get("access-control-allow-methods")).toContain(
 			"PUT",
 		);

@@ -1,0 +1,94 @@
+---
+title: "Vue"
+description: "Set up and use Senly UI components in Vue 3.5+ and Nuxt applications."
+---
+
+Senly UI ships 54 Vue components built on `reka-ui`. They share the same CSS stylesheets and `--senly-*` tokens as the React and Svelte builds.
+
+## Install
+
+Requires Vue `>= 3.5.0` and `reka-ui` `^2.11.0`:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/ui@next reka-ui
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/ui@next reka-ui
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/ui@next reka-ui
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/ui@next reka-ui
+```
+
+## Load tokens once
+
+Import `@senlys/ui/tokens.css` once at your application entry point (`src/main.ts` in Vite, or `app.vue` or `nuxt.config.ts` in Nuxt):
+
+```ts title="src/main.ts"
+import "@senlys/ui/tokens.css";
+```
+
+## Import by subpath
+
+Import each component from `@senlys/ui/vue/<component>`. Each subpath loads its own CSS file automatically.
+
+```vue title="src/components/ConfirmDelete.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@senlys/ui/vue/dialog";
+
+const open = ref(false);
+</script>
+
+<template>
+	<Dialog v-model:open="open">
+		<DialogTrigger as-child>
+			<Button variant="destructive">Delete API key</Button>
+		</DialogTrigger>
+		<DialogContent>
+			<DialogHeader>
+				<DialogTitle>Delete API key?</DialogTitle>
+				<DialogDescription>
+					Requests using this key will fail right away.
+				</DialogDescription>
+			</DialogHeader>
+			<DialogFooter>
+				<DialogClose as-child>
+					<Button variant="outline">Cancel</Button>
+				</DialogClose>
+				<Button variant="destructive">Delete</Button>
+			</DialogFooter>
+		</DialogContent>
+	</Dialog>
+</template>
+```
+
+## Vue conventions
+
+| Convention                           | Details                                                                                                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Composition with `as` and `as-child` | Primitives follow `reka-ui` conventions. Pass `as="a"` to change the rendered tag. Pass `as-child` on triggers and close buttons to merge attributes onto the child element. |
+| Two-way state with `v-model`         | Interactive components bind state with standard Vue models such as `v-model`, `v-model:open`, or `v-model:value`.                                                            |
+| Class merging                        | Import `cn` from `@senlys/ui/vue` when building custom wrappers.                                                                                                             |
+| Optional component peers             | Install `@internationalized/date` for calendars and date pickers, and `embla-carousel` plus `embla-carousel-vue` for `Carousel`.                                             |
+
+## Next steps
+
+- [Theming](/docs/senly-ui/theming): Dark mode and token overrides.
+- [Tokens](/docs/senly-ui/tokens): All `--senly-*` CSS variables.
+- [Button](/docs/senly-ui/components/button): First component reference.

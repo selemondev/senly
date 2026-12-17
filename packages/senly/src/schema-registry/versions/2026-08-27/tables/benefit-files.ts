@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefit_files
- *
- * Source of truth for `benefitFileSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -18,7 +12,6 @@ export const benefitFileSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		benefitId: column.uuid("benefit_id").notNull(),
-		// Bounded to fit the portable unique-key ceilings (500 * 4B + 2 bytes).
 		storageKey: column.string("storage_key", { length: 500 }).notNull(),
 		filename: column.string("filename", { length: 512 }).notNull(),
 		size: column.bigint("size").notNull(),
@@ -26,7 +19,11 @@ export const benefitFileSchema = defineTable(
 		checksum: column.string("checksum", { length: 128 }),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitFilesBenefitIdxIndex: index("benefit_files_benefit_idx").on(

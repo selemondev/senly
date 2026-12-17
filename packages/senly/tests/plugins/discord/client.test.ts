@@ -1,9 +1,3 @@
-/**
- * Discord HTTP client coverage. The transport is a hand-built `DiscordFetch`
- * that records every request and replays a scripted response, so we assert the
- * exact URL/method/headers/body Discord receives — and the 201-vs-204 semantics
- * of guild-member add — with no network.
- */
 import { describe, expect, it } from "vitest";
 
 import { createDiscordClient } from "@/core/plugins/discord/client";
@@ -61,7 +55,9 @@ describe("createDiscordClient.exchangeCode", () => {
 		expect(tokens.access_token).toBe("user-access");
 		expect(tokens.refresh_token).toBe("user-refresh");
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://discord.com/api/oauth2/token");
 		expect(call.method).toBe("POST");
 		expect(call.headers?.["Content-Type"]).toBe(
@@ -106,7 +102,9 @@ describe("createDiscordClient.getCurrentUser", () => {
 		const user = await client.getCurrentUser("user-access");
 		expect(user).toEqual({ id: "discord-user-1", username: "ada" });
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://discord.com/api/v10/users/@me");
 		expect(call.headers?.Authorization).toBe("Bearer user-access");
 	});
@@ -126,7 +124,8 @@ describe("createDiscordClient.addGuildMember", () => {
 		});
 
 		expect(result.added).toBe(true);
-		const [call] = calls;
+		const call = calls[0];
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe(
 			"https://discord.com/api/v10/guilds/guild-1/members/discord-user-1",
 		);
@@ -178,7 +177,9 @@ describe("createDiscordClient role mutations", () => {
 			botToken: "bot-token",
 		});
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.method).toBe("PUT");
 		expect(call.url).toBe(
 			"https://discord.com/api/v10/guilds/guild-1/members/discord-user-1/roles/role-1",
@@ -197,7 +198,9 @@ describe("createDiscordClient role mutations", () => {
 			botToken: "bot-token",
 		});
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.method).toBe("DELETE");
 		expect(call.url).toBe(
 			"https://discord.com/api/v10/guilds/guild-1/members/discord-user-1/roles/role-1",

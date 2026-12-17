@@ -1,19 +1,5 @@
-/**
- * Injectable HTTP client for the Slack Web API.
- *
- * Mirrors `plugins/discord/client.ts`: a factory returning a bag of async
- * methods over an injectable transport so tests drive every branch without a
- * network. The transport is a plain injectable `fetch` (defaulting to the
- * platform `fetch`) because Slack needs form-encoded bodies and a per-call
- * `Authorization: Bearer <bot token>`.
- *
- * IMPORTANT: the Slack Web API returns HTTP 200 even on failure, carrying the
- * real outcome in a JSON `{ok:false, error:"..."}` envelope. We therefore check
- * the `ok` field, not just the HTTP status.
- *
- * SECURITY: the bot token flows through this module but is NEVER logged. Errors
- * surface Slack's status/`error` code only — never the token.
- */
+import * as z from "zod";
+
 import { slackErrors } from "./errors";
 import type {
 	CreateSlackClientConfig,
@@ -24,26 +10,22 @@ import type {
 
 const DEFAULT_API_BASE = "https://slack.com/api";
 
-// Slack's `error` codes describe the failure and never echo our secrets, but
-// cap the length anyway so nothing unbounded lands in a log.
 const summarize = (detail: string): string =>
 	`slack api: ${detail.slice(0, 300)}`;
 
-type SlackEnvelope = {
-	ok: boolean;
-	error?: string;
-	invite_id?: string;
-	// Slack sometimes nests the invite under `invite`.
-	invite?: { id?: string };
-};
+const slackEnvelopeSchema = z.object({
+	ok: z.boolean(),
+	error: z.string().optional(),
+	invite_id: z.string().optional(),
+	invite: z.object({ id: z.string().optional() }).optional(),
+});
 
 export const createSlackClient = (
 	config: CreateSlackClientConfig = {},
 ): SlackClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
-	// The platform `Response` structurally satisfies the `SlackFetch` seam.
 	const doFetch: SlackFetch =
-		config.fetchImpl ?? (fetch as unknown as SlackFetch);
+		config.fetchImpl ?? ((url, init) => fetch(url, init));
 
 	const inviteToChannel = async (input: {
 		channel: string;
@@ -52,8 +34,6 @@ export const createSlackClient = (
 	}): Promise<InviteToChannelResult> => {
 		const form = new URLSearchParams({
 			channel: input.channel,
-			// Slack takes a comma-separated `emails` list for shared invites; a
-			// single address is a one-element list.
 			emails: input.email,
 		});
 
@@ -66,7 +46,6 @@ export const createSlackClient = (
 			body: form.toString(),
 		});
 
-		// Transport failure (5xx, gateway, …): no usable envelope.
 		if (!response.ok) {
 			const body = await response.text();
 			throw slackErrors.apiError({
@@ -74,8 +53,7 @@ export const createSlackClient = (
 			});
 		}
 
-		// HTTP 200, but the real outcome lives in the JSON envelope.
-		const data = (await response.json()) as SlackEnvelope;
+		const data = slackEnvelopeSchema.parse(await response.json());
 		if (!data.ok) {
 			throw slackErrors.inviteFailed({
 				message: summarize(data.error ?? "unknown_error"),
@@ -84,7 +62,7 @@ export const createSlackClient = (
 
 		const inviteId = data.invite_id ?? data.invite?.id;
 		if (!inviteId) {
-			throw slackErrors.inviteFailed({
+			throw slackErrors.apiError({
 				message: summarize("ok:true but no invite_id returned"),
 			});
 		}

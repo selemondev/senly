@@ -1,39 +1,63 @@
+import { column, defineTable } from "@senly/schema";
 import { describe, expect, it } from "vitest";
 
+import {
+	TABLE_VERSION_LAYERS,
+	type TableVersionLayer,
+} from "@/core/schema-registry";
 import { SCHEMA_VERSION_REGISTRY } from "@/core/schemas/registry";
 import {
 	computeSchemaVersionLock,
-	hashSchemaVersion,
 	readSchemaVersionLock,
 } from "@/core/schemas/version-lock";
 
-const registeredVersions = Object.keys(
-	SCHEMA_VERSION_REGISTRY,
-) as (keyof typeof SCHEMA_VERSION_REGISTRY)[];
-
-describe("schema-version immutability lock (F10 / invariant I8)", () => {
-	const committed = readSchemaVersionLock();
-
-	it("a committed lock file exists", () => {
+const initial: TableVersionLayer = {
+	manifest: { version: "2026-09-01", added: ["customers"] },
+	tables: {
+		customers: defineTable("customers", { id: column.uuid("id").primaryKey() }),
+	},
+};
+const release: TableVersionLayer = {
+	manifest: { version: "2026-10-01", added: ["invoices"] },
+	tables: {
+		invoices: defineTable("invoices", { id: column.uuid("id").primaryKey() }),
+	},
+};
+describe("database release immutability", () => {
+	it("matches every retained database layer against its committed digest", () => {
+		const committed = readSchemaVersionLock();
 		expect(committed).not.toBeNull();
+		expect(Object.keys(committed ?? {}).sort()).toEqual(
+			TABLE_VERSION_LAYERS.map(({ manifest }) => manifest.version).sort(),
+		);
+		expect(computeSchemaVersionLock()).toEqual(committed);
 	});
-
-	it("every registered schema version is locked", () => {
-		for (const version of registeredVersions) {
-			expect(committed?.[version]).toBeDefined();
-		}
+	it("keeps the August database fingerprint after retirement of its API", () => {
+		expect(Object.hasOwn(SCHEMA_VERSION_REGISTRY, "2026-08-27")).toBe(false);
+		expect(computeSchemaVersionLock()["2026-08-27"]).toMatch(/^[a-f0-9]{64}$/);
 	});
-
-	it("no frozen version's resolved schema has drifted", () => {
-		// If this fails: a frozen schema version was edited. Reverting the edit is almost
-		// always correct — a genuine change belongs in a NEW version. Only if a version was
-		// legitimately released/added should the lock be regenerated (`pnpm schema:lock`).
-		expect(computeSchemaVersionLock()).toEqual(committed ?? {});
+	it("locks new releases independently without rewriting earlier entries", () => {
+		const before = computeSchemaVersionLock([initial]);
+		const after = computeSchemaVersionLock([initial, release]);
+		expect(after).toEqual({
+			...before,
+			"2026-10-01": expect.stringMatching(/^[a-f0-9]{64}$/),
+		});
+		expect(computeSchemaVersionLock([release, initial])).toEqual(after);
 	});
-
-	it("hashing a version is deterministic", () => {
-		for (const version of registeredVersions) {
-			expect(hashSchemaVersion(version)).toBe(hashSchemaVersion(version));
-		}
+	it("detects an edit in both the original and inheriting release", () => {
+		const before = computeSchemaVersionLock([initial, release]);
+		const modified = {
+			...initial,
+			tables: {
+				customers: defineTable("customers", {
+					id: column.uuid("id").primaryKey(),
+					note: column.text("note"),
+				}),
+			},
+		};
+		const after = computeSchemaVersionLock([modified, release]);
+		for (const date of ["2026-09-01", "2026-10-01"])
+			expect(after[date]).not.toBe(before[date]);
 	});
 });

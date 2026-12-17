@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "./src",
+    "./tests",
+    "../senly/tests/support/chain-nodes.ts",
+    "../senly/tests/support/docker-container.ts",
+    "../senly/tests/support/evm/anvil-harness.ts",
+    "../senly/tests/support/solana/validator-harness.ts",
+    "../senly/src/providers/stablecoins/solana/local.ts",
+    "../senly/src/providers/stablecoins/solana/address.ts",
+    "../senly/tests/support/tron/simulator.ts",
+    "../senly/tests/support/tron/recorded-http.ts",
+    "../senly/tests/support/tron/fixtures/nile-recorded.json"
+  ],
+  "compilerOptions": {
+    "rootDir": "../.."
+  }
+}

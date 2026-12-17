@@ -1,0 +1,110 @@
+---
+title: "Switch"
+description: "Toggle control for binary settings that take effect immediately."
+---
+
+Switch turns a single setting on or off. Use Switch when a change applies right away, and [Checkbox](/docs/senly-ui/components/checkbox) when the user submits a form.
+
+<ComponentPlayground name="switch" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/dunning-switch.tsx"
+import { Label } from "@senlys/ui/react/label";
+import { Switch } from "@senlys/ui/react/switch";
+
+export function DunningToggle() {
+	return (
+		<>
+			<Switch id="dunning-emails" defaultChecked />
+			<Label htmlFor="dunning-emails">Send failed-payment emails</Label>
+		</>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/DunningToggle.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Label } from "@senlys/ui/vue/label";
+import { Switch } from "@senlys/ui/vue/switch";
+
+const enabled = ref(true);
+</script>
+
+<template>
+	<Switch id="dunning-emails" v-model="enabled" />
+	<Label for="dunning-emails">Send failed-payment emails</Label>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/DunningToggle.svelte"
+<script lang="ts">
+	import { Label } from "@senlys/ui/svelte/label";
+	import { Switch } from "@senlys/ui/svelte/switch";
+
+	let enabled = $state(true);
+</script>
+
+<Switch id="dunning-emails" bind:checked={enabled} />
+<Label for="dunning-emails">Send failed-payment emails</Label>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="switch"
+		label="Interactive"
+		hint="Controlled switch with live label"
+	/>
+	<PreviewTile
+		name="switch-states"
+		label="States"
+		hint="Off, on, and disabled"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop              | Type                         | Default     | Description                                                           |
+| ----------------- | ---------------------------- | ----------- | --------------------------------------------------------------------- |
+| `checked`         | `boolean`                    | `undefined` | Controlled on/off state (`v-model` in Vue, `bind:checked` in Svelte). |
+| `defaultChecked`  | `boolean`                    | `false`     | Initial state when uncontrolled.                                      |
+| `disabled`        | `boolean`                    | `false`     | Disables interaction.                                                 |
+| `onCheckedChange` | `(checked: boolean) => void` | `undefined` | Called when toggled (React).                                          |
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-billing-settings"
+	pattern
+	title="Billing preferences"
+	description="Switch inside a tabbed settings card."
+/>
+
+## Exports
+
+- `Switch`: Accessible switch control with `role="switch"`.
+
+## Accessibility
+
+- Toggles with `Space` or `Enter`.
+- Exposes `role="switch"` and `aria-checked`.

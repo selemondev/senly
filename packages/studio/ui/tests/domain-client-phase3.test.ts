@@ -21,7 +21,18 @@ const INTENT = {
 	amount: 2500,
 	currency: "KES",
 	customerId: "cus_40010000-000d-4000-8000-0000000f424d",
+	customerName: "Ruth Achieng",
+	phoneNumber: "+254715343819",
+	receiptNumber: null,
+	failureCode: null,
+	failureMessage: null,
+	providerCode: null,
+	checkoutRequestId: "ws_CO_2600811",
+	callback: "received",
+	invoiceId: null,
+	subscriptionId: null,
 	description: "third seeded intent",
+	needsReconciliation: false,
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
@@ -43,13 +54,30 @@ const DELIVERY = {
 	createdAt: "2026-09-14T09:00:00.000Z",
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps the one request the call made. */
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
+
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -59,10 +87,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -100,9 +124,7 @@ describe("domain client phase 3 reads", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.getPaymentIntent(INTENT_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.getPaymentIntent(INTENT_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({
@@ -123,7 +145,6 @@ describe("domain client delivery retry", () => {
 
 		const [url, init] = onlyCall(calls);
 		expect(init.method).toBe("POST");
-		// The id is a path segment, so it rides encoded; `/retry` is the verb.
 		expect(url).toBe(
 			`http://127.0.0.1:4983/api/studio/domain/webhook-deliveries/${encodeURIComponent(
 				DELIVERY_ID,
@@ -142,9 +163,7 @@ describe("domain client delivery retry", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.retryWebhookDelivery(DELIVERY_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.retryWebhookDelivery(DELIVERY_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "read_only", status: 403 });

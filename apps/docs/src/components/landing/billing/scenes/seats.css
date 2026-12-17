@@ -1,0 +1,108 @@
+.billing-seats {
+	--number-flow-mask-width: 0px;
+}
+.billing-seats .billing-card__status[data-pending]::before {
+	background: var(--senly-color-warning);
+}
+.billing-seats__capacity {
+	color: var(--senly-color-muted-foreground);
+	font-weight: 400;
+}
+.billing-seats__meter {
+	display: flex;
+	gap: var(--senly-icon-gap-xs);
+	margin: 0 var(--gutter);
+}
+.billing-seats__meter span {
+	flex: 1;
+	height: 0.625rem;
+	background: var(--senly-color-raised);
+	border-radius: var(--senly-radius-small);
+	transition: background-color var(--senly-duration-surface);
+}
+.billing-seats__meter [data-used] {
+	background: var(--senly-color-brand);
+}
+.billing-seats__activity {
+	margin: 1.25rem var(--gutter) 0;
+	border-top: 1px solid var(--bs-ring);
+	padding-top: 1rem;
+}
+.billing-seats__activity ul {
+	margin: 0.5rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+.billing-seats__activity li {
+	display: flex;
+	align-items: center;
+	gap: var(--senly-icon-gap-row);
+	min-height: 2.75rem;
+}
+.billing-seats__avatar {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 1.75rem;
+	height: 1.75rem;
+	background: var(--senly-color-muted);
+	border-radius: 50%;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+}
+.billing-seats__email {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.billing-seats__activity [data-state="joined"] {
+	background: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
+}
+.billing-seats__activity [data-state="waiting"] {
+	background: var(--senly-color-warning-subtle);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+.billing-seats__notice {
+	display: grid;
+	align-content: center;
+	gap: 0.25rem;
+	margin: 1rem var(--gutter);
+	padding: 0.75rem;
+	min-height: 5rem;
+	border-radius: var(--senly-radius-large);
+	background: var(--bs-inset);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+.billing-seats__notice strong {
+	display: block;
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+}
+.billing-seats__notice:has(button) {
+	grid-template-columns: 1fr auto;
+	align-items: center;
+}
+.billing-seats__notice button[data-pressed] {
+	scale: 0.97;
+}
+.billing-seats__stepper {
+	display: grid;
+	grid-template-columns: auto 2.25rem auto;
+	align-items: center;
+	text-align: center;
+}
+@container (max-width: 26rem) {
+	.billing-seats__notice:has(button) {
+		grid-template-columns: 1fr;
+		gap: 0.5rem;
+	}
+	.billing-seats__notice {
+		min-height: 7rem;
+	}
+}

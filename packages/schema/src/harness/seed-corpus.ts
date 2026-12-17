@@ -1,17 +1,5 @@
-/**
- * Seed the regression corpus from a property run.
- *
- * Not a test — a maintenance script. It searches for the smallest generated
- * schema that still violates each invariant the harness knows how to violate,
- * shrinks it, and writes it to `corpus/`. Run it after adding an invariant or
- * a hazard axis, then commit whatever it produces:
- *
- *     pnpm tsx src/harness/seed-corpus.ts
- *
- * The point of storing the SHRUNK case rather than the original seed is that a
- * corpus entry has to survive changes to the generator. A seed is a pointer
- * into a generator that will drift; a spec is the input itself.
- */
+// Maintenance script, not a test: run `pnpm tsx src/harness/seed-corpus.ts` after adding an invariant or hazard.
+// It stores the shrunk spec, not the seed, because seeds drift with the generator.
 import { ALL_HAZARDS_CONFIG, generateSpec } from "@/harness/arbitrary";
 import type { CorpusEntry } from "@/harness/corpus";
 import { saveEntry } from "@/harness/corpus";

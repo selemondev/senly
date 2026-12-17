@@ -5,6 +5,7 @@ import { compileDrizzleSchema, providerToDialect } from "./compiler";
 import type {
 	DatabaseConnection,
 	DatabaseRuntime,
+	DrizzleSchemaSource,
 	RuntimeClient,
 } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
@@ -12,36 +13,16 @@ import { toDrizzleIR } from "./drizzle-ir";
 import { resolveProvider } from "./provider";
 
 export interface DrizzleRuntimeOptions {
-	/**
-	 * Explicit provider. When omitted, the provider is detected from the
-	 * connection (pg vs mysql2 style clients).
-	 */
 	provider?: DrizzleProvider;
 
-	/**
-	 * A precompiled Drizzle schema object — typically the schema the Senly CLI
-	 * generates from the Portable Schema and the application imports at runtime.
-	 */
-	schema?: Record<string, unknown>;
+	schema?: DrizzleSchemaSource;
 
-	/**
-	 * A Portable Schema compiled to a Drizzle schema when the runtime is
-	 * constructed. Accepts the canonical Portable Schema (DSL input or Schema
-	 * IR) — lowered via `toDrizzleIR` — or an already-lowered Drizzle IR.
-	 */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
 const isDrizzleIR = (value: SchemaIR | SchemaInput): value is SchemaIR =>
-	typeof value === "object" && value !== null && "irVersion" in value;
+	value instanceof Object && "irVersion" in value;
 
-/**
- * Create a {@link DatabaseRuntime} backed by Drizzle.
- *
- * The runtime resolves the provider/dialect, compiles the Portable Schema when
- * given one, and binds transactions to a child runtime — without ever
- * implementing CRUD. The Query Layer consumes the result.
- */
 export const createDrizzleRuntime = (
 	connection: DatabaseConnection,
 	options: DrizzleRuntimeOptions = {},
@@ -49,8 +30,7 @@ export const createDrizzleRuntime = (
 	const provider = resolveProvider(connection, options.provider);
 	const dialect = providerToDialect(provider);
 
-	// The single boundary where an arbitrary driver is narrowed to the
-	// structural surface the Query Layer relies on.
+	// SAFETY: resolveProvider validated the Drizzle connection; RuntimeClient names the Drizzle query methods used by this runtime.
 	const client = connection as RuntimeClient;
 
 	const compiledSchema: CompiledDrizzleSchema | null = options.portableSchema
@@ -76,8 +56,11 @@ export const createDrizzleRuntime = (
 		compiledSchema,
 		schemaSource: () => explicitSchema ?? target._?.fullSchema,
 		transaction: async (run) => {
-			if (typeof target.transaction !== "function") return run(bind(target));
-			return target.transaction((tx: RuntimeClient) => run(bind(tx)));
+			if (!(target.transaction instanceof Function)) return run(bind(target));
+			return target.transaction(
+				(tx: RuntimeClient) => run(bind(tx)),
+				isPostgres ? undefined : { isolationLevel: "read committed" },
+			);
 		},
 	});
 

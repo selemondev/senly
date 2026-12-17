@@ -1,10 +1,8 @@
-import {
-	DeleteObjectCommand,
-	GetObjectCommand,
-	PutObjectCommand,
-	S3Client,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Readable } from "node:stream";
+
+import type * as S3Module from "@aws-sdk/client-s3";
+import type { S3Client } from "@aws-sdk/client-s3";
+import type * as S3PresignerModule from "@aws-sdk/s3-request-presigner";
 
 import type {
 	StorageAdapter,
@@ -12,69 +10,85 @@ import type {
 	StorageSignedUrlOptions,
 } from "@/core/types/storage";
 
+import { importOptionalPackage, importPeer } from "../utils/optional-package";
+
 const DEFAULT_EXPIRES_SECONDS = 300;
 
+const PURPOSE = "S3 storage";
+
+const loadS3 = () =>
+	importOptionalPackage("@aws-sdk/client-s3", PURPOSE, () =>
+		importPeer<typeof S3Module>("@aws-sdk/client-s3"),
+	);
+
+const loadPresigner = () =>
+	importOptionalPackage("@aws-sdk/s3-request-presigner", PURPOSE, () =>
+		importPeer<typeof S3PresignerModule>("@aws-sdk/s3-request-presigner"),
+	);
+
+/** STRUCTURAL: an `S3Client` from `@aws-sdk/client-s3`, typed by shape so the SDK stays an optional package in declarations. */
+export interface S3ClientLike {
+	send: (...args: never[]) => unknown;
+}
+
 export interface S3StorageConfig {
-	/** Bucket that holds benefit files. */
 	bucket: string;
-	/** AWS region (or the region your S3-compatible provider expects). */
 	region: string;
-	/**
-	 * Custom endpoint for S3-compatible providers — Cloudflare R2, MinIO,
-	 * Backblaze B2, etc. Omit for AWS S3 itself.
-	 */
+	/** Endpoint for S3-compatible providers such as R2, MinIO or B2; omit for AWS S3. */
 	endpoint?: string;
-	/**
-	 * Force path-style addressing (`endpoint/bucket/key` rather than
-	 * `bucket.endpoint/key`). Required by MinIO and some self-hosted gateways.
-	 */
+	/** Path-style URLs, required by MinIO and some self-hosted gateways. */
 	forcePathStyle?: boolean;
-	/**
-	 * Static credentials. Optional — omit to let the AWS SDK resolve credentials
-	 * from the ambient provider chain (env, IAM role, profile).
-	 */
+	/** Static credentials; omit to use the AWS SDK default credential chain. */
 	credentials?: {
 		accessKeyId: string;
 		secretAccessKey: string;
 		sessionToken?: string;
 	};
-	/** Optional key prefix, e.g. "benefits/" — namespaces objects in a shared bucket. */
 	keyPrefix?: string;
-	/** Injectable client for tests; defaults to a real S3Client from the config. */
-	client?: S3Client;
+	client?: S3ClientLike;
 }
 
-/**
- * S3-compatible StorageAdapter (AWS S3, Cloudflare R2, MinIO, Backblaze B2).
- *
- * Uploads objects to the merchant's bucket and serves downloads as short-lived
- * PRESIGNED GET URLs, so the (up to ~10GB) file streams directly from the
- * bucket to the customer and never transits Senly. Presigning is a local signing
- * operation — no round-trip to the provider — so `getSignedUrl` is cheap.
- */
+/** Storage adapter for S3 and S3-compatible buckets, serving downloads through presigned GET URLs. */
 export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 	if (!config.bucket) {
 		throw new Error("s3StorageAdapter: `bucket` is required");
 	}
-	const client =
-		config.client ??
-		new S3Client({
+
+	// Trade-off: the SDK loads on first use so apps that never touch storage need no AWS packages.
+	// SAFETY: the caller passes an `S3Client`, which `S3ClientLike` describes.
+	let client = config.client as S3Client | undefined;
+	const getClient = async (): Promise<S3Client> => {
+		if (client) return client;
+		const { S3Client: Client } = await loadS3();
+		client = new Client({
 			region: config.region,
 			endpoint: config.endpoint,
 			forcePathStyle: config.forcePathStyle,
 			credentials: config.credentials,
 		});
+		return client;
+	};
 
 	const prefix = config.keyPrefix ?? "";
 	const fullKey = (key: string): string => `${prefix}${key}`;
 
 	return {
+		async preload(): Promise<void> {
+			await Promise.all([loadS3(), loadPresigner()]);
+		},
+
 		async put(input: StoragePutInput): Promise<void> {
-			await client.send(
+			const { PutObjectCommand } = await loadS3();
+			await (
+				await getClient()
+			).send(
 				new PutObjectCommand({
 					Bucket: config.bucket,
 					Key: fullKey(input.key),
-					Body: input.body as Uint8Array | Uint8Array | ReadableStream,
+					Body:
+						input.body instanceof Uint8Array
+							? input.body
+							: Readable.from(input.body),
 					ContentType: input.contentType,
 					ContentLength: input.contentLength,
 				}),
@@ -85,21 +99,25 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 			key: string,
 			options?: StorageSignedUrlOptions,
 		): Promise<string> {
+			const { GetObjectCommand } = await loadS3();
+			const { getSignedUrl } = await loadPresigner();
 			const command = new GetObjectCommand({
 				Bucket: config.bucket,
 				Key: fullKey(key),
-				// Force a friendly download filename rather than the opaque key.
 				ResponseContentDisposition: options?.downloadFilename
 					? `attachment; filename="${options.downloadFilename.replace(/"/g, "")}"`
 					: undefined,
 			});
-			return getSignedUrl(client, command, {
+			return getSignedUrl(await getClient(), command, {
 				expiresIn: options?.expiresInSeconds ?? DEFAULT_EXPIRES_SECONDS,
 			});
 		},
 
 		async delete(key: string): Promise<void> {
-			await client.send(
+			const { DeleteObjectCommand } = await loadS3();
+			await (
+				await getClient()
+			).send(
 				new DeleteObjectCommand({
 					Bucket: config.bucket,
 					Key: fullKey(key),

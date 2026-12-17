@@ -1,0 +1,24 @@
+{
+  "name": "@senly/telemetry-collector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cloudflare Worker and D1 database that receive anonymous Senly usage events.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate": "wrangler d1 migrations apply senly-telemetry --remote",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./apps/telemetry/tests"
+  },
+  "dependencies": {
+    "@senly/telemetry": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "7.0.2",
+    "wrangler": "^4.158.0"
+  }
+}

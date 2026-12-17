@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: license_keys
- *
- * Source of truth for `licenseKeySchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -22,6 +16,7 @@ export const licenseKeySchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		key: column.string("key", { length: 255 }).notNull(),
 		displayKey: column.string("display_key", { length: 64 }).notNull(),
+		keySealed: column.text("key_sealed"),
 		status: column
 			.enum("status", ["GRANTED", "REVOKED", "DISABLED"] as const, {
 				enumName: "license_key_status",
@@ -35,8 +30,13 @@ export const licenseKeySchema = defineTable(
 		lastValidatedAt: column.timestamptz("last_validated_at"),
 		expiresAt: column.timestamptz("expires_at"),
 		metadata: column.json("metadata"),
+		revokedByGrant: column.boolean("revoked_by_grant").default(false).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		licenseKeysCustomerIdxIndex: index("license_keys_customer_idx").on(

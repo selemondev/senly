@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StudioInstanceError, resolveInstance } from "../src/server/instance";
+import { resolveInstance } from "../src/server/instance";
+import { StudioInstanceError } from "../src/server/instance-error";
 
 const sandboxes: string[] = [];
 
@@ -26,19 +27,10 @@ afterEach(async () => {
 	);
 });
 
-// The three cases carrying a 30s bound reach resolveInstance's dynamic
-// import, which transpiles and loads a TypeScript module out of a temp dir
-// through the same transform pipeline the rest of the suite is queueing on:
-// 29ms measured in isolation, 5.1s measured on a box running Docker
-// containers and sibling suites. Under vitest's 5s default that bound
-// reports the machine's load rather than the resolution behaviour, so it is
-// widened to a figure only a hang reaches. The two not-found cases throw
-// before importing anything and keep the default.
-
 describe("resolveInstance", () => {
 	it("resolves a default-exported instance and sets the studio flag on env", async () => {
 		const dir = await makeDir();
-		const path = join(dir, "src", "senly.ts");
+		const path = join(dir, "src", "billing.ts");
 		await mkdir(join(dir, "src"), { recursive: true });
 		await writeFile(
 			path,
@@ -70,6 +62,35 @@ describe("resolveInstance", () => {
 		expect(resolved.instance.options.appName).toBe("named");
 	}, 30_000);
 
+	it.each([
+		[
+			"app.mts",
+			"export const senly: { handler: () => void } & Record<string, unknown> =",
+		],
+		[
+			"app.tsx",
+			"export const senly: { handler: () => void } & Record<string, unknown> =",
+		],
+		["app.js", "export const senly ="],
+		["app.mjs", "export const senly ="],
+	])(
+		"loads an instance from %s",
+		async (file, declaration) => {
+			const dir = await makeDir();
+			await writeFile(
+				join(dir, file),
+				`${declaration} { options: { appName: '${file}', database: {} }, handler: () => {} };\n`,
+			);
+			const resolved = await resolveInstance({
+				cwd: dir,
+				instancePath: `./${file}`,
+				env: {},
+			});
+			expect(resolved.instance.options.appName).toBe(file);
+		},
+		30_000,
+	);
+
 	it("rejects when the module exports no senly instance", async () => {
 		const dir = await makeDir();
 		const path = join(dir, "empty.ts");
@@ -86,13 +107,22 @@ describe("resolveInstance", () => {
 		);
 	}, 30_000);
 
-	it("rejects naming the default path when no instance module exists", async () => {
+	it("rejects listing every billing file it tried when no instance module exists", async () => {
 		const dir = await makeDir();
 		const defaultAttempt = resolveInstance({ cwd: dir, env: {} });
 		await expect(defaultAttempt).rejects.toThrowError(StudioInstanceError);
 		await expect(defaultAttempt).rejects.toThrowError(
-			"no instance path given; tried the default ./src/senly.ts",
+			`No instance path given; tried ${join(dir, "src/billing.ts")}, ${join(dir, "lib/billing.ts")}, ${join(dir, "billing.ts")}`,
 		);
+		await expect(defaultAttempt).rejects.toThrowError(
+			"Pass the billing file, e.g. `npx @senly/studio ./src/billing.ts`",
+		);
+		await expect(
+			resolveInstance({
+				cwd: dir,
+				env: { npm_config_user_agent: "bun/1.3.0 npm/? node/v22" },
+			}),
+		).rejects.toThrowError("e.g. `bunx @senly/studio ./src/billing.ts`");
 	});
 
 	it("rejects naming an explicit path that does not exist", async () => {
@@ -105,8 +135,6 @@ describe("resolveInstance", () => {
 		});
 		await expect(attempt).rejects.toThrowError(StudioInstanceError);
 		await expect(attempt).rejects.toThrowError(missing);
-		// The explicit-path branch names the given path and must not claim a
-		// default was tried.
 		await expect(attempt).rejects.not.toThrowError("tried the default");
 	});
 });

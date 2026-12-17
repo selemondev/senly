@@ -1,13 +1,6 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
-/**
- * Some inputs and outputs genuinely have no domain type: a deep-clone or
- * deep-equal primitive whose contract is "any value", and a hand-written view
- * of a foreign API whose real signatures are not callable. Those are not slop,
- * but a rule cannot tell them apart from slop — so the author states the reason
- * in a marker comment, the same way `require-safety-comment-for-type-assertion`
- * makes an assertion state its invariant.
- */
+/** Some values truly have no domain type (deep-clone primitives, views of foreign APIs), so a marker comment states why. */
 export const DEFAULT_UNTYPED_MARKERS = ["STRUCTURAL"] as const;
 
 const commentOwnerKinds = new Set([
@@ -20,7 +13,6 @@ const commentOwnerKinds = new Set([
 	"VariableDeclaration",
 ]);
 
-/** Read the configured marker words, falling back to `STRUCTURAL`. */
 export function configuredUntypedMarkers(option: unknown): readonly string[] {
 	if (typeof option !== "object" || option === null || !("markers" in option)) {
 		return DEFAULT_UNTYPED_MARKERS;
@@ -35,7 +27,6 @@ export function configuredUntypedMarkers(option: unknown): readonly string[] {
 	return markers.length > 0 ? markers : DEFAULT_UNTYPED_MARKERS;
 }
 
-/** Build the `MARKER: prose` pattern, requiring prose after the colon. */
 export function untypedMarkerPattern(markers: readonly string[]): RegExp {
 	const alternation = markers
 		.map((marker) => marker.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
@@ -46,11 +37,6 @@ export function untypedMarkerPattern(markers: readonly string[]): RegExp {
 	);
 }
 
-/**
- * Whether a marker comment justifies this node. The comment may sit on the
- * node, on the statement that declares it, or on that statement's `export`,
- * which is where a reader looking for the reason would put it.
- */
 export function hasUntypedJustification(
 	sourceCode: SourceCode,
 	node: ESTree.Node,

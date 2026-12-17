@@ -1,6 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
 import type { Variants } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
@@ -11,7 +8,7 @@ export interface BoxIconHandle {
 	stopAnimation: () => void;
 }
 
-interface BoxIconProps extends HTMLAttributes<HTMLDivElement> {
+interface BoxIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -48,7 +45,7 @@ const BoxIcon = forwardRef<BoxIconHandle, BoxIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -59,7 +56,7 @@ const BoxIcon = forwardRef<BoxIconHandle, BoxIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -70,7 +67,7 @@ const BoxIcon = forwardRef<BoxIconHandle, BoxIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -106,7 +103,7 @@ const BoxIcon = forwardRef<BoxIconHandle, BoxIconProps>(
 						variants={PATH_VARIANTS}
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

@@ -1,0 +1,90 @@
+---
+title: "defineTable"
+description: "Declare portable SQL tables with typed columns, constraints, indexes, and mutation guards."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`defineTable` declares a table's physical name, column definitions, and optional constraints, indexes, foreign keys, CHECK constraints, and mutation guard.
+
+## Signature
+
+```ts title="Signature"
+import type {
+	ColumnInput,
+	NormalizeColumns,
+	TableBuilder,
+	TableExtraInput,
+	TableRef,
+} from "@senlys/schema";
+
+declare function defineTable<TColumnsInput extends Record<string, ColumnInput>>(
+	name: string,
+	columns: TColumnsInput,
+	extras?: (
+		table: TableRef<NormalizeColumns<TColumnsInput>>,
+	) => Record<string, TableExtraInput> | TableExtraInput[],
+): TableBuilder<NormalizeColumns<TColumnsInput>>;
+```
+
+## Example
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	positive,
+	unique,
+} from "@senlys/schema";
+
+export const invoices = defineTable(
+	"invoices",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		number: column.string("number", { length: 64 }).notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		foreignKey("invoices_customer_fk")
+			.columns(table.customerId)
+			.references((schema) => schema.customers!.id!)
+			.onDelete("restrict"),
+		unique("invoices_number_key").on(table.number),
+		positive("invoices_amount_positive", table.amount),
+		index("invoices_customer_idx").on(table.customerId),
+	],
+);
+```
+
+## Arguments
+
+| Parameter | Description                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`    | Physical SQL table name. Use at most 63 characters (letters, digits, and underscores) starting with a letter, and never start with `senly_`.                               |
+| `columns` | Map of TypeScript property names to column builders (`column.*`).                                                                                                          |
+| `extras`  | Optional callback that receives a typed `table` ref. Return an array or plain object of indexes, uniques, foreign keys, CHECK constraints, and at most one mutation guard. |
+
+## Returning an object vs. an array from `extras`
+
+`extras` accepts either an array (`[index(...), unique(...)]`) or a plain object (`{ byCustomer: index(...) }`). When you return a plain object, the compiler stores each key as `propertyName` on the compiled IR entry.
+
+Returning anything other than `undefined`, an array, or a plain object throws `invalid_table_extras_result:<name>`.
+
+## Table rules enforced at compile time
+
+| Rule                              | Requirement                                                                                                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| At most one mutation guard        | Passing more than one of `immutable()`, `undeletable()`, or `freezeWhen()` throws `table_defines_multiple_mutation_guards:<name>`.                                                                                                                                  |
+| Unique physical column names      | Two TypeScript keys on one table cannot map to the same physical SQL column name (`duplicate_column`). They also cannot differ only in letter case (`identifier_case_collision`).                                                                                   |
+| Unique constraint and index names | Every constraint, index, and foreign key name must be unique across the schema (`duplicate_schema_object_name`). PostgreSQL shares one namespace for indexes and tables per schema. MySQL shares one namespace for foreign keys and CHECK constraints per database. |
+| InnoDB table limits               | `buildSchema` enforces InnoDB ceilings (`unportable_mysql_table_limit`): at most 1,017 columns, 16 columns per key, 64 secondary indexes, and a 65,000-byte declared row budget.                                                                                    |
+
+<Callout type="info">
+	`defineTable` creates an immutable `TableBuilder` synchronously. It resolves
+	cross-table foreign keys only when you pass the tables to `buildSchema`.
+</Callout>

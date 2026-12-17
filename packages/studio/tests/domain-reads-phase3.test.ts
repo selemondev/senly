@@ -1,23 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * The Phase 3 domain reads against real PostgreSQL.
- *
- * Five resources (payment intents, transactions, events, webhook endpoints,
- * webhook deliveries) whose every list verdict is the SDK's own
- * over-fetch-by-one and whose detail shapes join related rows — nothing here
- * is learnable from a stubbed adapter, so the harness is the Phase 2 one: a
- * throwaway `postgres:16-alpine`, the generated Senly schema, and the same
- * `adapter` / `internalAdapter` pair a booted context carries. Writes are not
- * under test, so no instance is booted: the reads consume the context the
- * instance would have handed the lane.
- *
- * Customers are seeded through `internalAdapter.createCustomer` — the SDK's
- * own write path, so their ids are time-ordered uuidv7s exactly as in
- * production. Everything else is explicit SQL with deterministic, ascending
- * uuids and staggered `created_at`s, so every ordering and cursor assertion
- * below is a fact about the lane, not about seeding luck.
- */
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -29,9 +11,9 @@ import {
 	deliveryListQuerySchema,
 	eventListQuerySchema,
 	paymentIntentListQuerySchema,
+	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
 } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readCustomerDetail,
 	readEventDetail,
@@ -45,21 +27,20 @@ import {
 	readWebhookEndpointDetail,
 	readWebhookEndpoints,
 } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
-/** A deterministic uuid whose tail orders with the argument, seed-stable. */
 const uuid = (tail: string): string =>
 	`00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 
-/** The seed's clock: offsets from one base keep every ordering absolute. */
 const BASE = Date.parse("2026-09-14T12:00:00Z");
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const SECOND = 1_000;
 const at = (offsetMs: number): Date => new Date(BASE + offsetMs);
 
-/** Payment intents, oldest first: statuses SUCCEEDED/FAILED/PROCESSING/… . */
 const INTENT = [uuid("1000"), uuid("1001"), uuid("1002"), uuid("1003")];
 const INTENT_STATUS = [
 	"SUCCEEDED",
@@ -69,51 +50,30 @@ const INTENT_STATUS = [
 ] as const;
 const INTENT_AMOUNT = [2500, 1800, 3200, 900];
 
-/** Transactions, oldest first; the REFUND is the newest (as in production). */
 const TXN = [uuid("2000"), uuid("2001"), uuid("2002"), uuid("2003")];
-const TXN_KIND = ["PAYMENT", "PAYMENT", "PAYMENT", "REFUND"] as const;
 const TXN_STATUS = ["COMPLETED", "FAILED", "PENDING", "COMPLETED"] as const;
 const TXN_AMOUNT = [2500, 1800, 3200, 1250];
 
-/** Two balanced double-entry groups: one per COMPLETED transaction. */
 const GROUP = [uuid("3000"), uuid("3001")];
-/** The refund group's source: a refund row exists in no table studio seeds. */
 const REFUND_SOURCE = uuid("3fff");
 
-/** Events: one aimed at intent 0, one failed-delivery event, one object-less. */
 const EVT = uuid("4000");
 const EVT_FAILED = uuid("4001");
 const EVT_NO_OBJECT = uuid("4002");
+const EVT_CUSTOMER = uuid("4003");
 
-/** Endpoints: active, inactive, and soft-deleted (its deliveries must not 404). */
 const WE_ACTIVE = uuid("5000");
 const WE_INACTIVE = uuid("5001");
 const WE_DELETED = uuid("5002");
 
-/** Deliveries, oldest first; 1s apart so "newest first" is one exact order. */
 const WHD = [uuid("6000"), uuid("6001"), uuid("6002")];
-
-/** Assert the read rejected, and hand back the error for code assertions. */
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain reads phase 3 (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
 		let ctx: DomainContext;
-		/** The customer every seeded intent and transaction belongs to. */
 		let ownerId: string;
-		/** That customer's bare uuid: what the columns hold. */
 		let ownerUuid: string;
 
 		beforeAll(async () => {
@@ -146,18 +106,13 @@ describe.skipIf(skip !== null)(
 			ownerId = created[0] ?? "";
 			ownerUuid = ownerId.slice("cus_".length);
 
-			// The intent the timeline event and the ledger point at is the
-			// oldest one, so its detail reads are joins against rows that are
-			// NOT the list's first page — ordering and joining stay separate
-			// facts. A SUCCEEDED intent must carry `completed_at` (the table's
-			// own check constraint).
 			for (const [index, id] of INTENT.entries()) {
 				const createdAt = at(index * HOUR);
 				await kit.pool.query(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider,
+					 (id, customer_id, amount, currency,
 					  status, description, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'KES', '+254700000001', 'DARAJA', $4, $5, $6, $7, $7)`,
+					 values ($1, $2, $3, 'KES', $4, $5, $6, $7, $7)`,
 					[
 						id,
 						ownerUuid,
@@ -168,6 +123,24 @@ describe.skipIf(skip !== null)(
 						createdAt,
 					],
 				);
+				await kit.pool.query(
+					`insert into payment_attempts
+					 (id, payment_intent_id, provider, network, account, flow, status,
+					  payer_type, payer_identifier, amount, currency,
+					  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+					  created_at, updated_at)
+					 values ($1, $1, 'DARAJA', 'mpesa', '174379', 'PUSH_PROMPT',
+					  case when $2 = 'SUCCEEDED' then 'SUCCEEDED'::payment_attempt_status
+					       when $2 = 'PROCESSING' then 'PENDING'::payment_attempt_status
+					       else 'FAILED'::payment_attempt_status end,
+					  'phone', '+254700000001', $3::bigint, 'KES',
+					  'KES', 'KES', 2, 'KES', $3::bigint::numeric, $4, $4)`,
+					[id, INTENT_STATUS[index], INTENT_AMOUNT[index], createdAt],
+				);
+				await kit.pool.query(
+					`update payment_intents set latest_attempt_id = $1 where id = $1`,
+					[id],
+				);
 			}
 
 			for (const [index, id] of TXN.entries()) {
@@ -175,15 +148,13 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
-					  payment_provider, provider_reference, description, created_at, updated_at)
-					 values ($1, $2, $3, $4, 'KES', $5, $6, 'DARAJA', $7, $8, $9, $9)`,
+					  provider, provider_reference, description, created_at, updated_at)
+					 values ($1, $2, $3, $4, 'KES', 'PAYMENT', $5, 'DARAJA', $6, $7, $8, $8)`,
 					[
 						id,
 						ownerUuid,
-						// The REFUND follows the SUCCEEDED intent, as a real one does.
-						TXN_KIND[index] === "REFUND" ? INTENT[0] : INTENT[index],
+						index === 3 ? INTENT[0] : INTENT[index],
 						TXN_AMOUNT[index],
-						TXN_KIND[index],
 						TXN_STATUS[index],
 						`DAR-REF-000${index}`,
 						`seed transaction ${index}`,
@@ -192,13 +163,11 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			// Both groups balance (the writer's invariant), each leg pointing
-			// at the transaction it explains.
 			const ledger = [
 				{
 					id: uuid("3100"),
 					group: GROUP[0],
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "DEBIT",
 					amount: TXN_AMOUNT[0],
 					sourceType: "payment_intent",
@@ -231,7 +200,7 @@ describe.skipIf(skip !== null)(
 				{
 					id: uuid("3111"),
 					group: GROUP[1],
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "CREDIT",
 					amount: TXN_AMOUNT[3],
 					sourceType: "refund",
@@ -244,9 +213,9 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into ledger_entries
 					 (id, entry_group_id, account, direction, amount, currency,
-					  source_type, source_id, transaction_id, created_at)
+					  source_type, source_id, transaction_id, created_at, provider)
 					 values ($1, $2, $3::ledger_account, $4::ledger_direction, $5, 'KES',
-					         $6, $7, $8, $9)`,
+					         $6, $7, $8, $9, $10)`,
 					[
 						leg.id,
 						leg.group,
@@ -257,13 +226,11 @@ describe.skipIf(skip !== null)(
 						leg.sourceId,
 						leg.txn,
 						leg.at,
+						leg.account === "PROVIDER_CLEARING" ? "DARAJA" : null,
 					],
 				);
 			}
 
-			// `object_id` holds the bare uuid: the api strips the public prefix
-			// on insert (db/utils stripDataIds), so the lane filters the same
-			// way. The object-less event pins the null side of the wire shape.
 			for (const event of [
 				{
 					id: EVT,
@@ -307,13 +274,27 @@ describe.skipIf(skip !== null)(
 					lastDeliveredAt: null,
 					createdAt: at(2 * HOUR + 2 * SECOND),
 				},
+				{
+					id: EVT_CUSTOMER,
+					type: "customer.updated",
+					data: { updated: true },
+					objectType: "customer",
+					objectId: ownerId.slice("cus_".length),
+					idempotencyKey: "seed-customer-updated",
+					deliveryCount: 0,
+					successful: 0,
+					failed: 0,
+					lastStatus: null,
+					lastDeliveredAt: null,
+					createdAt: at(2 * HOUR + 3 * SECOND),
+				},
 			]) {
 				await kit.pool.query(
 					`insert into events
 					 (id, type, data, object_type, object_id, api_version, idempotency_key,
 					  delivery_count, successful_deliveries, failed_deliveries,
 					  last_delivery_status, last_delivered_at, created_at)
-					 values ($1, $2, $3::jsonb, $4, $5, '2026-08-27', $6, $7, $8, $9, $10, $11, $12)`,
+					 values ($1, $2, $3::jsonb, $4, $5, '2026-11-26', $6, $7, $8, $9, $10, $11, $12)`,
 					[
 						event.id,
 						event.type,
@@ -338,6 +319,7 @@ describe.skipIf(skip !== null)(
 					description: "the active one",
 					active: true,
 					deleted: false,
+					secretSealed: "sealed-for-test",
 					createdAt: at(4 * HOUR),
 				},
 				{
@@ -346,6 +328,7 @@ describe.skipIf(skip !== null)(
 					description: "the paused one",
 					active: false,
 					deleted: false,
+					secretSealed: "sealed-for-test",
 					createdAt: at(4 * HOUR + MINUTE),
 				},
 				{
@@ -354,14 +337,15 @@ describe.skipIf(skip !== null)(
 					description: "the deleted one",
 					active: true,
 					deleted: true,
+					secretSealed: "sealed-for-test",
 					createdAt: at(4 * HOUR + 2 * MINUTE),
 				},
 			]) {
 				await kit.pool.query(
 					`insert into webhook_endpoints
 					 (id, url, description, enabled_events, is_active, api_version,
-					  deleted, deleted_at, created_at, updated_at)
-					 values ($1, $2, $3, $4::jsonb, $5, '2026-08-27', $6, $7, $8, $8)`,
+					  deleted, deleted_at, secret_sealed, created_at, updated_at)
+					 values ($1, $2, $3, $4::jsonb, $5, '2026-11-26', $6, $7, $9, $8, $8)`,
 					[
 						endpoint.id,
 						endpoint.url,
@@ -371,6 +355,7 @@ describe.skipIf(skip !== null)(
 						endpoint.deleted,
 						endpoint.deleted ? at(5 * HOUR) : null,
 						endpoint.createdAt,
+						endpoint.secretSealed,
 					],
 				);
 			}
@@ -452,7 +437,11 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			ctx = { adapter: kit.adapter, internalAdapter: kit.internalAdapter };
+			ctx = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
+			};
 		}, 180_000);
 
 		afterAll(async () => {
@@ -473,7 +462,82 @@ describe.skipIf(skip !== null)(
 			expect(page.data[0]?.customerId).toBe(ownerId);
 		});
 
-		it("walks the intent list with endingBefore into older rows", async () => {
+		it("names each intent's customer and carries its phone", async () => {
+			const page = await readPaymentIntents(
+				ctx,
+				paymentIntentListQuerySchema.parse({}),
+			);
+			expect(page.data[0]?.customerName).toBe("Ada Lovelace");
+			expect(page.data[0]?.phoneNumber).toBe("07••••0001");
+		});
+
+		it("names each transaction's customer and carries its provider reference", async () => {
+			const page = await readTransactions(
+				ctx,
+				transactionListQuerySchema.parse({}),
+			);
+			const oldest = page.data.find((row) => row.id === `txn_${TXN[0]}`);
+			expect(oldest?.customerName).toBe("Ada Lovelace");
+			expect(oldest?.providerReference).toBe("DAR-REF-0000");
+		});
+
+		it("counts each endpoint's events and its failed deliveries in the last 24 hours", async () => {
+			const page = await readWebhookEndpoints(
+				ctx,
+				webhookEndpointListQuerySchema.parse({}),
+				at(2 * HOUR),
+			);
+			const active = page.data.find((row) => row.id === `we_${WE_ACTIVE}`);
+			const inactive = page.data.find((row) => row.id === `we_${WE_INACTIVE}`);
+			expect(active?.enabledEventCount).toBe(1);
+			expect(active?.failedDeliveries24h).toBe(1);
+			expect(inactive?.failedDeliveries24h).toBe(0);
+			expect(active?.totalDeliveries24h).toBe(2);
+			expect(inactive?.totalDeliveries24h).toBe(0);
+			expect(active?.pendingRetries).toBe(0);
+			expect(active?.lastDelivery).toEqual({
+				id: `whd_${WHD[1]}`,
+				status: "FAILED",
+				statusCode: 502,
+				at: at(90 * MINUTE + SECOND).toISOString(),
+			});
+			expect(inactive?.lastDelivery).toBeNull();
+			const later = await readWebhookEndpoints(
+				ctx,
+				webhookEndpointListQuerySchema.parse({}),
+				at(30 * HOUR),
+			);
+			expect(
+				later.data.find((row) => row.id === `we_${WE_ACTIVE}`)
+					?.failedDeliveries24h,
+			).toBe(0);
+		});
+
+		it("cuts the deliveries list at createdAfter and ends the walk there", async () => {
+			const windowed = await readWebhookDeliveries(
+				ctx,
+				deliveryListQuerySchema.parse({
+					limit: 2,
+					createdAfter: at(90 * MINUTE + SECOND).toISOString(),
+				}),
+			);
+			expect(windowed.data.map((row) => row.id)).toEqual([
+				`whd_${WHD[2]}`,
+				`whd_${WHD[1]}`,
+			]);
+			expect(windowed.hasMore).toBe(false);
+			const narrow = await readWebhookDeliveries(
+				ctx,
+				deliveryListQuerySchema.parse({
+					limit: 1,
+					createdAfter: at(90 * MINUTE + SECOND).toISOString(),
+				}),
+			);
+			expect(narrow.data.map((row) => row.id)).toEqual([`whd_${WHD[2]}`]);
+			expect(narrow.hasMore).toBe(true);
+		});
+
+		it("walks the intent list with startingAfter into older rows and back", async () => {
 			const first = await readPaymentIntents(
 				ctx,
 				paymentIntentListQuerySchema.parse({ limit: 2 }),
@@ -490,11 +554,21 @@ describe.skipIf(skip !== null)(
 
 			const older = await readPaymentIntents(
 				ctx,
-				paymentIntentListQuerySchema.parse({ limit: 2, endingBefore: cursor }),
+				paymentIntentListQuerySchema.parse({ limit: 2, startingAfter: cursor }),
 			);
 
 			expect(older.data[0]?.id).toBe(`pi_${INTENT[1]}`);
 			expect(older.hasMore).toBe(false);
+
+			const back = await readPaymentIntents(
+				ctx,
+				paymentIntentListQuerySchema.parse({
+					limit: 2,
+					endingBefore: older.data[0]?.id,
+				}),
+			);
+			expect(back.data).toEqual(first.data);
+			expect(back.hasMore).toBe(false);
 		});
 
 		it("joins the intent detail: timeline events, transactions, no refunds", async () => {
@@ -516,6 +590,80 @@ describe.skipIf(skip !== null)(
 			]);
 
 			expect(detail.refunds).toEqual([]);
+			expect(detail.invoice).toBeNull();
+			expect(detail.checkoutSessionId).toBeNull();
+		});
+
+		it("reads a chain attempt's transaction hash, links it to the network's explorer and shows the receiving address the buyer was given", async () => {
+			const chainIntent = uuid("1900");
+			const hash = `0x${"ab".repeat(32)}`;
+			const createdAt = at(5 * HOUR);
+			const payer = await kit.internalAdapter.createCustomer({
+				email: "chain@example.com",
+				first_name: "Chain",
+				last_name: "Payer",
+			});
+			await kit.pool.query(
+				`insert into payment_intents
+				 (id, customer_id, amount, currency, status, description, completed_at, created_at, updated_at)
+				 values ($1, $2, 770, 'USD', 'SUCCEEDED', 'chain intent', $3, $3, $3)`,
+				[chainIntent, payer.id.slice("cus_".length), createdAt],
+			);
+			await kit.pool.query(
+				`insert into payment_attempts
+				 (id, payment_intent_id, provider, network, account, flow, status,
+				  payer_type, payer_identifier, amount, currency,
+				  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+				  raw, next_action, created_at, updated_at)
+				 values ($1, $1, 'EVM', 'base', '0x2222222222222222222222222222222222222222',
+				  'PAYER_TRANSFER', 'SUCCEEDED', 'address',
+				  '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', 770, 'USD',
+				  'eip155:8453/erc20:0xusdc', 'USDC', 6, 'USD', 7700000,
+				  $2::jsonb, $3::jsonb, $4, $4)`,
+				[
+					chainIntent,
+					JSON.stringify({ receipt: `${hash}:0`, transaction: hash }),
+					JSON.stringify({
+						type: "send_transfer",
+						network: "base",
+						asset_id: "eip155:8453/erc20:0xusdc",
+						recipient: "0x2222222222222222222222222222222222222222",
+						amount: "7700000",
+						payment_uri: null,
+						reference: null,
+						expires_at: null,
+					}),
+					createdAt,
+				],
+			);
+			const detail = await readPaymentIntentDetail(
+				{
+					...ctx,
+					paymentRegistry: {
+						...MPESA_REGISTRY,
+						networkMeta: (_provider, network) =>
+							network === "base"
+								? {
+										name: "Base",
+										explorerTxTemplate: "https://basescan.org/tx/{tx}",
+									}
+								: null,
+					},
+				},
+				`pi_${chainIntent}`,
+			);
+			expect(detail.attempts[0]).toMatchObject({
+				payer: {
+					type: "address",
+					display: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				},
+				receivingAddress: "0x2222222222222222222222222222222222222222",
+				transactionHash: hash,
+				paymentLine: {
+					text: `Base ${hash}`,
+					explorerUrl: `https://basescan.org/tx/${hash}`,
+				},
+			});
 		});
 
 		it("answers the transaction detail with one balanced ledger group", async () => {
@@ -534,7 +682,7 @@ describe.skipIf(skip !== null)(
 				a.account.localeCompare(b.account),
 			);
 			expect(byAccount.map((leg) => leg.account)).toEqual([
-				"MPESA_CLEARING",
+				"PROVIDER_CLEARING",
 				"REVENUE",
 			]);
 			expect(byAccount.map((leg) => leg.direction)).toEqual([
@@ -561,7 +709,7 @@ describe.skipIf(skip !== null)(
 			const detail = await readEventDetail(ctx, `evt_${EVT}`);
 
 			expect(detail.event.id).toBe(`evt_${EVT}`);
-			expect(detail.event.apiVersion).toBe("2026-08-27");
+			expect(detail.event.apiVersion).toBe("2026-11-26");
 			expect(detail.event.lastDeliveryStatus).toBe("FAILED");
 
 			expect(detail.deliveries).toHaveLength(2);
@@ -573,6 +721,38 @@ describe.skipIf(skip !== null)(
 				502, 200,
 			]);
 			expect(detail.deliveries.map((row) => row.attempts)).toEqual([2, 1]);
+			expect(detail.event.causedBy.kind).toBe("system");
+		});
+
+		it("lists the endpoints that received no delivery with the reason", async () => {
+			const detail = await readEventDetail(ctx, `evt_${EVT}`);
+			const skipped = Object.fromEntries(
+				detail.skippedEndpoints.map((endpoint) => [
+					endpoint.id,
+					endpoint.reason,
+				]),
+			);
+			expect(skipped[`we_${WE_INACTIVE}`]).toBe("created_after");
+			expect(skipped[`we_${WE_ACTIVE}`]).toBeUndefined();
+		});
+
+		it("derives each event's customer, object label and cause from its stored data", async () => {
+			const page = await readEvents(ctx, eventListQuerySchema.parse({}));
+
+			const customer = page.data.find(
+				(row) => row.id === `evt_${EVT_CUSTOMER}`,
+			);
+			expect(customer?.customerId).toBe(ownerId);
+			expect(customer?.customerName).toBe("Ada Lovelace");
+			expect(customer?.causedBy).toEqual({
+				kind: "system",
+				method: null,
+				route: null,
+				requestId: null,
+			});
+			const intent = page.data.find((row) => row.id === `evt_${EVT}`);
+			expect(intent?.customerId).toBeNull();
+			expect(intent?.objectLabel).toBeNull();
 		});
 
 		it("keeps an object-less event on the list with null object fields", async () => {
@@ -584,20 +764,22 @@ describe.skipIf(skip !== null)(
 			expect(bare?.objectId).toBeNull();
 		});
 
-		it("walks the event list with endingBefore into older rows", async () => {
-			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s).
+		it("walks the event list with startingAfter into older rows", async () => {
 			const first = await readEvents(
 				ctx,
-				eventListQuerySchema.parse({ limit: 1 }),
+				eventListQuerySchema.parse({ limit: 2 }),
 			);
-			expect(first.data.map((row) => row.id)).toEqual([`evt_${EVT_NO_OBJECT}`]);
+			expect(first.data.map((row) => row.id)).toEqual([
+				`evt_${EVT_CUSTOMER}`,
+				`evt_${EVT_NO_OBJECT}`,
+			]);
 			expect(first.hasMore).toBe(true);
 
 			const second = await readEvents(
 				ctx,
 				eventListQuerySchema.parse({
 					limit: 1,
-					endingBefore: `evt_${EVT_NO_OBJECT}`,
+					startingAfter: `evt_${EVT_NO_OBJECT}`,
 				}),
 			);
 			expect(second.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
@@ -607,30 +789,28 @@ describe.skipIf(skip !== null)(
 				ctx,
 				eventListQuerySchema.parse({
 					limit: 1,
-					endingBefore: `evt_${EVT_FAILED}`,
+					startingAfter: `evt_${EVT_FAILED}`,
 				}),
 			);
 			expect(last.data.map((row) => row.id)).toEqual([`evt_${EVT}`]);
 			expect(last.hasMore).toBe(false);
 		});
 
-		it("answers the newest events above a startingAfter cursor", async () => {
+		it("answers the adjacent newer events before an endingBefore cursor", async () => {
 			const newer = await readEvents(
 				ctx,
-				eventListQuerySchema.parse({ limit: 5, startingAfter: `evt_${EVT}` }),
+				eventListQuerySchema.parse({ limit: 1, endingBefore: `evt_${EVT}` }),
 			);
 
-			expect(newer.data.map((row) => row.id)).toEqual([
-				`evt_${EVT_NO_OBJECT}`,
-				`evt_${EVT_FAILED}`,
-			]);
-			expect(newer.hasMore).toBe(false);
+			expect(newer.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
+			expect(newer.hasMore).toBe(true);
 		});
 
 		it("filters the endpoint list by active, excluding inactive rows", async () => {
 			const active = await readWebhookEndpoints(
 				ctx,
 				webhookEndpointListQuerySchema.parse({ active: true }),
+				at(2 * HOUR),
 			);
 
 			expect(active.data).toHaveLength(1);
@@ -641,6 +821,7 @@ describe.skipIf(skip !== null)(
 			const all = await readWebhookEndpoints(
 				ctx,
 				webhookEndpointListQuerySchema.parse({}),
+				at(2 * HOUR),
 			);
 			expect(all.data.map((row) => row.id).sort()).toEqual([
 				`we_${WE_ACTIVE}`,
@@ -661,8 +842,6 @@ describe.skipIf(skip !== null)(
 			for (const row of page.data) {
 				expect(row.endpointId).toBe(`we_${WE_ACTIVE}`);
 			}
-			// WHD[1]'s payload carries a `type`; WHD[0]'s carries only an
-			// `event`, so its lifted event type is null.
 			expect(page.data[0]?.eventType).toBe("payment_intent.succeeded");
 			expect(page.data[1]?.eventType).toBeNull();
 		});
@@ -704,9 +883,17 @@ describe.skipIf(skip !== null)(
 				`txn_${TXN[1]}`,
 				`txn_${TXN[0]}`,
 			]);
-			expect(detail.transactions[0]?.type).toBe("REFUND");
+			expect(detail.transactions[0]?.type).toBe("PAYMENT");
 			expect(detail.transactions[0]?.amount).toBe(TXN_AMOUNT[3]);
 			expect(detail.transactions[0]?.currency).toBe("KES");
+		});
+
+		it("lists the events that reference the customer on its detail", async () => {
+			const detail = await readCustomerDetail(ctx, ownerId);
+			expect(detail.events.map((event) => event.id)).toEqual([
+				`evt_${EVT_CUSTOMER}`,
+			]);
+			expect(detail.events[0]?.type).toBe("customer.updated");
 		});
 	},
 );

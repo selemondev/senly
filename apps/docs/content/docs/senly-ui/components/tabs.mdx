@@ -1,0 +1,127 @@
+---
+title: "Tabs"
+description: "Tabbed interface for switching between related panels within the same page."
+---
+
+Tabs organizes related views under a horizontal tab list where one panel is visible at a time.
+
+<ComponentPreview name="tabs" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/customer-tabs.tsx"
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@senlys/ui/react/tabs";
+
+export function CustomerTabs() {
+	return (
+		<Tabs defaultValue="invoices">
+			<TabsList>
+				<TabsTrigger value="invoices">Invoices</TabsTrigger>
+				<TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
+				<TabsTrigger value="entitlements">Entitlements</TabsTrigger>
+			</TabsList>
+			<TabsContent value="invoices">Recent invoices appear here.</TabsContent>
+			<TabsContent value="subscriptions">Active plans appear here.</TabsContent>
+			<TabsContent value="entitlements">
+				Granted limits appear here.
+			</TabsContent>
+		</Tabs>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CustomerTabs.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
+
+const activeTab = ref("invoices");
+</script>
+
+<template>
+	<Tabs v-model="activeTab">
+		<TabsList>
+			<TabsTrigger value="invoices">Invoices</TabsTrigger>
+			<TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
+			<TabsTrigger value="entitlements">Entitlements</TabsTrigger>
+		</TabsList>
+		<TabsContent value="invoices">Recent invoices appear here.</TabsContent>
+		<TabsContent value="subscriptions">Active plans appear here.</TabsContent>
+		<TabsContent value="entitlements">Granted limits appear here.</TabsContent>
+	</Tabs>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CustomerTabs.svelte"
+<script lang="ts">
+	import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs";
+
+	let activeTab = $state("invoices");
+</script>
+
+<Tabs bind:value={activeTab}>
+	<TabsList>
+		<TabsTrigger value="invoices">Invoices</TabsTrigger>
+		<TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
+		<TabsTrigger value="entitlements">Entitlements</TabsTrigger>
+	</TabsList>
+	<TabsContent value="invoices">Recent invoices appear here.</TabsContent>
+	<TabsContent value="subscriptions">Active plans appear here.</TabsContent>
+	<TabsContent value="entitlements">Granted limits appear here.</TabsContent>
+</Tabs>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="tabs"
+		label="Section tabs"
+		hint="Overview, Invoices, Events"
+	/>
+	<PreviewTile
+		name="tabs-currencies"
+		label="Per-currency tabs"
+		hint="USD, EUR, and KES totals"
+	/>
+</PreviewGrid>
+
+## Pattern
+
+<ComponentPreview
+	name="pattern-billing-settings"
+	pattern
+	title="Billing preferences"
+	description="Tabs organizing Field, Input, Switch, and Kbd shortcut hints."
+/>
+
+## Exports
+
+- `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`.
+
+## Accessibility
+
+- Arrow keys move focus across triggers in `TabsList`.
+- Each trigger links to its panel with `aria-controls` and `aria-labelledby`.

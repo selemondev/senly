@@ -7,27 +7,27 @@ const COLORS_16 = 4;
 const COLORS_256 = 8;
 const COLORS_16m = 24;
 
-const TERM_ENVS: Record<string, number> = {
-	eterm: COLORS_16,
-	cons25: COLORS_16,
-	console: COLORS_16,
-	cygwin: COLORS_16,
-	dtterm: COLORS_16,
-	gnome: COLORS_16,
-	hurd: COLORS_16,
-	jfbterm: COLORS_16,
-	konsole: COLORS_16,
-	kterm: COLORS_16,
-	mlterm: COLORS_16,
-	mosh: COLORS_16m,
-	putty: COLORS_16,
-	st: COLORS_16,
-	// http://lists.schmorp.de/pipermail/rxvt-unicode/2016q2/002261.html
-	"rxvt-unicode-24bit": COLORS_16m,
-	// https://bugs.launchpad.net/terminator/+bug/1030562
-	terminator: COLORS_16m,
-	"xterm-kitty": COLORS_16m,
-};
+const TERM_ENVS = new Map<string, number>(
+	Object.entries({
+		eterm: COLORS_16,
+		cons25: COLORS_16,
+		console: COLORS_16,
+		cygwin: COLORS_16,
+		dtterm: COLORS_16,
+		gnome: COLORS_16,
+		hurd: COLORS_16,
+		jfbterm: COLORS_16,
+		konsole: COLORS_16,
+		kterm: COLORS_16,
+		mlterm: COLORS_16,
+		mosh: COLORS_16m,
+		putty: COLORS_16,
+		st: COLORS_16,
+		"rxvt-unicode-24bit": COLORS_16m,
+		terminator: COLORS_16m,
+		"xterm-kitty": COLORS_16m,
+	}),
+);
 
 const CI_ENVS_MAP = new Map(
 	Object.entries({
@@ -55,7 +55,6 @@ const TERM_ENVS_REG_EXP = [
 	/^vt220/,
 ];
 
-/** Returns the detected terminal color depth in bits: 1, 4, 8, or 24. */
 export const getColorDepth = (): number => {
 	const forceColor = getEnvVar("FORCE_COLOR");
 	if (forceColor !== undefined) {
@@ -123,7 +122,7 @@ export const getColorDepth = (): number => {
 		if (term.startsWith("xterm-256")) return COLORS_256;
 
 		const termEnv = term.toLowerCase();
-		const configuredDepth = TERM_ENVS[termEnv];
+		const configuredDepth = TERM_ENVS.get(termEnv);
 		if (configuredDepth !== undefined) return configuredDepth;
 		if (TERM_ENVS_REG_EXP.some((pattern) => pattern.test(termEnv))) {
 			return COLORS_16;

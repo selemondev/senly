@@ -39,26 +39,39 @@ export const makeTableRef = <
 >(
 	columns: TColumns,
 	tableName?: string,
-): TableRef<TColumns, TSchemaContext> =>
-	Object.fromEntries(
-		Object.entries(columns).map(([key, column]) => [
-			key,
-			makeColumnRef(column, key, tableName),
-		]),
-	) as unknown as TableRef<TColumns, TSchemaContext>;
+): TableRef<TColumns, TSchemaContext> => {
+	// SAFETY: Every enumerable key of `columns` is populated below with its `ColumnRef` before returning `tableRef`.
+	const tableRef = {} as TableRef<TColumns, TSchemaContext>;
+	// SAFETY: `Object.keys(columns)` returns the own enumerable string keys of `columns`.
+	for (const key of Object.keys(columns) as Extract<keyof TColumns, string>[]) {
+		tableRef[key] = makeColumnRef<
+			TColumns[typeof key],
+			TSchemaContext,
+			typeof key
+		>(columns[key], key, tableName);
+	}
+	return tableRef;
+};
 
-const makeColumnRef = <TColumn extends ColumnIR, TSchemaContext = unknown>(
+const makeColumnRef = <
+	TColumn extends ColumnIR,
+	TSchemaContext = unknown,
+	TPropertyName extends string = string,
+>(
 	column: TColumn,
-	propertyName: string,
+	propertyName: TPropertyName,
 	tableName?: string,
-): ColumnRef<TColumn, TSchemaContext> => {
-	const ref = {
+): ColumnRef<TColumn, TSchemaContext> & { propertyName: TPropertyName } => {
+	const expressionRef: AnyColumnRef<TColumn, TSchemaContext> & {
+		propertyName: TPropertyName;
+	} = {
 		kind: "column_ref",
 		table: tableName,
 		name: column.name,
 		propertyName,
-	} as ColumnRef<TColumn, TSchemaContext>;
-	const expressionRef = ref as AnyColumnRef;
+		isNull: () => isNull(expressionRef),
+		isNotNull: () => isNotNull(expressionRef),
+	};
 	const binary =
 		(
 			fn: (
@@ -68,21 +81,23 @@ const makeColumnRef = <TColumn extends ColumnIR, TSchemaContext = unknown>(
 		) =>
 		(value: ExpressionValue | AnyColumnRef | ExpressionIR) =>
 			fn(expressionRef, value);
-	return Object.assign(ref, {
+	Object.assign(expressionRef, {
 		eq: binary(eq),
 		ne: binary(ne),
 		gt: binary(gt),
 		gte: binary(gte),
 		lt: binary(lt),
 		lte: binary(lte),
-		isNull: () => isNull(expressionRef),
-		isNotNull: () => isNotNull(expressionRef),
 		in: (values: readonly ExpressionValue[]) => inArray(expressionRef, values),
 		notIn: (values: readonly ExpressionValue[]) =>
 			notInArray(expressionRef, values),
 		like: (value: string) => like(expressionRef, value),
 		matches: (value: string) => matches(expressionRef, value),
 	});
+	// SAFETY: All `ColumnRef` runtime methods were assigned onto `expressionRef` above, and `BroadColumnRef` is contravariantly compatible with every `ConcreteColumnRef<TColumn>`.
+	return expressionRef as ColumnRef<TColumn, TSchemaContext> & {
+		propertyName: TPropertyName;
+	};
 };
 
 const splitExtras = (extras: TableExtraIR[]) => ({
@@ -130,11 +145,7 @@ export type NormalizeColumns<
 	TColumnsInput extends Record<string, ColumnInput>,
 > = NormalizeColumnInputs<TColumnsInput>;
 
-/**
- * Define one table from property-keyed columns. The extras callback receives
- * typed column references for constraints. Compilation performs cross-table
- * resolution and validation.
- */
+/** Defines one table; cross-table references are resolved and validated at compile time. */
 export const defineTable = <
 	TColumnsInput extends Record<string, ColumnInput>,
 	TSchemaTables extends Record<string, SchemaTableInput> = LooseSchemaTables,
@@ -148,17 +159,25 @@ export const defineTable = <
 		>,
 	) => Record<string, TableExtraInput> | TableExtraInput[],
 ): TableBuilder<NormalizeColumns<TColumnsInput>> => {
+	// SAFETY: Every property from `columns` is normalized and assigned below before `normalizedColumns` is read.
 	const normalizedColumns = Object.create(
 		null,
 	) as NormalizeColumns<TColumnsInput>;
 	for (const [propertyName, column] of Object.entries(columns)) {
 		const source = toColumnIR(column);
-		normalizedColumns[propertyName as keyof NormalizeColumns<TColumnsInput>] = {
-			...source,
-			...(source.array ? { array: { ...source.array } } : {}),
-			...(source.enumValues ? { enumValues: [...source.enumValues] } : {}),
-			...(source.metadata ? { metadata: { ...source.metadata } } : {}),
-		} as NormalizeColumns<TColumnsInput>[keyof NormalizeColumns<TColumnsInput>];
+		const normalized: ColumnIR = { ...source };
+		if (source.array) {
+			normalized.array = { ...source.array };
+		}
+		if (source.enumValues) {
+			normalized.enumValues = [...source.enumValues];
+		}
+		if (source.metadata) {
+			normalized.metadata = { ...source.metadata };
+		}
+		// SAFETY: `propertyName` is an own key of `columns`, and `normalized` is a shallow clone of `toColumnIR(columns[propertyName])`.
+		normalizedColumns[propertyName as keyof NormalizeColumns<TColumnsInput>] =
+			normalized as NormalizeColumns<TColumnsInput>[keyof NormalizeColumns<TColumnsInput>];
 	}
 
 	const tableRef = makeTableRef<
@@ -169,8 +188,8 @@ export const defineTable = <
 	if (
 		rawExtras !== undefined &&
 		!Array.isArray(rawExtras) &&
-		(typeof rawExtras !== "object" ||
-			rawExtras === null ||
+		(rawExtras === null ||
+			Object.prototype.toString.call(rawExtras) !== "[object Object]" ||
 			(Object.getPrototypeOf(rawExtras) !== Object.prototype &&
 				Object.getPrototypeOf(rawExtras) !== null))
 	) {
@@ -178,19 +197,15 @@ export const defineTable = <
 			`invalid_table_extras_result:${name} — a table extras callback must return an array or a plain object`,
 		);
 	}
+	// SAFETY: `tableRef` exposes `ColumnRef`s for every column of this table; deferred extras accept the erased table reference shape.
+	const erasedTableRef = tableRef as TableRef<
+		Record<string, ColumnIR>,
+		unknown
+	>;
 	const extraList = Array.isArray(rawExtras)
-		? rawExtras.map((extra) =>
-				toExtraIR(
-					extra,
-					tableRef as TableRef<Record<string, ColumnIR>, unknown>,
-				),
-			)
+		? rawExtras.map((extra) => toExtraIR(extra, erasedTableRef))
 		: Object.entries(rawExtras ?? {}).map(([propertyName, extra]) =>
-				withExtraPropertyName(
-					propertyName,
-					extra,
-					tableRef as TableRef<Record<string, ColumnIR>, unknown>,
-				),
+				withExtraPropertyName(propertyName, extra, erasedTableRef),
 			);
 	const split = splitExtras(extraList);
 	const columnIndexes = Object.entries(normalizedColumns)
@@ -214,11 +229,14 @@ export const defineTable = <
 		uniques: [...split.uniques],
 		foreignKeys: [...split.foreignKeys],
 		checks: [...split.checks],
-		...(mutationGuard ? { mutationGuard } : {}),
 	};
+	if (mutationGuard !== undefined) {
+		table.mutationGuard = mutationGuard;
+	}
 
-	return immutableSnapshot({
+	const tableBuilder: TableBuilder<NormalizeColumns<TColumnsInput>> = {
 		...table,
 		$ir: () => immutableSnapshot(table),
-	}) as TableBuilder<NormalizeColumns<TColumnsInput>>;
+	};
+	return immutableSnapshot(tableBuilder);
 };

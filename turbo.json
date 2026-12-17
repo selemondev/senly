@@ -4,19 +4,60 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": [
-        "dist/**",
-        ".next/**",
-        "!.next/cache/**",
-        "!.next/dev/**",
-        ".vitepress/dist/**"
-      ]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md"
+      ],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
+    "@senly/studio-reference#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md",
+        "$TURBO_ROOT$/packages/studio/ui/src/lib/package-manager.ts",
+        "$TURBO_ROOT$/packages/studio/ui/src/components/package-manager-logo.tsx"
+      ],
+      "outputs": ["dist/**"]
     },
     "@senly/studio#build": {
       "dependsOn": ["^build", "@senly/studio-reference#build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["ui/dist/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md"
+      ],
+      "outputs": ["dist/**", "ui/dist/**"]
+    },
+    "@senly/docs#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!tests-unit/**",
+        "!**/*.test.*",
+        "!**/*.md",
+        "$TURBO_ROOT$/packages/cli/src/core/errors.ts",
+        "$TURBO_ROOT$/packages/machines/src/tunnel/**"
+      ],
+      "outputs": [
+        "dist/**",
+        "public/studio/app/**",
+        "public/studio/reference/**",
+        "public/studio/data/**",
+        "content/docs/errors/**",
+        "content/docs/lifecycles/**",
+        ".source/**"
+      ]
     },
     "lint": {
       "dependsOn": ["^lint"]
@@ -24,17 +65,29 @@
     "check-types": {
       "dependsOn": ["^check-types"]
     },
-    // The fixture is a consumer, not a workspace sibling: it imports
-    // `@senly/core` and `@senly/redis` through their package entry points, so
-    // its type-check reads the published `dist/*.d.ts` surface rather than
-    // `src`. Those files only exist once the dependencies are built, and CI
-    // type-checks before it builds.
+    "//#check-types": {
+      "dependsOn": ["@senly/core#build"],
+      "cache": false
+    },
     "@senly/studio-fixture#check-types": {
+      "dependsOn": ["^build"]
+    },
+    "@senly/docs#check-types": {
+      "dependsOn": ["^build"]
+    },
+    "@senly/docs-ui-snippets#check-types": {
+      "dependsOn": ["^build"]
+    },
+    "@senly/checkout-fixture#check-types": {
       "dependsOn": ["^build"]
     },
     "test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"]
+    },
+    "test:e2e": {
+      "dependsOn": ["build"],
+      "cache": false
     },
     "dev": {
       "cache": false,

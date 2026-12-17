@@ -1,10 +1,5 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: refunds
- *
- * Source of truth for `refundSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -22,15 +17,21 @@ export const refundSchema = defineTable(
 		paymentIntentId: column.uuid("payment_intent_id").notNull(),
 		transactionId: column.uuid("transaction_id"),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		fromBalance: column.boolean("from_balance").default(false).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		reason: column
 			.enum(
 				"reason",
-				["REQUESTED_BY_CUSTOMER", "DUPLICATE", "FRAUDULENT", "OTHER"] as const,
+				[
+					"REQUESTED_BY_CUSTOMER",
+					"DUPLICATE",
+					"FRAUDULENT",
+					"OTHER",
+					"EXTERNAL_REVERSAL",
+					"RESOLUTION_CORRECTION",
+					"TRANSFER_MISSING",
+				] as const,
 				{ enumName: "refund_reason" },
 			)
 			.default("OTHER")
@@ -43,25 +44,45 @@ export const refundSchema = defineTable(
 			)
 			.default("PENDING")
 			.notNull(),
-		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
+		reference: column.string("reference", { length: 100 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
+		sendStatus: column
+			.enum(
+				"send_status",
+				[
+					"not_sent",
+					"sent",
+					"outcome_unknown",
+					"answered",
+					"exhausted",
+				] as const,
+				{ enumName: "provider_request_status" },
+			)
+			.default("not_sent")
+			.notNull(),
+		sentAt: column.timestamptz("sent_at"),
 		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
-		failureReason: column.text("failure_reason"),
+		lastError: column.json("last_error"),
 		description: column.text("description"),
 		metadata: column.json("metadata"),
 		succeededAt: column.timestamptz("succeeded_at"),
 		failedAt: column.timestamptz("failed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		refundsCurrencyCheck: check(
+			"refunds_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		refundsPaymentIntentIdxIndex: index("refunds_payment_intent_idx").on(
 			table.paymentIntentId,
 		),
@@ -76,9 +97,17 @@ export const refundSchema = defineTable(
 		refundsIdempotencyKeyIdxUnique: unique("refunds_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
+		refundsReferenceIdxUnique: unique("refunds_reference_idx")
+			.on(table.reference)
+			.when(table.reference.isNotNull()),
 		refundsProviderReferenceIdxUnique: unique("refunds_provider_reference_idx")
 			.on(table.providerReference)
 			.when(table.providerReference.isNotNull()),
+		refundsExternalReversalReferenceIdxUnique: unique(
+			"refunds_external_reversal_reference_idx",
+		)
+			.on(table.providerReference)
+			.when(table.reason.eq("EXTERNAL_REVERSAL")),
 		refundsInFlightIdxUnique: unique("refunds_in_flight_idx")
 			.on(table.paymentIntentId)
 			.when(table.status.in(["PENDING", "PROCESSING"])),
@@ -113,9 +142,15 @@ export const refundSchema = defineTable(
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
-		// A settled refund is money history: nothing legitimately mutates it
-		// afterwards. Same terminal-state backstop payment_intents has always
-		// had (domain.md: "terminal states are strict").
 		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
+		refundsTestClockIdxIndex: index("refunds_test_clock_idx").on(
+			table.testClockId,
+		),
+		refundsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"refunds_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

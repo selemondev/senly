@@ -1,0 +1,5 @@
+{
+  "subject": "Payment received — Invoice #INV-000042",
+  "html": "<div style=\"font-family:sans-serif;color:#111827;padding:0 0 16px;margin:0 0 24px;border-bottom:1px solid #e5e7eb;\"><p style=\"margin:0;font-size:18px;font-weight:700;\">Acme Cloud</p></div><p>Payment of KES 1,350.00 received for invoice #INV-000042.</p><p>Paid with M-PESA SGH7X2K9QZ.</p><p><a href=\"https://billing.acme.test/pay/pay_9QZ2fK7xLm/receipt.pdf\">Download the receipt</a></p>",
+  "text": "Acme Cloud\n\nPayment of KES 1,350.00 received for invoice #INV-000042.\nPaid with M-PESA SGH7X2K9QZ.\nReceipt: https://billing.acme.test/pay/pay_9QZ2fK7xLm/receipt.pdf"
+}

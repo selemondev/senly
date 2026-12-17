@@ -1,0 +1,106 @@
+---
+title: "Collapsible"
+description: "Single expandable section toggled by a button."
+---
+
+Collapsible toggles the visibility of one content region. Use [Accordion](/docs/senly-ui/components/accordion) when several sections belong together.
+
+<ComponentPreview name="collapsible" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/advanced-options.tsx"
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@senlys/ui/react/collapsible";
+
+export function AdvancedOptions() {
+	return (
+		<Collapsible>
+			<CollapsibleTrigger>Show webhook headers</CollapsibleTrigger>
+			<CollapsibleContent>
+				Deliveries sign webhook-id, webhook-timestamp, and body.
+			</CollapsibleContent>
+		</Collapsible>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/AdvancedOptions.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@senlys/ui/vue/collapsible";
+
+const open = ref(false);
+</script>
+
+<template>
+	<Collapsible v-model:open="open">
+		<CollapsibleTrigger>Show webhook headers</CollapsibleTrigger>
+		<CollapsibleContent>
+			Deliveries sign webhook-id, webhook-timestamp, and body.
+		</CollapsibleContent>
+	</Collapsible>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/AdvancedOptions.svelte"
+<script lang="ts">
+	import {
+		Collapsible,
+		CollapsibleContent,
+		CollapsibleTrigger,
+	} from "@senlys/ui/svelte/collapsible";
+
+	let open = $state(false);
+</script>
+
+<Collapsible bind:open>
+	<CollapsibleTrigger>Show webhook headers</CollapsibleTrigger>
+	<CollapsibleContent>
+		Deliveries sign webhook-id, webhook-timestamp, and body.
+	</CollapsibleContent>
+</Collapsible>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="collapsible"
+		label="Initially closed"
+		hint="Click Show to reveal line items"
+	/>
+	<PreviewTile
+		name="collapsible-open"
+		label="Initially open"
+		hint="Expanded by default"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `Collapsible`, `CollapsibleTrigger`, `CollapsibleContent`.

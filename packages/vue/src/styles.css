@@ -1,0 +1,10 @@
+@import "@senly/ui/tokens.css";
+@import "@senly/ui/css/button.css";
+@import "@senly/ui/css/copy-button.css";
+@import "@senly/ui/css/badge.css";
+@import "@senly/ui/css/input.css";
+@import "@senly/ui/css/switch.css";
+@import "@senly/ui/css/select.css";
+@import "@senly/ui/css/toggle-group.css";
+@import "@senly/ui/css/chart.css";
+@import "@senly/billing-core/styles.css";

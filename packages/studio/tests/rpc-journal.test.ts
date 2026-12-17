@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain";
 import type { DomainRoute } from "../src/lanes/domain";
-import { STUDIO_ACTOR } from "../src/lanes/domain/actor";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { createRpcJournal, journalPath } from "../src/server/journal";
 import type { RpcJournalEntry } from "../src/server/journal";
@@ -35,16 +34,6 @@ afterEach(async () => {
 	);
 });
 
-/**
- * Wait for a condition the connector reaches on its own schedule.
- *
- * The journal is written from the response's `finish` listener and through a
- * serialized append chain, so the entry can land a tick after `fetch`
- * resolves. Fake timers cannot drive this: the work being waited on is a real
- * http server plus real filesystem writes, not a timer in code under test.
- * So every case polls the observable condition instead of sleeping a guessed
- * duration — a failure then names the condition, not a timeout.
- */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -58,8 +47,6 @@ const until = async (
 	throw new Error(`${what} never happened`);
 };
 
-// Two routes on one path, so the journal has to pick the op by method and
-// not merely by pathname.
 const ROUTES: DomainRoute[] = [
 	{
 		method: "GET",
@@ -78,12 +65,16 @@ const ROUTES: DomainRoute[] = [
 	},
 ];
 
+const parseEntry = (line: string): RpcJournalEntry => {
+	// SAFETY: createRpcJournal writes one JSON-serialized RpcJournalEntry per line.
+	return JSON.parse(line) as RpcJournalEntry;
+};
+
 const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		// SAFETY: the journal writes one entry per line.
-		.map((line) => JSON.parse(line) as RpcJournalEntry);
+		.map(parseEntry);
 
 const entries = async (
 	root: string,
@@ -118,10 +109,12 @@ const bootJournalled = async (
 			token,
 			handshake: buildHandshake({
 				connectorVersion: "0.0.0",
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				appName: "journal-test",
 				nodeEnv: "development",
 				readOnly: false,
+				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}),
 			domain: ROUTES,
 			journal,
@@ -146,12 +139,10 @@ describe("studio rpc journal", () => {
 			expect(journaled[0]).toMatchObject({
 				lane: "domain",
 				op: "customers.list",
-				actor: STUDIO_ACTOR,
+				actor: "studio:development",
 				outcome: "ok",
 				status: 200,
 				method: "GET",
-				// The query string never lands in the journal: it is a place a
-				// token can appear.
 				path: `${DOMAIN_LANE_BASE}/customers`,
 			});
 			expect(journaled[0]?.at).toMatch(
@@ -162,7 +153,7 @@ describe("studio rpc journal", () => {
 		}
 	});
 
-	it("records studio:dev as the actor on a domain write", async () => {
+	it("records the development environment as the actor on a domain write", async () => {
 		const root = await makeRoot();
 		const connector = await bootJournalled(root);
 		try {
@@ -183,7 +174,7 @@ describe("studio rpc journal", () => {
 			expect(journaled[0]).toMatchObject({
 				lane: "domain",
 				op: "customers.create",
-				actor: "studio:dev",
+				actor: "studio:development",
 				outcome: "ok",
 				status: 201,
 				method: "POST",
@@ -210,12 +201,10 @@ describe("studio rpc journal", () => {
 
 			const journaled = await entries(root, 2);
 			expect(journaled).toHaveLength(2);
-			// The first entry is byte-identical: the second request appended.
 			expect(
 				(await readFile(journalPath(root), "utf8")).startsWith(afterFirst),
 			).toBe(true);
 			expect(journaled[0]?.op).toBe("customers.list");
-			// A path inside the lane that matches no route is still evidence.
 			expect(journaled[1]).toMatchObject({
 				lane: "domain",
 				op: "unknown",
@@ -234,10 +223,6 @@ describe("studio rpc journal", () => {
 			const page = await fetch(connector.url);
 			expect(page.status).toBe(200);
 
-			// A later rpc is the deterministic marker: requests are answered
-			// in order, so once the lane's entry is on disk the shell's
-			// response has long since finished. One entry on disk therefore
-			// means the shell contributed none.
 			const answered = await fetch(
 				`${connector.url}${DOMAIN_LANE_BASE}/customers`,
 				{ headers: { "x-studio-token": connector.token } },
@@ -254,7 +239,6 @@ describe("studio rpc journal", () => {
 
 	it("keeps serving when the journal cannot be written", async () => {
 		const root = await makeRoot();
-		// `.senly` is a file, so creating `.senly/studio` fails with ENOTDIR.
 		await writeFile(join(root, ".senly"), "not a directory\n");
 		const connector = await bootJournalled(root);
 		try {
@@ -280,13 +264,12 @@ describe("studio rpc journal", () => {
 			at: "2026-09-12T00:00:00.000Z",
 			lane: "domain",
 			op: "customers.list",
-			actor: STUDIO_ACTOR,
+			actor: "studio:development",
 			outcome: "ok",
 			status: 200,
 			method: "GET",
 			path: `${DOMAIN_LANE_BASE}/customers`,
 		};
-		// One entry fits, two do not — measured, not guessed.
 		const width = Buffer.byteLength(`${JSON.stringify(first)}\n`);
 		const journal = createRpcJournal({ root, maxBytes: width + 1 });
 		journal.record(first);
@@ -296,12 +279,7 @@ describe("studio rpc journal", () => {
 		const live = await readFile(journalPath(root), "utf8");
 		const rotated = await readFile(`${journalPath(root)}.1`, "utf8");
 		expect(live.trim().split("\n")).toHaveLength(1);
-		// SAFETY: both generations hold one journal entry per line.
-		expect((JSON.parse(live.trim()) as RpcJournalEntry).op).toBe(
-			"customers.get",
-		);
-		expect((JSON.parse(rotated.trim()) as RpcJournalEntry).op).toBe(
-			"customers.list",
-		);
+		expect(parseEntry(live.trim()).op).toBe("customers.get");
+		expect(parseEntry(rotated.trim()).op).toBe("customers.list");
 	});
 });

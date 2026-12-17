@@ -1,0 +1,45 @@
+.related-table__tools {
+	flex: 0 0 auto;
+}
+
+.related-table__tool-end {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-inline-start: auto;
+}
+
+.related-table__rows {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
+}
+
+.related-table__rows[data-busy="true"] {
+	opacity: 0.6;
+}
+
+.related-table__sort {
+	margin-inline: -8px;
+	font-weight: inherit;
+	color: inherit;
+}
+
+.domain-cell--amount > .related-table__sort {
+	flex-direction: row-reverse;
+}
+
+.related-table__sort[data-sorted] {
+	color: var(--senly-color-foreground);
+}
+
+.related-table__empty {
+	display: flex;
+	justify-content: center;
+	padding-block: 16px;
+}
+
+.related-table__pager {
+	margin-block-start: 4px;
+}

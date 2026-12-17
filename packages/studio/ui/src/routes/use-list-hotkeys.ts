@@ -1,0 +1,144 @@
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import type { RefObject } from "react";
+
+import { useRegisterActions } from "../shell/action-registry";
+import type { StudioAction } from "../shell/action-registry";
+
+const ROW_LINK = ".domain-rows__link";
+
+export const stepRow = (
+	current: number,
+	count: number,
+	step: 1 | -1,
+): number | null => {
+	if (count === 0) return null;
+	if (current < 0) return step === 1 ? 0 : count - 1;
+	return Math.min(Math.max(current + step, 0), count - 1);
+};
+
+const scrollParent = (element: HTMLElement): HTMLElement | null => {
+	for (
+		let node = element.parentElement;
+		node !== null;
+		node = node.parentElement
+	) {
+		const overflow = getComputedStyle(node).overflowY;
+		if (overflow === "auto" || overflow === "scroll") return node;
+	}
+	return null;
+};
+
+const revealRow = (row: HTMLElement): void => {
+	row.scrollIntoView({ block: "nearest" });
+	const head = row.closest("table")?.querySelector("thead th");
+	if (head === null || head === undefined) return;
+	const covered =
+		head.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+	if (covered > 0) scrollParent(row)?.scrollBy({ top: -covered });
+};
+
+const focusRow = (
+	container: HTMLElement | null,
+	lastRow: Element | null,
+	step: 1 | -1,
+): void => {
+	if (container === null) return;
+	const links = Array.from(container.querySelectorAll<HTMLElement>(ROW_LINK));
+	const current = links.findIndex((link) => link.closest("tr") === lastRow);
+	const next = stepRow(current, links.length, step);
+	if (next === null) return;
+	const link = links[next];
+	if (link === undefined) return;
+	link.focus({ preventScroll: true });
+	revealRow(link.closest("tr") ?? link);
+};
+
+type ListHotkeys = {
+	resource: string;
+	search?: { ref: RefObject<HTMLInputElement | null>; label: string };
+	hasRows: boolean;
+	create?: { label: string; run: () => void };
+};
+
+export const useListHotkeys = ({
+	resource,
+	search,
+	hasRows,
+	create,
+}: ListHotkeys): RefObject<HTMLDivElement | null> => {
+	const rows = useRef<HTMLDivElement>(null);
+	const lastRow = useRef<Element | null>(null);
+	useEffect(() => {
+		const remember = (event: FocusEvent): void => {
+			const target = event.target;
+			if (!(target instanceof Element)) return;
+			if (rows.current?.contains(target) !== true) return;
+			const row = target.closest("tr");
+			if (row !== null && row.querySelector(ROW_LINK) !== null) {
+				lastRow.current = row;
+			}
+		};
+		document.addEventListener("focusin", remember);
+		return () => document.removeEventListener("focusin", remember);
+	}, []);
+
+	const runCreate = useRef(create?.run);
+	useLayoutEffect(() => {
+		runCreate.current = create?.run;
+	});
+
+	const searchRef = search?.ref;
+	const searchLabel = search?.label;
+	const createLabel = create?.label;
+
+	const actions = useMemo(() => {
+		const list: StudioAction[] = [];
+		if (searchRef !== undefined && searchLabel !== undefined) {
+			list.push({
+				id: `${resource}.search`,
+				label: searchLabel,
+				group: "This page",
+				hotkey: { key: "/" },
+				keywords: ["find", "filter"],
+				run: () => {
+					searchRef.current?.focus();
+					searchRef.current?.select();
+				},
+			});
+		}
+		if (hasRows) {
+			list.push(
+				{
+					id: `${resource}.next_row`,
+					label: "Next row",
+					group: "This page",
+					hotkey: { key: "J" },
+					keywords: ["down", "move"],
+					run: () => focusRow(rows.current, lastRow.current, 1),
+				},
+				{
+					id: `${resource}.previous_row`,
+					label: "Previous row",
+					group: "This page",
+					hotkey: { key: "K" },
+					keywords: ["up", "move"],
+					run: () => focusRow(rows.current, lastRow.current, -1),
+				},
+			);
+		}
+		if (createLabel !== undefined) {
+			list.push({
+				id: `${resource}.create`,
+				label: createLabel,
+				group: "This page",
+				hotkey: { key: "N" },
+				keywords: ["new", "add"],
+				run: () => runCreate.current?.(),
+			});
+		}
+		return list;
+	}, [resource, searchRef, searchLabel, hasRows, createLabel]);
+
+	useRegisterActions(actions);
+	return rows;
+};

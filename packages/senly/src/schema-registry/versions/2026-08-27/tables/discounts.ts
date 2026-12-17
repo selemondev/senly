@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: discounts
- *
- * Source of truth for `discountSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -30,9 +24,13 @@ export const discountSchema = defineTable(
 			})
 			.default("FIXED_AMOUNT")
 			.notNull(),
-		value: column.integer("value").notNull(),
-		minimumAmount: column.integer("minimum_amount").notNull(),
-		maximumDiscountAmount: column.integer("maximum_discount_amount").notNull(),
+		value: column.bigint("value").notNull(),
+		percentOff: column.integer("percent_off"),
+		amountOff: column.bigint("amount_off"),
+		currency: column.string("currency", { length: 3 }),
+		percentBasisPoints: column.integer("percent_basis_points"),
+		minimumAmount: column.bigint("minimum_amount").notNull(),
+		maximumDiscountAmount: column.bigint("maximum_discount_amount").notNull(),
 		maxUses: column.integer("max_uses"),
 		maxUsesPerCustomer: column
 			.integer("max_uses_per_customer")
@@ -68,7 +66,11 @@ export const discountSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		discountsCodeUniqueIdxUnique: unique("discounts_code_unique_idx")
@@ -82,15 +84,38 @@ export const discountSchema = defineTable(
 			"discounts_value_positive_check",
 			table.value,
 		),
-		discountsPercentageRangeCheck: check(
-			"discounts_percentage_range_check",
+		discountsCurrencyCheck: check(
+			"discounts_currency_check",
+			or(table.currency.isNull(), table.currency.matches("^[A-Z]{3}$")),
+		),
+		discountsValueByTypeCheck: check(
+			"discounts_value_by_type_check",
 			or(
 				and(
 					table.type.eq("PERCENTAGE"),
-					table.value.gt(0),
-					table.value.lte(100),
+					table.percentOff.isNotNull(),
+					table.percentOff.gte(1),
+					table.percentOff.lte(100),
+					table.amountOff.isNull(),
 				),
-				table.type.eq("FIXED_AMOUNT"),
+				and(
+					table.type.eq("FIXED_AMOUNT"),
+					table.amountOff.isNotNull(),
+					table.amountOff.gt(0n),
+					table.percentOff.isNull(),
+					table.currency.isNotNull(),
+				),
+			),
+		),
+		discountsCurrencyRequiredForAmountsCheck: check(
+			"discounts_currency_required_for_amounts_check",
+			or(
+				table.currency.isNotNull(),
+				and(
+					table.amountOff.isNull(),
+					table.minimumAmount.eq(0n),
+					table.maximumDiscountAmount.eq(0n),
+				),
 			),
 		),
 		discountsDurationMonthsCheck: check(

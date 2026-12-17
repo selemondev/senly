@@ -1,0 +1,52 @@
+---
+title: "notNull and nullable"
+description: "Control SQL NOT NULL constraints and nullable TypeScript row properties on columns."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Every column builder except `column.id()` starts nullable (`nullable: true`). Call `.notNull()` to require a value in SQL and drop `| null` from inferred row types.
+
+## Signature
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	type InferInsert,
+	type InferSelect,
+} from "@senlys/schema";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull(),
+	displayName: column.string("display_name", { length: 120 }).nullable(),
+});
+
+export type Customer = InferSelect<typeof customers>;
+// { id: string; email: string; displayName: string | null }
+
+export type NewCustomer = InferInsert<typeof customers>;
+// { id?: string; email: string; displayName?: string | null }
+```
+
+## SQL and TypeScript behavior
+
+| Modifier          | `ColumnIR.nullable` | SQL DDL         | `InferSelect` | `InferInsert`                          |
+| ----------------- | ------------------- | --------------- | ------------- | -------------------------------------- |
+| Default (omitted) | `true`              | Nullable column | `T \| null`   | Optional (`key?: T \| null`)           |
+| `.nullable()`     | `true`              | Nullable column | `T \| null`   | Optional (`key?: T \| null`)           |
+| `.notNull()`      | `false`             | `not null`      | `T`           | Required unless defaulted or generated |
+
+Call `.nullable()` when you want to document intent explicitly or reverse a `.notNull()` call in a shared column helper.
+
+## Primary keys cannot be nullable
+
+`.primaryKey()` sets `nullable: false` automatically. Calling `.nullable()` on a primary-key column throws `nullable_primary_key` at runtime and fails `buildSchema` with `nullable_primary_key`.
+
+<Callout type="warn">
+	Do not add a `.notNull()` column without a default to an existing table that
+	contains rows. `diffSchema` refuses that migration because existing rows have
+	no value for the new column. Add a `.default(...)` or backfill rows before you
+	mark the column `notNull()`.
+</Callout>

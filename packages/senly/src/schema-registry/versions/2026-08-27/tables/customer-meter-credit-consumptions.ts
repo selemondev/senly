@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: customer_meter_credit_consumptions
- *
- * Source of truth for `customerMeterCreditConsumptionSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -21,7 +15,8 @@ export const customerMeterCreditConsumptionSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		meterId: column.uuid("meter_id").notNull(),
 		invoiceId: column.uuid("invoice_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
+		balanceSequence: column.bigint("balance_sequence").default(0n).notNull(),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},

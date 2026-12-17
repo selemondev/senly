@@ -1,0 +1,72 @@
+---
+title: "Data Retention"
+description: "Configure automatic retention windows for webhook payloads, deliveries, callback logs, plugin failures, and payer addresses."
+---
+
+Senly purges expired operational data automatically on an hourly schedule. Use the `retention` option in `createSenly()` to configure how many days each record type stays in your database. Retention never removes invoices, payments, or core billing records.
+
+## Configure
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	retention: {
+		webhookPayloadDays: 30,
+		webhookDeliveryDays: 90,
+		callbackLogDays: 90,
+		pluginHookFailureDays: 90,
+		payerAddressDays: 180,
+	},
+});
+```
+
+Every field is optional. The configuration above shows the defaults.
+
+## Options
+
+| Option                  | Default | Allowed values                               | What Senly removes                                                              |
+| ----------------------- | ------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `webhookPayloadDays`    | `30`    | Whole number, `1` or more                    | Payload data and response bodies of finished webhook deliveries, and event data |
+| `webhookDeliveryDays`   | `90`    | Whole number, `1` or more                    | Finished webhook delivery rows                                                  |
+| `callbackLogDays`       | `90`    | Whole number, `1` or more                    | Provider callback log rows                                                      |
+| `pluginHookFailureDays` | `90`    | Whole number, `1` or more                    | Failed plugin hook delivery rows                                                |
+| `payerAddressDays`      | `180`   | Whole number from `30` to `3650`, or `false` | Stored payer addresses on finished payments, receipts, and refunds              |
+
+An invalid value stops `createSenly()` at startup with an error naming the option and its allowed range. Setting `payerAddressDays: false` keeps payer addresses indefinitely.
+
+## How retention processes each record type
+
+Senly scans for expired data every hour. Age counts from row creation time for all record types except payer addresses.
+
+| Record type         | Expiration behavior                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook payloads    | Finished deliveries (`SUCCEEDED` or `FAILED`) keep only envelope fields (`id`, `object`, `type`, `object_type`, `object_id`, `sequence`, `api_version`, `request_id`, `timestamp`, `created_at`). Senly clears `response_body` and sets `payload_redacted_at`. Replaying a redacted delivery fails with `409` `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`. |
+| Event data          | Senly sets event `data` to `{}` and sets `redacted_at`. `subscription.updated`, `subscription.paused`, and `subscription.resumed` keep `{ subscription: { status } }`.                                                                                                                                                                             |
+| Webhook deliveries  | Senly deletes finished delivery rows. Pending deliveries stay intact.                                                                                                                                                                                                                                                                              |
+| Callback logs       | Senly deletes stored payment provider callback rows.                                                                                                                                                                                                                                                                                               |
+| Failed plugin hooks | Senly deletes plugin hook deliveries with status `FAILED`.                                                                                                                                                                                                                                                                                         |
+| Payer addresses     | Age counts from the final status of the payment attempt, receipt, or refund. For on-chain payment methods, Senly clears the wallet address and strips it from stored provider metadata. Phone-based payers stay unchanged.                                                                                                                         |
+
+## Webhook endpoint auto-disable
+
+You configure `webhooks.autoDisable` separately from `retention`. By default, Senly disables an endpoint after 120 hours and 10 failed delivery attempts. Pass `{ afterHours, minFailures }` to adjust the thresholds, or `false` to turn off auto-disable. See [Webhooks](/docs/webhooks).
+
+## Customer data on request
+
+To fulfill an individual customer data request outside the hourly schedule, use these methods:
+
+| Method                        | Effect                                                                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `billing.customers.export`    | Returns the customer record, stored payer identifiers, and related billing data. Each export writes an audit log entry.                                          |
+| `billing.customers.anonymize` | Removes the customer's personal data and stored payer addresses. Returns `409` `CUSTOMER_HAS_OPEN_PAYMENTS` while a payment, receipt, refund, or payout is open. |
+
+## Next steps
+
+- [Webhooks](/docs/webhooks)
+- [Customers](/docs/concepts/customers)
+- [`createSenly` options](/docs/configuration)
+- [Go-live checklist](/docs/go-live)

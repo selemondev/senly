@@ -1,0 +1,106 @@
+---
+title: Skeleton
+description: Pulsing placeholder block shown while content is loading.
+---
+
+`Skeleton` reserves layout space while asynchronous data loads. It reduces layout shift and gives immediate visual feedback.
+
+<ComponentPreview name="skeleton" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+import { Card, CardContent, CardHeader } from "@senlys/ui/react/card";
+import { Skeleton } from "@senlys/ui/react/skeleton";
+
+export function InvoiceCardSkeleton() {
+	return (
+		<Card>
+			<CardHeader>
+				<Skeleton style={{ height: 20, width: "45%" }} />
+				<Skeleton style={{ height: 14, width: "70%" }} />
+			</CardHeader>
+			<CardContent>
+				<Skeleton style={{ height: 64, width: "100%" }} />
+			</CardContent>
+		</Card>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue
+<script setup lang="ts">
+import { Card, CardContent, CardHeader } from "@senlys/ui/vue/card";
+import { Skeleton } from "@senlys/ui/vue/skeleton";
+</script>
+
+<template>
+	<Card>
+		<CardHeader>
+			<Skeleton style="height: 20px; width: 45%" />
+			<Skeleton style="height: 14px; width: 70%" />
+		</CardHeader>
+		<CardContent>
+			<Skeleton style="height: 64px; width: 100%" />
+		</CardContent>
+	</Card>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<script lang="ts">
+import { Card, CardContent, CardHeader } from "@senlys/ui/svelte/card";
+import { Skeleton } from "@senlys/ui/svelte/skeleton";
+</script>
+
+<Card>
+	<CardHeader>
+		<Skeleton style="height: 20px; width: 45%" />
+		<Skeleton style="height: 14px; width: 70%" />
+	</CardHeader>
+	<CardContent>
+		<Skeleton style="height: 64px; width: 100%" />
+	</CardContent>
+</Card>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="skeleton"
+		label="Profile row"
+		hint="Avatar and text lines"
+	/>
+	<PreviewTile
+		name="skeleton-card"
+		label="Card placeholder"
+		hint="Full card loading state"
+	/>
+</PreviewGrid>
+
+## Props
+
+`Skeleton` forwards all standard `<div>` attributes. Size it with `style` or CSS classes so its dimensions match the content it replaces.
+
+## Accessibility
+
+- `Skeleton` is decorative. While data loads, mark the parent container with `aria-busy="true"`. Clear the attribute when real content renders.
+- The pulse animation turns off when the operating system prefers reduced motion.

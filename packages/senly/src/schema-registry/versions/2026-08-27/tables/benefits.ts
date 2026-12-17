@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefits
- *
- * Source of truth for `benefitSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, index, unique } from "@senly/schema";
 
 export const benefitSchema = defineTable(
@@ -22,6 +16,7 @@ export const benefitSchema = defineTable(
 					"DISCORD",
 					"GITHUB_REPOSITORY",
 					"SLACK_CONNECT",
+					"LIMIT",
 				] as const,
 				{ enumName: "benefit_type" },
 			)
@@ -35,7 +30,11 @@ export const benefitSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitsSlugIdxUnique: unique("benefits_slug_idx")

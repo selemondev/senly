@@ -1,20 +1,11 @@
-/**
- * Built-in plugin factories. Import and pass via
- * `createSenly({ plugins: [discord({...}), ...] })`.
- *
- * Every plugin closes over its own credentials from the factory options
- * (never process env, except the env-driven cloudflare tunnel), so a single
- * Senly instance can host several isolated third-party apps.
- *
- * Values are bound locally and exported as declarations (not `export ... from`
- * re-exports): bun's bundler collapses re-export-only entry files into bare
- * stubs that reference nothing, producing a module whose exports don't exist.
- */
 import { betterAuth } from "./better-auth";
 import { discord } from "./discord";
 import { github } from "./github";
 import { slack } from "./slack";
-import { cloudflare } from "./tunnel";
+import { SPLIT_ERROR_CODES, splits } from "./splits";
+import { TELEGRAM_ERROR_CODES, telegram } from "./telegram";
+import { checkTunnelPermission, cloudflare } from "./tunnel";
+import { WHATSAPP_ERROR_CODES, whatsapp } from "./whatsapp";
 
 export type {
 	BetterAuthLike,
@@ -26,5 +17,72 @@ export type {
 export type { DiscordPluginOptions } from "./discord/types";
 export type { GithubPluginOptions } from "./github/types";
 export type { SlackPluginOptions } from "./slack/types";
-export type { CloudflarePluginOptions } from "./tunnel";
-export { betterAuth, cloudflare, discord, github, slack };
+export type {
+	SplitBalance,
+	SplitCalculationBase,
+	SplitCurrency,
+	SplitDestination,
+	SplitLedgerEntry,
+	SplitLedgerEntryKind,
+	SplitPayout,
+	SplitPayoutMode,
+	SplitPayoutReconcileResult,
+	SplitPayoutReviewReason,
+	SplitPayoutStatus,
+	SplitRecipient,
+	SplitRecipientStatus,
+	SplitRefundPolicy,
+	SplitRule,
+	SplitRuleScope,
+	SplitShareInput,
+	SplitsClient,
+	SplitsPluginOptions,
+	SplitWebhookEvents,
+} from "./splits/types";
+export type {
+	TelegramBotClient,
+	TelegramBotUser,
+	TelegramChannelBinding,
+	TelegramChannelGrant,
+	TelegramChatInfo,
+	TelegramChatMemberInfo,
+	TelegramCheckoutItem,
+	TelegramClient,
+	TelegramCustomerLink,
+	TelegramErrorCode,
+	TelegramGrantStatus,
+	TelegramInlineKeyboardButton,
+	TelegramInlineKeyboardMarkup,
+	TelegramPluginOptions,
+	TelegramWebhookEvents,
+} from "./telegram/types";
+export type { CloudflarePluginOptions, TunnelPermissionCheck } from "./tunnel";
+export type {
+	WhatsAppCatalogResolutionInput,
+	WhatsAppCheckoutItem,
+	WhatsAppClient,
+	WhatsAppCloudClient,
+	WhatsAppCustomerLink,
+	WhatsAppDelivery,
+	WhatsAppDeliveryStatus,
+	WhatsAppErrorCode,
+	WhatsAppInboundKind,
+	WhatsAppMessageKind,
+	WhatsAppPluginOptions,
+	WhatsAppTemplateConfig,
+	WhatsAppWebhookEvents,
+} from "./whatsapp/types";
+export {
+	betterAuth,
+	checkTunnelPermission,
+	cloudflare,
+	discord,
+	github,
+	slack,
+	SPLIT_ERROR_CODES,
+	splits,
+	TELEGRAM_ERROR_CODES,
+	telegram,
+	WHATSAPP_ERROR_CODES,
+	whatsapp,
+};

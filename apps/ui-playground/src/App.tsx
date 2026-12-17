@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Toaster } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { Toaster } from "@senly/ui/react/toast";
 import { useEffect, useState } from "react";
 
 import { Panel, Section } from "./harness";
@@ -34,7 +34,6 @@ function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
 	);
 }
 
-/** The full component tree. Rendered once per pane so light and dark stay identical. */
 function Showcase() {
 	return (
 		<>
@@ -72,11 +71,6 @@ function Pane({ theme }: { theme: "light" | "dark" }) {
 	);
 }
 
-/**
- * Base UI portals (menus, dialogs, toasts) mount on <body>, outside the panes.
- * Theme <body> after whichever pane the user last touched so portaled surfaces
- * follow it; the light pane re-asserts its palette via data-senly-theme="light".
- */
 function usePortalThemeFollowsPane(mode: Mode) {
 	useEffect(() => {
 		const body = document.body;
@@ -90,9 +84,8 @@ function usePortalThemeFollowsPane(mode: Mode) {
 			};
 		}
 		const onInteract = (event: Event) => {
-			const pane = (event.target as Element | null)?.closest?.(
-				"[data-senly-theme]",
-			);
+			if (!(event.target instanceof Element)) return;
+			const pane = event.target.closest("[data-senly-theme]");
 			if (pane instanceof HTMLElement && pane.dataset.senlyTheme) {
 				apply(pane.dataset.senlyTheme);
 			}

@@ -1,0 +1,204 @@
+---
+title: Basic Usage
+description: "Implement the five everyday billing operations in TypeScript: catalog setup, checkout, subscriptions, entitlements, and webhooks."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Basic usage"
+	headline="Five billing operations for everyday workflows"
+	summary="After you install and migrate Senly, most integrations use five operations: products and prices, checkout sessions, subscriptions, entitlements, and webhooks."
+	pills={[
+		"Typed server SDK",
+		"React, Vue & Svelte UI",
+		"Idempotent writes",
+		"Signed webhooks",
+	]}
+	ctaHref="/docs"
+	ctaLabel="Start the quickstart"
+	secondaryHref="/docs/concepts"
+	secondaryLabel="Core concepts"
+/>
+
+The billing examples use `billing` from `src/billing.ts`, which [CLI setup](/docs/cli/init) generates. The webhook receiver operates on its own.
+
+## 1. Create a product, price, and customer
+
+Define your catalog once, store `price.id` in your application configuration, and map each buyer with `external_id`. Every amount is an integer in minor units paired with an ISO currency code. For example, `150000` with `KES` equals `KES 1,500.00`, and `1200` with `USD` equals `12.00 USDC` or `12.00 USDT` at 1:1.
+
+```ts title="scripts/seed-catalog.ts"
+import { billing } from "../src/billing";
+
+const product = await billing.products.create({
+	name: "Pro plan",
+	description: "Unlimited projects and team seats",
+});
+
+const monthlyPrice = await billing.prices.create({
+	product_id: product.id,
+	unit_amount: 150000, // KES 1,500.00
+	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
+	},
+	type: "RECURRING",
+	billing_interval: "MONTH",
+	billing_interval_count: 1,
+});
+
+const customer = await billing.customers.create({
+	first_name: "Elena",
+	email: "elena@example.com",
+	external_id: "user_42",
+});
+```
+
+See [Products & Prices](/docs/catalog) for one-time, tiered, and metered pricing options.
+
+## 2. Start a checkout session
+
+### Server: create the session and redirect
+
+Create a checkout session on your server and redirect the buyer to `session.url`. Pass an `idempotencyKey` so duplicate requests return the same session.
+
+<include meta='twoslash title="src/checkout.ts"'>
+	../../snippets/checkout.ts
+</include>
+
+### Client: render the checkout page
+
+Mount `<Checkout />` from `@senlys/react`, `@senlys/vue`, or `@senlys/svelte` on your `/checkout/[token]` route:
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout, type CheckoutClient } from "@senlys/react";
+
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} merchant={{ name: "Acme" }} />;
+}
+```
+
+See [Checkout Sessions](/docs/checkout) and [UI components](/docs/ui) for styling, guest checkout, and promotion codes.
+
+## 3. Manage subscriptions
+
+Upgrade, downgrade, or cancel subscriptions directly from server code:
+
+```ts title="src/subscriptions.ts"
+import { billing } from "./billing";
+
+// Upgrade to a higher tier and charge the prorated difference now
+await billing.subscriptions.update({
+	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
+	items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+	],
+	proration_behavior: "ALWAYS_INVOICE",
+});
+
+// Cancel at the end of the current paid period
+await billing.subscriptions.cancel({
+	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
+});
+```
+
+See [Subscriptions](/docs/subscriptions) for trials, billing cycles, and proration rules.
+
+## 4. Check entitlements and usage
+
+### Server: enforce feature flags, limits, and usage caps
+
+Fetch the live customer state and pass it to `limit()` or `checkUsage()` from `@senlys/core`:
+
+```ts title="src/routes/projects.ts"
+import { checkUsage, limit } from "@senlys/core";
+
+import { billing } from "../billing";
+
+export async function createProject(customerId: string, existingCount: number) {
+	const state = await billing.customers.state({ id: customerId });
+
+	const projects = limit(state, "projects");
+	if (existingCount >= projects.limit) {
+		throw new Error("Upgrade your plan to create more projects.");
+	}
+
+	const { allowed } = checkUsage(state, "api-calls");
+	if (!allowed) {
+		throw new Error("Monthly API call limit reached.");
+	}
+}
+```
+
+### Client: pass safe browser state to your UI
+
+Strip server-only fields with `toBrowserState(state)` before you send entitlements to the browser. Your UI can then render plan badges and remaining quotas.
+
+See [Entitlements & Seats](/docs/entitlements) and [Usage Alerts & Caps](/docs/usage-limits).
+
+## 5. Verify and process webhooks
+
+A webhook lets another service respond to billing events. Install the webhook package on the server that receives the request.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/webhooks@next
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senlys/webhooks@next
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senlys/webhooks@next
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senlys/webhooks@next
+```
+
+Store the [endpoint signing secret](/docs/webhooks#endpoint-registration) as `SENLY_WEBHOOK_SECRET`. This Next.js route inspects the signature and timestamp before it logs the event for local testing.
+
+```ts twoslash title="app/senly/route.ts"
+import { verifyWebhookFromRequest } from "@senlys/webhooks";
+
+export async function POST(request: Request) {
+	const result = await verifyWebhookFromRequest(request, {
+		secret: process.env.SENLY_WEBHOOK_SECRET!,
+	});
+
+	if (!result.ok) {
+		return new Response("Invalid webhook", { status: 400 });
+	}
+
+	console.log(result.event);
+
+	return new Response(null, { status: 204 });
+}
+```
+
+See [Webhooks](/docs/webhooks) for typed event narrowing (`InferWebhookEvents`), retries, and secret rotation.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Checkout Sessions"
+		description="One-time purchases, subscription trials, guest buyers, and currency options."
+		href="/docs/checkout"
+	/>
+	<Card
+		title="Subscriptions"
+		description="Flat-rate, seat-based, and usage-based recurring billing."
+		href="/docs/subscriptions"
+	/>
+	<Card
+		title="Usage-Based Billing"
+		description="Track meter events, bill tiers, and spend prepaid credits."
+		href="/docs/metering"
+	/>
+	<Card
+		title="Studio"
+		description="Inspect every customer, invoice, and webhook directly from your database."
+		href="/docs/studio"
+	/>
+</Cards>

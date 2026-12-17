@@ -1,22 +1,30 @@
-/**
- * Produce writes that violate each supported schema invariant and state the
- * expected result for each database target.
- *
- * Expected outcomes can differ by target and carry a tracking identifier. The
- * live oracle reports when observed behavior no longer matches that contract.
- */
+// Expected outcomes can differ by target and carry a tracking id; the live oracle reports when behavior drifts from them.
 import type {
 	CheckIR,
 	ColumnIR,
 	Dialect,
 	ExpressionIR,
+	ExpressionValue,
 	SchemaIR,
 	TableIR,
 	UniqueIR,
 } from "@/engine/ir";
+import { parsePortableRegexClassPattern } from "@/engine/patterns";
 import { quoteIdentifier } from "@/engine/validators/identifiers";
 
 export type SqlValue = string | number | boolean | null | { raw: string };
+
+const isBigIntValue = (value: ExpressionValue): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isNumberValue = (value: ExpressionValue | SqlValue): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+const isRawSqlValue = (value: SqlValue): value is { raw: string } =>
+	value !== null && Object.prototype.toString.call(value) === "[object Object]";
+
+const expressionValueToSqlValue = (value: ExpressionValue): SqlValue =>
+	isBigIntValue(value) ? { raw: value.toString() } : value;
 
 export type Statement =
 	| { kind: "insert"; table: string; values: Record<string, SqlValue> }
@@ -41,7 +49,6 @@ export type Outcome = "accept" | "reject";
 export interface WriteSequence {
 	/** Stable within a schema; used by the corpus and the shrinker. */
 	id: string;
-	/** What this attacks. */
 	target: {
 		table: string;
 		object: string;
@@ -86,10 +93,7 @@ const isoDate = (offsetDays: number): string => {
 const isoTimestamp = (offsetDays: number): string =>
 	`${isoDate(offsetDays)} 00:00:00`;
 
-/**
- * A value that satisfies the column's own declared shape, ignoring checks.
- * `variant` lets a caller ask for a *different* legal value (for uniqueness).
- */
+/** A value satisfying the column's declared shape, ignoring checks; `variant` picks a different legal value. */
 export const legalValue = (column: ColumnIR, variant = 0): SqlValue => {
 	if (column.array) return { raw: "ARRAY_PLACEHOLDER" };
 	switch (column.type) {
@@ -134,19 +138,14 @@ const findColumn = (
 ): ColumnIR | undefined =>
 	Object.values(table.columns).find((column) => column.name === physicalName);
 
-/**
- * A row satisfying every NOT NULL, every CHECK, and no unique key in
- * particular. `variant` shifts every value so two calls produce two rows that
- * do not collide on anything.
- */
-const baseRow = (table: TableIR, variant: number): Record<string, SqlValue> => {
+// Satisfies every NOT NULL and CHECK; `variant` shifts every value so two rows never collide.
+const baseRow = (table: TableIR, variant: number) => {
 	const row: Record<string, SqlValue> = {};
 	for (const column of Object.values(table.columns)) {
 		// Let the database supply identity/serial values and anything defaulted.
 		if (column.type === "id" || column.autoIncrement) continue;
 		if (column.nullable && column.default === undefined) {
-			// NULL satisfies every CHECK vacuously, so nullable columns are filled
-			// instead of skipped.
+			// NULL satisfies every CHECK vacuously, so nullable columns are filled instead of skipped.
 			row[column.name] = legalValue(column, variant);
 			continue;
 		}
@@ -155,58 +154,31 @@ const baseRow = (table: TableIR, variant: number): Record<string, SqlValue> => {
 	return row;
 };
 
-/**
- * A string value that is proven NOT to satisfy `col LIKE pattern` on BOTH
- * targets, or `undefined` when no such proof is available.
- *
- * MySQL `LIKE` is case-insensitive under its default collation, while
- * PostgreSQL's is case-sensitive. A witness must
- * therefore fail the *stricter* (case-insensitive) matcher — if it does not
- * match case-insensitively it cannot match case-sensitively either. The way to
- * guarantee that regardless of collation is to differ by a character with no
- * case at all: a digit.
- *
- * Only the class the generator actually emits is solved: a pattern whose first
- * character is a literal (`LIT%`, `LIT`, `LIT_…`), which forces the value to
- * *start* with that literal. A value starting with a digit distinct from the
- * pattern's first character cannot match, on either target. A pattern that
- * leads with a wildcard (`%`, `_`) does not constrain the first character, so
- * no such proof exists and the caller falls back to unattackable — honestly.
- */
+// Only literal-first patterns are solved; a leading wildcard leaves no provable violating value.
 const violatingLikeWitness = (
 	column: ColumnIR,
 	pattern: string,
 ): SqlValue | undefined => {
 	const first = pattern[0];
 	if (first === undefined || first === "%" || first === "_") return undefined;
-	// A digit unequal to `first`. Digits are caseless, so the mismatch survives
-	// MySQL's case-insensitive LIKE.
+	// Digits are caseless, so the mismatch survives MySQL's case-insensitive LIKE.
 	const filler = first === "0" ? "1" : "0";
 	const length = column.type === "string" ? (column.length ?? 191) : 8;
 	return filler.repeat(Math.max(1, Math.min(8, length)));
 };
 
-/**
- * A string value proven NOT to satisfy `col ~ pattern` (PostgreSQL) and
- * `col REGEXP pattern` (MySQL), or `undefined`.
- *
- * Only an anchored literal prefix is solved — `^<literal>`, which both dialects
- * read as "must start with <literal>". The generator emits exactly one such
- * pattern (`^\+254`). Backslash escapes are unwrapped to recover the literal;
- * if the anchored prefix contains a regex metacharacter the class is not
- * provable and the caller falls back to unattackable.
- */
+// Only an anchored literal prefix (`^lit`) is solved; a metacharacter in it makes the class unprovable.
 const violatingMatchesWitness = (
 	column: ColumnIR,
 	pattern: string,
 ): SqlValue | undefined => {
+	if (parsePortableRegexClassPattern(pattern)) return "!";
 	if (!pattern.startsWith("^")) return undefined;
-	// Unwrap escaped punctuation only. Escaped letters and digits introduce
-	// classes, anchors, or backreferences; treating them as literals can produce
-	// a witness that still matches the pattern.
+	// Escaped letters and digits introduce classes or backreferences, so only escaped punctuation is literal.
 	let literal = "";
 	for (let index = 1; index < pattern.length; index += 1) {
-		const character = pattern[index] as string;
+		const character = pattern[index];
+		if (character === undefined) break;
 		if (character === "\\") {
 			const next = pattern[index + 1];
 			if (next === undefined) return undefined;
@@ -224,35 +196,22 @@ const violatingMatchesWitness = (
 	return filler.repeat(Math.max(1, Math.min(8, length)));
 };
 
-/**
- * A value PROVABLY different from `literal` for the column's own declared
- * shape, or `undefined` when no such value can be constructed portably.
- *
- * Do not use a fixed `legalValue` as the witness. It can equal the literal,
- * satisfy the constraint, and misattribute the resulting rejection.
- *
- * `undefined` is the honest answer: an enum whose whole domain is the literal
- * cannot violate `col = literal` without tripping the domain CHECK, and a
- * JSON `=` comparison has target-dependent semantics — those are unattackable,
- * not misattacked.
- */
+// A fixed legal value could equal the literal and misattribute the rejection; `undefined` means no portable witness.
 const differentFrom = (
 	column: ColumnIR,
-	literal: unknown,
+	literal: ExpressionValue,
 ): SqlValue | undefined => {
 	// `col = NULL` is NULL, never FALSE: no row falsifies it.
-	if (literal === null || literal === undefined) return undefined;
+	if (literal === null) return undefined;
 	switch (column.type) {
 		case "boolean":
-			return typeof literal === "boolean" ? !literal : undefined;
+			return literal === true || literal === false ? !literal : undefined;
 		case "id":
 		case "integer":
 		case "bigint":
-			// bigint arithmetic for bigint literals: `Number(x) ± 1` rounds back to
-			// x above 2^53, and the "falsification" would equal the literal.
-			if (typeof literal === "bigint")
-				return { raw: (literal + 1n).toString() };
-			return typeof literal === "number" ? literal + 1 : undefined;
+			// Use bigint arithmetic: `Number(x) ± 1` rounds back to x above 2^53.
+			if (isBigIntValue(literal)) return { raw: (literal + 1n).toString() };
+			return isNumberValue(literal) ? literal + 1 : undefined;
 		case "decimal": {
 			const numeric = Number(literal);
 			return Number.isFinite(numeric) ? `${numeric + 1}.0` : undefined;
@@ -261,9 +220,7 @@ const differentFrom = (
 		case "text": {
 			const limit = column.type === "string" ? (column.length ?? 191) : 64;
 			const base = String(literal);
-			// A suffix is enough — unless truncation at the column's length would
-			// turn it back into the literal; then flip the first character instead.
-			// Sliced by code point so an astral-plane literal is never severed.
+			// Flip the first character if truncation would undo the suffix; slice by code point to keep astral characters whole.
 			const suffixed = [...`${base}x`].slice(0, Math.max(1, limit)).join("");
 			if (suffixed !== base) return suffixed;
 			const flipped = (base.startsWith("a") ? "b" : "a") + base.slice(1);
@@ -276,8 +233,7 @@ const differentFrom = (
 			}
 			return undefined;
 		case "enum":
-			// Another in-domain member, or honestly nothing: picking outside the
-			// domain trips the enum CHECK, not the constraint under test.
+			// Picking outside the domain would trip the enum CHECK, not the constraint under test.
 			return (column.enumValues ?? []).find((value) => value !== literal);
 		case "date": {
 			const candidate = isoDate(7);
@@ -289,18 +245,16 @@ const differentFrom = (
 			return candidate === literal ? undefined : candidate;
 		}
 		default:
-			// json/jsonb/array: equality semantics differ per target (binary vs
-			// normalized). Refuse rather than misattack.
+			// JSON equality differs per target, so refuse rather than misattack.
 			return undefined;
 	}
 };
 
-/**
- * `literal - 1`, for falsifying `col > L` / `col >= L` — or `undefined` for a
- * non-numeric literal. A fixed "non-positive" witness is wrong for any
- * negative bound (`col > -5` with witness -1 SATISFIES the check).
- */
-const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
+// A fixed non-positive witness fails for negative bounds: `col > -5` accepts -1.
+const oneLess = (
+	column: ColumnIR,
+	literal: ExpressionValue,
+): SqlValue | undefined => {
 	if (column.type === "decimal") {
 		const numeric = Number(literal);
 		return Number.isFinite(numeric) ? `${numeric - 1}.0` : undefined;
@@ -310,20 +264,16 @@ const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
 		column.type === "bigint" ||
 		column.type === "id"
 	) {
-		if (typeof literal === "bigint") return { raw: (literal - 1n).toString() };
-		return typeof literal === "number" ? literal - 1 : undefined;
+		if (isBigIntValue(literal)) return { raw: (literal - 1n).toString() };
+		return isNumberValue(literal) ? literal - 1 : undefined;
 	}
 	return undefined;
 };
 
-/**
- * `literal` (falsifies `col < L`) or `literal + 1` (falsifies `col <= L`),
- * for numeric literals only. The fixed-variant witness it replaces ignored
- * the literal's magnitude entirely.
- */
+// `literal` falsifies `col < L`; `literal + 1` falsifies `col <= L`.
 const oneOrMore = (
 	column: ColumnIR,
-	literal: unknown,
+	literal: ExpressionValue,
 	above: boolean,
 ): SqlValue | undefined => {
 	if (column.type === "decimal") {
@@ -337,24 +287,15 @@ const oneOrMore = (
 		column.type === "bigint" ||
 		column.type === "id"
 	) {
-		if (typeof literal === "bigint") {
+		if (isBigIntValue(literal)) {
 			return { raw: (literal + (above ? 1n : 0n)).toString() };
 		}
-		return typeof literal === "number" ? literal + (above ? 1 : 0) : undefined;
+		return isNumberValue(literal) ? literal + (above ? 1 : 0) : undefined;
 	}
 	return undefined;
 };
 
-/**
- * Solve one expression over `row` — making it FALSE (`wantFalse: true`) or
- * TRUE (`wantFalse: false`) — returning `undefined` on success or the reason
- * the shape is outside the solver's provable classes.
- *
- * Only the shapes the builder helpers actually emit are solved. Anything else
- * is reported as {@link Unattackable} rather than guessed at — an untested
- * invariant that is honestly named beats one that is silently skipped.
- * Shared by CHECK violation and partial-unique predicate (dis)satisfaction.
- */
+// Unsolvable shapes are reported as unattackable rather than guessed, since a named gap beats a silent skip.
 const solveExpression = (
 	table: TableIR,
 	row: Record<string, SqlValue>,
@@ -367,13 +308,11 @@ const solveExpression = (
 	): string | undefined => solveExpression(table, row, inner, innerWantFalse);
 	switch (expression.kind) {
 		case "binary": {
-			// `requiredWhen` builds `ne(<predicate>, true)`, so the left operand is
-			// itself an expression. Falsifying `X != true` means making X true;
-			// falsifying `X = true` means making X false. Both reduce to solving X.
+			// `requiredWhen` builds `ne(<predicate>, true)`, so falsifying it reduces to solving the inner predicate.
 			if (
 				expression.left.kind !== "column" &&
 				expression.right.kind === "value" &&
-				typeof expression.right.value === "boolean" &&
+				(expression.right.value === true || expression.right.value === false) &&
 				(expression.operator === "=" || expression.operator === "!=")
 			) {
 				const equals = expression.operator === "=";
@@ -394,7 +333,7 @@ const solveExpression = (
 			}
 			const literal = expression.right.value;
 			if (!wantFalse) {
-				row[column.name] = literal as SqlValue;
+				row[column.name] = expressionValueToSqlValue(literal);
 				return undefined;
 			}
 			if (expression.operator === ">" || expression.operator === ">=") {
@@ -414,12 +353,11 @@ const solveExpression = (
 				return undefined;
 			}
 			if (expression.operator === "!=") {
-				// `col != NULL` is NULL, never FALSE — no row falsifies it, same as
-				// `col = NULL` on the `=` branch.
-				if (literal === null || literal === undefined) {
+				// `col != NULL` is NULL, never FALSE, so no row falsifies it.
+				if (literal === null) {
 					return `cannot falsify ${expression.operator} NULL — the comparison is always NULL, never FALSE`;
 				}
-				row[column.name] = literal as SqlValue;
+				row[column.name] = expressionValueToSqlValue(literal);
 				return undefined;
 			}
 			if (expression.operator === "<" || expression.operator === "<=") {
@@ -462,7 +400,8 @@ const solveExpression = (
 			return undefined;
 		}
 		case "logical": {
-			if (expression.expressions.length === 0) {
+			const firstTerm = expression.expressions[0];
+			if (firstTerm === undefined) {
 				return "empty logical node — the emitted DDL does not parse";
 			}
 			// ¬(a AND b) needs one false conjunct; ¬(a OR b) needs all false.
@@ -483,18 +422,11 @@ const solveExpression = (
 				return failures[0];
 			}
 			if (!wantFalse) {
-				const failure = apply(expression.expressions[0] as ExpressionIR, false);
+				const failure = apply(firstTerm, false);
 				return failure;
 			}
-			// Falsifying `a OR b OR …` requires every disjunct to be false at the
-			// SAME time. Each disjunct is solved independently against the base row
-			// (not cumulatively — a later term would otherwise overwrite an earlier
-			// term's assignment to a shared column, and the solver would emit a row
-			// that only falsifies the last term). If two disjuncts demand conflicting
-			// values on a column both reference — a `requiredWhen`-style tautology
-			// like `(c = true) != true OR c IS NOT NULL` needs `c = true` from the
-			// first term and `c = NULL` from the second, and under SQL three-valued
-			// logic no row can make the OR FALSE — the check is unattackable.
+			// Each disjunct is solved against the base row, not cumulatively, so later terms can't overwrite earlier ones.
+			// Conflicting demands on a shared column mean no row makes the OR false, so the check is unattackable.
 			const base = { ...row };
 			const attempts: Record<string, SqlValue>[] = [];
 			for (const term of expression.expressions) {
@@ -505,14 +437,27 @@ const solveExpression = (
 			}
 			const read = (terms: ExpressionIR[], into: Set<string>): void => {
 				for (const term of terms) {
-					if (term.kind === "column") {
-						into.add(term.name);
-					} else if (term.kind === "logical") {
-						read(term.expressions, into);
-					} else if ("expression" in term && term.expression) {
-						read([term.expression as ExpressionIR], into);
-					} else if ("left" in term && term.left) {
-						read([term.left as ExpressionIR, term.right as ExpressionIR], into);
+					switch (term.kind) {
+						case "column":
+							into.add(term.name);
+							break;
+						case "logical":
+							read(term.expressions, into);
+							break;
+						case "not":
+						case "is_null":
+						case "is_not_null":
+						case "in":
+						case "not_in":
+						case "like":
+						case "matches":
+							read([term.expression], into);
+							break;
+						case "binary":
+							read([term.left, term.right], into);
+							break;
+						case "value":
+							break;
 					}
 				}
 			};
@@ -551,22 +496,17 @@ const solveExpression = (
 			if (!column) return "unknown column";
 			const wantMember = (expression.kind === "in") !== wantFalse;
 			if (wantMember) {
-				// A member that ALSO respects the column's own domain — an
-				// out-of-domain member would be rejected by the enum CHECK, not by
-				// the constraint under test.
+				// An out-of-domain member would trip the enum CHECK, not the constraint under test.
 				const member = expression.values.find(
 					(value) =>
 						column.type !== "enum" ||
-						(column.enumValues ?? []).includes(value as string),
+						(column.enumValues ?? []).some((enumValue) => enumValue === value),
 				);
 				if (member === undefined) return "empty IN list";
-				row[column.name] = member as SqlValue;
+				row[column.name] = expressionValueToSqlValue(member);
 				return undefined;
 			}
-			// Falsify: a legal value OUTSIDE the list. Iterating variants of the
-			// column's own domain is exact for enums (the whole domain is tried)
-			// and effectively so for everything else; a fixed variant could land
-			// inside a low-cardinality list and satisfy the predicate instead.
+			// Try many variants: a fixed one could land inside a small list and satisfy the predicate.
 			for (let variant = 0; variant < 64; variant += 1) {
 				const candidate = legalValue(column, variant);
 				if (!expression.values.some((value) => value === candidate)) {
@@ -583,9 +523,7 @@ const solveExpression = (
 			}
 			const column = findColumn(table, expression.expression.name);
 			if (!column) return `unknown column ${expression.expression.name}`;
-			// To falsify `col LIKE p` the row must NOT match; to satisfy it, it
-			// must. The pattern-with-witness solver only produces a *violating*
-			// witness (proven on both targets), which is all `wantFalse` needs.
+			// The LIKE solver only produces violating witnesses, which is all `wantFalse` needs.
 			if (!wantFalse) {
 				row[column.name] = legalValue(column, 0);
 				return undefined;
@@ -610,9 +548,6 @@ const solveExpression = (
 	}
 };
 
-/**
- * Turn a CHECK expression into a row that makes it FALSE.
- */
 const violateCheck = (
 	table: TableIR,
 	check: CheckIR,
@@ -622,13 +557,7 @@ const violateCheck = (
 	return failure ? { reason: failure } : { row };
 };
 
-/**
- * A row satisfying (`wantFalse: false`) or falsifying (`wantFalse: true`) a
- * partial unique's predicate, or the reason it is outside the solver's
- * provable classes. Solver assignments are variant-independent, so two rows
- * built from different variants agree on every predicate-read column — which
- * is what makes the post-solve key collision below predicate-preserving.
- */
+// Solver assignments are variant-independent, so rows from different variants agree on predicate columns.
 const predicateRow = (
 	table: TableIR,
 	where: ExpressionIR,
@@ -654,14 +583,7 @@ const uniqueIsAttackable = (
 	return undefined;
 };
 
-/**
- * The name of another unique key both rows share a value on, if any.
- *
- * A duplicate-row attack is only evidence about the constraint it names. If the
- * two rows also collide on some OTHER unique key, whichever the server checks
- * first is the one that rejects — and the sequence would be recording an
- * outcome it did not cause.
- */
+// If the rows also collide on another unique key, that key may reject first and the attack records the wrong cause.
 const collidesOnAnotherKey = (
 	table: TableIR,
 	underTest: UniqueIR,
@@ -674,11 +596,7 @@ const collidesOnAnotherKey = (
 
 	for (const column of Object.values(table.columns)) {
 		if (!column.unique) continue;
-		// Members of the constraint under test are NOT skipped. A composite unique
-		// one of whose members carries its own inline `unique()` can never be
-		// isolated: colliding on the composite means copying that member's value,
-		// which trips the single-column constraint first. The attack would record
-		// an outcome the constraint under test did not cause.
+		// A composite member with its own inline `unique()` trips that constraint first, so the composite can't be isolated.
 		if (same(column.name)) return `the inline unique on ${column.name}`;
 	}
 	for (const other of table.uniques) {
@@ -713,8 +631,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				expect: { postgres: "reject", mysql: "reject" },
 				rationale: `a row falsifying CHECK "${check.name}" must be rejected on both targets (MySQL enforces CHECK from 8.0.16)`,
 			});
-			// The multi-row form: a statement whose FIRST row is legal and whose
-			// second is not. A per-row mechanism must still reject the statement.
+			// A legal first row and an illegal second: a per-row mechanism must still reject the whole statement.
 			sequences.push({
 				id: `${table.name}/${check.name}/multi_row`,
 				target: { table: table.name, object: check.name, kind: "check" },
@@ -740,19 +657,12 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				});
 				continue;
 			}
-			const partial = unique.where !== undefined;
-			// A partial unique constrains only rows that satisfy its predicate. Solve
-			// the predicate for both rows; variant-based rows can fall outside the
-			// index and make a valid duplicate look unenforced.
+			const where = unique.where;
+			// Solve the predicate for both rows, or they may fall outside the partial index and look unenforced.
 			let first: Record<string, SqlValue>;
 			let second: Record<string, SqlValue>;
-			if (partial) {
-				const solvedFirst = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					1,
-					false,
-				);
+			if (where !== undefined) {
+				const solvedFirst = predicateRow(table, where, 1, false);
 				if ("reason" in solvedFirst) {
 					unattackable.push({
 						table: table.name,
@@ -761,12 +671,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 					});
 					continue;
 				}
-				const solvedSecond = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					2,
-					false,
-				);
+				const solvedSecond = predicateRow(table, where, 2, false);
 				if ("reason" in solvedSecond) {
 					unattackable.push({
 						table: table.name,
@@ -781,16 +686,12 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				first = baseRow(table, 1);
 				second = baseRow(table, 2);
 			}
-			// Collide on the key, differ elsewhere. Solver assignments are
-			// variant-independent, so copying key members cannot re-falsify the
-			// predicate in `second`.
+			// Copying key members can't re-falsify the predicate, since solver assignments are variant-independent.
 			for (const member of unique.columns) {
-				second[member.name] = first[member.name] as SqlValue;
+				const value = first[member.name];
+				if (value !== undefined) second[member.name] = value;
 			}
-			// …and differ on every OTHER unique key, or the attack proves nothing:
-			// the row would be rejected by a constraint that is not the one under
-			// test. Adjacent variants are used precisely so low-cardinality columns
-			// (booleans, two-member enums) still take different values.
+			// Rows must differ on every other unique key; adjacent variants keep low-cardinality columns distinct.
 			const collision = collidesOnAnotherKey(table, unique, first, second);
 			if (collision) {
 				unattackable.push({
@@ -807,28 +708,22 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				setup: [{ kind: "insert", table: table.name, values: first }],
 				attack: { kind: "insert", table: table.name, values: second },
 				expect: { postgres: "reject", mysql: "reject" },
-				rationale: partial
-					? `two rows colliding on partial unique "${unique.name}" with the predicate satisfied; postgres uses a partial index, MySQL an emulated tinyint generated column, and both must reject when the predicate holds`
-					: `two rows colliding on unique "${unique.name}" must be rejected on both targets`,
+				rationale:
+					where !== undefined
+						? `two rows colliding on partial unique "${unique.name}" with the predicate satisfied; postgres uses a partial index, MySQL an emulated tinyint generated column, and both must reject when the predicate holds`
+						: `two rows colliding on unique "${unique.name}" must be rejected on both targets`,
 			});
-			// The same collision with a false predicate must be accepted on both
-			// targets; otherwise conditional uniqueness is over-broad.
-			if (partial) {
-				const outsideFirst = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					1,
-					true,
-				);
+			// The same collision with a false predicate must be accepted, or conditional uniqueness is over-broad.
+			if (where !== undefined) {
+				const outsideFirst = predicateRow(table, where, 1, true);
 				const outsideSecond =
 					"reason" in outsideFirst
 						? outsideFirst
-						: predicateRow(table, unique.where as ExpressionIR, 2, true);
+						: predicateRow(table, where, 2, true);
 				if (!("reason" in outsideFirst) && !("reason" in outsideSecond)) {
 					for (const member of unique.columns) {
-						outsideSecond.row[member.name] = outsideFirst.row[
-							member.name
-						] as SqlValue;
+						const value = outsideFirst.row[member.name];
+						if (value !== undefined) outsideSecond.row[member.name] = value;
 					}
 					const outsideCollision = collidesOnAnotherKey(
 						table,
@@ -885,7 +780,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				});
 				continue;
 			}
-			seedRow[column.name] = value as SqlValue;
+			seedRow[column.name] = expressionValueToSqlValue(value);
 		}
 
 		const keyColumn = Object.values(table.columns).find(
@@ -1014,12 +909,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 		}
 	}
 
-	// Every insert into a table with an inbound foreign key needs a matching
-	// parent row to exist first — otherwise the setup itself is rejected by the
-	// FK and the invariant is never actually tested (a live run only SKIPS such
-	// sequences via MET-006). Seed the referenced parents, deduplicated by their
-	// key, so a sequence that attacks a child table always attacks it against a
-	// populated parent.
+	// Seed referenced parents first, or the FK rejects the setup and the invariant is never tested.
 	for (const sequence of sequences) {
 		const parents = referencedParents(byName, sequence);
 		if (parents.length > 0) {
@@ -1030,16 +920,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 	return { sequences, unattackable };
 };
 
-/**
- * The parent rows a write sequence needs to exist before any of its statements
- * run. For every insert in the sequence whose table has foreign keys, build one
- * insert per referenced parent row key, with the FK columns of the child mapped
- * onto the referenced columns of the parent.
- *
- * A parent row that is itself a child (a chain) is seeded transitively. A
- * placeholder key (`{ raw }`) cannot seed a parent, and the sequence that uses
- * it already establishes the relationship itself.
- */
+// Chains are seeded transitively; a `{ raw }` placeholder can't seed a parent, and its sequence sets up the link itself.
 const referencedParents = (
 	byName: Map<string, TableIR>,
 	sequence: WriteSequence,
@@ -1068,7 +949,7 @@ const referencedParents = (
 					const remote = foreignKey.references.columns[i];
 					if (!local || !remote) continue;
 					const value = row[local];
-					if (value === undefined || typeof value === "object") {
+					if (value === undefined || value === null || isRawSqlValue(value)) {
 						complete = false;
 						break;
 					}
@@ -1103,9 +984,10 @@ const referencedParents = (
 
 const renderValue = (dialect: Dialect, value: SqlValue): string => {
 	if (value === null) return "NULL";
-	if (typeof value === "object") return value.raw;
-	if (typeof value === "boolean") return value ? "true" : "false";
-	if (typeof value === "number") return String(value);
+	if (isRawSqlValue(value)) return value.raw;
+	if (value === true) return "true";
+	if (value === false) return "false";
+	if (isNumberValue(value)) return String(value);
 	const escaped =
 		dialect === "mysql"
 			? value.replaceAll("\\", "\\\\").replaceAll("'", "''")
@@ -1113,12 +995,7 @@ const renderValue = (dialect: Dialect, value: SqlValue): string => {
 	return `'${escaped}'`;
 };
 
-/**
- * Render one statement for a target.
- *
- * `{ raw }` values are placeholders the oracle substitutes with keys it learned
- * from earlier statements, so a sequence stays independent of generated ids.
- */
+/** `{ raw }` values are placeholders the oracle fills with keys from earlier statements, so sequences don't depend on ids. */
 export const renderStatement = (
 	dialect: Dialect,
 	statement: Statement,
@@ -1174,7 +1051,6 @@ export const renderStatement = (
 	}
 };
 
-/** Every sequence whose two targets are expected to disagree. */
 export const divergentSequences = (plan: WriteSequencePlan): WriteSequence[] =>
 	plan.sequences.filter(
 		(sequence) => sequence.expect.postgres !== sequence.expect.mysql,

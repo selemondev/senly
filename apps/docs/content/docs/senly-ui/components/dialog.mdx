@@ -1,0 +1,173 @@
+---
+title: "Dialog"
+description: "Modal window overlaid on the page with focus trapping, backdrop scrim, and Escape dismissal."
+---
+
+Dialog renders a modal window above the page, traps keyboard focus inside the dialog while open, and restores focus to the trigger when closed.
+
+<ComponentPreview name="dialog" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/create-product-dialog.tsx"
+import { Button } from "@senlys/ui/react/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@senlys/ui/react/dialog";
+import { Input } from "@senlys/ui/react/input";
+
+export function CreateProductDialog() {
+	return (
+		<Dialog>
+			<DialogTrigger>New product</DialogTrigger>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Create product</DialogTitle>
+					<DialogDescription>
+						Add a product to your billing catalog.
+					</DialogDescription>
+				</DialogHeader>
+				<Input placeholder="Pro Plan" />
+				<DialogFooter>
+					<DialogClose>Cancel</DialogClose>
+					<Button variant="default">Create</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CreateProductDialog.vue"
+<script setup lang="ts">
+import { ref } from "vue";
+import { Button } from "@senlys/ui/vue/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@senlys/ui/vue/dialog";
+import { Input } from "@senlys/ui/vue/input";
+
+const open = ref(false);
+</script>
+
+<template>
+	<Dialog v-model:open="open">
+		<DialogTrigger as-child>
+			<Button variant="default">New product</Button>
+		</DialogTrigger>
+		<DialogContent>
+			<DialogHeader>
+				<DialogTitle>Create product</DialogTitle>
+				<DialogDescription>
+					Add a product to your billing catalog.
+				</DialogDescription>
+			</DialogHeader>
+			<Input placeholder="Pro Plan" />
+			<DialogFooter>
+				<DialogClose as-child>
+					<Button variant="outline">Cancel</Button>
+				</DialogClose>
+				<Button variant="default">Create</Button>
+			</DialogFooter>
+		</DialogContent>
+	</Dialog>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CreateProductDialog.svelte"
+<script lang="ts">
+	import { Button } from "@senlys/ui/svelte/button";
+	import {
+		Dialog,
+		DialogClose,
+		DialogContent,
+		DialogDescription,
+		DialogFooter,
+		DialogHeader,
+		DialogTitle,
+		DialogTrigger,
+	} from "@senlys/ui/svelte/dialog";
+	import { Input } from "@senlys/ui/svelte/input";
+
+	let open = $state(false);
+</script>
+
+<Dialog bind:open>
+	<DialogTrigger>
+		{#snippet child({ props })}
+			<Button {...props} variant="default">New product</Button>
+		{/snippet}
+	</DialogTrigger>
+	<DialogContent>
+		<DialogHeader>
+			<DialogTitle>Create product</DialogTitle>
+			<DialogDescription>
+				Add a product to your billing catalog.
+			</DialogDescription>
+		</DialogHeader>
+		<Input placeholder="Pro Plan" />
+		<DialogFooter>
+			<DialogClose>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Cancel</Button>
+				{/snippet}
+			</DialogClose>
+			<Button variant="default">Create</Button>
+		</DialogFooter>
+	</DialogContent>
+</Dialog>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile name="dialog" label="Form modal" hint="Edit billing email" />
+	<PreviewTile
+		name="dialog-scrollable"
+		label="Payload viewer"
+		hint="Scrollable JSON preview"
+	/>
+</PreviewGrid>
+
+## Props
+
+| Prop          | Component       | Type      | Default     | Description                                                           |
+| ------------- | --------------- | --------- | ----------- | --------------------------------------------------------------------- |
+| `open`        | `Dialog`        | `boolean` | `undefined` | Controlled open state (`v-model:open` in Vue, `bind:open` in Svelte). |
+| `defaultOpen` | `Dialog`        | `boolean` | `false`     | Initial open state when uncontrolled.                                 |
+| `showClose`   | `DialogContent` | `boolean` | `true`      | Shows the top-right close button.                                     |
+
+## Exports
+
+- `Dialog`, `DialogTrigger`, `DialogContent`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`, `DialogClose`.

@@ -1,15 +1,4 @@
-/**
- * The regression corpus.
- *
- * Every input that has ever produced a failure is stored here as JSON and
- * replayed on every run, permanently. No bug is closed until its case is in the
- * corpus. Entries record observed behavior rather than desired behavior, so a
- * behavior change fails loudly. That is how the corpus detects fixes and
- * regressions.
- *
- * Entries are plain data, so captured cases replay against later builders. The
- * adjacent `corpus/*.json` directory is the complete store.
- */
+// Entries record observed behavior, not desired behavior, so any behavior change fails loudly.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,21 +15,14 @@ export const CORPUS_DIR = join(
 	"corpus",
 );
 
-/** What the entry asserts about the recorded spec. */
 export type CorpusExpectation =
-	/** `buildSchema` throws, and the message contains `contains`. */
 	| { kind: "compile_throws"; contains: string }
-	/** `buildSchema` succeeds. */
 	| { kind: "compiles" }
-	/** A generator throws for `dialect`, message containing `contains`. */
 	| { kind: "generate_throws"; dialect: Dialect; contains: string }
-	/** The emitted DDL for `dialect` contains `contains`. */
 	| { kind: "emits"; dialect: Dialect; contains: string }
-	/** The emitted trigger DDL for `dialect` contains `contains`. */
 	| { kind: "emits_trigger"; dialect: Dialect; contains: string }
-	/** The emitted DDL for `dialect` does NOT contain `contains`. */
 	| { kind: "omits"; dialect: Dialect; contains: string }
-	/** `checkSchema` reports exactly these invariant ids (as a superset check). */
+	/** `checkSchema` must report at least these invariant ids. */
 	| { kind: "violates"; invariants: string[] };
 
 export interface CorpusEntry {
@@ -65,12 +47,12 @@ export const loadCorpus = (): CorpusEntry[] => {
 	} catch {
 		return [];
 	}
-	return files
-		.sort()
-		.map(
-			(name) =>
-				JSON.parse(readFileSync(join(CORPUS_DIR, name), "utf8")) as CorpusEntry,
-		);
+	return files.sort().map((name) => {
+		// SAFETY: corpus fixtures in CORPUS_DIR are JSON files written exclusively by saveEntry from CorpusEntry.
+		return JSON.parse(
+			readFileSync(join(CORPUS_DIR, name), "utf8"),
+		) as CorpusEntry;
+	});
 };
 
 export interface CorpusFailure {
@@ -80,14 +62,9 @@ export interface CorpusFailure {
 }
 
 const messageOf = (cause: unknown): string =>
-	String((cause as Error)?.message ?? cause);
+	cause instanceof Error ? cause.message : String(cause);
 
-/**
- * Replay one entry.
- *
- * Returns the expectations that no longer hold. An empty array means the case
- * still behaves exactly as recorded.
- */
+/** Returns the expectations that no longer hold; empty means the case behaves as recorded. */
 export const replay = (entry: CorpusEntry): CorpusFailure[] => {
 	const failures: CorpusFailure[] = [];
 	const fail = (expectation: CorpusExpectation, actual: string): void => {
@@ -188,12 +165,7 @@ export const replay = (entry: CorpusEntry): CorpusFailure[] => {
 	return failures;
 };
 
-/**
- * Add a case to the corpus.
- *
- * Called by hand when a property run finds something, after shrinking. The
- * filename is the id so a duplicate id overwrites rather than accumulating.
- */
+/** The filename is the id, so saving a duplicate id overwrites it. */
 export const saveEntry = (entry: CorpusEntry): string => {
 	const path = join(CORPUS_DIR, `${entry.id}.json`);
 	writeFileSync(path, `${JSON.stringify(entry, null, 2)}\n`, "utf8");

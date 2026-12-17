@@ -1,40 +1,32 @@
-import type { PaymentProvider } from "@senly/shared";
+import type { CreditNoteReason, Currency } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
-import type { EventType } from "../schemas";
+import type { AttemptFlow } from "../payments/contract";
+import type { SettleCheckCounts } from "../payments/settle-check";
+import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
+import type { RetryClass } from "../subscriptions/retry-policy";
 
 export interface WebhookDeliveryJobData {
 	delivery_id: string;
 	endpoint_id: string;
-	event_id: string;
-	event_type: EventType;
-	url: string;
-	payload: Record<string, unknown>;
-	api_version: string;
-	trigger: "SYSTEM" | "MANUAL" | "RETRY";
 }
 
 export type WebhookJobData =
 	| { type: "delivery"; data: WebhookDeliveryJobData }
 	| { type: "reconcile_pending" };
 
-// Payload-less `*_check` / `status_poll` variants below are the scheduled
-// sweeps registered in `core/queue/scheduler.ts`: each run selects due rows
-// and enqueues per-row jobs whose jobIds provide the dedupe.
-
 export interface PaymentInitiationJobData {
 	payment_intent_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
-	phone_number: string;
 	amount: number;
 	currency: string;
 	description?: string;
-	account_reference?: string;
+	initiation_attempt?: string;
 }
 
 export interface PaymentCallbackJobData {
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	payment_intent_id: string;
 	provider_transaction_id: string;
@@ -43,60 +35,267 @@ export interface PaymentCallbackJobData {
 	merchant_request_id?: string;
 	provider_receipt_number?: string;
 	amount?: number;
-	phone_number?: string;
+	phone_mismatch?: boolean;
 	transaction_date?: string;
-	result_code: number;
+	result_code: number | string;
 	result_description: string;
-	raw_callback: Record<string, unknown>;
+	verify_with_provider?: boolean;
+	verification_attempt?: number;
+	verification_started_at?: number;
+	receipt_verified?: boolean;
+	provider_callback_id?: string;
 }
 
 export interface PaymentStatusCheckJobData {
 	payment_intent_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	provider_transaction_id: string;
 	attempt: number;
 	max_attempts: number;
+	merchant_request_id?: string;
+	initiation_attempt?: string;
+	phone_number?: string;
 }
 
 export interface RefundInitiationJobData {
 	refund_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 }
 
 export interface RefundResultJobData {
 	refund_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	provider_event_id: string;
 	provider_event_payload_hash: string;
-	/** Reversal Daraja result code: 0 = success, nonzero = failure. */
-	result_code: number;
+	result_code: number | string;
 	result_description: string;
-	/** M-Pesa TransactionID of the reversal, when the provider supplies it. */
 	provider_transaction_id?: string;
-	raw_callback: Record<string, unknown>;
+	reversed_amount?: number;
+	retired_attempt?: boolean;
+	retired_originator_conversation_id?: string;
+	retired_reversal_amount?: number;
+	provider_callback_id?: string;
+}
+
+export interface RefundReversalStatusCheckJobData {
+	refund_id: string;
+}
+
+export interface PayoutInitiationJobData {
+	payout_id: string;
+	provider: string;
+	provider_account_id: string;
+}
+
+export interface PayoutResultJobData {
+	payout_id: string;
+	provider: string;
+	provider_account_id: string;
+	provider_event_id: string;
+	provider_event_payload_hash: string;
+	source: "result" | "status";
+	result_code: number | string;
+	result_description: string;
+	provider_transaction_id?: string;
+	paid_amount?: number;
+	receiver_party_public_name?: string;
+	utility_account_funds?: number;
+	working_account_funds?: number;
+	charges_paid_account_funds?: number;
+	completed_at?: number;
+	provider_callback_id?: string;
+}
+
+export interface PayoutStatusCheckJobData {
+	payout_id: string;
+}
+
+export interface C2BConfirmationVerificationJobData {
+	transaction_id: string;
+	transaction_time: string;
+	amount: number;
+	business_short_code: string;
+	bill_ref_number: string;
+	attempt: number;
+	provider_callback_id?: string;
+}
+
+export interface C2BTransactionStatusVerificationJobData {
+	transaction_id: string;
+	attempt: number;
+	confirmation: ProtectedC2BConfirmation;
+	provider_callback_id?: string;
+	checks?: SettleCheckCounts;
+	retry?: boolean;
+}
+
+export interface C2BHeldConfirmationJobData {
+	transaction_id: string;
+	confirmation: ProtectedC2BConfirmation;
+	provider_callback_id?: string;
+}
+
+export interface StkReceiptVerificationJobData {
+	callback: PaymentCallbackJobData;
+	attempt: number;
+}
+
+export interface StkPromptChargeCheckJobData {
+	payment_intent_id: string;
+	checkout_request_id: string;
+	provider_account_id: string;
+	attempt: number;
+	provider_confirmed_paid?: boolean;
+	stk_query_retries?: number;
+}
+
+export interface AttemptSendJobData {
+	attempt_id: string;
+	payment_intent_id?: string;
+	network?: string;
+}
+
+export interface AttemptCheckJobData {
+	attempt_id: string;
+	attempt?: number;
+	network?: string;
+	provider_reference?: string;
+}
+
+export interface AttemptExpireJobData {
+	attempt_id: string;
+	network?: string;
+}
+
+export interface AttemptRemainderJobData {
+	attempt_id: string;
+	network?: string;
+}
+
+export interface ReceiptVerifyJobData {
+	receipt_id: string;
+	attempt?: number;
+	flow?: AttemptFlow;
+	network?: string;
+	callback?: PaymentCallbackJobData;
+	checks?: SettleCheckCounts;
+	retry?: boolean;
+}
+
+export interface ReceiptRecheckJobData {
+	receipt_id: string;
+	network?: string;
+	checks?: SettleCheckCounts;
+}
+
+export interface NetworkCheckJobData {
+	provider: string;
+	network: string;
+	slug: string;
+	x402_checks?: SettleCheckCounts;
+	x402_origin?: string | null;
+}
+
+export interface ObserveJobData {
+	provider: string;
+	stream: string;
+	network?: string;
+}
+
+export interface RefundSendJobData {
+	refund_id: string;
+	network?: string;
+}
+
+export interface RefundCheckJobData {
+	refund_id: string;
+	attempt?: number;
+	network?: string;
+}
+
+export interface PayoutSendJobData {
+	payout_id: string;
+	network?: string;
+}
+
+export interface PayoutCheckJobData {
+	payout_id: string;
+	attempt?: number;
+	network?: string;
 }
 
 export type PaymentJobData =
+	| { type: "attempt_send"; data: AttemptSendJobData }
+	| { type: "attempt_check"; data: AttemptCheckJobData }
+	| { type: "attempt_expire"; data: AttemptExpireJobData }
+	| { type: "attempt_remainder"; data: AttemptRemainderJobData }
+	| { type: "attempt_sweep" }
+	| { type: "x402_lapsed_sweep" }
+	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
+	| { type: "receipt_recheck"; data: ReceiptRecheckJobData }
+	| { type: "network_check"; data: NetworkCheckJobData }
+	| { type: "observe"; data: ObserveJobData }
+	| { type: "refund_send"; data: RefundSendJobData }
+	| { type: "refund_check"; data: RefundCheckJobData }
+	| { type: "payout_send"; data: PayoutSendJobData }
+	| { type: "payout_check"; data: PayoutCheckJobData }
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
 	| { type: "status_check"; data: PaymentStatusCheckJobData }
 	| { type: "status_poll" }
 	| { type: "refund_status_sweep" }
+	| { type: "payout_status_sweep" }
 	| { type: "pull_recovery_sweep" }
 	| { type: "ledger_conservation_check" }
+	| { type: "revenue_recognition_sweep" }
+	| { type: "checkout_session_expiry_sweep" }
+	| { type: "agent_order_approval_expiry_sweep" }
+	| { type: "idempotency_record_purge" }
+	| { type: "retention_purge" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
-	| { type: "refund_result"; data: RefundResultJobData };
+	| { type: "refund_result"; data: RefundResultJobData }
+	| { type: "payout_initiation"; data: PayoutInitiationJobData }
+	| { type: "payout_result"; data: PayoutResultJobData }
+	| { type: "payout_status_check"; data: PayoutStatusCheckJobData }
+	| {
+			type: "refund_reversal_status_check";
+			data: RefundReversalStatusCheckJobData;
+	  }
+	| {
+			type: "c2b_confirmation_verification";
+			data: C2BConfirmationVerificationJobData;
+	  }
+	| {
+			type: "c2b_transaction_status_verification";
+			data: C2BTransactionStatusVerificationJobData;
+	  }
+	| {
+			type: "c2b_held_confirmation";
+			data: C2BHeldConfirmationJobData;
+	  }
+	| {
+			type: "stk_receipt_verification";
+			data: StkReceiptVerificationJobData;
+	  }
+	| {
+			type: "stk_prompt_charge_check";
+			data: StkPromptChargeCheckJobData;
+	  };
 
 export interface InvoiceFinalizeJobData {
 	invoice_id: string;
 }
 
 export interface InvoiceAutoChargeJobData {
+	recovery_event_id?: string;
+	held_charge_key?: string;
 	invoice_id: string;
 	payment_intent_id?: string;
+	dunning_attempt?: number;
+	payment_method_changed?: boolean;
 }
 
 export interface InvoiceVoidJobData {
@@ -113,12 +312,6 @@ export type InvoiceJobData =
 
 export interface SubscriptionRenewalJobData {
 	subscription_id: string;
-	/**
-	 * ISO timestamp of the period this renewal closes (the subscription's
-	 * `current_period_end` at enqueue time). Part of the jobId so each billing
-	 * period gets its own dedupe key — a lingering completed job from the last
-	 * period never blocks the next one.
-	 */
 	period_end: string;
 }
 
@@ -133,6 +326,12 @@ export interface SubscriptionDunningJobData {
 	max_attempts: number;
 }
 
+export interface SubscriptionDunningReminderJobData {
+	subscription_id: string;
+	invoice_id: string;
+	attempt: number;
+}
+
 export interface SubscriptionCancelJobData {
 	subscription_id: string;
 	reason: string;
@@ -143,17 +342,56 @@ export interface SubscriptionPauseResumeJobData {
 	subscription_id: string;
 }
 
+export interface SubscriptionIncompleteExpiryJobData {
+	subscription_id: string;
+}
+
+export interface SubscriptionReminderJobData {
+	subscription_id: string;
+	kind: "trial" | "renewal";
+	period_end: string;
+}
+
+export interface SubscriptionThresholdCheckJobData {
+	subscription_id: string;
+}
+
+export interface TestClockAdvanceJobData {
+	test_clock_id: string;
+}
+
+export type TestClockJobData = {
+	type: "test_clock_advance";
+	data: TestClockAdvanceJobData;
+};
+
 export type SubscriptionJobData =
 	| { type: "renewal"; data: SubscriptionRenewalJobData }
 	| { type: "trial_end"; data: SubscriptionTrialEndJobData }
 	| { type: "dunning"; data: SubscriptionDunningJobData }
+	| { type: "dunning_reminder"; data: SubscriptionDunningReminderJobData }
 	| { type: "cancel"; data: SubscriptionCancelJobData }
 	| { type: "pause"; data: SubscriptionPauseResumeJobData }
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
+	| { type: "incomplete_expiry"; data: SubscriptionIncompleteExpiryJobData }
+	| { type: "reminder"; data: SubscriptionReminderJobData }
+	| { type: "threshold_check"; data: SubscriptionThresholdCheckJobData }
 	| { type: "renewal_check" }
 	| { type: "trial_end_check" }
+	| { type: "resume_check" }
 	| { type: "dunning_check" }
-	| { type: "benefit_fulfillment_sweep" };
+	| { type: "incomplete_expiry_check" }
+	| { type: "reminder_check" }
+	| { type: "benefit_fulfillment_sweep" }
+	| { type: "meter_credit_expiry_check" }
+	| { type: "benefit_grant_expiry_check" }
+	| { type: "meter_usage_rebuild"; data: MeterUsageRebuildJobData };
+
+export interface MeterUsageRebuildJobData {
+	meter_id: string;
+	customer_id?: string;
+	mark_ready?: boolean;
+}
 
 export type EmailJobData =
 	| {
@@ -164,9 +402,7 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
-				// Hosted pay-link (`/pay/:token`) and due date accompany SEND_INVOICE
-				// arrears invoices. Optional because CHARGE_AUTOMATICALLY invoices have
-				// no customer-entered payment and other enqueue sites may omit them.
+				currency?: Currency;
 				payment_link?: string;
 				due_date?: number;
 			};
@@ -179,10 +415,10 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				amount_paid: number;
+				currency?: Currency;
 				payment_link: string;
 				due_date: number;
-				// Which dunning nudge this is; tunes subject/copy. Dunning sweep
-				// (workstream 5) picks the stage relative to the invoice due date.
 				stage: "upcoming" | "due" | "overdue";
 			};
 	  }
@@ -194,6 +430,23 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_paid: number;
+				currency?: Currency;
+				receipt_link: string | null;
+				payment_lines?: readonly string[];
+			};
+	  }
+	| {
+			type: "credit_note.issued";
+			to: string;
+			customer_id: string;
+			data: {
+				credit_note_id: string;
+				credit_note_number: string;
+				invoice_number: string;
+				amount: number;
+				currency?: Currency;
+				reason: CreditNoteReason;
+				pdf_link: string | null;
 			};
 	  }
 	| {
@@ -203,7 +456,48 @@ export type EmailJobData =
 			data: {
 				subscription_id: string;
 				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				currency?: Currency;
+				payment_link: string | null;
+				attempt: number | null;
+				max_attempts: number;
+				error_code?: string;
+				retry_class: RetryClass;
+				next_attempt_at: number | null;
+				episode_end: number;
+				time_zone: string;
+			};
+	  }
+	| {
+			type: "invoice.payment_retry_upcoming";
+			to: string;
+			customer_id: string;
+			data: {
+				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				currency?: Currency;
+				payment_link: string | null;
 				attempt: number;
+				max_attempts: number;
+				next_attempt_at: number;
+				time_zone: string;
+				final_attempt: boolean;
+				auto_charge: boolean;
+			};
+	  }
+	| {
+			type: "subscription.unpaid";
+			to: string;
+			customer_id: string;
+			data: {
+				subscription_id: string;
+				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				currency?: Currency;
+				payment_link: string | null;
 				max_attempts: number;
 			};
 	  }
@@ -212,8 +506,11 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				invoice_id: string;
-				due_date: number;
+				subscription_id: string;
+				amount_due: number;
+				currency?: Currency;
+				renews_at: number;
+				time_zone: string;
 			};
 	  }
 	| {
@@ -222,8 +519,23 @@ export type EmailJobData =
 			customer_id: string;
 			data: {
 				subscription_id: string;
-				invoice_id?: string;
-				trial_end?: string;
+				trial_end: number;
+				cancels_at_end?: boolean;
+				amount_due?: number;
+				currency?: Currency;
+				charges_automatically?: boolean;
+				time_zone: string;
+			};
+	  }
+	| {
+			type: "subscription.cancel_scheduled";
+			to: string;
+			customer_id: string;
+			data: {
+				subscription_id: string;
+				cancel_at: number;
+				time_zone: string;
+				reason?: string;
 			};
 	  }
 	| {
@@ -240,11 +552,26 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				// Magic link to the hosted `/benefits/:token` portal where the customer
-				// collects everything they were granted. The token IS the capability.
 				portal_link: string;
 			};
+	  }
+	| {
+			type: "usage_alert.threshold_reached";
+			to: string;
+			customer_id: string;
+			data: {
+				meter_name: string | null;
+				usage: number;
+				limit: number | null;
+				threshold: { type: "PERCENT" | "UNITS"; value: number };
+				blocked: boolean;
+			};
 	  };
+
+export interface CallbackIntakeJobData {
+	sealed: string;
+	size: number;
+}
 
 export interface InternalQueues {
 	webhook: Queue;
@@ -252,11 +579,16 @@ export interface InternalQueues {
 	invoice: Queue;
 	subscription: Queue;
 	email?: Queue;
+	/** Present only with `testClocks: true`. */
+	testClock?: Queue;
+	callbackIntake: Queue;
 }
 
 export interface ConnectionConfig {
 	connection: ConnectionOptions;
 	prefix?: string;
+	testClocks?: boolean;
+	email?: boolean;
 }
 
 export interface QueueRetentionConfig {
@@ -270,6 +602,8 @@ export interface SenlyQueueOptions {
 	invoice?: QueueRetentionConfig;
 	subscription?: QueueRetentionConfig;
 	email?: QueueRetentionConfig;
+	testClock?: QueueRetentionConfig;
+	callbackIntake?: QueueRetentionConfig;
 }
 
 export interface WorkerMechanicOpts {
@@ -279,10 +613,6 @@ export interface WorkerMechanicOpts {
 
 export interface QueueMechanicOpts {
 	attempts: number;
-	/**
-	 * BullMQ backoff type. "custom" delegates to the owning worker's
-	 * settings.backoffStrategy. Defaults to "exponential".
-	 */
 	backoffType?: "exponential" | "fixed" | "custom";
 	backoffDelay: number;
 	jitter: number;

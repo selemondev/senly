@@ -1,0 +1,141 @@
+---
+title: "dev"
+description: Start local EVM and Solana test chains in the foreground, mint test tokens, and settle local payment attempts.
+---
+
+The `dev` command starts local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) from binaries on `PATH`. It then deploys 6-decimal test USDC contracts and funds deterministic buyer accounts.
+
+## Start local chains
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next dev
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next dev
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next dev
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next dev
+```
+
+If `PATH` contains only `anvil` or only `solana-test-validator`, `dev` prints the install link for the missing tool and starts the available chain. If `PATH` contains neither binary, `dev` prints both install links and exits with code `1` (`command_not_found`).
+
+| Flag                   | Value             | Description                                                |
+| ---------------------- | ----------------- | ---------------------------------------------------------- |
+| `--host <HOST>`        | host              | Bind interface for both chains (default `127.0.0.1`).      |
+| `--port <PORT>`        | port              | RPC port for `anvil` (default `8545`).                     |
+| `--solana-port <PORT>` | port              | RPC port for `solana-test-validator` (default `8899`).     |
+| `--only <CHAIN>`       | `evm` \| `solana` | Start only the specified chain.                            |
+| `--reset`              | boolean           | Wipe saved chain state under `.senly/dev` before starting. |
+
+Sample terminal output:
+
+```txt title="Terminal output"
+  Network        eip155:31337 (chain 31337)
+  RPC            http://127.0.0.1:8545
+  Test USDC      0x5FbDB2315678afecb367f032d93F642f64180aa3
+  State          /path/to/project/.senly/dev
+  Funded buyers  3 accounts (1000.000000 USDC each)
+
+Uncomment in .env:
+  SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+  SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
+```
+
+`dev` never downloads binaries and never edits `.env`. Instead, it prints the environment variables to uncomment in `.env`:
+
+- EVM (`evm_local`, chain `31337`): `SENLY_EVM_LOCAL_ADDRESS` and `SENLY_EVM_LOCAL_RPC_URLS`
+- Solana (`solana_local`): `SENLY_SOLANA_LOCAL_ADDRESS` and `SENLY_SOLANA_LOCAL_RPC_URLS`
+
+Chain state persists in `.senly/dev` between restarts. The `State` line prints the resolved absolute `.senly/dev` path. If you wipe state with `--reset` while the database holds a higher watch cursor, [`senly doctor`](/docs/cli/doctor) reports a `localChains` warning. That warning shows both the database cursor and the current chain head.
+
+## Fund an address (`dev fund`)
+
+Mint test USDC (`1000` USDC by default) to any `0x` EVM address on `evm_local` or base58 Solana address on `solana_local`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+```
+
+| Flag                          | Value   | Description                                                                             |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `--amount <USDC>`             | decimal | Amount in USDC (up to 6 decimals, default `1000`).                                      |
+| `--amount-base-units <UNITS>` | integer | Exact 6-decimal base-unit integer to mint (overrides `--amount`).                       |
+| `--rpc-url <URL>`             | URL     | Override `SENLY_EVM_LOCAL_RPC_URLS` (`8545`) or `SENLY_SOLANA_LOCAL_RPC_URLS` (`8899`). |
+
+With `--json`, `dev fund` outputs `address`, `token`, `amountBaseUnits`, `amountFormatted`, `balanceBaseUnits`, `balanceFormatted`, `txHash`, and `rpcUrl`.
+
+## Settle a payment attempt (`dev pay`)
+
+Load an open `pat_…` payment attempt from the local application and submit the matching test USDC transfer on `evm_local` or `solana_local`. On Solana, the transfer includes the attempt reference. `dev pay` accepts the global `--config` and `--runtime <node|bun>` flags, and it works without a billing file when you pass `--url`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+```
+
+| Flag                          | Value   | Description                                                                                   |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------------- |
+| `--amount-base-units <UNITS>` | integer | Send a custom base-unit integer (for testing underpayments or overpayments).                  |
+| `--from <ADDRESS>`            | address | Funded buyer address on `anvil` or `solana-test-validator`.                                   |
+| `--url <URL>`                 | URL     | Local application URL. Overrides `baseURL` and `SENLY_URL`, and works without a billing file. |
+| `--rpc-url <URL>`             | URL     | Override `SENLY_EVM_LOCAL_RPC_URLS` (`8545`) or `SENLY_SOLANA_LOCAL_RPC_URLS` (`8899`).       |
+
+Sample `--json` output:
+
+```json title="JSON output"
+{
+	"attemptId": "pat_01923f3a-7c2e-7000-8000-000000000001",
+	"network": "eip155:31337",
+	"token": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+	"from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+	"recipient": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+	"amountBaseUnits": "1000000",
+	"amountFormatted": "1.000000",
+	"txHash": "0x...",
+	"blockNumber": "2",
+	"rpcUrl": "http://127.0.0.1:8545"
+}
+```
+
+`dev pay` only targets a local application host (`localhost`, `.localhost`, `127.0.0.0/8`, or `[::1]`). For remote hosts, it exits `1` with `app_not_local`. The Solana local test USDC mint and mint authority are public development keys. `solana_local` remains inactive in live mode.
+
+## Common errors
+
+| Code                | Exit | Cause                                                                           |
+| ------------------- | ---- | ------------------------------------------------------------------------------- |
+| `command_not_found` | `1`  | Neither `anvil` nor `solana-test-validator` was found on `PATH`.                |
+| `network_error`     | `1`  | Local chain RPC is unreachable or timed out while starting.                     |
+| `app_not_local`     | `1`  | `dev pay` targeted a non-local application host.                                |
+| `api_error`         | `1`  | Attempt was missing, lacked a recipient or reserved amount, or the tx reverted. |
+| `invalid_arguments` | `2`  | Invalid port, `--only` value, wallet address, `pat_` ID, or `--from` address.   |
+| `invalid_amount`    | `2`  | `--amount` or `--amount-base-units` is not a positive valid value.              |
+| `invalid_url`       | `2`  | `--url` or `--rpc-url` is not a valid `http` or `https` URL.                    |

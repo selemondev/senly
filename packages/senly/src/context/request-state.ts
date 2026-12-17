@@ -3,15 +3,20 @@ import { getAsyncLocalStorage } from "../hooks";
 import type { RequestStateWeakMap } from "../types/context";
 import { __getSenlyGlobal } from "./global";
 
-const ensureAsyncStorage = async () => {
+const ensureAsyncStorage = async (): Promise<
+	AsyncLocalStorage<RequestStateWeakMap>
+> => {
 	const senlyGlobal = __getSenlyGlobal();
-	if (!senlyGlobal.context.requestStateAsyncStorage) {
-		const AsyncLocalStorage = await getAsyncLocalStorage();
-		senlyGlobal.context.requestStateAsyncStorage =
-			new AsyncLocalStorage<RequestStateWeakMap>();
+	const existing = senlyGlobal.context.requestStateAsyncStorage;
+	if (existing) {
+		return existing;
 	}
-	return senlyGlobal.context
-		.requestStateAsyncStorage as AsyncLocalStorage<RequestStateWeakMap>;
+	const AsyncLocalStorage = await getAsyncLocalStorage();
+	const storage =
+		senlyGlobal.context.requestStateAsyncStorage ??
+		new AsyncLocalStorage<RequestStateWeakMap>();
+	senlyGlobal.context.requestStateAsyncStorage = storage;
+	return storage;
 };
 
 export const getRequestStateAsyncLocalStorage = () => ensureAsyncStorage();
@@ -44,21 +49,9 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// A unique reference used as a key to identify this state within the request's WeakMap. Useful for debugging purposes.
 	readonly ref: Readonly<object>;
 }
 
-/**
- * Defines a request-scoped state with lazy initialization.
- *
- * @param initFn - A function that initializes the state. It is called the first time `get()` is invoked within each request context, and only once per context.
- * @returns A RequestState object with `get` and `set` methods, and a unique `ref` for debugging.
- *
- * @example
- * const userState = defineRequestState(() => ({ id: '', name: '' }));
- * // Later, within a request context:
- * const user = await userState.get();
- */
 export function defineRequestState<T>(
 	initFn: () => T | Promise<T>,
 ): RequestState<T>;

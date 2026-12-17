@@ -1,12 +1,10 @@
-/**
- * The reference lane's one error type. Every failure the SPA can act on
- * carries a stable {@link ReferenceErrorCode}; a generator crash is translated
- * here so an internal stack never reaches the wire.
- */
 export type ReferenceErrorCode =
 	| "invalid_version"
+	| "invalid_target"
+	| "read_only"
 	| "method_not_allowed"
 	| "no_reference"
+	| "proxy_unavailable"
 	| "generation_failed";
 
 export class StudioReferenceError extends Error {
@@ -19,27 +17,19 @@ export class StudioReferenceError extends Error {
 	}
 }
 
-/** HTTP status per lane error code. */
 export const REFERENCE_ERROR_STATUS: Record<ReferenceErrorCode, number> = {
 	invalid_version: 400,
+	invalid_target: 400,
+	read_only: 403,
 	method_not_allowed: 405,
-	// The connector could not reach the instance's context at all: nothing the
-	// caller can fix by changing the request.
 	no_reference: 501,
+	proxy_unavailable: 501,
 	generation_failed: 500,
 };
 
-/**
- * Translate a generator rejection into a lane error. `@senly/core/openapi`
- * throws plain `SenlyError`s with no discriminable code, so an unregistered
- * version is caught by this lane's own pre-check (see `createReferenceLane`)
- * and everything reaching here is a genuine generation failure.
- */
 export const toReferenceError = (cause: unknown): StudioReferenceError => {
 	if (cause instanceof StudioReferenceError) return cause;
 
-	// First line only: an error raised deep in schema resolution carries a
-	// stack and hints after it, and none of that belongs on the wire.
 	const raw =
 		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	return new StudioReferenceError(

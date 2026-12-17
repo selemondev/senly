@@ -31,6 +31,12 @@ export const subscriptionItemSchema: any = pgTable(
 		quantity: integer("quantity").notNull().default(1),
 		metadata: jsonb("metadata"),
 		meterId: uuid("meter_id"),
+		endedAt: timestamp("ended_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		copiedFromItemId: uuid("copied_from_item_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -42,7 +48,9 @@ export const subscriptionItemSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
@@ -60,8 +68,15 @@ export const subscriptionItemSchema: any = pgTable(
 			foreignColumns: [meterSchema.id],
 			name: "subscription_items_meter_id_meters_id_fk_2",
 		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.copiedFromItemId],
+			foreignColumns: [table.id],
+			name: "subscription_items_copied_from_item_id_fk_3",
+		}).onDelete("no action"),
 		index("subscription_item_subscription_idx").on(table.subscriptionId),
 		index("subscription_item_price_idx").on(table.priceId),
+		index("subscription_item_copied_from_item_idx").on(table.copiedFromItemId),
+		index("subscription_item_meter_idx").on(table.meterId),
 		check("subscription_items_quantity_check", sql.raw('"quantity" > 0')),
 	],
 );

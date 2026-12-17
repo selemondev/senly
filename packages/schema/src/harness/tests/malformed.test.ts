@@ -1,11 +1,4 @@
-/**
- * Failure paths first.
- *
- * Every rejection the package can produce, asserted by ISSUE CODE. Branch
- * coverage over `validators/schema.ts` and `compiler.ts` is what this file is
- * for: the randomized search only produces schemas that compile, so without it
- * more than half of each file never executes.
- */
+// The random search only produces compiling schemas, so this file is what covers the rejection branches.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,12 +35,19 @@ describe("rejections", () => {
 			thrown,
 			`expected "${entry.description}" to be rejected`,
 		).toBeDefined();
+		const detail =
+			thrown instanceof Error
+				? `${thrown.name}: ${thrown.message.split("\n")[0]}`
+				: String(thrown);
 		expect(
 			thrown,
-			`rejections must arrive as SchemaError, got ${String((thrown as Error)?.name)}: ${String((thrown as Error)?.message).split("\n")[0]}`,
+			`rejections must arrive as SchemaError, got ${detail}`,
 		).toBeInstanceOf(SchemaError);
+		if (!(thrown instanceof SchemaError)) {
+			throw new Error(`expected SchemaError, got ${detail}`);
+		}
 
-		const codes = (thrown as SchemaError).issues.map((issue) => issue.code);
+		const codes = thrown.issues.map((issue) => issue.code);
 		expect(
 			codes,
 			`expected issue code "${entry.code}", got [${codes.join(", ")}]`,
@@ -55,16 +55,13 @@ describe("rejections", () => {
 	});
 
 	it("covers a broad set of distinct issue codes", () => {
-		// Not "every code": several are unreachable through any input the package
-		// itself can construct, and asserting a number that has to be edited every
-		// time a code is added is a test of the constant, not of the suite.
+		// Some codes are unreachable, and an exact count would only test the constant, so this is a floor.
 		const codes = new Set(MALFORMED_CASES.map((entry) => entry.code));
 		expect(codes.size).toBeGreaterThanOrEqual(30);
 	});
 
 	it("has a rejection case for EVERY issue code the engine can emit", () => {
-		// Scan issue-code literals so each new code requires a case or explicit
-		// exemption. The numeric floor independently detects suite shrinkage.
+		// Scanning code literals forces a case or exemption for each new code; the floor catches suite shrinkage.
 		const engineDir = fileURLToPath(new URL("../../engine", import.meta.url));
 		const sources: string[] = [];
 		const walk = (dir: string): void => {
@@ -83,7 +80,8 @@ describe("rejections", () => {
 		const emitted = new Set<string>();
 		for (const source of sources) {
 			for (const match of source.matchAll(/\bcode: "([a-z_]+)"/g)) {
-				emitted.add(match[1] as string);
+				const code = match[1];
+				if (code !== undefined) emitted.add(code);
 			}
 		}
 		const unreachable = new Set(
@@ -104,8 +102,7 @@ describe("rejections", () => {
 	});
 
 	it("exempt codes are produced by their documented route instead", () => {
-		// `orphaned_plugin_artifacts` is a warning from markPluginArtifactsOrphaned,
-		// the function a host calls when a plugin is removed.
+		// `orphaned_plugin_artifacts` comes from markPluginArtifactsOrphaned, which a host calls when removing a plugin.
 		const schema = buildSchema({
 			tables: { t: defineTable("t", { id: column.id() }) },
 		});
@@ -129,9 +126,6 @@ describe("plugin composition — the paths that must succeed", () => {
 });
 
 describe("validation branches no input can reach", () => {
-	// Discovered by trying to write a rejection case for every issue code. These
-	// are reported, not fixed: the finding is that a coverage report showing them
-	// uncovered is telling the truth, and no test can change that.
 	it.each(UNREACHABLE_VALIDATIONS.map((entry) => [entry.code, entry] as const))(
 		"%s is unreachable through buildSchema",
 		(_code, entry) => {

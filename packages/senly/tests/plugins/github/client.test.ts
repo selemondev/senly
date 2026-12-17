@@ -1,9 +1,3 @@
-/**
- * GitHub HTTP client coverage. The transport is a hand-built `GithubFetch` that
- * records every request and replays a scripted response, so we assert the exact
- * URL/method/headers/body GitHub receives — the required `User-Agent` on every
- * call and the 201-vs-204 semantics of collaborator add — with no network.
- */
 import { describe, expect, it } from "vitest";
 
 import { createGithubClient } from "@/core/plugins/github/client";
@@ -21,18 +15,20 @@ const makeFetch = (
 		status: number;
 		body?: unknown;
 		text?: string;
+		link?: string;
 	},
 ) => {
 	const calls: RecordedRequest[] = [];
 	const fetchImpl: GithubFetch = async (url, init) => {
 		const req: RecordedRequest = { url, ...init };
 		calls.push(req);
-		const { status, body, text } = responder(req);
+		const { status, body, text, link } = responder(req);
 		return {
 			status,
 			ok: status >= 200 && status < 300,
 			text: async () => text ?? (body ? JSON.stringify(body) : ""),
 			json: async () => body,
+			headers: { get: (name) => (name === "link" ? (link ?? null) : null) },
 		};
 	};
 	return { fetchImpl, calls };
@@ -60,7 +56,9 @@ describe("createGithubClient.exchangeCode", () => {
 		expect(tokens.access_token).toBe("gho_user-access");
 		expect(tokens.scope).toBe("read:user");
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://github.com/login/oauth/access_token");
 		expect(call.method).toBe("POST");
 		expect(call.headers?.Accept).toBe("application/json");
@@ -106,7 +104,9 @@ describe("createGithubClient.getCurrentUser", () => {
 		const user = await client.getCurrentUser("gho_user-access");
 		expect(user).toEqual({ id: 4242, login: "ada" });
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://api.github.com/user");
 		expect(call.headers?.Authorization).toBe("Bearer gho_user-access");
 		expect(call.headers?.Accept).toBe("application/vnd.github+json");
@@ -116,7 +116,10 @@ describe("createGithubClient.getCurrentUser", () => {
 
 describe("createGithubClient.addCollaborator", () => {
 	it("returns invited=true on 201 and PUTs with Bearer merchant token + permission body", async () => {
-		const { fetchImpl, calls } = makeFetch(() => ({ status: 201, body: {} }));
+		const { fetchImpl, calls } = makeFetch(() => ({
+			status: 201,
+			body: { id: 4321 },
+		}));
 		const client = createGithubClient({ fetchImpl });
 
 		const result = await client.addCollaborator({
@@ -127,8 +130,9 @@ describe("createGithubClient.addCollaborator", () => {
 			token: "merchant-token",
 		});
 
-		expect(result.invited).toBe(true);
-		const [call] = calls;
+		expect(result).toEqual({ invited: true, invitationId: 4321 });
+		const call = calls[0];
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe(
 			"https://api.github.com/repos/acme/widgets/collaborators/ada",
 		);
@@ -150,7 +154,7 @@ describe("createGithubClient.addCollaborator", () => {
 			token: "merchant-token",
 		});
 
-		expect(result.invited).toBe(false);
+		expect(result).toEqual({ invited: false, invitationId: null });
 	});
 
 	it("throws GITHUB_API_ERROR on an unexpected status", async () => {
@@ -180,11 +184,116 @@ describe("createGithubClient.removeCollaborator", () => {
 			token: "merchant-token",
 		});
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.method).toBe("DELETE");
 		expect(call.url).toBe(
 			"https://api.github.com/repos/acme/widgets/collaborators/ada",
 		);
 		expect(call.headers?.Authorization).toBe("Bearer merchant-token");
+	});
+});
+
+describe("createGithubClient.listInvitations", () => {
+	it("follows Link pagination and maps every invitation", async () => {
+		const page2 =
+			"https://api.github.com/repositories/1/invitations?per_page=100&page=2";
+		const { fetchImpl, calls } = makeFetch((req) =>
+			req.url === page2
+				? {
+						status: 200,
+						body: [
+							{
+								id: 2,
+								invitee: { login: "bob" },
+								expired: false,
+								created_at: "2026-10-02T00:00:00Z",
+							},
+						],
+					}
+				: {
+						status: 200,
+						body: [
+							{
+								id: 1,
+								invitee: { login: "ada" },
+								expired: true,
+								created_at: "2026-10-01T00:00:00Z",
+							},
+						],
+						link: `<${page2}>; rel="next", <${page2}>; rel="last"`,
+					},
+		);
+		const client = createGithubClient({ fetchImpl });
+
+		const invitations = await client.listInvitations({
+			owner: "acme",
+			repo: "widgets",
+			token: "merchant-token",
+		});
+
+		expect(invitations).toEqual([
+			{
+				id: 1,
+				login: "ada",
+				expired: true,
+				createdAt: "2026-10-01T00:00:00Z",
+			},
+			{
+				id: 2,
+				login: "bob",
+				expired: false,
+				createdAt: "2026-10-02T00:00:00Z",
+			},
+		]);
+		expect(calls.map((c) => c.url)).toEqual([
+			"https://api.github.com/repos/acme/widgets/invitations?per_page=100",
+			page2,
+		]);
+		expect(calls[0]?.headers?.Authorization).toBe("Bearer merchant-token");
+	});
+
+	it("throws GITHUB_API_ERROR on a non-2xx", async () => {
+		const { fetchImpl } = makeFetch(() => ({ status: 404, text: "Not Found" }));
+		const client = createGithubClient({ fetchImpl });
+
+		await expect(
+			client.listInvitations({ owner: "acme", repo: "widgets", token: "t" }),
+		).rejects.toMatchObject({ code: "GITHUB_API_ERROR" });
+	});
+});
+
+describe("createGithubClient.deleteInvitation", () => {
+	it("DELETEs the invitation (204 ok)", async () => {
+		const { fetchImpl, calls } = makeFetch(() => ({ status: 204 }));
+		const client = createGithubClient({ fetchImpl });
+
+		await client.deleteInvitation({
+			owner: "acme",
+			repo: "widgets",
+			invitationId: 77,
+			token: "merchant-token",
+		});
+
+		expect(calls[0]).toMatchObject({
+			url: "https://api.github.com/repos/acme/widgets/invitations/77",
+			method: "DELETE",
+		});
+		expect(calls[0]?.headers?.Authorization).toBe("Bearer merchant-token");
+	});
+
+	it("throws GITHUB_API_ERROR on an unexpected status", async () => {
+		const { fetchImpl } = makeFetch(() => ({ status: 404, text: "Not Found" }));
+		const client = createGithubClient({ fetchImpl });
+
+		await expect(
+			client.deleteInvitation({
+				owner: "acme",
+				repo: "widgets",
+				invitationId: 77,
+				token: "t",
+			}),
+		).rejects.toMatchObject({ code: "GITHUB_API_ERROR" });
 	});
 });

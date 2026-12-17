@@ -1,0 +1,122 @@
+---
+title: "Customers"
+description: "Create, look up, update, export, and anonymize customer records and query live customer state."
+---
+
+A customer (`cus_...`) is the record for a person or organization that pays a merchant. One customer record can map to an application user through `external_id: "user_42"`. That record can hold separate `KES` and `USD` (`USDC` or `USDT` at 1:1) balances, own a monthly subscription, and track invoices and benefits.
+
+Subscriptions, invoices, saved payment methods, per-currency balances, and entitlements attach to a customer. Mobile money prompts and stablecoin transfers settle asynchronously. Customer state gives your application one versioned snapshot of what that customer can access right now.
+
+Customer IDs use prefixed UUIDv7 strings (`cus_<uuidv7>`). Phone numbers follow the E.164 format, and time zones follow the IANA Time Zone Database. Balances store integer minor units keyed by ISO 4217 currency code.
+
+## Customer lifecycle
+
+1. Create a customer with `billing.customers.create()`, or let guest [checkout](/docs/checkout) create one from `customer_email`. Senly emits `customer.created`.
+2. Attach payments, subscriptions, invoices, saved payment methods, and per-currency balances to the customer. Call `billing.customers.update()` to change profile fields and emit `customer.updated`.
+3. When subscriptions, payments, or limits change access, Senly updates live grants and counters. It increments the state `version` and emits `customer.state_changed`.
+4. Call `billing.customers.export()` to export stored records, `billing.customers.anonymize()` to scrub personal data, and `billing.customers.delete()` to remove the customer (`customer.deleted`).
+
+## Creation
+
+```ts title="src/customers.ts"
+const customer = await billing.customers.create({
+	first_name: "Claire",
+	last_name: "Bennett",
+	email: "claire.bennett@example.com",
+	phone_number: "+254712345678",
+	external_id: "user_42",
+	time_zone: "Africa/Nairobi",
+	metadata: { plan_tier: "growth" },
+});
+```
+
+The response includes a generated ID (`cus_...`), an `account_reference` for manual reference payments, and per-currency `balances` in minor units.
+
+| Field           | Rules                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `first_name`    | Required, 1 to 50 characters.                                                                           |
+| `email`         | Required. Stored in lower case.                                                                         |
+| `last_name`     | 1 to 50 characters.                                                                                     |
+| `phone_number`  | Phone number in E.164 format, such as `+254712345678`. Unique across customers.                         |
+| `external_id`   | Application user ID, 1 to 255 characters. Unique across customers.                                      |
+| `time_zone`     | IANA name used for the customer's new subscriptions. Unknown names fail with `400` `INVALID_TIME_ZONE`. |
+| `metadata`      | String key-value pairs.                                                                                 |
+| `id`            | Optional UUIDv7 to use instead of a generated ID.                                                       |
+| `test_clock_id` | Assigns the customer to a [test clock](/docs/test-clocks). Immutable after creation.                    |
+
+If you create a customer with a duplicate `id`, `phone_number`, or `external_id`, the API returns `409` `CUSTOMER_ALREADY_EXISTS`.
+
+## Lookup and updates
+
+Use `external_id` to look up a customer without storing the Senly ID in your application database:
+
+```ts title="src/customers.ts"
+const { data } = await billing.customers.list({ external_id: "user_42" });
+const customer = data[0];
+```
+
+`customers.list` also filters by exact `email`, `phone_number`, and `test_clock_id`. Pass `balance_gt` with a `currency` to list customers with credit above an amount. Pass `balance_gt: 0` to list customers with positive credit. See [Lists & pagination](/docs/concepts/pagination) for paging.
+
+```ts title="src/customers.ts"
+await billing.customers.update({
+	id: customer.id,
+	email: "claire@example.com",
+	external_id: null,
+});
+```
+
+Follow these rules when you update a customer:
+
+- Pass at least one field to `customers.update`.
+- Pass `null` to clear `external_id`. Pass `null` for `time_zone` to fall back to the instance default.
+- If you update `phone_number` or `external_id` to a value held by another customer, the API returns `409` `PHONE_NUMBER_ALREADY_IN_USE` or `EXTERNAL_ID_ALREADY_IN_USE`.
+- If you try to change `test_clock_id`, the API returns `400` `TEST_CLOCK_CUSTOMER_IMMUTABLE`.
+
+## Customer state
+
+`customers.state` returns what a customer can access right now. The snapshot includes active benefit grants, enforced limits with current counts, and metered usage limits for the active period.
+
+```ts title="src/access.ts"
+import { checkFlag } from "@senlys/core";
+
+const state = await billing.customers.stateByExternalId({
+	external_id: "user_42",
+});
+
+if (!checkFlag(state, "priority-support").allowed) {
+	throw new Error("Priority support is not on this plan.");
+}
+```
+
+Use `customers.state({ id })` to look up state by Senly ID. Both methods fail with `404` `CUSTOMER_NOT_FOUND` for unknown customers.
+
+Each state snapshot includes a `version` integer so your application can ignore stale `customer.state_changed` or `benefit.updated` events. See [Entitlements](/docs/entitlements) for `check`, `checkFlag`, `limit`, and `checkUsage`.
+
+## Export, anonymization, and deletion
+
+```ts title="src/privacy.ts"
+const exported = await billing.customers.export({ id: customer.id });
+
+const result = await billing.customers.anonymize({ id: customer.id });
+```
+
+`customers.export` returns the customer record, payment methods, payment attempts, payment receipts, transactions, refunds, and payouts. It also includes meter credits and limit usage counters, and writes an entry to the audit log.
+
+`customers.anonymize` scrubs personal data and stored payer addresses in one transaction. It covers customer records, payment attempts, payment receipts, refund parties, payment methods, events, and webhook deliveries. The method returns updated row counts under `removed`. If a payment attempt is live or a receipt, refund, or payout remains open, it fails with `409` `CUSTOMER_HAS_OPEN_PAYMENTS`.
+
+```ts title="src/customers.ts"
+await billing.customers.delete({ id: customer.id });
+```
+
+Cancel active subscriptions and clear customer [balances](/docs/customer-balance) before you delete a customer. If a customer still has an active subscription, deletion fails with `409` `CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS`. If a customer still has a balance, deletion fails with `409` `CUSTOMER_HAS_BALANCE`.
+
+`customers.list` excludes deleted customers. See the [Customers API](/docs/api/customers) for every route and field.
+
+## Events
+
+| Event                    | Sent when                                          |
+| ------------------------ | -------------------------------------------------- |
+| `customer.created`       | Senly creates a customer.                          |
+| `customer.updated`       | Customer fields change.                            |
+| `customer.deleted`       | Senly deletes a customer.                          |
+| `customer.state_changed` | Customer benefits, limits, or usage limits change. |

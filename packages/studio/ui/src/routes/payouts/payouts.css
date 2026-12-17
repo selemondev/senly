@@ -1,0 +1,60 @@
+.payout-balance {
+	flex: none;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 24px;
+	min-width: 0;
+}
+
+.payout-balance__figure {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.payout-balance__label {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.payout-balance__value {
+	margin: 0;
+	font-size: var(--senly-text-xl);
+	line-height: var(--senly-leading-xl);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.payout-balance__skeleton {
+	width: 136px;
+	height: var(--senly-leading-xl);
+}
+
+.payout-balance__stamp {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.payout-balance__status {
+	flex: 1 1 12rem;
+	order: 1;
+	margin: 0;
+	min-width: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+
+.payout-balance__refresh {
+	order: 2;
+	margin-inline-start: auto;
+}

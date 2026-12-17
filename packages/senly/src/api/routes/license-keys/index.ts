@@ -1,29 +1,42 @@
 import { ApiError } from "@senly/errors";
-import { LicenseKeyStatus } from "@senly/shared";
+import type { LicenseKeyEvent } from "@senly/machines/license_key/license_key.machine";
+import { licenseKeyLifecycle } from "@senly/machines/license_key/license_key.transition.machine";
+import { EventsEnum, LicenseKeyStatus } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+	generateLicenseKey,
+	LICENSE_KEY_SEGMENT_COUNT,
+	maskLicenseKey,
+} from "@/core/benefits/license-key";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
+import { nowUnix, runWithClock } from "@/core/context/clock";
 import type {
+	LicenseKeyActivationListRequest,
 	LicenseKeyListRequest,
+	LicenseKeyResponse,
 	LicenseKeyUpdateRequest,
 	LicenseKeyValidateRequest,
 	LicenseKeyValidateResponse,
 } from "@/core/schemas";
 import {
+	licenseKeyActivationListSchema,
+	licenseKeyActivationRetrieveRequestSchema,
 	licenseKeyListSchema,
+	licenseKeyRetrieveRequestSchema,
 	licenseKeyUpdateSchema,
 	licenseKeyValidateSchema,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { resolveCustomerClock } from "../customer-clock";
 
 const validationFailure = (
 	code: NonNullable<LicenseKeyValidateResponse["code"]>,
@@ -41,9 +54,11 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 		{
 			method: "POST",
 			operationId: "validateLicenseKey",
-			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.validate],
 			body: licenseKeyValidateSchema,
 			metadata: {
+				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as LicenseKeyValidateRequest },
 				openapi: openapi({
 					summary: "Validate a license key",
@@ -57,13 +72,9 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 							description: "Validation result",
 							headers: { ...commonHeaders },
 						},
-						"409": {
-							description: "Activation limit reached",
-							headers: { ...commonHeaders },
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"409": errorResponseOpenApi(409, "Activation limit reached", [
+							"LICENSE_KEY_ACTIVATION_LIMIT",
+						]),
 					},
 				}),
 			},
@@ -71,117 +82,113 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { key, activation_label, increment_usage } = ctx.body;
 
-			const license =
-				await ctx.context.internalAdapter.findLicenseKeyByKey(key);
-			if (!license) {
+			const found = await ctx.context.internalAdapter.findLicenseKeyByKey(key);
+			if (!found) {
 				return ctx.json(validationFailure("LICENSE_KEY_INVALID"), {
 					status: 200,
 				});
 			}
-			if (license.status === LicenseKeyStatus.REVOKED) {
-				return ctx.json(validationFailure("LICENSE_KEY_REVOKED"), {
-					status: 200,
-				});
-			}
-			if (license.status === LicenseKeyStatus.DISABLED) {
-				return ctx.json(validationFailure("LICENSE_KEY_DISABLED"), {
-					status: 200,
-				});
-			}
-			if (
-				license.expires_at !== null &&
-				license.expires_at * 1000 <= Date.now()
-			) {
-				return ctx.json(validationFailure("LICENSE_KEY_EXPIRED"), {
-					status: 200,
-				});
-			}
 
-			// Usage enforcement. Reject up-front when the pre-read usage already
-			// exceeds the limit, then consume atomically. `incrementLicenseKeyUsage`
-			// returns null when the limit is hit or a concurrent bump wins the race;
-			// both are the same soft failure (200, valid=false).
-			if (
-				license.limit_usage !== null &&
-				license.usage + increment_usage > license.limit_usage
-			) {
-				return ctx.json(validationFailure("LICENSE_KEY_USAGE_LIMIT"), {
-					status: 200,
-				});
-			}
-
-			let current = license;
-
-			// Consume usage FIRST. A request the usage limit rejects must not count as
-			// a validation, so `recordLicenseKeyValidation` runs only after the bump is
-			// accepted (below). `incrementLicenseKeyUsage` returns null on limit-hit or
-			// a lost race — both are the same soft failure.
-			if (increment_usage > 0) {
-				const bumped =
-					await ctx.context.internalAdapter.incrementLicenseKeyUsage(
-						license.id,
-						increment_usage,
-					);
-				if (!bumped) {
-					return ctx.json(validationFailure("LICENSE_KEY_USAGE_LIMIT"), {
-						status: 200,
-					});
-				}
-				current = bumped;
-			}
-
-			const updated =
-				await ctx.context.internalAdapter.recordLicenseKeyValidation(
-					current.id,
-				);
-			current = updated ?? current;
-
-			let activation: LicenseKeyValidateResponse["activation"] = null;
-			if (activation_label) {
-				const existing =
-					await ctx.context.internalAdapter.findLicenseKeyActivationByLabel(
-						license.id,
-						activation_label,
-					);
-				if (existing) {
-					activation = existing;
-				} else {
-					if (current.limit_activations !== null) {
-						const count =
-							await ctx.context.internalAdapter.countLicenseKeyActivations(
-								license.id,
-							);
-						if (count >= current.limit_activations) {
-							throw new ApiError(
-								`License key ${license.id} has reached its activation limit of ${current.limit_activations}`,
-								"LICENSE_KEY_ACTIVATION_LIMIT",
-								409,
-							);
+			const clock = await resolveCustomerClock(
+				ctx.context.internalAdapter,
+				found.customer_id,
+			);
+			const result = await runWithClock(clock, () =>
+				runWithTransaction(
+					ctx.context.adapter,
+					async (): Promise<LicenseKeyValidateResponse> => {
+						const license =
+							(await ctx.context.internalAdapter.lockLicenseKey(found.id)) ??
+							found;
+						if (license.status === LicenseKeyStatus.REVOKED) {
+							return validationFailure("LICENSE_KEY_REVOKED");
 						}
-					}
-					activation =
-						await ctx.context.internalAdapter.createLicenseKeyActivation({
-							license_key_id: license.id,
-							label: activation_label,
-						});
-				}
-			}
+						if (license.status === LicenseKeyStatus.DISABLED) {
+							return validationFailure("LICENSE_KEY_DISABLED");
+						}
+						if (
+							license.expires_at !== null &&
+							license.expires_at <= nowUnix()
+						) {
+							return validationFailure("LICENSE_KEY_EXPIRED");
+						}
 
-			const result: LicenseKeyValidateResponse = {
-				object: "license_key_validation",
-				valid: true,
-				code: "VALID",
-				license_key: {
-					id: current.id,
-					display_key: current.display_key,
-					status: current.status,
-					usage: current.usage,
-					limit_usage: current.limit_usage,
-					limit_activations: current.limit_activations,
-					expires_at: current.expires_at,
-				},
-				activation,
-			};
+						if (
+							license.limit_usage !== null &&
+							license.usage + increment_usage > license.limit_usage
+						) {
+							return validationFailure("LICENSE_KEY_USAGE_LIMIT");
+						}
+
+						let current = license;
+
+						if (increment_usage > 0) {
+							const bumped =
+								await ctx.context.internalAdapter.incrementLicenseKeyUsage(
+									license.id,
+									increment_usage,
+								);
+							if (!bumped) {
+								return validationFailure("LICENSE_KEY_USAGE_LIMIT");
+							}
+							current = bumped;
+						}
+
+						const updated =
+							await ctx.context.internalAdapter.recordLicenseKeyValidation(
+								current.id,
+							);
+						current = updated ?? current;
+
+						let activation: LicenseKeyValidateResponse["activation"] = null;
+						if (activation_label) {
+							const existing =
+								await ctx.context.internalAdapter.findLicenseKeyActivationByLabel(
+									license.id,
+									activation_label,
+								);
+							if (existing) {
+								activation = existing;
+							} else {
+								if (current.limit_activations !== null) {
+									const count =
+										await ctx.context.internalAdapter.countLicenseKeyActivations(
+											license.id,
+										);
+									if (count >= current.limit_activations) {
+										throw new ApiError(
+											`License key ${license.id} has reached its activation limit of ${current.limit_activations}`,
+											"LICENSE_KEY_ACTIVATION_LIMIT",
+											409,
+										);
+									}
+								}
+								activation =
+									await ctx.context.internalAdapter.createLicenseKeyActivation({
+										license_key_id: license.id,
+										label: activation_label,
+									});
+							}
+						}
+
+						return {
+							object: "license_key_validation",
+							valid: true,
+							code: "VALID",
+							license_key: {
+								id: current.id,
+								display_key: current.display_key,
+								status: current.status,
+								usage: current.usage,
+								limit_usage: current.limit_usage,
+								limit_activations: current.limit_activations,
+								expires_at: current.expires_at,
+							},
+							activation,
+						};
+					},
+				),
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);
@@ -193,6 +200,7 @@ export const retrieveLicenseKey = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveLicenseKey",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: licenseKeyRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a license key",
@@ -203,9 +211,9 @@ export const retrieveLicenseKey = (rateLimiter: RateLimiters) =>
 							description: "License key retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "License key not found", [
+							"LICENSE_KEY_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -233,6 +241,7 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: licenseKeyListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LicenseKeyListRequest },
 				openapi: openapi({
 					summary: "List license keys",
@@ -244,9 +253,6 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 							description: "License keys retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -258,23 +264,29 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 				limit,
 				starting_after,
 				ending_before,
-				{ customer_id, status: status as LicenseKeyStatus | undefined },
+				{
+					customer_id,
+					// SAFETY: licenseKeyListSchema validates status against LicenseKeyStatus values.
+					status: status as LicenseKeyStatus | undefined,
+				},
 			);
 			return ctx.json(result, { status: 200 });
 		},
 	);
 
-// Legal status moves (REVOKED is terminal — no transitions out of it):
-//   GRANTED  -> DISABLED (disable)
-//   DISABLED -> GRANTED  (enable)
-//   GRANTED | DISABLED -> REVOKED (revoke)
-const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
-	[LicenseKeyStatus.DISABLED]: [LicenseKeyStatus.GRANTED],
-	[LicenseKeyStatus.GRANTED]: [LicenseKeyStatus.DISABLED],
-	[LicenseKeyStatus.REVOKED]: [
-		LicenseKeyStatus.GRANTED,
-		LicenseKeyStatus.DISABLED,
-	],
+const statusChangeEvents = {
+	[LicenseKeyStatus.GRANTED]: { type: "ENABLE" },
+	[LicenseKeyStatus.DISABLED]: { type: "DISABLE" },
+	[LicenseKeyStatus.REVOKED]: { type: "REVOKE" },
+} satisfies Record<LicenseKeyStatus, LicenseKeyEvent>;
+
+class UnchangedLicenseKey extends Error {}
+
+const licenseKeyPrefix = (key: string): string | undefined => {
+	const segments = key.split("-");
+	return segments.length > LICENSE_KEY_SEGMENT_COUNT
+		? segments.slice(0, -LICENSE_KEY_SEGMENT_COUNT).join("-")
+		: undefined;
 };
 
 export const updateLicenseKey = (rateLimiter: RateLimiters) =>
@@ -284,8 +296,10 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 			method: "PATCH",
 			operationId: "updateLicenseKey",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyRetrieveRequestSchema,
 			body: licenseKeyUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as LicenseKeyUpdateRequest },
 				openapi: openapi({
 					summary: "Update a license key",
@@ -299,21 +313,20 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 							description: "License key updated",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Illegal status transition",
-							headers: { ...commonHeaders },
-						},
-						"404": {
-							description: "License key not found",
-							headers: { ...commonHeaders },
-						},
-						"409": {
-							description: "License key revoked (immutable) or lost race",
-							headers: { ...commonHeaders },
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or an illegal status transition",
+							["LICENSE_KEY_INVALID_STATUS_TRANSITION"],
+						),
+						"404": errorResponseOpenApi(404, "License key not found", [
+							"CUSTOMER_NOT_FOUND",
+							"LICENSE_KEY_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"License key revoked (immutable)",
+							["LICENSE_KEY_REVOKED_IMMUTABLE"],
+						),
 					},
 				}),
 			},
@@ -321,9 +334,10 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { id } = ctx.params;
 			const { status, limit_activations, limit_usage, expires_at } = ctx.body;
+			const { internalAdapter } = ctx.context;
 
-			const existing = await ctx.context.internalAdapter.findLicenseKeyById(id);
-			if (!existing) {
+			const found = await internalAdapter.findLicenseKeyById(id);
+			if (!found) {
 				throw new ApiError(
 					`License key ${id} not found`,
 					"LICENSE_KEY_NOT_FOUND",
@@ -331,64 +345,243 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Revoked is terminal: no further changes of any kind.
-			if (existing.status === LicenseKeyStatus.REVOKED) {
+			try {
+				const result = await runWithTransaction(
+					ctx.context.adapter,
+					async () => {
+						await emitCustomerStateChanged(ctx.context, found.customer_id);
+
+						const existing = await internalAdapter.lockLicenseKey(id);
+						if (!existing) {
+							throw new ApiError(
+								`License key ${id} not found`,
+								"LICENSE_KEY_NOT_FOUND",
+								404,
+							);
+						}
+
+						if (existing.status === LicenseKeyStatus.REVOKED) {
+							throw new ApiError(
+								`License key ${id} is revoked and can no longer be modified`,
+								"LICENSE_KEY_REVOKED_IMMUTABLE",
+								409,
+							);
+						}
+
+						let current = existing;
+						const previous: Partial<Omit<LicenseKeyResponse, "key">> = {};
+
+						if (status !== undefined && status !== existing.status) {
+							// SAFETY: license_keys.status is stored as a LicenseKeyStatus enum value.
+							const from = existing.status as LicenseKeyStatus;
+							// SAFETY: licenseKeyUpdateSchema validates status against LicenseKeyStatus values.
+							const statusEvent =
+								statusChangeEvents[status as LicenseKeyStatus];
+							const to = licenseKeyLifecycle.transition(from, statusEvent);
+							const moved =
+								await internalAdapter.updateLicenseKeyStatusIfCurrent(
+									id,
+									[from],
+									to,
+								);
+							if (!moved) {
+								throw new ApiError(
+									`License key ${id} not found`,
+									"LICENSE_KEY_NOT_FOUND",
+									404,
+								);
+							}
+							previous.status = existing.status;
+							current = moved;
+						}
+
+						const limits: Parameters<
+							typeof internalAdapter.updateLicenseKey
+						>[1] = {};
+						if (
+							limit_activations !== undefined &&
+							limit_activations !== existing.limit_activations
+						) {
+							limits.limit_activations = limit_activations;
+							previous.limit_activations = existing.limit_activations;
+						}
+						if (
+							limit_usage !== undefined &&
+							limit_usage !== existing.limit_usage
+						) {
+							limits.limit_usage = limit_usage;
+							previous.limit_usage = existing.limit_usage;
+						}
+						if (
+							expires_at !== undefined &&
+							expires_at !== existing.expires_at
+						) {
+							limits.expires_at = expires_at;
+							previous.expires_at = existing.expires_at;
+						}
+						if (Object.keys(limits).length > 0) {
+							const updated = await internalAdapter.updateLicenseKey(
+								id,
+								limits,
+							);
+							if (!updated) {
+								throw new ApiError(
+									`License key ${id} not found`,
+									"LICENSE_KEY_NOT_FOUND",
+									404,
+								);
+							}
+							current = updated;
+						}
+
+						if (Object.keys(previous).length === 0) {
+							throw new UnchangedLicenseKey();
+						}
+
+						const { key: _key, ...licenseKey } = current;
+						await internalAdapter.createEvent({
+							type: EventsEnum.LICENSE_KEY_UPDATED,
+							data: { license_key: licenseKey, previous_attributes: previous },
+							object_type: "license_key",
+							object_id: current.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.LICENSE_KEY_UPDATED,
+								current.id,
+							),
+						});
+						return current;
+					},
+				);
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				if (error instanceof UnchangedLicenseKey) {
+					const unchanged = await internalAdapter.findLicenseKeyById(id);
+					return ctx.json(unchanged ?? found, { status: 200 });
+				}
+				throw error;
+			}
+		},
+	);
+
+export const reissueLicenseKey = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/license_keys/:id/reissue",
+		{
+			method: "POST",
+			operationId: "reissueLicenseKey",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Reissue a license key",
+					tags: ["License Keys"],
+					description:
+						"Revoke a license key and issue a new key on the same benefit " +
+						"grant with the same activation limit, usage limit, expiry and " +
+						"metadata. Returns the new key. Revoked keys cannot be reissued.",
+					responses: {
+						"201": {
+							description: "New license key issued",
+							headers: { ...commonHeaders },
+						},
+						"404": errorResponseOpenApi(404, "License key not found", [
+							"LICENSE_KEY_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"License key revoked (immutable)",
+							["LICENSE_KEY_REVOKED_IMMUTABLE"],
+						),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			const { internalAdapter } = ctx.context;
+
+			const found = await internalAdapter.findLicenseKeyById(id);
+			if (!found) {
 				throw new ApiError(
-					`License key ${id} is revoked and can no longer be modified`,
-					"LICENSE_KEY_REVOKED_IMMUTABLE",
-					409,
+					`License key ${id} not found`,
+					"LICENSE_KEY_NOT_FOUND",
+					404,
 				);
 			}
 
-			let current = existing;
+			const issued = await runWithTransaction(ctx.context.adapter, async () => {
+				await emitCustomerStateChanged(ctx.context, found.customer_id);
 
-			if (status !== undefined && status !== existing.status) {
-				const sources = statusTransitionSources[status as LicenseKeyStatus];
-				if (!sources.includes(existing.status as LicenseKeyStatus)) {
-					throw new ApiError(
-						`Cannot change license key status from ${existing.status} to ${status}`,
-						"LICENSE_KEY_INVALID_STATUS_TRANSITION",
-						400,
-					);
-				}
-				const moved =
-					await ctx.context.internalAdapter.updateLicenseKeyStatusIfCurrent(
-						id,
-						[existing.status as LicenseKeyStatus],
-						status as LicenseKeyStatus,
-					);
-				if (!moved) {
-					// Lost race: another writer changed the status concurrently.
-					throw new ApiError(
-						`License key ${id} was modified concurrently; retry`,
-						"LICENSE_KEY_STATUS_CONFLICT",
-						409,
-					);
-				}
-				current = moved;
-			}
-
-			if (
-				limit_activations !== undefined ||
-				limit_usage !== undefined ||
-				expires_at !== undefined
-			) {
-				const updated = await ctx.context.internalAdapter.updateLicenseKey(id, {
-					...(limit_activations !== undefined && { limit_activations }),
-					...(limit_usage !== undefined && { limit_usage }),
-					...(expires_at !== undefined && { expires_at }),
-				});
-				if (!updated) {
+				const existing = await internalAdapter.lockLicenseKey(id);
+				if (!existing) {
 					throw new ApiError(
 						`License key ${id} not found`,
 						"LICENSE_KEY_NOT_FOUND",
 						404,
 					);
 				}
-				current = updated;
-			}
+				if (existing.status === LicenseKeyStatus.REVOKED) {
+					throw new ApiError(
+						`License key ${id} is revoked and can no longer be reissued`,
+						"LICENSE_KEY_REVOKED_IMMUTABLE",
+						409,
+					);
+				}
 
-			return ctx.json(current, { status: 200 });
+				// SAFETY: license_keys.status is stored as a LicenseKeyStatus enum value.
+				const from = existing.status as LicenseKeyStatus;
+				const to = licenseKeyLifecycle.transition(from, {
+					type: "REVOKE",
+				});
+				const revoked = await internalAdapter.updateLicenseKeyStatusIfCurrent(
+					id,
+					[from],
+					to,
+				);
+				if (!revoked) {
+					throw new ApiError(
+						`License key ${id} is revoked and can no longer be reissued`,
+						"LICENSE_KEY_REVOKED_IMMUTABLE",
+						409,
+					);
+				}
+
+				const key = generateLicenseKey(licenseKeyPrefix(existing.key));
+				const replacement = await internalAdapter.createLicenseKey({
+					benefit_grant_id: existing.benefit_grant_id,
+					customer_id: existing.customer_id,
+					key,
+					display_key: maskLicenseKey(key),
+					limit_activations: existing.limit_activations,
+					limit_usage: existing.limit_usage,
+					expires_at:
+						existing.expires_at === null
+							? null
+							: new Date(existing.expires_at * 1000),
+					metadata: existing.metadata,
+				});
+
+				const { key: _key, ...licenseKey } = revoked;
+				await internalAdapter.createEvent({
+					type: EventsEnum.LICENSE_KEY_UPDATED,
+					data: {
+						license_key: licenseKey,
+						previous_attributes: { status: existing.status },
+					},
+					object_type: "license_key",
+					object_id: revoked.id,
+					api_version: ctx.context.version,
+					request_id: ctx.context.requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.LICENSE_KEY_UPDATED,
+						revoked.id,
+					),
+				});
+				return replacement;
+			});
+			return ctx.json(issued, { status: 201 });
 		},
 	);
 
@@ -399,24 +592,24 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listLicenseKeyActivations",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: licenseKeyRetrieveRequestSchema,
+			query: licenseKeyActivationListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { query: {} as LicenseKeyActivationListRequest },
 				openapi: openapi({
 					summary: "List license key activations",
 					tags: ["License Keys"],
 					description:
-						"List a license key's active (non-deactivated) activations.",
+						"List a license key's active (non-deactivated) activations, newest first.",
 					responses: {
 						"200": {
 							description: "Activations retrieved",
 							headers: { ...commonHeaders },
 						},
-						"404": {
-							description: "License key not found",
-							headers: { ...commonHeaders },
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "License key not found", [
+							"LICENSE_KEY_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -431,8 +624,14 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			const { limit, starting_after, ending_before } = ctx.query;
 			const result =
-				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
+				await ctx.context.internalAdapter.listLicenseKeyActivations(
+					id,
+					limit,
+					starting_after,
+					ending_before,
+				);
 			return ctx.json(result, { status: 200 });
 		},
 	);
@@ -444,6 +643,7 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deactivateLicenseKeyActivation",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyActivationRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Deactivate a license key activation",
@@ -456,13 +656,11 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 							description: "Activation deactivated",
 							headers: { ...commonHeaders },
 						},
-						"404": {
-							description: "License key or activation not found",
-							headers: { ...commonHeaders },
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"License key or activation not found",
+							["LICENSE_KEY_ACTIVATION_NOT_FOUND", "LICENSE_KEY_NOT_FOUND"],
+						),
 					},
 				}),
 			},
@@ -477,16 +675,11 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			// Ensure the activation belongs to this key before deactivating so an
-			// activation id from another key cannot be soft-deleted through it.
-			const { data: activations } =
-				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
-			const owned = activations.some((a) => a.id === activationId);
-			const deactivated = owned
-				? await ctx.context.internalAdapter.deleteLicenseKeyActivation(
-						activationId,
-					)
-				: false;
+			const deactivated =
+				await ctx.context.internalAdapter.deleteLicenseKeyActivation(
+					id,
+					activationId,
+				);
 			if (!deactivated) {
 				throw new ApiError(
 					`Activation ${activationId} not found for license key ${id}`,

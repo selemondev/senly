@@ -1,16 +1,5 @@
-/**
- * EXPLAIN ANALYZE as a tree, which is the only shape the numbers mean
- * anything in: a node's cost is what its children did not spend.
- *
- * Three signals, in weight order — self time as text, self time as a bar, and
- * one `slowest` chip — plus the estimate error in words, because a node whose
- * actual row count is an order of magnitude off its plan is the single most
- * useful line in a plan. Nothing is reordered: plan order is the plan.
- *
- * Every number and every fold decision comes from `explain-view.ts`.
- */
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
@@ -29,8 +18,8 @@ import {
 
 import "./explain-tree.css";
 
-/** Indent per level, in px: deep enough to read, tight enough for 12 levels. */
 const INDENT = 14;
+const NAME_OFFSET = 28;
 
 export const ExplainTree = ({
 	nodes,
@@ -43,8 +32,6 @@ export const ExplainTree = ({
 	);
 	const [focused, setFocused] = useState<string | null>(null);
 
-	// A new plan is a new set of paths; the old folds would name branches this
-	// plan does not have.
 	useEffect(() => {
 		setCollapsed(defaultCollapsedPaths(nodes));
 		setFocused(null);
@@ -66,8 +53,6 @@ export const ExplainTree = ({
 		setCollapsed((current) => ({ ...current, [path]: true }));
 	}, []);
 
-	// Clamped at render: a fold can remove the focused row, and re-deriving is
-	// cheaper and more truthful than a state round-trip.
 	const active =
 		focused !== null && view.rows.some((row) => row.path === focused)
 			? focused
@@ -113,8 +98,6 @@ export const ExplainTree = ({
 				</div>
 			</div>
 
-			{/* Focus lives on the container and `aria-activedescendant` names
-			    the row, the pattern the grid uses for its active cell. */}
 			<div
 				className="db-explain__rows"
 				role="tree"
@@ -125,8 +108,6 @@ export const ExplainTree = ({
 				}
 				onKeyDown={onKeyDown}
 			>
-				{/* In the scroller, so a pane narrower than the columns scrolls
-				    the legend sideways with the rows it labels. */}
 				<div className="db-explain__legend" aria-hidden="true">
 					<span>Node</span>
 					<span>rows planned → actual</span>
@@ -153,32 +134,36 @@ export const ExplainTree = ({
 								className="db-explain__label"
 								style={{ paddingLeft: `${row.depth * INDENT}px` }}
 							>
-								{row.childCount === 0 ? (
-									<span className="db-explain__leaf" aria-hidden="true" />
-								) : (
-									<Button
-										variant="ghost"
-										size="icon-xs"
-										className="db-explain__chevron"
-										aria-label={
-											row.collapsed
-												? `Expand ${row.label}`
-												: `Collapse ${row.label}`
-										}
-										onClick={(event) => {
-											event.stopPropagation();
-											if (row.collapsed) expand(row.path);
-											else collapse(row.path);
-										}}
-									>
-										{row.collapsed ? (
-											<ChevronRight size={13} aria-hidden="true" />
-										) : (
-											<ChevronDown size={13} aria-hidden="true" />
-										)}
-									</Button>
-								)}
-								<span className="db-explain__name">{row.label}</span>
+								<span className="db-explain__node">
+									{row.childCount === 0 ? (
+										<span className="db-explain__leaf" aria-hidden="true" />
+									) : (
+										<Button
+											variant="ghost"
+											size="icon-xs"
+											className="db-explain__chevron"
+											aria-label={
+												row.collapsed
+													? `Expand ${row.label}`
+													: `Collapse ${row.label}`
+											}
+											onClick={(event) => {
+												event.stopPropagation();
+												if (row.collapsed) expand(row.path);
+												else collapse(row.path);
+											}}
+										>
+											{row.collapsed ? (
+												<ChevronRight aria-hidden="true" />
+											) : (
+												<ChevronDown aria-hidden="true" />
+											)}
+										</Button>
+									)}
+									<span className="db-explain__name" title={row.label}>
+										{row.label}
+									</span>
+								</span>
 								{row.slowest ? (
 									<Badge variant="outline" className="db-explain__slowest">
 										slowest
@@ -190,7 +175,10 @@ export const ExplainTree = ({
 										className="db-explain__misestimate"
 										title={`The planner expected ${formatPlanRows(row.rowsPlanned)} rows here; ${formatPlanRows(row.rowsActual)} came back.`}
 									>
-										<TriangleAlert size={11} aria-hidden="true" />
+										<TriangleAlert
+											data-icon="inline-start"
+											aria-hidden="true"
+										/>
 										{misestimate}
 									</Badge>
 								)}
@@ -208,8 +196,6 @@ export const ExplainTree = ({
 							</span>
 
 							<span className="db-explain__time">
-								{/* Background only: the number beside it is always the
-								    carrier of the value, never this fill. */}
 								<span
 									className="db-explain__bar"
 									aria-hidden="true"
@@ -226,7 +212,9 @@ export const ExplainTree = ({
 							{row.collapsed || row.detail.length === 0 ? null : (
 								<span
 									className="db-explain__detail"
-									style={{ paddingLeft: `${row.depth * INDENT + 26}px` }}
+									style={{
+										paddingLeft: `${row.depth * INDENT + NAME_OFFSET}px`,
+									}}
 								>
 									{row.detail.map((line) => (
 										<span key={line} className="db-explain__detail-line">

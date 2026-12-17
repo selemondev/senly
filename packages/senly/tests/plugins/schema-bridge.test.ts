@@ -1,10 +1,15 @@
 import { column, defineTable } from "@senly/schema";
-import { buildSchema, generateSQL } from "@senly/schema/engine";
+import {
+	buildSchema,
+	generateSQL,
+	type PluginSchemaBuilder,
+} from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 import { customerAuthLinksSchema } from "@/test-support/better-auth-schema";
+import { partialFake } from "@/test-support/partial-fake";
 
 const linksTable = defineTable("customer_auth_links", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -32,11 +37,8 @@ describe("pluginSchemasToSchemaPlugins", () => {
 	it("maps a manifest to a compiler plugin named by its namespace", () => {
 		const [compiled] = pluginSchemasToSchemaPlugins([betterAuth]);
 		expect(compiled!.name).toBe("betterAuth");
-		const tables = compiled!.tables?.(
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			undefined as any,
-		) as unknown as Record<string, unknown>;
-		expect(tables.customerAuthLinks).toBeDefined();
+		const tables = compiled!.tables?.(partialFake<PluginSchemaBuilder>({}));
+		expect(tables).toMatchObject({ customerAuthLinks: expect.anything() });
 	});
 
 	it("skips plugins that declare no tables", () => {
@@ -62,7 +64,6 @@ describe("composition through buildSchema", () => {
 		const names = ir.tables.map((table) => table.name);
 		expect(names).toContain("customers");
 		expect(names).toContain("customer_auth_links");
-		// Plugin tables come after app tables and carry plugin ownership.
 		const links = ir.tables.find(
 			(table) => table.name === "customer_auth_links",
 		);
@@ -110,9 +111,6 @@ describe("composition through buildSchema", () => {
 	});
 
 	it("the shipped better-auth bridge resolves its FK against core customers", () => {
-		// Uses the REAL manifest table — not a fixture — so the deferred
-		// `references((schema) => schema.customerSchema.id)` resolver is proven
-		// against the actual composition path the server and CLI take.
 		const plugin = defineSenlyPlugin({
 			id: "better-auth",
 			version: "1.0.0",

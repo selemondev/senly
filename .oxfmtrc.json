@@ -18,7 +18,12 @@
     "**/.tsc/**",
     "**/playwright-report/**",
     "tools/oxlint/anti-slop/**",
-    "docs/.vitepress/dist/**",
+    "packages/react/src/vendor/**",
+    "packages/billing-core/src/vendor/**",
+    "packages/senly/src/plugins/tunnel/relay-worker.generated.ts",
+    "packages/senly/api-snapshots/**",
+    ".agents/skills/**",
+    "apps/docs/content/docs/ui.mdx",
     "**/node_modules/**"
   ],
   "overrides": [

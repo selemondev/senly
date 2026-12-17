@@ -1,0 +1,92 @@
+---
+title: "Badge"
+description: "Displays a short status label, category, or count inline with four visual variants."
+---
+
+Badge highlights a short status label, plan tier, or count inline.
+
+<ComponentPlayground name="badge" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/status-badge.tsx"
+import { Badge } from "@senlys/ui/react/badge";
+
+export function StatusBadge() {
+	return <Badge variant="default">Active</Badge>;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/StatusBadge.vue"
+<script setup lang="ts">
+import { Badge } from "@senlys/ui/vue/badge";
+</script>
+
+<template>
+	<Badge variant="default">Active</Badge>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/StatusBadge.svelte"
+<script lang="ts">
+	import { Badge } from "@senlys/ui/svelte/badge";
+</script>
+
+<Badge variant="default">Active</Badge>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile name="badge" label="Default" hint="Primary status pill" />
+	<PreviewTile
+		name="badge-variants"
+		label="All variants"
+		hint="Default, secondary, outline, destructive"
+	/>
+</PreviewGrid>
+
+## Variants
+
+```tsx title="src/badge-variants.tsx"
+import { Badge } from "@senlys/ui/react/badge";
+
+export function BadgeVariants() {
+	return (
+		<>
+			<Badge variant="default">Paid</Badge>
+			<Badge variant="secondary">Draft</Badge>
+			<Badge variant="outline">Trialing</Badge>
+			<Badge variant="destructive">Past due</Badge>
+		</>
+	);
+}
+```
+
+## Props
+
+| Prop      | Type                                                     | Default     | Description                |
+| --------- | -------------------------------------------------------- | ----------- | -------------------------- |
+| `variant` | `"default" \| "secondary" \| "outline" \| "destructive"` | `"default"` | Visual style of the badge. |
+
+## Exports
+
+- `Badge`: Inline `<span>` status label.
+- `badgeVariants`: Class variance helper for applying badge styles to links or other elements.

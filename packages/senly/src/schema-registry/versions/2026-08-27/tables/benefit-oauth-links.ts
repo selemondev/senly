@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefit_oauth_links
- *
- * Source of truth for `benefitOauthLinkSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const benefitOauthLinkSchema = defineTable(
@@ -24,13 +18,16 @@ export const benefitOauthLinkSchema = defineTable(
 		expiresAt: column.timestamptz("expires_at"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitOauthLinksCustomerIdxIndex: index(
 			"benefit_oauth_links_customer_idx",
 		).on(table.customerId),
-		// One identity per (customer, provider): reused across renewals + benefits.
 		benefitOauthLinksCustomerProviderIdxUnique: unique(
 			"benefit_oauth_links_customer_provider_idx",
 		).on(table.customerId, table.provider),

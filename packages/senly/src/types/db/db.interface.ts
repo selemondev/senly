@@ -1,9 +1,10 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
+import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
+import type { JsonValue } from "@/core/utils/metadata";
 
-import type { Awaitable, LiteralString } from "../helper";
+import type { LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
-import type { StandardSchemaV1 } from "../standard-schema-spec";
-import type { RequiredWhere, Where } from "./adapter";
+import type { RequiredWhere, SumBucket, Where } from "./adapter";
 export type Primitive =
 	| string
 	| number
@@ -22,7 +23,16 @@ export type DBPrimitive =
 	| undefined
 	| string[]
 	| number[]
-	| (Record<string, unknown> | unknown[]);
+	| JsonValue;
+
+export type DBRecord = Record<string, DBPrimitive>;
+
+export interface CustomAdapterOptions {
+	provider?: "pg" | "mysql" | string | undefined;
+	transaction?: boolean | undefined;
+	schema?: object | undefined;
+	portableSchema?: object | undefined;
+}
 
 export type DBFieldType =
 	| "string"
@@ -35,23 +45,9 @@ export type DBFieldType =
 	| Array<LiteralString>;
 
 export type DBAdapterSchemaCreation = {
-	/**
-	 * Code to be inserted into the file
-	 */
 	code: string;
-	/**
-	 * Path to the file, including the file name and extension.
-	 * Relative paths are supported, with the current working directory of the developer's project as the base.
-	 */
 	path: string;
-	/**
-	 * Append the file if it already exists.
-	 * Note: This will not apply if `overwrite` is set to true.
-	 */
 	append?: boolean | undefined;
-	/**
-	 * Overwrite the file if it already exists
-	 */
 	overwrite?: boolean | undefined;
 };
 
@@ -73,6 +69,8 @@ export interface CustomAdapter {
 		limit: number;
 		sortBy?: { field: string; direction: "asc" | "desc" };
 		offset?: number;
+		lock?: "share" | "update";
+		select?: string[];
 	}) => Promise<ModelMap[M]["select"][]>;
 
 	update: <M extends ModelName>(data: {
@@ -85,6 +83,14 @@ export interface CustomAdapter {
 		model: M;
 		where: RequiredWhere[];
 		update: ModelMap[M]["update"];
+	}) => Promise<number>;
+
+	/** Writes each entry's values to the rows `where` matches whose `key` field holds the entry's `key`, in one statement; returns the number of rows written. */
+	updateEach: <M extends ModelName>(data: {
+		model: M;
+		key: string;
+		where: RequiredWhere[];
+		rows: ReadonlyArray<{ key: string; update: ModelMap[M]["update"] }>;
 	}) => Promise<number>;
 
 	delete: <M extends ModelName>(data: {
@@ -108,47 +114,57 @@ export interface CustomAdapter {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
-	options?: Record<string, unknown>;
+	/** `SUM(field)` per `groupBy` value. */
+	sumBy: <M extends ModelName>(data: {
+		model: M;
+		where?: RequiredWhere[];
+		groupBy: string;
+		field: string;
+	}) => Promise<
+		Array<{ key: string | number; sum: number | string | bigint | null }>
+	>;
+
+	/** `SUM(field)` per `groupBy` value and per fixed-width time bucket of `bucket.field`, counted from `bucket.origin`. */
+	sumByBucket: <M extends ModelName>(data: {
+		model: M;
+		where?: RequiredWhere[];
+		groupBy: string;
+		field: string;
+		bucket: SumBucket;
+	}) => Promise<
+		Array<{
+			key: string | number;
+			bucket: number;
+			sum: number | string | bigint | null;
+		}>
+	>;
+
+	/** `SUM(field)` of each entry, in entry order, read by one statement. */
+	sumEach: (data: {
+		sums: Array<{ model: ModelName; field: string; where?: RequiredWhere[] }>;
+	}) => Promise<Array<number | string | bigint | null>>;
+
+	/** Runs one read-only statement, written by `build` for the adapter's SQL dialect, and returns its rows. */
+	selectRows: (build: SqlQueryBuilder) => Promise<SqlRow[]>;
+
+	increment: <M extends ModelName>(data: {
+		model: M;
+		where: RequiredWhere[];
+		field: string;
+		by: number;
+	}) => Promise<number | null>;
+
+	now: () => Promise<Date>;
+
+	options?: CustomAdapterOptions;
 }
 
 export type AdapterFactoryCustomizeAdapterCreator = (config: {
 	options: SenlyOptions;
-	/**
-	 * The schema of the Senly instance.
-	 */
 	schema: SenlyDBSchema;
-	/**
-	 * Get the model name.
-	 */
 	getModelName: (model: string) => string;
-	/**
-	 * Get the field name.
-	 */
 	getFieldName: ({ model, field }: { model: string; field: string }) => string;
-	/**
-	 * This function helps us get the default model name from the schema defined by devs.
-	 * Often times, the user will be using the `modelName` which could had been customized by the users.
-	 * This function helps us get the actual model name useful to match against the schema. (eg: schema[model])
-	 *
-	 * If it's still unclear what this does:
-	 *
-	 * 1. User can define a custom modelName.
-	 * 2. When using a custom modelName, doing something like `schema[model]` will not work.
-	 * 3. Using this function helps us get the actual model name based on the user's defined custom modelName.
-	 * 4. Thus allowing us to use `schema[model]`.
-	 */
 	getDefaultModelName: (model: string) => string;
-	/**
-	 * This function helps us get the default field name from the schema defined by devs.
-	 * Often times, the user will be using the `fieldName` which could had been customized by the users.
-	 * This function helps us get the actual field name useful to match against the schema. (eg: schema[model].fields[field])
-	 *
-	 * If it's still unclear what this does:
-	 *
-	 * 1. User can define a custom fieldName.
-	 * 2. When using a custom fieldName, doing something like `schema[model].fields[field]` will not work.
-	 *
-	 */
 	getDefaultFieldName: ({
 		model,
 		field,
@@ -156,11 +172,6 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => string;
-	/**
-	 * Get the field attributes for a given model and field.
-	 *
-	 * Note: any model name or field name is allowed, whether default to schema or not.
-	 */
 	getFieldAttributes: ({
 		model,
 		field,
@@ -168,18 +179,17 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => DBFieldAttribute;
-	// The following functions are exposed primarily for the purpose of having wrapper adapters.
 	transformInput: (
-		data: Record<string, unknown>,
+		data: DBRecord,
 		defaultModelName: string,
 		action: "create" | "update",
 		forceAllowId?: boolean | undefined,
-	) => Promise<Record<string, unknown>>;
+	) => Promise<DBRecord>;
 	transformOutput: (
-		data: Record<string, unknown>,
+		data: DBRecord,
 		defaultModelName: string,
 		select?: string[] | undefined,
-	) => Promise<Record<string, unknown>>;
+	) => Promise<DBRecord>;
 	transformWhereClause: <W extends Where[] | undefined>({
 		model,
 		where,
@@ -196,174 +206,33 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 			| "delete"
 			| "deleteMany"
 			| "count"
-			| "countBy";
+			| "countBy"
+			| "sumBy"
+			| "increment";
 	}) => W extends undefined ? undefined : RequiredWhere[];
 }) => CustomAdapter;
 
 export type DBFieldAttributeConfig = {
-	/**
-	 * If the field should be required on a new record.
-	 * @default true
-	 */
-	required?: boolean | undefined;
-
-	/**
-	 * If the value should be returned on a response body.
-	 * @default true
-	 */
-	returned?: boolean | undefined;
-
-	/**
-	 * If a value should be provided when creating a new record.
-	 * @default true
-	 */
-	input?: boolean | undefined;
-
-	/**
-	 * Default value for the field
-	 *
-	 * Note: This will not create a default value on the database level. It will only
-	 * be used when creating a new record.
-	 */
+	/** Default applied by the app on create; it is not a database-level default. */
 	defaultValue?: (DBPrimitive | (() => DBPrimitive)) | undefined;
 
-	/**
-	 * Update value for the field
-	 *
-	 * Note: This will create an onUpdate trigger on the database level for supported adapters.
-	 * It will be called when updating a record.
-	 */
+	/** Value set on update; creates a database-level onUpdate trigger on supported adapters. */
 	onUpdate?: (() => DBPrimitive) | undefined;
 
-	/**
-	 * transform the value before storing it.
-	 */
-	transform?:
-		| {
-				input?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
-				output?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
-		  }
-		| undefined;
-
-	/**
-	 * Reference to another model.
-	 */
-	references?:
-		| {
-				/**
-				 * The model to reference.
-				 */
-				model: string;
-				/**
-				 * The field on the referenced model.
-				 */
-				field: string;
-				/**
-				 * The action to perform when the reference is deleted.
-				 * @default "cascade"
-				 */
-				onDelete?:
-					| "no action"
-					| "restrict"
-					| "cascade"
-					| "set null"
-					| "set default";
-		  }
-		| undefined;
-
-	/**
-	 * Whether the field should be unique
-	 * @default false
-	 */
-	unique?: boolean;
-
-	/**
-	 * If the field should be a bigint on the database instead of integer.
-	 */
 	bigint?: boolean | undefined;
 
-	/**
-	 * Optional runtime validation schemas.
-	 * Accepts any validation library that implements the Standard Schema v1
-	 * interface (https://standardschema.dev/).
-	 *
-	 * - `input`: validates raw input before processing/coercion
-	 * - `output`: validates the produced value before returning/storing
-	 */
-	validator?: {
-		input?: StandardSchemaV1;
-		output?: StandardSchemaV1;
-	};
-
-	/**
-	 * The name of the field on the database.
-	 */
 	fieldName?: string | undefined;
-
-	/**
-	 * If the field should be sortable.
-	 *
-	 * applicable only for `text` type.
-	 * It's useful to mark fields varchar instead of text.
-	 */
-	sortable?: boolean | undefined;
-
-	/**
-	 * If the field should be indexed.
-	 * @default false
-	 */
-	index?: boolean | undefined;
 };
 
 export type DBFieldAttribute<T extends DBFieldType = DBFieldType> = {
 	type: T;
 } & DBFieldAttributeConfig;
 
-type DBUniqueConstraint = { fields: string[]; name?: string };
-type DBIndexConstraint = DBUniqueConstraint & {
-	unique?: boolean;
-	where?: string;
-};
-type DBRelation =
-	| { kind: "many"; model: string; foreignKey: string }
-	| { kind: "one"; model: string; foreignKey: string };
-
 export type SenlyDBSchema = Record<
 	string,
 	{
-		/**
-		 * The name of the table in the database
-		 */
 		modelName: string;
 
-		/**
-		 * The fields of the table
-		 */
 		fields: Record<string, DBFieldAttribute>;
-
-		/**
-		 * Whether to disable migrations for this table
-		 * @default false
-		 */
-		disableMigrations?: boolean | undefined;
-		/**
-		 * The order of the table
-		 */
-		order?: number | undefined;
-
-		constraints?: {
-			unique?: DBUniqueConstraint[];
-			indexes?: DBIndexConstraint[];
-		};
-
-		checks?: Array<
-			| { name: string; kind: "gt"; field: string; value: number }
-			| { name: string; kind: "gte"; field: string; value: number }
-			| { name: string; kind: "in"; field: string; values: (string | number)[] }
-		>;
-
-		relations?: {
-			[relationName: string]: DBRelation;
-		};
 	}
 >;

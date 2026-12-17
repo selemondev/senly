@@ -1,0 +1,106 @@
+---
+title: "providers"
+description: "Accept a rotated provider receiving account and update the pinned account in the database."
+---
+
+Senly pins each provider network receiving account in the `provider_network_accounts` table. Examples include EVM USDC or USDT treasury addresses, Solana or Tron addresses, and M-PESA business short codes. When an operator changes the receiving account environment variable, Senly pauses that network until the operator executes `providers accept-account`.
+
+## Usage
+
+Interactive terminal invocation:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next providers accept-account base --actor alice
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next providers accept-account base --actor alice
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next providers accept-account base --actor alice
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next providers accept-account base --actor alice
+```
+
+Non-interactive invocation (for scripts and CI):
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+```
+
+The `providers accept-account` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
+
+## Arguments and flags
+
+| Name                    | Required           | Default         | Description                                                                                          |
+| ----------------------- | ------------------ | --------------- | ---------------------------------------------------------------------------------------------------- |
+| `<slug>`                | Yes                |                 | Provider network slug or network ID whose receiving account changed (for example `base`).            |
+| `--actor <ID>`          | Yes                |                 | Operator identifier recorded in the audit log (`3` to `64` characters). Cannot start with `studio:`. |
+| `--account <ADDRESS>`   | With `--yes` or CI |                 | Exact new receiving account address. Compared against the network environment variable.              |
+| `--yes`, `-y`           | In CI              | `false`         | Skip the interactive prompt. Requires `--account <ADDRESS>`.                                         |
+| `--runtime <node\|bun>` | No                 | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                              |
+
+## Confirmation and audit trail
+
+Before changing the database, `providers accept-account` prints the target network, current pinned account (or `(none)`), new environment account, and `--actor`. When you target a non-local database, the command emits a `database_not_local` warning.
+
+| Mode                                   | Behavior                                                                                                                                                               |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Interactive terminal (without `--yes`) | Prompts for the last 6 characters of the new account address. Any other value cancels the command with exit `130` and writes no changes.                               |
+| Non-interactive mode or `--yes`        | Requires both `--yes` and `--account <ADDRESS>`. The `--account` value must match the environment variable using canonical address matching for EVM, Solana, and Tron. |
+
+After approval, the command executes a single database transaction:
+
+1. Upserts the new account, acceptance timestamp, and actor into `provider_network_accounts`.
+2. Inserts a `provider.account_changed` event into `events`.
+3. Writes an `audit_logs` record with `action: "update"` and `actor_id` set to `--actor`.
+4. Writes a structured error-level JSON log entry to `stderr` for alerting pipelines.
+
+Restart the application server after accepting a receiving account so the active process loads the new pin.
+
+## JSON output
+
+With `--json`, `providers accept-account` returns the accepted pin metadata, emitted event ID, and audit log ID:
+
+```json title="JSON output"
+{
+	"provider": "EVM",
+	"network": "base",
+	"slug": "base",
+	"previousAccount": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+	"newAccount": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+	"actor": "alice",
+	"acceptedAt": "2026-11-26T10:15:30.000Z",
+	"eventId": "019a5d3b-4c2e-7b8a-9f1d-2e3c4b5a6d7e",
+	"auditLogId": "019a5d3b-4c2f-7d91-8a2b-3c4d5e6f7a8b"
+}
+```
+
+When no previous pin exists, `previousAccount` is `null`.
+
+## Common errors
+
+| Code                    | Exit  | Cause                                                                                                            |
+| ----------------------- | ----- | ---------------------------------------------------------------------------------------------------------------- |
+| `invalid_arguments`     | `2`   | Invalid `--actor`, unknown `<slug>`, missing or invalid receiving account env variable, or `--account` mismatch. |
+| `confirmation_required` | `2`   | Non-interactive invocation or `--yes` omitted `--yes` or `--account <ADDRESS>`.                                  |
+| `canceled`              | `130` | Interactive 6-character confirmation did not match or you canceled the prompt.                                   |
+| `config_not_found`      | `1`   | No billing file matched default paths and you omitted `--config`.                                                |
+| `invalid_config`        | `1`   | The billing file threw during import or exported no `createSenly(...)` instance.                                 |
+| `database_unreachable`  | `1`   | The CLI cannot reach the database configured in the billing file.                                                |
+| `internal_error`        | `1`   | The database transaction failed while saving the updated receiving account.                                      |

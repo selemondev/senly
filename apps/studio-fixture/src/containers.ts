@@ -1,12 +1,3 @@
-/**
- * Long-lived container lifecycle for the Studio fixture.
- *
- * The Senly test harnesses (`packages/senly/tests/support/pg-harness.ts`,
- * `redis-harness.ts`) spin up throwaway containers on random ports and delete
- * them per suite. The fixture wants the opposite lifecycle from the same
- * shape: two named containers on fixed, deliberately non-default host ports,
- * with the Postgres data in a named volume so seeded rows survive `down`/`up`.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
@@ -16,7 +7,6 @@ const POSTGRES_CONTAINER = "senly-studio-fixture-pg";
 const REDIS_CONTAINER = "senly-studio-fixture-redis";
 const POSTGRES_VOLUME = "senly-studio-fixture-pgdata";
 
-/** Non-default host ports so the fixture never collides with a local service. */
 export const POSTGRES_PORT = 55_432;
 export const REDIS_PORT = 56_379;
 
@@ -42,7 +32,6 @@ const assertDockerAvailable = (): void => {
 	);
 };
 
-/** "running", "exited", … or null when no container by that name exists. */
 const containerState = (name: string): string | null => {
 	const result = spawnSync(
 		"docker",
@@ -55,10 +44,6 @@ const containerState = (name: string): string | null => {
 	return result.stdout.trim();
 };
 
-/**
- * Bring one container up without disturbing it when it is already up: reuse a
- * running container, restart a stopped one, create it only when absent.
- */
 const ensureContainer = (name: string, runArgs: string[]): void => {
 	const state = containerState(name);
 	if (state === "running") {
@@ -89,7 +74,6 @@ const waitFor = async (label: string, probe: string[]): Promise<void> => {
 	);
 };
 
-/** Start both containers and return only once each answers a real probe. */
 export const startContainers = async (): Promise<void> => {
 	assertDockerAvailable();
 
@@ -127,15 +111,10 @@ export const startContainers = async (): Promise<void> => {
 	await waitFor("Redis", ["exec", REDIS_CONTAINER, "redis-cli", "ping"]);
 };
 
-/**
- * Remove both containers. The Postgres volume is deliberately left behind so
- * `up` after `down` still has the seeded rows; `docker volume rm` is the
- * explicit way to throw the data away.
- */
 export const stopContainers = (): void => {
 	assertDockerAvailable();
 	for (const name of [POSTGRES_CONTAINER, REDIS_CONTAINER]) {
-		spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+		spawnSync("docker", ["rm", "-f", "-v", name], { stdio: "ignore" });
 	}
 };
 

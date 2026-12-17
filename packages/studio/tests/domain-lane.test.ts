@@ -1,27 +1,10 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-/**
- * The domain lane against real PostgreSQL.
- *
- * The lane's whole job is to agree with the SDK about what a customer is, so
- * there is nothing to learn from a stubbed adapter: the counters are real
- * `count(*)`s over real enum columns, `has_more` comes from the SDK's
- * over-fetch-by-one, and the cursors compare real uuidv7 ids. The harness
- * spins a throwaway `postgres:16-alpine`, applies the generated Senly schema,
- * and hands back the same `internalAdapter` / `adapter` pair a booted
- * `PaymentContext` carries.
- *
- * Customers are seeded through `internalAdapter.createCustomer` — the SDK's own
- * write path, which is what makes their ids time-ordered and their emails
- * normalized. The surrounding objects (products, subscriptions, invoices,
- * payment intents, webhook deliveries) are seeded with explicit SQL so each
- * counter's filter can be proven against rows that should and should not
- * match.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
+import { tunnelEventsToken } from "@/core/security/instance-key";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -56,24 +39,24 @@ import type {
 	CustomerListQueryInput,
 	CustomerSummary,
 } from "../src/lanes/domain/contract";
-import { customerListQuerySchema } from "../src/lanes/domain/contract";
 import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-	toDomainError,
-} from "../src/lanes/domain/errors";
+	customerListQuerySchema,
+	OVERVIEW_MONEY_WINDOW_MS,
+	OVERVIEW_STUCK_AFTER_MS,
+} from "../src/lanes/domain/contract";
+import { DOMAIN_ERROR_STATUS, toDomainError } from "../src/lanes/domain/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
+import { MPESA_REGISTRY } from "./support/payment-registry";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
-/** The slice of the booted context this suite subscribes to. */
 type RuntimeEvents = {
 	subscribe(listener: (event: SenlyRuntimeEvent) => void): () => void;
 };
 
-/** Seeded newest-last: `createCustomer` mints uuidv7 ids, so ids ascend. */
 const CUSTOMERS = [
 	{
 		email: "Ada@Example.com",
@@ -126,19 +109,6 @@ const CUSTOMERS = [
 	},
 ];
 
-/** Assert the lane rejected, and hand back the error for code assertions. */
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the lane to reject, but it resolved");
-};
-
 const routeFor = (routes: DomainRoute[], path: string, query = "") => {
 	const url = new URL(
 		`http://127.0.0.1${path}${query === "" ? "" : `?${query}`}`,
@@ -152,13 +122,9 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let lane: DomainLane;
 	let routes: DomainRoute[];
-	/** Live customers, newest first — the order the lane lists them in. */
 	let newestFirst: string[];
-	/** The soft-deleted customer: invisible to both list and detail. */
 	let deletedId: string;
-	/** The customer every seeded subscription/invoice/intent belongs to. */
 	let ownerId: string;
-	/** The lane's clock, frozen so the 24h window is exactly assertable. */
 	const now = new Date();
 
 	beforeAll(async () => {
@@ -170,41 +136,65 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			created.push(response.id);
 		}
 
-		// The oldest customer is soft-deleted: it must vanish from the counter,
-		// from the list, and from the detail route.
 		deletedId = created[0] ?? "";
 		await kit.internalAdapter.deleteCustomer(deletedId);
 		newestFirst = created.slice(1).reverse();
 		ownerId = created[1] ?? "";
-		// The lane's payloads carry prefixed ids; the columns hold bare uuids.
 		const ownerUuid = ownerId.slice("cus_".length);
 
-		// Three live products and one soft-deleted one.
+		const productIds: string[] = [];
 		for (const [name, deleted] of [
 			["Starter", false],
 			["Growth", false],
 			["Scale", false],
 			["Retired", true],
 		] as const) {
-			await kit.pool.query(
+			const { rows } = await kit.pool.query<{ id: string }>(
 				`insert into products
 				 (id, name, normalized_name, type, images, tax, active, deleted, updated_at)
-				 values (gen_random_uuid(), $1, $2, 'service', '[]'::jsonb, 0, true, $3, now())`,
+				 values (gen_random_uuid(), $1, $2, 'service', '[]'::jsonb, 0, true, $3, now())
+				 returning id`,
 				[name, name.toLowerCase(), deleted],
+			);
+			productIds.push(rows[0]?.id ?? "");
+		}
+
+		for (const [active, archived] of [
+			[true, false],
+			[false, false],
+			[false, true],
+		] as const) {
+			await kit.pool.query(
+				`insert into prices (currency, id, product_id, unit_amount, active, archived_at, updated_at)
+				 values ('KES', gen_random_uuid(), $1, 1000, $2,
+				         case when $3::boolean then now() else null end, now())`,
+				[productIds[0], active, archived],
 			);
 		}
 
-		// Two ACTIVE subscriptions and one CANCELED.
+		for (const [code, active, deleted] of [
+			["SAVE10", true, false],
+			["SAVE20", false, false],
+			["GONE", true, true],
+		] as const) {
+			await kit.pool.query(
+				`insert into discounts
+				 (id, code, normalized_code, value, amount_off, currency, minimum_amount, maximum_discount_amount,
+				  active, deleted, updated_at)
+				 values (gen_random_uuid(), $1, $1, 500, 500, 'KES', 0, 0, $2, $3, now())`,
+				[code, active, deleted],
+			);
+		}
+
 		for (const status of ["ACTIVE", "ACTIVE", "CANCELED"]) {
 			await kit.pool.query(
 				`insert into subscriptions
-				 (id, customer_id, status, current_period_start, current_period_end, updated_at)
-				 values (gen_random_uuid(), $1, $2, now(), now() + interval '30 days', now())`,
+				 (currency, id, customer_id, status, current_period_start, current_period_end, updated_at)
+				 values ('KES', gen_random_uuid(), $1, $2, now(), now() + interval '30 days', now())`,
 				[ownerUuid, status],
 			);
 		}
 
-		// Two OPEN invoices and one PAID.
 		let invoiceNumber = 1000;
 		for (const status of ["OPEN", "OPEN", "PAID"]) {
 			invoiceNumber += 1;
@@ -216,7 +206,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			);
 		}
 
-		// Three payment intents inside the 24h window and two outside it.
 		for (const age of [
 			"0 hours",
 			"1 hours",
@@ -224,13 +213,11 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			"48 hours",
 			"9 days",
 		]) {
-			// A SUCCEEDED intent must carry a `completed_at`: the table's own
-			// check constraint, and one more reason to seed real columns.
 			await kit.pool.query(
 				`insert into payment_intents
-				 (id, customer_id, amount, currency, phone_number, payment_provider, status,
+				 (id, customer_id, amount, currency, status,
 				  completed_at, created_at, updated_at)
-				 values (gen_random_uuid(), $1, 2500, 'KES', '+254700000002', 'DARAJA', 'SUCCEEDED',
+				 values (gen_random_uuid(), $1, 2500, 'KES', 'SUCCEEDED',
 				         now() - $2::interval, now() - $2::interval, now())`,
 				[ownerUuid, age],
 			);
@@ -238,19 +225,17 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 
 		const { rows: endpointRows } = await kit.pool.query<{ id: string }>(
 			`insert into webhook_endpoints
-			 (id, url, enabled_events, api_version, updated_at)
-			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-08-27', now())
+			 (id, url, enabled_events, api_version, secret_sealed, updated_at)
+			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-11-26', 'sealed-for-test', now())
 			 returning id`,
 		);
 		const { rows: eventRows } = await kit.pool.query<{ id: string }>(
 			`insert into events
 			 (id, type, data, api_version, idempotency_key)
-			 values (gen_random_uuid(), 'customer.created', '{}'::jsonb, '2026-08-27', 'seed-1')
+			 values (gen_random_uuid(), 'customer.created', '{}'::jsonb, '2026-11-26', 'seed-1')
 			 returning id`,
 		);
 
-		// Two FAILED deliveries inside the window; a third FAILED outside it and
-		// a SUCCEEDED one inside prove both halves of the filter.
 		for (const [status, age] of [
 			["FAILED", "2 hours"],
 			["FAILED", "20 hours"],
@@ -270,9 +255,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			ctxPromise: Promise.resolve({
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
 			}),
-			// This suite owns adapters, not an instance: there is nothing to run
-			// a write through, and every case here is a read.
 			api: null,
 			now: () => now,
 		});
@@ -287,21 +271,60 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const overview = await lane.overview();
 
 		expect(overview.counters).toEqual({
-			// Eight created, one soft-deleted.
 			customers: 7,
-			// Four inserted, one soft-deleted.
 			products: 3,
-			// Two ACTIVE, one CANCELED.
+			prices: 2,
+			discounts: 2,
 			activeSubscriptions: 2,
-			// Two OPEN, one PAID.
 			openInvoices: 2,
-			// Five intents, two of them older than 24h.
 			paymentIntents24h: 3,
-			// Three FAILED deliveries, one older than 24h; the SUCCEEDED one
-			// inside the window is not a failure.
 			failedWebhooks24h: 2,
 		});
 		expect(overview.generatedAt).toBe(now.toISOString());
+	});
+
+	it("totals money per currency for the 30-day window and the stuck checks", async () => {
+		expect(await lane.money()).toEqual({
+			since: new Date(now.getTime() - OVERVIEW_MONEY_WINDOW_MS).toISOString(),
+			stuckBefore: new Date(
+				now.getTime() - OVERVIEW_STUCK_AFTER_MS,
+			).toISOString(),
+			received: [{ currency: "KES", amount: 12_500, count: 5 }],
+			refunded: [],
+			stuck: [
+				"unfinished_payment_intents",
+				"payment_intents_to_reconcile",
+				"unmatched_receipts",
+				"pending_payouts",
+				"failed_payouts",
+				"past_due_invoices",
+			].map((kind) => ({ kind, count: 0, capped: false, totals: [] })),
+		});
+	});
+
+	it("counts one list's unfiltered rows, excluding deleted rows", async () => {
+		const totalOf = async (resource: string) => {
+			const count = routeFor(
+				routes,
+				`${DOMAIN_LANE_BASE}/counts`,
+				`resource=${resource}`,
+			);
+			return count.route.handle(count.url);
+		};
+
+		expect(await totalOf("invoices")).toEqual({
+			status: 200,
+			body: { resource: "invoices", total: 3 },
+		});
+		expect(await totalOf("promotion_codes")).toEqual({
+			status: 200,
+			body: { resource: "promotion_codes", total: 2 },
+		});
+		expect(await totalOf("webhook_endpoints")).toEqual({
+			status: 200,
+			body: { resource: "webhook_endpoints", total: 1 },
+		});
+		expect((await totalOf("customers")).status).toBe(400);
 	});
 
 	it("lists customers newest first, honouring the page size", async () => {
@@ -313,7 +336,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			newestFirst.slice(0, 2),
 		);
 		expect(page.hasMore).toBe(true);
-		// The soft-deleted customer is gone from the surface entirely.
 		expect(page.data.map((customer) => customer.id)).not.toContain(deletedId);
 
 		const grace = page.data[0];
@@ -324,62 +346,53 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			phoneNumber: "+254700000006",
 			externalId: null,
 		});
-		// Timestamps cross the wire as ISO strings, not unix seconds.
 		expect(grace?.createdAt).toMatch(
 			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
 		);
 	});
 
-	it("pages forward with ending_before, and keeps starting_after's window", async () => {
-		const first = await lane.listCustomers(
-			customerListQuerySchema.parse({ limit: 2 }),
-		);
-		const second = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: first.data[1]?.id,
-			}),
-		);
-		const third = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: second.data[1]?.id,
-			}),
-		);
-		const fourth = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: third.data[1]?.id,
-			}),
+	const walk = async (
+		read: (
+			page: Partial<CustomerListQueryInput>,
+		) => Promise<{ data: Array<{ id: string }>; hasMore: boolean }>,
+	) => {
+		const forward = [await read({ limit: 2 })];
+		for (let step = 0; step < 10; step += 1) {
+			const current = forward[forward.length - 1];
+			if (current === undefined || !current.hasMore) break;
+			forward.push(
+				await read({ limit: 2, startingAfter: current.data.at(-1)?.id }),
+			);
+		}
+		const backward = [];
+		let cursor = forward[forward.length - 1]?.data[0]?.id;
+		for (let step = 0; step < forward.length - 1; step += 1) {
+			const page = await read({ limit: 2, endingBefore: cursor });
+			backward.push(page);
+			cursor = page.data[0]?.id;
+		}
+		return { forward, backward };
+	};
+
+	const ids = (page: { data: Array<{ id: string }> }): string[] =>
+		page.data.map((row) => row.id);
+
+	it("pages forward with starting_after and back with ending_before", async () => {
+		const { forward, backward } = await walk((page) =>
+			lane.listCustomers(customerListQuerySchema.parse(page)),
 		);
 
-		// Seven live customers walked in pages of two: no gaps, no repeats.
-		expect(
-			[...first.data, ...second.data, ...third.data, ...fourth.data].map(
-				(c) => c.id,
-			),
-		).toEqual(newestFirst);
-		expect(third.hasMore).toBe(true);
-		// The last page is partial, and the over-fetch says so.
-		expect(fourth.data).toHaveLength(1);
-		expect(fourth.hasMore).toBe(false);
+		expect(forward.flatMap(ids)).toEqual(newestFirst);
+		expect(forward.map((page) => page.hasMore)).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		expect(forward[3]?.data).toHaveLength(1);
 
-		// starting_after selects rows NEWER than the cursor — but under the
-		// SDK's descending sort that window is the newest rows above it, not
-		// the page immediately before it. Pinned deliberately: studio forwards
-		// `listCustomers`' own cursor semantics rather than inventing a second
-		// pagination model for the same ids. From the last page, "one page
-		// back" therefore lands on the first page.
-		const back = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				startingAfter: newestFirst[6],
-			}),
-		);
-		expect(back.data.map((customer) => customer.id)).toEqual(
-			newestFirst.slice(0, 2),
-		);
-		expect(back.hasMore).toBe(true);
+		expect(backward.map(ids)).toEqual(forward.slice(0, -1).reverse().map(ids));
+		expect(backward.map((page) => page.hasMore)).toEqual([true, true, false]);
 	});
 
 	it("reports hasMore exactly at the page boundary", async () => {
@@ -391,41 +404,32 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 
 		expect(exact.data).toHaveLength(7);
-		// Seven live rows and a page of seven: nothing left over.
 		expect(exact.hasMore).toBe(false);
 		expect(short.data).toHaveLength(6);
 		expect(short.hasMore).toBe(true);
 	});
 
-	/** Every searched read, by the name the wire and the lane share. */
 	const search = (term: string, page: Partial<CustomerListQueryInput> = {}) =>
 		lane.listCustomers(
 			customerListQuerySchema.parse({ ...page, search: term }),
 		);
 
 	it("matches a term inside a name, whatever case it is typed in", async () => {
-		// "Terry" appears in no email or phone here, so only the first-name
-		// column can answer this.
 		const lower = await search("terry");
 		expect(lower.data.map((customer) => customer.email)).toEqual([
 			"tnjoroge@example.com",
 		]);
 		expect(lower.hasMore).toBe(false);
 
-		// The point of the feature: `contains` compiles to a case-SENSITIVE
-		// LIKE, so an upper-cased term finding the same stored "Terry" is the
-		// thing that proves the fold works rather than the column's case.
 		const upper = await search("TERRY");
 		expect(upper.data).toEqual(lower.data);
 
-		// A surname the reader only half remembers.
 		expect(
 			(await search("tumbo")).data.map((customer) => customer.firstName),
 		).toEqual(["Ruth"]);
 	});
 
 	it("matches a fragment of an email", async () => {
-		// This substring exists only in the email column: no name contains it.
 		const byEmail = await search("njoroge@exam");
 		expect(byEmail.data.map((customer) => customer.firstName)).toEqual([
 			"Terry",
@@ -441,18 +445,12 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		]);
 		expect(bare.data).toEqual(dialled.data);
 
-		// A partial number, which the exact filter this replaced could never
-		// answer.
 		expect(
 			(await search("70000000")).data.map((customer) => customer.firstName),
 		).toHaveLength(7);
 	});
 
 	it("never surfaces a soft-deleted customer the term matches", async () => {
-		// Ada Lovelace is soft-deleted, and her name and address still sit in
-		// the table. The soft-delete filter is AND-connected while the four
-		// column matches are OR-connected: if the adapter folded them into one
-		// flat disjunction, this term would resurrect her.
 		expect(await search("lovelace")).toEqual({ data: [], hasMore: false });
 		expect(await search("ada@example.com")).toEqual({
 			data: [],
@@ -465,39 +463,20 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	});
 
 	it("pages a searched result set exactly like an unsearched one", async () => {
-		// Every live customer's email is at example.com, so this term selects
-		// the same seven rows the unsearched list walks — which is what makes
-		// the two pagers directly comparable.
-		const term = "example.com";
-		const pages = [];
-		let cursor: string | undefined;
-		for (let step = 0; step < 4; step += 1) {
-			const page = await search(term, { limit: 2, endingBefore: cursor });
-			pages.push(page);
-			cursor = page.data[page.data.length - 1]?.id;
-		}
-
-		expect(pages.flatMap((page) => page.data).map((c) => c.id)).toEqual(
-			newestFirst,
+		const { forward, backward } = await walk((page) =>
+			search("example.com", page),
 		);
-		expect(pages.map((page) => page.hasMore)).toEqual([
+
+		expect(forward.flatMap(ids)).toEqual(newestFirst);
+		expect(forward.map((page) => page.hasMore)).toEqual([
 			true,
 			true,
 			true,
 			false,
 		]);
-		expect(pages[3]?.data).toHaveLength(1);
-
-		// And starting_after keeps the SDK's window: newer than the cursor,
-		// newest first — the first page, not the previous one.
-		const back = await search(term, {
-			limit: 2,
-			startingAfter: newestFirst[6],
-		});
-		expect(back.data.map((customer) => customer.id)).toEqual(
-			newestFirst.slice(0, 2),
-		);
-		expect(back.hasMore).toBe(true);
+		expect(forward[3]?.data).toHaveLength(1);
+		expect(backward.map(ids)).toEqual(forward.slice(0, -1).reverse().map(ids));
+		expect(backward.map((page) => page.hasMore)).toEqual([true, true, false]);
 	});
 
 	it("reads a customer with its subscriptions, intents and invoices", async () => {
@@ -523,13 +502,9 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			new Date(subscription?.currentPeriodStart ?? "").getTime(),
 		);
 
-		// All five intents: the detail lists a customer's history, it does not
-		// apply the overview's 24h window.
 		expect(detail.paymentIntents).toHaveLength(5);
 		expect(detail.paymentIntents[0]).toMatchObject({
 			status: "SUCCEEDED",
-			provider: "DARAJA",
-			// Minor units, integer, with its currency alongside.
 			amount: 2500,
 			currency: "KES",
 		});
@@ -547,7 +522,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(detail.invoices[0]?.number).toMatch(/^INV-100[123]$/);
 		expect(detail.invoices[0]?.dueDate).toMatch(/Z$/);
 
-		// The whole payload is JSON-safe as-is: no Dates, no bigints.
 		expect(JSON.parse(JSON.stringify(detail))).toEqual(detail);
 	});
 
@@ -557,23 +531,18 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 		expect(unknown.code).toBe("unknown_customer");
 
-		// A soft-deleted customer is unknown to the domain, not merely empty.
 		expect((await rejection(() => lane.getCustomer(deletedId))).code).toBe(
 			"unknown_customer",
 		);
 	});
 
 	it("names a malformed id as unknown, and never echoes the driver", async () => {
-		// A mistyped id or stale bookmark is a caller error. Reaching the uuid
-		// comparison instead would come back as `domain_unavailable`, which
-		// tells the reader their instance never booted.
 		for (const malformed of ["garbage", "cus_zzz", "40010000-0000-4000"]) {
 			const failure = await rejection(() => lane.getCustomer(malformed));
 			expect(failure.code).toBe("unknown_customer");
 			expect(failure.message).not.toMatch(/select/i);
 		}
 
-		// Cursors are the same shape, and are rejected before the read.
 		const badCursor = await rejection(() =>
 			lane.listCustomers({ startingAfter: "oops" }),
 		);
@@ -596,8 +565,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(listed.status).toBe(200);
 		expect(listed.body).toMatchObject({ hasMore: true });
 
-		// The term survives the round trip through the query string, which is
-		// the only thing that makes a searched list shareable as a link.
 		const searched = routeFor(
 			routes,
 			`${DOMAIN_LANE_BASE}/customers`,
@@ -612,7 +579,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			hasMore: false,
 		});
 
-		// A blank term is a malformed link, not "everybody".
 		const blank = routeFor(
 			routes,
 			`${DOMAIN_LANE_BASE}/customers`,
@@ -620,7 +586,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 		expect((await blank.route.handle(blank.url)).status).toBe(400);
 
-		// A limit past the contract's maximum is the caller's mistake.
 		const bad = routeFor(routes, `${DOMAIN_LANE_BASE}/customers`, "limit=500");
 		expect(await bad.route.handle(bad.url)).toEqual({
 			status: 400,
@@ -630,7 +595,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			},
 		});
 
-		// So is an unparseable one, rather than silently using the default.
 		const junk = routeFor(routes, `${DOMAIN_LANE_BASE}/customers`, "limit=abc");
 		expect((await junk.route.handle(junk.url)).status).toBe(400);
 
@@ -648,7 +612,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			body: { code: "unknown_customer", message: expect.any(String) },
 		});
 
-		// Nothing beyond the lane's urls is claimed by the table.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -668,7 +631,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	it("defaults the page size to the contract's default", async () => {
 		const page = await lane.listCustomers(customerListQuerySchema.parse({}));
 		expect(CUSTOMERS_LIMIT_DEFAULT).toBeGreaterThan(newestFirst.length);
-		// Fewer rows than the default page: the SDK still says there is no more.
 		expect(page.data).toHaveLength(newestFirst.length);
 		expect(page.hasMore).toBe(false);
 	});
@@ -686,7 +648,6 @@ describe("studio domain lane without a booted context", () => {
 		const overview = await rejection(() => lane.overview());
 		expect(overview.code).toBe("domain_unavailable");
 		expect(overview.message).toContain("senly failed to boot: no database");
-		// Only the first line: no stack reaches the wire.
 		expect(overview.message).not.toContain("someFrame");
 
 		expect(
@@ -700,7 +661,6 @@ describe("studio domain lane without a booted context", () => {
 			"domain_unavailable",
 		);
 
-		// And the routes answer it as a server-side limitation, not a 4xx.
 		const routes = domainRoutes(lane);
 		const url = new URL(`http://127.0.0.1${DOMAIN_LANE_BASE}/overview`);
 		const match = matchDomainRoute(routes, url, "GET");
@@ -713,9 +673,6 @@ describe("studio domain lane without a booted context", () => {
 
 describe("domain lane write contract", () => {
 	it("takes its idea of a valid customer from the sdk's own schema", () => {
-		// A phone number the API refuses must not pass the form: if the lane
-		// keeps its own copy of this rule, studio accepts payloads the
-		// instance then rejects, and the user sees a 400 from nowhere.
 		expect(
 			customerCreateInputSchema.safeParse({
 				email: "ada@example.com",
@@ -732,8 +689,6 @@ describe("domain lane write contract", () => {
 			}).success,
 		).toBe(true);
 
-		// Studio never pins the row's uuid: that is a machine-to-machine
-		// affordance with no field behind it, and a pinned id can collide.
 		expect(
 			customerCreateInputSchema.parse({
 				id: "01923f3a-7c2e-7000-8000-000000000001",
@@ -752,11 +707,9 @@ describe("domain lane write contract", () => {
 });
 
 describe("domain lane write failures", () => {
-	/** An `ApiError` as the SDK throws it: the status is a plain property. */
 	const apiError = (statusCode: number, message: string): Error =>
 		Object.assign(new Error(message), { statusCode });
 
-	/** The endpoint factory wraps every handler failure one link deep. */
 	const wrapped = (cause: Error): Error =>
 		Object.assign(new Error(cause.message), {
 			name: "ENDPOINT_ERROR",
@@ -771,20 +724,18 @@ describe("domain lane write failures", () => {
 			).code,
 		).toBe("unknown_customer");
 
-		// The duplicate-email case: the route answers 409 and the sentence it
-		// answers with is the one the public API hands any caller, so it is
-		// safe here — and it is the only thing that tells the form what to fix.
 		const conflict = toDomainError(
-			wrapped(apiError(409, "Customer with this email already exists")),
+			wrapped(apiError(409, "Customer with this phone number already exists")),
 			"write_failed",
 		);
 		expect(conflict.code).toBe("invalid_input");
-		expect(conflict.message).toBe("Customer with this email already exists");
+		expect(conflict.message).toBe(
+			"Customer with this phone number already exists",
+		);
 
-		// A body better-call refused before the handler arrives unwrapped.
 		expect(
 			toDomainError(
-				apiError(400, "[body.email] Must be valid email"),
+				apiError(400, "[body.email] Enter a valid email address"),
 				"write_failed",
 			).code,
 		).toBe("invalid_input");
@@ -803,49 +754,35 @@ describe("domain lane write failures", () => {
 	});
 
 	it("does not report a rate-limited callable as a verdict on the payload", () => {
-		// Every `$api` callable runs the instance's rate limiter in process,
-		// against a budget shared with the app's own public traffic, so this is
-		// what a studio write gets once that budget is spent — with nothing
-		// having looked at the body.
 		const limited = Object.assign(
 			apiError(429, "Rate limit exceeded. Maximum 200 requests per minute."),
 			{ code: "RATE_LIMIT_EXCEEDED" },
 		);
 
 		const failure = toDomainError(limited, "write_failed");
-		// Not `invalid_input`: answering 400 "these values are wrong" would
-		// send the user editing fields nothing judged.
 		expect(failure.code).toBe("write_failed");
 		expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(500);
-		// The caller gets the one thing it can act on, and the limiter's own
-		// sentence stays in the connector's output where the instance's budget
-		// belongs.
 		expect(failure.message).toMatch(/try again/i);
 		expect(failure.message).not.toMatch(/rate limit|maximum|requests per/i);
 
-		// Behind the endpoint factory the same rejection arrives wrapped.
 		expect(toDomainError(wrapped(limited), "write_failed").code).toBe(
 			"write_failed",
 		);
 	});
 
 	it("answers a constraint violation the way the http router does", () => {
-		// `$api` callables never run the router's `onError`, so a duplicate
-		// email escapes as the driver's error with the whole INSERT as its
-		// message — where the same route answers 409 over http. Without the
-		// translation the form would be told the connector is broken.
 		const duplicate = Object.assign(new Error("ENDPOINT_ERROR"), {
 			cause: Object.assign(
 				new Error('Failed query: insert into "customers" ...'),
 				{
 					cause: Object.assign(
 						new Error(
-							'duplicate key value violates unique constraint "customer_email_idx"',
+							'duplicate key value violates unique constraint "customer_phone_number_idx"',
 						),
 						{
 							code: "23505",
 							table: "customers",
-							detail: "Key (email)=(ada@example.com) already exists.",
+							detail: "Key (phone_number)=(+254700000001) already exists.",
 						},
 					),
 				},
@@ -854,15 +791,15 @@ describe("domain lane write failures", () => {
 
 		const failure = toDomainError(duplicate, "write_failed");
 		expect(failure.code).toBe("invalid_input");
-		// The public API's own sentence, built from the driver's structured
-		// fields — never from any of the three messages above it.
-		expect(failure.message).toBe("Customer with this email already exists");
-		expect(failure.message).not.toMatch(/insert into|customer_email_idx/i);
+		expect(failure.message).toBe(
+			"Customer with this phone number already exists",
+		);
+		expect(failure.message).not.toMatch(
+			/insert into|customer_phone_number_idx/i,
+		);
 	});
 
 	it("still reports a read against a dead context as unavailable", () => {
-		// The default fallback is unchanged: a read must not start reporting
-		// itself as a failed write.
 		expect(toDomainError(new Error("connection refused")).code).toBe(
 			"domain_unavailable",
 		);
@@ -875,8 +812,6 @@ describe("domain lane write failures", () => {
 		expect(DOMAIN_ERROR_STATUS.read_only).toBe(403);
 		expect(DOMAIN_ERROR_STATUS.invalid_input).toBe(400);
 		expect(DOMAIN_ERROR_STATUS.write_failed).toBe(500);
-		// A code the schema names but the table cannot answer would reach the
-		// connector as `undefined` and serialize as a 200.
 		for (const code of domainErrorCodeSchema.options) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBeGreaterThan(0);
 		}
@@ -884,7 +819,6 @@ describe("domain lane write failures", () => {
 });
 
 describe("domain lane writes without an instance", () => {
-	/** A callable tree that answers plausibly and remembers every call. */
 	const recorder = () => {
 		const calls: Array<{ op: string; context: unknown }> = [];
 		const customer = {
@@ -916,14 +850,157 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no delivery retry under test here");
 				},
 			},
+			products: {
+				create: async () => {
+					throw new Error("no product write under test here");
+				},
+				update: async () => {
+					throw new Error("no product write under test here");
+				},
+				delete: async () => {
+					throw new Error("no product write under test here");
+				},
+				benefits: {
+					attach: async () => {
+						throw new Error("no benefit write under test here");
+					},
+					detach: async () => {
+						throw new Error("no benefit write under test here");
+					},
+				},
+			},
+			prices: {
+				create: async () => {
+					throw new Error("no price write under test here");
+				},
+				update: async () => {
+					throw new Error("no price write under test here");
+				},
+				archive: async () => {
+					throw new Error("no price write under test here");
+				},
+				tiers: {
+					create: async () => {
+						throw new Error("no price write under test here");
+					},
+				},
+			},
+			discounts: {
+				create: async () => {
+					throw new Error("no discount write under test here");
+				},
+				update: async () => {
+					throw new Error("no discount write under test here");
+				},
+				delete: async () => {
+					throw new Error("no discount write under test here");
+				},
+			},
+			invoices: {
+				create: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				finalize: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				void: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				markUncollectible: async () => {
+					throw new Error("no invoice write under test here");
+				},
+			},
+			invoiceItems: {
+				create: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				retrieve: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				delete: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+			},
+			subscriptions: {
+				update: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				cancel: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				pause: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				resume: async () => {
+					throw new Error("no subscription write under test here");
+				},
+			},
+			checkout: {
+				sessions: {
+					create: async () => {
+						throw new Error("no checkout write under test here");
+					},
+					expire: async () => {
+						throw new Error("no checkout write under test here");
+					},
+				},
+			},
+			meters: {
+				create: async () => {
+					throw new Error("no meter write under test here");
+				},
+				update: async () => {
+					throw new Error("no meter write under test here");
+				},
+				usage: async () => {
+					throw new Error("no meter write under test here");
+				},
+			},
+			meterEvents: {
+				create: async () => {
+					throw new Error("no meter write under test here");
+				},
+			},
+			paymentMethods: {
+				create: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				update: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				attach: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				detach: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				delete: async () => {
+					throw new Error("no payment method write under test here");
+				},
+			},
+			benefits: {
+				create: async () => {
+					throw new Error("no benefit write under test here");
+				},
+				update: async () => {
+					throw new Error("no benefit write under test here");
+				},
+				delete: async () => {
+					throw new Error("no benefit write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
 
 	const laneWith = (api: DomainWriteCallables | null): DomainLane =>
 		createDomainLane({
-			// Writes never touch the context, so a lane built for these cases
-			// hands over one that would reject if a read reached it.
 			ctxPromise: Promise.reject(new Error("no context in this test")),
 			api,
 		});
@@ -938,9 +1015,7 @@ describe("domain lane writes without an instance", () => {
 		);
 
 		expect(failure.code).toBe("invalid_input");
-		// The form has to know WHICH field to mark.
 		expect(failure.message).toMatch(/^email: /);
-		// And nothing was attempted: a rejected payload leaves no half-write.
 		expect(calls).toHaveLength(0);
 	});
 
@@ -959,8 +1034,6 @@ describe("domain lane writes without an instance", () => {
 		await laneWith(api).updateCustomer(id, { last_name: "Lovelace" });
 		await laneWith(api).deleteCustomer(id);
 
-		// `PUT /customers/:id` and `DELETE /customers/:id` read `ctx.params`;
-		// a callable invoked without them throws inside the route.
 		expect(calls).toEqual([
 			{
 				op: "update",
@@ -984,11 +1057,20 @@ describe("domain lane writes without an instance", () => {
 	it("mounts a route per write, each carrying its op", async () => {
 		const routes = domainRoutes(laneWith(recorder().api));
 		expect(
-			routes.map((route) => `${route.method} ${route.path} ${route.op}`),
+			routes
+				.filter((route) => !route.op.startsWith("related."))
+				.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
+			`GET ${DOMAIN_LANE_BASE}/money money.read`,
+			`GET ${DOMAIN_LANE_BASE}/counts counts.read`,
+			`GET ${DOMAIN_LANE_BASE}/facets facets.read`,
+			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,
+			`GET ${DOMAIN_LANE_BASE}/customers/:id/state customers.state`,
+			`GET ${DOMAIN_LANE_BASE}/customers/:id/balance-transactions customers.balance_transactions.list`,
+			`POST ${DOMAIN_LANE_BASE}/customers/:id/balance-transactions customers.balance_transactions.create`,
 			`POST ${DOMAIN_LANE_BASE}/customers customers.create`,
 			`PUT ${DOMAIN_LANE_BASE}/customers/:id customers.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/customers/:id customers.delete`,
@@ -996,17 +1078,116 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/payment-intents/:id payment_intents.get`,
 			`GET ${DOMAIN_LANE_BASE}/transactions transactions.list`,
 			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
+			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,
+			`GET ${DOMAIN_LANE_BASE}/receipts/:id receipts.get`,
+			`GET ${DOMAIN_LANE_BASE}/refunds/:id refunds.get`,
+			`POST ${DOMAIN_LANE_BASE}/refunds refunds.create`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/process refunds.process`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/cancel refunds.cancel`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/attach refunds.attach`,
+			`POST ${DOMAIN_LANE_BASE}/receipts/:id/credit receipts.credit`,
+			`POST ${DOMAIN_LANE_BASE}/receipts/:id/resolve receipts.resolve`,
+			`POST ${DOMAIN_LANE_BASE}/receipts/:id/reassign_credit receipts.reassign_credit`,
+			`GET ${DOMAIN_LANE_BASE}/search search.correlation`,
+			`GET ${DOMAIN_LANE_BASE}/payment-methods payment_methods.list`,
+			`GET ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.get`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods payment_methods.create`,
+			`PUT ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.update`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/attach payment_methods.attach`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/detach payment_methods.detach`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/default payment_methods.make_default`,
+			`DELETE ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.delete`,
+			`GET ${DOMAIN_LANE_BASE}/benefits benefits.list`,
+			`GET ${DOMAIN_LANE_BASE}/benefits/github-repositories benefits.github_repositories`,
+			`GET ${DOMAIN_LANE_BASE}/benefits/:id benefits.get`,
+			`POST ${DOMAIN_LANE_BASE}/benefits benefits.create`,
+			`PUT ${DOMAIN_LANE_BASE}/benefits/:id benefits.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/benefits/:id benefits.delete`,
+			`POST ${DOMAIN_LANE_BASE}/benefits/:id/products benefits.attach_product`,
+			`DELETE ${DOMAIN_LANE_BASE}/benefits/:id/products/:id benefits.detach_product`,
+			`GET ${DOMAIN_LANE_BASE}/benefit-grants benefit_grants.list`,
+			`GET ${DOMAIN_LANE_BASE}/benefit-grants/:id benefit_grants.get`,
 			`GET ${DOMAIN_LANE_BASE}/events events.list`,
 			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks/:id webhook_endpoints.get`,
+			`POST ${DOMAIN_LANE_BASE}/webhooks/:id/enable webhook_endpoints.enable`,
+			`POST ${DOMAIN_LANE_BASE}/webhooks/:id/rotate_secret webhook_endpoints.rotate_secret`,
+			`GET ${DOMAIN_LANE_BASE}/webhooks/:id/secret webhook_endpoints.reveal_secret`,
+			`POST ${DOMAIN_LANE_BASE}/webhooks/:id/test webhook_endpoints.send_test`,
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries webhook_deliveries.list`,
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries/:id webhook_deliveries.get`,
 			`POST ${DOMAIN_LANE_BASE}/webhook-deliveries/:id/retry webhook_deliveries.retry`,
+			`GET ${DOMAIN_LANE_BASE}/products products.list`,
+			`GET ${DOMAIN_LANE_BASE}/products/:id products.get`,
+			`POST ${DOMAIN_LANE_BASE}/products products.create`,
+			`PUT ${DOMAIN_LANE_BASE}/products/:id products.update`,
+			`POST ${DOMAIN_LANE_BASE}/products/:id/archive products.archive`,
+			`POST ${DOMAIN_LANE_BASE}/products/:id/unarchive products.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/products/:id products.delete`,
+			`GET ${DOMAIN_LANE_BASE}/prices prices.list`,
+			`GET ${DOMAIN_LANE_BASE}/prices/:id prices.get`,
+			`POST ${DOMAIN_LANE_BASE}/prices prices.create`,
+			`PUT ${DOMAIN_LANE_BASE}/prices/:id prices.update`,
+			`POST ${DOMAIN_LANE_BASE}/prices/:id/archive prices.archive`,
+			`GET ${DOMAIN_LANE_BASE}/meters meters.list`,
+			`GET ${DOMAIN_LANE_BASE}/meters/:id meters.get`,
+			`POST ${DOMAIN_LANE_BASE}/meters meters.create`,
+			`POST ${DOMAIN_LANE_BASE}/meters/:id meters.update`,
+			`GET ${DOMAIN_LANE_BASE}/meters/:id/usage meters.usage`,
+			`GET ${DOMAIN_LANE_BASE}/usage-events usage_events.list`,
+			`POST ${DOMAIN_LANE_BASE}/usage-events usage_events.create`,
+			`GET ${DOMAIN_LANE_BASE}/discounts discounts.list`,
+			`GET ${DOMAIN_LANE_BASE}/discounts/:id discounts.get`,
+			`POST ${DOMAIN_LANE_BASE}/discounts discounts.create`,
+			`PUT ${DOMAIN_LANE_BASE}/discounts/:id discounts.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/discounts/:id discounts.delete`,
+			`GET ${DOMAIN_LANE_BASE}/invoices invoices.list`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id invoices.get`,
+			`POST ${DOMAIN_LANE_BASE}/invoices invoices.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id invoices.update`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/finalize invoices.finalize`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/void invoices.void`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/mark_uncollectible invoices.mark_uncollectible`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id/pdf invoices.pdf`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/lines invoice_lines.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.delete`,
+			`GET ${DOMAIN_LANE_BASE}/credit-notes credit_notes.list`,
+			`GET ${DOMAIN_LANE_BASE}/credit-notes/:id credit_notes.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/credit-notes credit_notes.create`,
+			`POST ${DOMAIN_LANE_BASE}/credit-notes/:id/void credit_notes.void`,
+			`GET ${DOMAIN_LANE_BASE}/credit-notes/:id/pdf credit_notes.pdf`,
+			`GET ${DOMAIN_LANE_BASE}/payouts/balance payouts.balance`,
+			`POST ${DOMAIN_LANE_BASE}/payouts/balance payouts.request_balance`,
+			`GET ${DOMAIN_LANE_BASE}/payouts payouts.list`,
+			`GET ${DOMAIN_LANE_BASE}/payouts/:id payouts.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/payouts payouts.create`,
+			`POST ${DOMAIN_LANE_BASE}/payouts/:id/process payouts.process`,
+			`POST ${DOMAIN_LANE_BASE}/payouts/:id/cancel payouts.cancel`,
+			`GET ${DOMAIN_LANE_BASE}/x402-payments x402_payments.list`,
+			`GET ${DOMAIN_LANE_BASE}/x402-payments/:id x402_payments.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/x402-payments/:id/keep x402_payments.keep`,
+			`GET ${DOMAIN_LANE_BASE}/subscriptions subscriptions.list`,
+			`GET ${DOMAIN_LANE_BASE}/subscriptions/:id subscriptions.get`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel subscriptions.cancel`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/keep subscriptions.keep`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/billing-threshold subscriptions.billing_threshold`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/pause subscriptions.pause`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/resume subscriptions.resume`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel_change subscriptions.cancel_change`,
+			`GET ${DOMAIN_LANE_BASE}/checkout-sessions checkout_sessions.list`,
+			`GET ${DOMAIN_LANE_BASE}/checkout-sessions/:id checkout_sessions.get`,
+			`POST ${DOMAIN_LANE_BASE}/checkout-sessions checkout_sessions.create`,
+			`POST ${DOMAIN_LANE_BASE}/checkout-sessions/:id/expire checkout_sessions.expire`,
+			`GET ${DOMAIN_LANE_BASE}/payment-links payment_links.list`,
+			`GET ${DOMAIN_LANE_BASE}/test-clocks test_clocks.list`,
+			`GET ${DOMAIN_LANE_BASE}/test-clocks/:id test_clocks.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/test-clocks test_clocks.create`,
+			`POST ${DOMAIN_LANE_BASE}/test-clocks/:id/advance test_clocks.advance`,
+			`DELETE ${DOMAIN_LANE_BASE}/test-clocks/:id test_clocks.delete`,
 		]);
 
-		// A path that exists under another verb is not the same answer as a
-		// path that does not exist — the connector has to tell them apart.
 		const list = new URL(`http://127.0.0.1${DOMAIN_LANE_BASE}/customers`);
 		expect(matchDomainRoute(routes, list, "POST")).toMatchObject({
 			ok: true,
@@ -1073,12 +1254,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted exactly as a user's would be — this
-		 * suite is worthless against a hand-built context, because what it
-		 * asserts is that studio's writes and the api's writes are the same
-		 * code path.
-		 */
 		let senly: {
 			$context: Promise<
 				DomainContext & { runtimeEvents: RuntimeEvents; baseURL: string }
@@ -1090,7 +1265,6 @@ describe.skipIf(writeSkip !== null)(
 		let runtimeEvents: RuntimeEvents;
 		let lane: DomainLane;
 
-		/** Collect every runtime event emitted while a call runs. */
 		const capture = () => {
 			const collected: SenlyRuntimeEvent[] = [];
 			const unsubscribe = runtimeEvents.subscribe((event) =>
@@ -1104,15 +1278,6 @@ describe.skipIf(writeSkip !== null)(
 			};
 		};
 
-		/**
-		 * The durable trail one customer left behind: every `events` row and
-		 * every `audit_logs` row written for it, sorted so a timestamp tie
-		 * cannot make an assertion flaky.
-		 *
-		 * Both columns hold the bare uuid, not the `cus_`-prefixed public id
-		 * the api answers with — the prefix is a presentation affordance of
-		 * the response schema, and the columns store the key.
-		 */
 		const trail = async (customerId: string) => {
 			const rowId = customerId.replace(/^cus_/, "");
 			const events = await kit.pool.query<{ type: string }>(
@@ -1133,23 +1298,18 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the
-			// app module: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
+			process.env.SENLY_SECRET = "studio-writes-test-secret-012345678";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// deliberately never imports (the app's @senly/core need not be
-			// studio's). The suite reaches the same four members the lane and
-			// the connector reach, structurally.
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
+				version: "2026-11-26",
 				appName: "studio-writes-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -1162,8 +1322,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -1191,7 +1349,6 @@ describe.skipIf(writeSkip !== null)(
 				createdAt: expect.any(String),
 			});
 
-			// It is a real row, not an echo of the payload.
 			const detail = await lane.getCustomer(created.id);
 			expect(detail.customer.email).toBe("wanjiru@example.com");
 		});
@@ -1219,10 +1376,6 @@ describe.skipIf(writeSkip !== null)(
 				"Ochieng",
 			);
 
-			// An update that reached `internalAdapter` directly would change
-			// the row and leave no trail, and every assertion above would
-			// still pass. Scoped to this case's own customer so a sibling
-			// case cannot move the counts.
 			expect(emitted.map((event) => event.type)).toEqual(["customer.updated"]);
 			expect(await trail(created.id)).toEqual({
 				events: ["customer.created", "customer.updated"],
@@ -1247,14 +1400,10 @@ describe.skipIf(writeSkip !== null)(
 			expect((await rejection(() => lane.getCustomer(created.id))).code).toBe(
 				"unknown_customer",
 			);
-			// Deleting it again is the caller's stale tab, not a server fault.
 			expect(
 				(await rejection(() => lane.deleteCustomer(created.id))).code,
 			).toBe("unknown_customer");
 
-			// Same guard as the update case: the row vanishing proves nothing
-			// about which path removed it. The second, rejected delete emitted
-			// nothing, so the trail is still one deletion.
 			expect(emitted.map((event) => event.type)).toEqual(["customer.deleted"]);
 			expect(await trail(created.id)).toEqual({
 				events: ["customer.created", "customer.deleted"],
@@ -1262,20 +1411,20 @@ describe.skipIf(writeSkip !== null)(
 			});
 		});
 
-		it("refuses a duplicate email with the api's own sentence", async () => {
+		it("refuses a duplicate phone number with the api's own sentence", async () => {
 			await lane.createCustomer({
-				email: "taken@example.com",
+				email: "first@example.com",
 				first_name: "First",
+				phone_number: "+254700000001",
 			});
 			const failure = await rejection(() =>
 				lane.createCustomer({
-					email: "taken@example.com",
+					email: "second@example.com",
 					first_name: "Second",
+					phone_number: "+254700000001",
 				}),
 			);
 
-			// The route answers 409; the lane reports it as something the form
-			// can act on rather than as a broken connector.
 			expect(failure.code).toBe("invalid_input");
 			expect(failure.message).toMatch(/already exists/i);
 		});
@@ -1289,14 +1438,14 @@ describe.skipIf(writeSkip !== null)(
 			const fromLane = laneRun.stop();
 
 			const apiRun = capture();
-			// The router mounts at `new URL(ctx.baseURL).pathname`, which is the
-			// `/api/billing` default when the app sets no `basePath`. Posting to
-			// a bare `/customers` is a 404 and would prove nothing.
 			const mountPath = new URL((await senly.$context).baseURL).pathname;
 			const response = await senly.handler(
 				new Request(`http://127.0.0.1:4983${mountPath}/customers`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${tunnelEventsToken("studio-writes-test-secret-012345678")}`,
+					},
 					body: JSON.stringify({
 						email: "parity-api@example.com",
 						first_name: "Parity",
@@ -1305,28 +1454,20 @@ describe.skipIf(writeSkip !== null)(
 			);
 			const fromApi = apiRun.stop();
 			expect(response.status).toBe(201);
+			// SAFETY: POST /customers returned HTTP 201 with the created customer JSON containing its string id.
 			const overHttp = (await response.json()) as { id: string };
 
-			// One runtime event each, of the same type: the webhook fan-out and
-			// every runtime subscriber see a studio write exactly as they see
-			// an api write.
 			expect(fromLane.map((event) => event.type)).toEqual(["customer.created"]);
 			expect(fromApi.map((event) => event.type)).toEqual(["customer.created"]);
 
-			// And the payloads are built by the same builder — same keys, not
-			// just the same name. The ONE thing that legitimately differs is
-			// the request metadata: an in-process call has no `Request`, so
-			// method/user-agent/ip are null where the http call reports them.
-			const keys = (event: SenlyRuntimeEvent) =>
-				Object.keys(event.data as Record<string, unknown>).sort();
+			const keys = (event: SenlyRuntimeEvent) => {
+				if (!(event.data instanceof Object)) {
+					throw new Error("expected object event payload");
+				}
+				return Object.keys(event.data).sort();
+			};
 			expect(keys(fromLane[0]!)).toEqual(keys(fromApi[0]!));
 
-			// The durable half: the `events` row a webhook delivery is built
-			// from, written inside the same transaction as the customer.
-			//
-			// `object_id` holds the bare uuid, not the `cus_`-prefixed public id
-			// the api answers with — the prefix is a presentation affordance of
-			// the response schema, and the column stores the key.
 			const rowIds = [created.id, overHttp.id].map((id) =>
 				id.replace(/^cus_/, ""),
 			);
@@ -1350,9 +1491,6 @@ describe.skipIf(writeSkip !== null)(
 				has_request_id: true,
 			});
 
-			// And the audit row. Both say `API`, because the lane IS the api
-			// path — `studio:dev` is the connector's journal's word, and
-			// `actor_type` is a closed Postgres enum (see actor.ts).
 			const audit = await kit.pool.query<{
 				actor_type: string;
 				action: string;
@@ -1375,10 +1513,12 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-writes-test",
 						nodeEnv: "development",
 						readOnly: false,
+						testClocks: false,
+						billingTimeZone: "Africa/Nairobi",
 					}),
 					domain: domainRoutes(lane),
 				}),
@@ -1401,14 +1541,13 @@ describe.skipIf(writeSkip !== null)(
 				);
 
 				expect(response.status).toBe(201);
+				// SAFETY: POST /customers on the studio connector returned HTTP 201 with a CustomerSummary JSON body.
 				const created = (await response.json()) as CustomerSummary;
 				expect(created).toMatchObject({
 					email: "over-http@example.com",
 					firstName: "Http",
 				});
 
-				// The row is really there, read back through the lane's own
-				// read half rather than through the answer we just got.
 				expect((await lane.getCustomer(created.id)).customer.email).toBe(
 					"over-http@example.com",
 				);

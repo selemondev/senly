@@ -1,0 +1,273 @@
+import { Currency } from "@senly/shared";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+	setDefaultTimeout,
+} from "vitest";
+
+import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { createPostgresRuntime } from "@/core/db/runtime";
+import { senlySchema } from "@/core/db/schema";
+import { stripPrefix } from "@/core/db/utils";
+import type { STKQueryResponse } from "@/core/providers/daraja/types";
+import { handlePaymentStatusPoll } from "@/core/queue/workers/payments";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { SenlyOptions } from "@/core/types/init";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
+
+const paymentRegistry = createTestPaymentRegistry();
+
+const queryAnswer = (
+	reference: string,
+	resultCode: string,
+): STKQueryResponse => ({
+	ResponseCode: "0",
+	ResponseDescription: "The service request has been accepted successfully",
+	MerchantRequestID: `mr_${reference}`,
+	CheckoutRequestID: reference,
+	ResultCode: resultCode,
+	ResultDesc: "",
+});
+
+const pending = (reference: string): STKQueryResponse =>
+	queryAnswer(reference, "4999");
+
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"status poll bookkeeping (real Postgres)",
+	() => {
+		setDefaultTimeout(120_000);
+		let kit: TestDatabase;
+		let customerId: string;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			customerId = (
+				await kit.internalAdapter.createCustomer({
+					email: `poll-checked-${Date.now()}@example.com`,
+					first_name: "Njeri",
+				})
+			).id;
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		const seedIntent = async (
+			reference: string,
+			{
+				status = "PROCESSING",
+				ageMinutes = 20,
+				canceledMinutesAgo,
+				cancellationReason,
+			}: {
+				status?: string;
+				ageMinutes?: number;
+				canceledMinutesAgo?: number;
+				cancellationReason?: string;
+			} = {},
+		) => {
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: "+254700000000",
+				customer_id: customerId,
+				provider: "DARAJA",
+			});
+			const id = stripPrefix(intent.id);
+			await seedStkPrompt(kit, id, reference, {
+				key: await seedStkRound(kit, id),
+			});
+			await kit.pool.query(
+				`update payment_intents
+				    set status = $2::payment_intent_status,
+				        canceled_at = case when $2::text = 'CANCELED'
+				          then date_trunc('milliseconds', now() - ($4 || ' minutes')::interval) end,
+				        metadata = coalesce(metadata, '{}'::jsonb) || $5::jsonb,
+				        updated_at = date_trunc('milliseconds', now() - ($3 || ' minutes')::interval)
+				  where id = $1`,
+				[
+					id,
+					status,
+					String(ageMinutes),
+					String(canceledMinutesAgo ?? 0),
+					JSON.stringify(
+						cancellationReason
+							? { cancellation_reason: cancellationReason }
+							: {},
+					),
+				],
+			);
+			return id;
+		};
+
+		const row = async (id: string) =>
+			(
+				await kit.pool.query<{
+					checked_at: Date | null;
+					updated_at: string;
+					status: string;
+				}>(
+					`select a.checked_at, i.updated_at::text as updated_at, i.status
+					   from payment_intents i
+					   left join payment_attempts a on a.id = i.latest_attempt_id
+					  where i.id = $1`,
+					[id],
+				)
+			).rows[0]!;
+
+		const stubProvider = (
+			answer: (reference: string) => Promise<STKQueryResponse>,
+		) => {
+			const queried: string[] = [];
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.push(checkout_request_id);
+						return answer(checkout_request_id);
+					},
+				}),
+			);
+			return queried;
+		};
+
+		const poll = (
+			internalAdapter: InternalAdapter = kit.internalAdapter,
+			limit = 100,
+		) =>
+			handlePaymentStatusPoll(
+				internalAdapter,
+				// SAFETY: a pending answer enqueues nothing, so the queues are never read.
+				{} as InternalQueues,
+				{
+					paymentRegistry,
+					staleBefore: new Date(Date.now() - 5 * 60_000),
+					limit,
+					onError: () => {},
+				},
+			);
+
+		test("intents whose status query throws are marked as checked, so they cannot hold every slot", async () => {
+			const oldest = await seedIntent("ws_CO_oldest", { ageMinutes: 30 });
+			const middle = await seedIntent("ws_CO_middle", { ageMinutes: 25 });
+			const newest = await seedIntent("ws_CO_newest", { ageMinutes: 20 });
+			const queried = stubProvider(async () => {
+				throw new Error("Daraja is unreachable");
+			});
+
+			const first = await poll(kit.internalAdapter, 2);
+			const afterFirst = [
+				(await row(oldest)).checked_at !== null,
+				(await row(middle)).checked_at !== null,
+				(await row(newest)).checked_at !== null,
+			];
+			queried.length = 0;
+			const second = await poll(kit.internalAdapter, 2);
+
+			expect({
+				firstErrored: first.errored,
+				afterFirst,
+				secondPoll: queried,
+				secondCandidates: second.candidates,
+			}).toEqual({
+				firstErrored: 2,
+				afterFirst: [true, true, false],
+				secondPoll: ["ws_CO_newest"],
+				secondCandidates: 1,
+			});
+		});
+
+		test("polling keeps the updated_at the API shows, on the compiled schema the app runs", async () => {
+			const id = await seedIntent("ws_CO_quiet", { ageMinutes: 45 });
+			const before = await row(id);
+			stubProvider(async (reference) => pending(reference));
+			const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
+			const runtime = await createPostgresRuntime(kit.pool, {
+				portableSchema: senlySchema,
+			});
+			// SAFETY: drizzleAdapter builds a DBAdapter backed by the compiled Postgres runtime for these SenlyOptions.
+			const adapter = drizzleAdapter(runtime)(
+				options,
+			) as DBAdapter<SenlyOptions>;
+			const compiled = createInternalAdapter(adapter);
+
+			await poll(compiled);
+
+			const after = await row(id);
+			expect({
+				updatedAt: after.updated_at,
+				checked: after.checked_at !== null,
+			}).toEqual({ updatedAt: before.updated_at, checked: true });
+		});
+
+		test("a prompt canceled as superseded in the last 24 hours is polled; other canceled intents are not", async () => {
+			const recent = await seedIntent("ws_CO_superseded", {
+				status: "CANCELED",
+				canceledMinutesAgo: 60,
+				cancellationReason: "payment_superseded",
+			});
+			await seedIntent("ws_CO_voided", {
+				status: "CANCELED",
+				canceledMinutesAgo: 60,
+				cancellationReason: "invoice_voided",
+			});
+			await seedIntent("ws_CO_old", {
+				status: "CANCELED",
+				canceledMinutesAgo: 25 * 60,
+				cancellationReason: "payment_superseded",
+			});
+			const queried = stubProvider(async (reference) => pending(reference));
+
+			await poll();
+
+			expect({
+				queried,
+				checked: (await row(recent)).checked_at !== null,
+			}).toEqual({ queried: ["ws_CO_superseded"], checked: true });
+		});
+
+		test("a failure answer for a canceled intent queues nothing and still marks it checked", async () => {
+			const canceled = await seedIntent("ws_CO_declined", {
+				status: "CANCELED",
+				canceledMinutesAgo: 30,
+				cancellationReason: "payment_superseded",
+			});
+			stubProvider(async (reference) => queryAnswer(reference, "1032"));
+
+			const outcome = await poll();
+
+			expect({
+				errored: outcome.errored,
+				checked: (await row(canceled)).checked_at !== null,
+			}).toEqual({ errored: 0, checked: true });
+		});
+	},
+);

@@ -1,0 +1,76 @@
+---
+title: "Migration refusals"
+description: "Reference for migration plan refusals in diffSchema and versioned portability refusals in buildSchema."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Senly Schema separates refusals into two stages. `diffSchema` returns migration refusals when it compares a schema against a live database, and `buildSchema` enforces compile-time portability refusals.
+
+## `diffSchema` migration refusals
+
+When `diffSchema` finds a change that can lose data or break a live table, it stops before emitting unsafe SQL. Instead, it records an entry in `plan.refusals` with the shape `{ table, column?, reason }`.
+
+### Data-loss refusals
+
+Setting `acceptDataLoss: true` lifts only these five refusals:
+
+| Refusal                  | Reason                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| Undeclared column        | The live database has a column missing from the schema. Dropping it deletes its data. |
+| Incompatible type change | Converting the live column type to the schema type can lose or reject values.         |
+| Tightened nullability    | The schema sets `NOT NULL` while the live column permits `NULL`.                      |
+| Unmatched default        | The live default cannot match the schema default.                                     |
+| Stricter unique index    | Turning a non-unique index into a unique index fails if duplicate rows exist.         |
+
+`diffSchema` drops columns whose names start with `senly_` (such as generated partial-unique columns) automatically without a refusal when they are no longer needed.
+
+### Structural and rename refusals
+
+These refusals stay blocked even when you pass `acceptDataLoss: true`:
+
+| Refusal                                 | How to resolve                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| New `NOT NULL` column without a default | Add `.default(...)`, add the column as nullable first, or backfill rows before setting `NOT NULL`.                       |
+| Suspected table rename                  | Pass `renames: [{ from, to }]` or `retiring: [...]` to `diffSchema`, or rename the table manually in SQL.                |
+| Global name collision                   | Rename the table, index, constraint, foreign key, or trigger so it does not collide with another object in the database. |
+| Foreign key to a newly created table    | Apply table creation first, or make sure that another refusal does not block the target table.                           |
+| Removed or reordered enum labels        | Write a manual migration to transition existing rows before you drop or reorder enum labels.                             |
+
+Pass `retiringColumns: [{ table, column }]` to `diffSchema` when an undeclared column must stay in place during backfill. Drop it in a later migration step.
+
+## Versioned compile-time portability refusals
+
+`buildSchema` enforces portable rules across PostgreSQL and MySQL (`REFUSAL_RULES` in `@senlys/schema/engine`). Pass `schemaVersion: "YYYY-MM-DD"` (minimum `"2026-08-27"`) to apply every baseline rule plus versioned rules added on or before that date. If you omit `schemaVersion`, `buildSchema` applies all rules.
+
+| Code                                       | What it refuses                                                                                                              |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `identifier_too_long`                      | Any table, column, constraint, index, or plugin name over 63 characters.                                                     |
+| `derived_identifier_too_long`              | A generated trigger, function, CHECK constraint, or emulation column exceeds 63 bytes (PostgreSQL) or 64 characters (MySQL). |
+| `duplicate_derived_identifier`             | Two derived names that collide after target truncation.                                                                      |
+| `identifier_case_collision`                | Two tables or two columns on the same table differing only in letter case.                                                   |
+| `unportable_inline_unique`                 | An inline `.unique()` whose MySQL key exceeds InnoDB's 3,072-byte limit.                                                     |
+| `unportable_unique_key`                    | A table-level `unique()` key exceeding InnoDB's 3,072-byte limit.                                                            |
+| `unportable_primary_key_width`             | A primary key containing `text`/`json` or exceeding 3,072 bytes.                                                             |
+| `unportable_btree_index_width`             | Any primary key, unique key, or index exceeding the 2,600-byte shared B-tree ceiling.                                        |
+| `unportable_foreign_key_width`             | A foreign key linking `integer` and `bigint` columns across tables.                                                          |
+| `uninsertable_foreign_key_cycle`           | A foreign-key cycle where every edge is `NOT NULL`.                                                                          |
+| `invalid_auto_increment_column`            | Multiple `autoIncrement` columns on one table, or an `autoIncrement` column that does not lead a key.                        |
+| `invalid_enum_value_length`                | An enum label exceeding PostgreSQL's 63-byte `NAMEDATALEN` limit.                                                            |
+| `unportable_partial_index`                 | A non-unique `index()` with a `.where(...)` predicate.                                                                       |
+| `unsupported_array_column`                 | An SQL array column instead of `column.json().$type<T[]>()`.                                                                 |
+| `unsupported_raw_expression`               | Raw SQL nodes instead of structured expression builders.                                                                     |
+| `unsupported_key_expression`               | Expression-based indexes or unique keys instead of physical columns.                                                         |
+| `empty_key_columns`                        | An `index()` or `unique()` with zero columns.                                                                                |
+| `empty_expression`                         | An empty `and()`, `or()`, `atLeastOne([])`, or `exclusiveFields({})`.                                                        |
+| `unportable_regex_pattern`                 | A `.matches()` pattern outside the portable regex subset.                                                                    |
+| `unportable_character_ordering`            | Character range ordering whose Unicode collation differs across databases.                                                   |
+| `unportable_self_referential_guard_action` | Self-referential `cascade` or `set_null` on a table with a mutation guard.                                                   |
+| `unportable_self_referential_check_action` | Self-referential `cascade` or `set_null` on a column inspected by a `CHECK` or partial-unique predicate.                     |
+| `unportable_mysql_table_limit`             | A table exceeding 1,017 columns, 16 key parts, 64 secondary indexes, or the 65,000-byte row budget.                          |
+
+<Callout type="info">
+	`@senlys/schema/engine` exports `REFUSAL_RULES`, `MINIMUM_SCHEMA_VERSION`,
+	`refusalActiveAt`, and `filterVersionedRefusals` for migration diagnostics and
+	tooling.
+</Callout>

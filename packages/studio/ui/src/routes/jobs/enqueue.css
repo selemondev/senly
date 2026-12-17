@@ -1,0 +1,50 @@
+.jobs-enqueue__payload {
+	min-height: 10rem;
+	max-height: 26rem;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: 1.5;
+	tab-size: 2;
+	white-space: pre;
+	overflow: auto;
+	resize: vertical;
+}
+
+@supports (field-sizing: content) {
+	.jobs-enqueue__payload {
+		field-sizing: content;
+		max-height: none;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		resize: none;
+	}
+}
+
+.jobs-enqueue__note {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+.jobs-enqueue__job-name {
+	font-family: var(--senly-font-mono);
+}
+
+.jobs-enqueue__shortcut {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-inline-end: auto;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+@media (max-width: 30rem) {
+	.jobs-enqueue__shortcut {
+		display: none;
+	}
+}

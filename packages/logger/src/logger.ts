@@ -1,5 +1,10 @@
 import { logger as ttyLogger } from "@senly/std-env";
-import type { DrainContext, RequestLogger, WideEvent } from "evlog";
+import type {
+	DrainContext,
+	FieldContext,
+	RequestLogger,
+	WideEvent,
+} from "evlog";
 import { createLogger, createRequestLogger, initLogger } from "evlog";
 import { createDrainPipeline } from "evlog/pipeline";
 
@@ -19,17 +24,13 @@ import {
 	setDefaultLogStream,
 } from "./stream.js";
 
-/** One redacted runtime log record as delivered to external drains. */
 export interface LogDrainRecord {
 	event: WideEvent;
 }
 
-/**
- * External drain. Batched records use the same shape as evlog drain contexts.
- * `raw` rejects delivery errors so the logger pipeline can retry them.
- */
 export interface LogDrain {
 	(records: LogDrainRecord[]): void | Promise<void>;
+	/** Replaces the drain call when set; rejects on failure to trigger a retry. */
 	raw?: (records: LogDrainRecord[]) => void | Promise<void>;
 	flush?: () => void | Promise<void>;
 }
@@ -46,12 +47,7 @@ export interface PublicLogger {
 	set(fields: LogFieldInput): void;
 	info(message: string, fields?: LogFieldInput): void;
 	warn(message: string, fields?: LogFieldInput): void;
-	/**
-	 * Warn on both channels at once: the operator console (always visible,
-	 * even when structured output is silent in production) and the structured
-	 * stream/drains. Use for bootstrap- and correctness-critical warnings an
-	 * operator must see; routine warnings belong on `warn`.
-	 */
+	/** Writes the warning to the operator console as well as the structured log. */
 	logWarning(message: string, fields?: LogFieldInput): void;
 	error(error: Error | string, fields?: LogFieldInput): void;
 	flush(): Promise<void>;
@@ -69,11 +65,9 @@ export interface DrainPipelineOptions {
 }
 
 export interface LoggerOptions {
-	/** Sampling applies to external drains. The internal stream receives all events. */
+	/** Sampling for external drains; the internal stream keeps every event. */
 	sampling?: SamplingConfig;
-	/** Batched external drain. */
 	drain?: LogDrain;
-	/** Event-at-a-time drains, wrapped with the same delivery pipeline. */
 	drains?: Array<(event: WideEvent) => void | Promise<void>>;
 	pretty?: boolean;
 	silent?: boolean;
@@ -107,8 +101,7 @@ const DEFAULT_PIPELINE: DrainPipelineOptions = {
 let drainDropTotal = 0;
 let lastDrainDropReportAt = 0;
 
-// STRUCTURAL: a thrown or rejected value is `unknown` by language rule — it can
-// be any value at all, which is the case this normalises.
+// STRUCTURAL: a thrown or rejected value can be any value at all.
 const toError = (value: unknown): Error =>
 	value instanceof Error ? value : new Error(String(value));
 
@@ -135,7 +128,7 @@ const reportDrainFailure = (droppedCount: number, error?: Error): void => {
 			timestamp: new Date().toISOString(),
 			level: "warn",
 			service: config.service ?? "senly",
-			environment: config.environment ?? process.env.NODE_ENV ?? "development",
+			environment: config.environment ?? process.env.NODE_ENV ?? "production",
 			message: "Runtime log drain dropped records",
 			domain: "logger",
 			outcome: "degraded",
@@ -147,9 +140,13 @@ const reportDrainFailure = (droppedCount: number, error?: Error): void => {
 	}
 };
 
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	Object(value) !== value;
+
 const drainFlushOf = (drain: LogDrain): (() => Promise<void>) | undefined => {
 	const flush = drain.flush;
-	if (typeof flush !== "function") return undefined;
+	if (!(flush instanceof Function)) return undefined;
 	return async () => {
 		try {
 			await flush.call(drain);
@@ -288,20 +285,19 @@ const trackEmit = <T>(promise: Promise<T>): Promise<T> => {
 };
 
 const isWideEvent = (value: unknown): value is WideEvent =>
-	value !== null &&
-	typeof value === "object" &&
+	isRecordLike(value) &&
 	!Array.isArray(value) &&
 	"timestamp" in value &&
-	typeof value.timestamp === "string" &&
+	isStringValue(value.timestamp) &&
 	"level" in value &&
 	(value.level === "debug" ||
 		value.level === "info" ||
 		value.level === "warn" ||
 		value.level === "error") &&
 	"service" in value &&
-	typeof value.service === "string" &&
+	isStringValue(value.service) &&
 	"environment" in value &&
-	typeof value.environment === "string";
+	isStringValue(value.environment);
 
 const cloneForStream = (event: WideEvent): WideEvent | null => {
 	try {
@@ -317,10 +313,9 @@ const processEvent = async (
 ): Promise<WideEvent | null> => {
 	if (!event) return null;
 
-	let normalized =
-		typeof event.id === "string"
-			? event
-			: { ...event, id: crypto.randomUUID() };
+	let normalized = isStringValue(event.id)
+		? event
+		: { ...event, id: crypto.randomUUID() };
 
 	for (const enricher of config.enrichers) {
 		try {
@@ -329,7 +324,7 @@ const processEvent = async (
 		} catch {}
 	}
 
-	if (typeof normalized.id !== "string") {
+	if (!isStringValue(normalized.id)) {
 		normalized = { ...normalized, id: crypto.randomUUID() };
 	}
 	const redacted = redactLogValue(normalized, config.redact);
@@ -354,45 +349,44 @@ const processEvent = async (
 	return normalized;
 };
 
-/**
- * Deliver every buffered runtime log record to configured drains. Call this
- * during graceful shutdown; it is also invoked on `process` `beforeExit`.
- */
+/** Delivers buffered log records to drains; call it during graceful shutdown. */
 export const flushRuntimeLogs = async () => {
 	await Promise.allSettled(pendingEmits);
 	await Promise.allSettled(config.wrappedDrains.map((drain) => drain.flush()));
 };
 
-let exitFlushRegistered = false;
+const EXIT_FLUSH = Symbol.for("senly.logger.exitFlush");
 
 const SIGNAL_FLUSH_TIMEOUT_MS = 2000;
 
-const flushWithTimeout = () =>
-	Promise.race([
-		flushRuntimeLogs(),
-		new Promise<void>((resolve) => {
-			setTimeout(resolve, SIGNAL_FLUSH_TIMEOUT_MS);
-		}),
-	]);
-
+// One set of exit handlers per process: `bun --hot` re-evaluates this module, and each copy must not add its own.
 const registerExitFlush = () => {
-	if (exitFlushRegistered) return;
-	if (typeof process === "undefined" || typeof process.once !== "function") {
+	if (typeof process === "undefined" || !(process.once instanceof Function)) {
 		return;
 	}
-	exitFlushRegistered = true;
+	// SAFETY: only this module writes the symbol key, always with a flush holder.
+	const scope = globalThis as typeof globalThis & {
+		[EXIT_FLUSH]?: { flush: () => Promise<void> };
+	};
+	if (scope[EXIT_FLUSH]) {
+		scope[EXIT_FLUSH].flush = flushRuntimeLogs;
+		return;
+	}
+	const exitFlush = { flush: flushRuntimeLogs };
+	scope[EXIT_FLUSH] = exitFlush;
 	process.once("beforeExit", () => {
-		void flushRuntimeLogs();
+		void exitFlush.flush();
 	});
 
-	// beforeExit never fires on signals. Take ownership of SIGTERM/SIGINT only
-	// when the host has no handler of its own: flush (bounded), then re-raise
-	// so default termination still happens. Hosts with their own graceful
-	// shutdown keep full control and must await senly.logger.flush() there.
 	for (const signal of ["SIGTERM", "SIGINT"] as const) {
 		if (process.listenerCount(signal) > 0) continue;
 		process.once(signal, () => {
-			void flushWithTimeout().finally(() => {
+			void Promise.race([
+				exitFlush.flush(),
+				new Promise<void>((resolve) => {
+					setTimeout(resolve, SIGNAL_FLUSH_TIMEOUT_MS);
+				}),
+			]).finally(() => {
 				if (process.listenerCount(signal) === 0) {
 					process.kill(process.pid, signal);
 				}
@@ -403,45 +397,39 @@ const registerExitFlush = () => {
 
 const redactFields = (fields: LogFieldInput): LogFieldInput => {
 	const redacted = redactLogValue(fields, config.redact);
-	if (
-		redacted === null ||
-		typeof redacted !== "object" ||
-		Array.isArray(redacted)
-	) {
+	if (!isRecordLike(redacted) || Array.isArray(redacted)) {
 		return {};
 	}
 	return Object.fromEntries(Object.entries(redacted));
 };
 
 const redactRuntimeError = (error: Error | string): Error | string => {
-	if (typeof error === "string") return redactStringValue(error, config.redact);
+	if (!(error instanceof Error)) return redactStringValue(error, config.redact);
 
 	const redacted = redactLogValue(error, config.redact);
 	if (!isRecordLike(redacted) || Array.isArray(redacted)) {
 		return redactStringValue(error.message, config.redact);
 	}
 	const message =
-		"message" in redacted && typeof redacted.message === "string"
+		"message" in redacted && isStringValue(redacted.message)
 			? redacted.message
 			: redactStringValue(error.message, config.redact);
 	const safeError = new Error(message, {
 		cause: "cause" in redacted ? redacted.cause : undefined,
 	});
-	if ("name" in redacted && typeof redacted.name === "string") {
+	if ("name" in redacted && isStringValue(redacted.name)) {
 		safeError.name = redacted.name;
 	}
-	if ("stack" in redacted && typeof redacted.stack === "string") {
+	if ("stack" in redacted && isStringValue(redacted.stack)) {
 		safeError.stack = redacted.stack;
 	}
-	for (const key of [
-		"code",
-		"status",
-		"statusText",
-		"statusCode",
-		"data",
-	] as const) {
-		if (key in redacted) Reflect.set(safeError, key, redacted[key]);
-	}
+	if ("code" in redacted) Reflect.set(safeError, "code", redacted.code);
+	if ("status" in redacted) Reflect.set(safeError, "status", redacted.status);
+	if ("statusText" in redacted)
+		Reflect.set(safeError, "statusText", redacted.statusText);
+	if ("statusCode" in redacted)
+		Reflect.set(safeError, "statusCode", redacted.statusCode);
+	if ("data" in redacted) Reflect.set(safeError, "data", redacted.data);
 	return safeError;
 };
 
@@ -455,22 +443,28 @@ const TERMINAL_CONTEXT_FIELDS = [
 export class RuntimeLogger<T extends object = LogFields> {
 	private emitted = false;
 	private logger: RequestLogger<T>;
+	private timestamp: string | undefined;
 
-	constructor(logger: RequestLogger<T>) {
+	constructor(logger: RequestLogger<T>, timestamp?: string) {
 		this.logger = logger;
+		this.timestamp = timestamp;
+	}
+
+	private redactContext(fields: LogFieldInput): FieldContext<T> {
+		// SAFETY: RuntimeLogger accepts LogFieldInput at its public API; evlog merges arbitrary redacted context fields at runtime regardless of T.
+		return redactFields(fields) as never;
 	}
 
 	set(fields: LogFieldInput) {
 		this.rolloverAfterEmit();
-		// evlog's generic field type cannot express this runtime-validated boundary.
-		this.logger.set(redactFields(fields) as never);
+		this.logger.set(this.redactContext(fields));
 	}
 
 	info(message: string, fields?: LogFieldInput) {
 		this.rolloverAfterEmit();
 		this.logger.info(
 			redactStringValue(message, config.redact),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
@@ -479,7 +473,7 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.rolloverAfterEmit();
 		this.logger.warn(
 			redactStringValue(message, config.redact),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
@@ -488,22 +482,18 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.rolloverAfterEmit();
 		this.logger.error(
 			redactRuntimeError(error),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
 
-	/**
-	 * Each terminal call emits one event. Later calls retain stable context but
-	 * remove message, error, and timing fields from the prior event.
-	 */
 	private rolloverAfterEmit() {
 		if (!this.emitted) return;
 		const context = this.logger.getContext();
 		for (const key of TERMINAL_CONTEXT_FIELDS) delete context[key];
-		this.logger = createLogger(context, {
+		this.logger = createLogger<T>(context, {
 			_deferDrain: true,
-		}) as unknown as RequestLogger<T>;
+		});
 		this.emitted = false;
 	}
 
@@ -512,8 +502,10 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.emitted = true;
 		try {
 			const event = this.logger.emit(
-				fields ? (redactFields(fields) as never) : undefined,
+				fields ? this.redactContext(fields) : undefined,
 			);
+			if (event && this.timestamp) event.timestamp = this.timestamp;
+			this.timestamp = undefined;
 			return await trackEmit(processEvent(event));
 		} catch {
 			return null;
@@ -525,7 +517,6 @@ export class RuntimeLogger<T extends object = LogFields> {
 	}
 }
 
-/** Flushes the prior configuration, then initializes process-wide logging. */
 export const initRuntimeLogger = async (
 	service: string,
 	options?: LoggerOptions,
@@ -535,17 +526,19 @@ export const initRuntimeLogger = async (
 	drainDropTotal = 0;
 	lastDrainDropReportAt = 0;
 
-	setDefaultLogStream(
-		createLogStream(
-			typeof options?.stream === "object" ? options.stream : undefined,
-		),
-	);
+	const streamOptions =
+		options?.stream !== undefined &&
+		options.stream !== true &&
+		options.stream !== false
+			? options.stream
+			: undefined;
+	setDefaultLogStream(createLogStream(streamOptions));
 
 	initLogger({
 		enabled: true,
 		env: {
 			service: config.service ?? service,
-			environment: config.environment ?? process.env.NODE_ENV ?? "development",
+			environment: config.environment ?? process.env.NODE_ENV ?? "production",
 		},
 		pretty: config.pretty,
 		silent: config.silent ?? true,
@@ -557,9 +550,10 @@ export const initRuntimeLogger = async (
 	registerExitFlush();
 };
 
-export const createLogContext = (fields?: LogFieldInput) =>
+export const createLogContext = (fields?: LogFieldInput, timestamp?: string) =>
 	new RuntimeLogger(
 		createLogger(redactFields(fields ?? {}), { _deferDrain: true }),
+		timestamp,
 	);
 
 export const createRequestLog = (input: {
@@ -602,25 +596,48 @@ export const createPaymentLog = (fields: LogFieldInput) =>
 export const createWorkerLog = (fields: LogFieldInput) =>
 	createLogContext({ domain: "queue", ...fields });
 
-export const createAppLogger = (fields: LogFieldInput = {}): PublicLogger => {
+export interface AppLoggerOptions {
+	until?: Promise<unknown> | undefined;
+}
+
+export const createAppLogger = (
+	fields: LogFieldInput = {},
+	options: AppLoggerOptions = {},
+): PublicLogger => {
 	let context: LogFieldInput = {
 		domain: "app",
 		...fields,
 	};
+	let queued: Array<() => void> | null = options.until ? [] : null;
+	const release = () => {
+		const runs = queued ?? [];
+		queued = null;
+		for (const run of runs) run();
+	};
+	const released = options.until?.then(release, release);
 
 	const emit = (
 		level: "info" | "warn" | "error",
 		messageOrError: string | Error,
-		fields?: LogFieldInput,
+		recordFields?: LogFieldInput,
+		onEmit?: () => void,
 	) => {
-		const logger = createLogContext(context);
-		if (level === "error") {
-			logger.error(messageOrError, fields);
-		} else if (level === "warn") {
-			logger.warn(String(messageOrError), fields);
-		} else {
-			logger.info(String(messageOrError), fields);
-		}
+		const recordContext = { ...context };
+		const snapshot = recordFields && { ...recordFields };
+		const timestamp = new Date().toISOString();
+		const run = () => {
+			onEmit?.();
+			const logger = createLogContext(recordContext, timestamp);
+			if (level === "error") {
+				logger.error(messageOrError, snapshot);
+			} else if (level === "warn") {
+				logger.warn(String(messageOrError), snapshot);
+			} else {
+				logger.info(String(messageOrError), snapshot);
+			}
+		};
+		if (queued) queued.push(run);
+		else run();
 	};
 
 	return {
@@ -637,14 +654,16 @@ export const createAppLogger = (fields: LogFieldInput = {}): PublicLogger => {
 			emit("warn", message, fields);
 		},
 		logWarning(message, fields) {
-			ttyLogger.warn(redactStringValue(message, config.redact));
-			emit("warn", message, fields);
+			emit("warn", message, fields, () =>
+				ttyLogger.warn(redactStringValue(message, config.redact)),
+			);
 		},
 		error(error, fields) {
 			emit("error", error, fields);
 		},
-		flush() {
-			return flushRuntimeLogs();
+		async flush() {
+			await released;
+			await flushRuntimeLogs();
 		},
 	};
 };

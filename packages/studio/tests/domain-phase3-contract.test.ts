@@ -1,67 +1,57 @@
-/**
- * The Phase 3 additions to the domain lane's wire contract, as pure zod:
- * the new id shapes, the list-query round-trips, and the one new write's
- * edges. No database sits behind these — they pin the shapes every route
- * and page compiles against, before any of those exists.
- */
 import { describe, expect, it } from "vitest";
 
 import {
+	benefitGrantIdSchema,
+	benefitIdSchema,
+	customerDetailSchema,
+	decodeBenefitGrantListQuery,
+	decodeBenefitListQuery,
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
+	decodePaymentMethodListQuery,
+	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
 	deliverySummarySchema,
 	domainErrorCodeSchema,
 	domainOpSchema,
+	encodeBenefitGrantListQuery,
+	encodeBenefitListQuery,
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
+	encodePaymentMethodListQuery,
+	encodeReceiptListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	paymentIntentIdSchema,
+	paymentMethodIdSchema,
+	receiptIdSchema,
 	transactionIdSchema,
 	webhookDeliveryDetailSchema,
 	webhookEndpointIdSchema,
 } from "../src/lanes/domain/contract";
 import type { WebhookEndpointSummary } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS } from "../src/lanes/domain/errors";
 import { retryWebhookDelivery } from "../src/lanes/domain/write";
 import type { DomainWriteCallable } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const INTENT_ID = "pi_01234567-89ab-cdef-0123-456789abcdef";
 const EVENT_ID = "evt_01234567-89ab-cdef-0123-456789abcdef";
 const ENDPOINT_ID = "we_01234567-89ab-cdef-0123-456789abcdef";
 const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
 const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
+const RECEIPT_ID = "01234567-89ab-cdef-0123-456789abcdef";
+const PAYMENT_METHOD_ID = "pm_01234567-89ab-cdef-0123-456789abcdef";
+const BENEFIT_ID = "ben_01234567-89ab-cdef-0123-456789abcdef";
+const GRANT_ID = "bgr_01234567-89ab-cdef-0123-456789abcdef";
 
-/** Assert the run rejected with a lane error, and hand it back. */
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	const failure = await run().then(
-		() => null,
-		(error: unknown) => error,
-	);
-	expect(failure).toBeInstanceOf(StudioDomainError);
-	return failure as StudioDomainError;
-};
-
-/**
- * The endpoint fixture's payload-contract field. The wire's own name is
- * spelled as a value and typed as the schema's own key, so the fixture
- * cannot drift from the contract it feeds.
- */
 const payloadContractKey: keyof WebhookEndpointSummary = "eventShape";
 describe("phase 3 id shapes", () => {
 	it("accepts only a pi_-prefixed uuid as a payment intent id", () => {
 		expect(paymentIntentIdSchema.safeParse(INTENT_ID).success).toBe(true);
-		// Another resource's prefix is a caller error the lane can name, not
-		// a uuid parse failure deep in the driver.
 		expect(
 			paymentIntentIdSchema.safeParse(
 				"txn_01234567-89ab-cdef-0123-456789abcdef",
@@ -77,6 +67,34 @@ describe("phase 3 id shapes", () => {
 		expect(transactionIdSchema.safeParse(INTENT_ID).success).toBe(false);
 		expect(webhookEndpointIdSchema.safeParse(DELIVERY_ID).success).toBe(false);
 	});
+
+	it("accepts only a bare uuid as a receipt id", () => {
+		expect(receiptIdSchema.safeParse(RECEIPT_ID).success).toBe(true);
+		expect(receiptIdSchema.safeParse(RECEIPT_ID.toUpperCase()).success).toBe(
+			true,
+		);
+		expect(receiptIdSchema.safeParse(`rcpt_${RECEIPT_ID}`).success).toBe(false);
+		expect(receiptIdSchema.safeParse("SLK4ABCD12").success).toBe(false);
+	});
+
+	it("accepts only a pm_-prefixed uuid as a payment method id", () => {
+		expect(paymentMethodIdSchema.safeParse(PAYMENT_METHOD_ID).success).toBe(
+			true,
+		);
+		expect(paymentMethodIdSchema.safeParse(CUSTOMER_ID).success).toBe(false);
+		expect(
+			paymentMethodIdSchema.safeParse(PAYMENT_METHOD_ID.slice("pm_".length))
+				.success,
+		).toBe(false);
+	});
+
+	it("accepts only a ben_ or bgr_-prefixed uuid as a benefit or grant id", () => {
+		expect(benefitIdSchema.safeParse(BENEFIT_ID).success).toBe(true);
+		expect(benefitGrantIdSchema.safeParse(GRANT_ID).success).toBe(true);
+		expect(benefitIdSchema.safeParse(GRANT_ID).success).toBe(false);
+		expect(benefitGrantIdSchema.safeParse(BENEFIT_ID).success).toBe(false);
+		expect(benefitIdSchema.safeParse("ben_123").success).toBe(false);
+	});
 });
 
 describe("phase 3 list queries", () => {
@@ -88,7 +106,7 @@ describe("phase 3 list queries", () => {
 		if (!parsed.success) throw new Error("expected the query to parse");
 		expect(parsed.data).toEqual({
 			limit: 50,
-			status: "FAILED",
+			status: ["FAILED"],
 			startingAfter: INTENT_ID,
 		});
 	});
@@ -112,9 +130,7 @@ describe("phase 3 list queries", () => {
 		);
 		expect(parsed.success).toBe(true);
 		if (!parsed.success) throw new Error("expected the query to parse");
-		// `limit` resolves to its default on the way in: a page that sends
-		// only a filter still gets a bounded page.
-		expect(parsed.data).toEqual({ limit: 25, customer: CUSTOMER_ID });
+		expect(parsed.data).toEqual({ limit: 50, customer: CUSTOMER_ID });
 	});
 
 	it("round-trips every phase 3 list's filters", () => {
@@ -124,14 +140,11 @@ describe("phase 3 list queries", () => {
 			query: T,
 		): boolean => decode(new URLSearchParams(encode(query))).success;
 
-		// The five pairs are hand-written beside each other; one swapped
-		// wire name (an `endpoint` for an `endpoint_id`) would silently drop
-		// the filter on every page that uses it.
 		expect(
 			roundTrip(encodeTransactionListQuery, decodeTransactionListQuery, {
 				customer: CUSTOMER_ID,
 				status: "PENDING",
-				type: "REFUND",
+				type: "PAYMENT",
 			}),
 		).toBe(true);
 		expect(
@@ -155,12 +168,163 @@ describe("phase 3 list queries", () => {
 			}),
 		).toBe(true);
 
-		// An `active` that is neither true nor false is a caller error, not
-		// a filter silently dropped.
 		expect(
 			decodeWebhookEndpointListQuery(new URLSearchParams("active=maybe"))
 				.success,
 		).toBe(false);
+	});
+
+	it("round-trips a receipt query and refuses an unknown match", () => {
+		const parsed = decodeReceiptListQuery(
+			new URLSearchParams(
+				encodeReceiptListQuery({
+					limit: 10,
+					endingBefore: RECEIPT_ID,
+					match: "claimed",
+					search: "254712",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			endingBefore: RECEIPT_ID,
+			match: ["claimed"],
+			search: "254712",
+		});
+
+		expect(
+			decodeReceiptListQuery(new URLSearchParams("match=paid")).success,
+		).toBe(false);
+		expect(encodeReceiptListQuery({ search: "  " })).toBe("");
+	});
+
+	it("round-trips a payment method query and refuses an unknown state", () => {
+		const parsed = decodePaymentMethodListQuery(
+			new URLSearchParams(
+				encodePaymentMethodListQuery({
+					limit: 10,
+					startingAfter: PAYMENT_METHOD_ID,
+					customer: CUSTOMER_ID,
+					state: "detached",
+					search: "0712",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			startingAfter: PAYMENT_METHOD_ID,
+			customer: CUSTOMER_ID,
+			state: ["detached"],
+			search: "0712",
+		});
+
+		expect(
+			decodePaymentMethodListQuery(new URLSearchParams("state=active")).success,
+		).toBe(false);
+		expect(
+			decodePaymentMethodListQuery(
+				new URLSearchParams(
+					`starting_after=${PAYMENT_METHOD_ID}&ending_before=${PAYMENT_METHOD_ID}`,
+				),
+			).success,
+		).toBe(false);
+		expect(encodePaymentMethodListQuery({ search: "  " })).toBe("");
+	});
+
+	it("round-trips a benefit query and refuses an unknown type or state", () => {
+		const parsed = decodeBenefitListQuery(
+			new URLSearchParams(
+				encodeBenefitListQuery({
+					limit: 10,
+					startingAfter: BENEFIT_ID,
+					type: "CREDITS",
+					state: "deleted",
+					search: "api-credits",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			startingAfter: BENEFIT_ID,
+			type: ["CREDITS"],
+			state: ["deleted"],
+			search: "api-credits",
+		});
+
+		for (const query of [
+			"type=PHYSICAL",
+			"state=archived",
+			`starting_after=${BENEFIT_ID}&ending_before=${BENEFIT_ID}`,
+		]) {
+			expect(
+				decodeBenefitListQuery(new URLSearchParams(query)).success,
+				query,
+			).toBe(false);
+		}
+		expect(encodeBenefitListQuery({ search: "  " })).toBe("");
+	});
+
+	it("round-trips a benefit grant query and refuses an unknown status", () => {
+		const parsed = decodeBenefitGrantListQuery(
+			new URLSearchParams(
+				encodeBenefitGrantListQuery({
+					limit: 10,
+					endingBefore: GRANT_ID,
+					status: "REVOKED",
+					benefit: BENEFIT_ID,
+					customer: CUSTOMER_ID,
+					fulfillment: "FAILED",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			endingBefore: GRANT_ID,
+			status: ["REVOKED"],
+			benefit: BENEFIT_ID,
+			customer: CUSTOMER_ID,
+			fulfillment: ["FAILED"],
+		});
+
+		for (const query of [
+			"status=ACTIVE",
+			"fulfillment=SENT",
+			`benefit=${GRANT_ID}`,
+		]) {
+			expect(
+				decodeBenefitGrantListQuery(new URLSearchParams(query)).success,
+				query,
+			).toBe(false);
+		}
+	});
+
+	it("defaults a customer detail's payment methods for older connectors", () => {
+		const parsed = customerDetailSchema.parse({
+			customer: {
+				id: CUSTOMER_ID,
+				email: null,
+				phoneNumber: null,
+				firstName: null,
+				lastName: null,
+				externalId: null,
+				createdAt: "2026-01-01T00:00:00.000Z",
+				metadata: null,
+				balance: 0,
+			},
+			subscriptions: [],
+			paymentIntents: [],
+			invoices: [],
+			transactions: [],
+		});
+		expect(parsed.paymentMethods).toEqual([]);
 	});
 });
 
@@ -184,6 +348,7 @@ describe("phase 3 delivery detail shape", () => {
 			error: "connect ETIMEDOUT",
 			headers: { "senly-signature": "t=1,v1=ab" },
 			payload: { id: EVENT_ID },
+			payloadRedactedAt: null,
 			updatedAt: "2026-09-14T11:00:00.000Z",
 		},
 		event: {
@@ -202,8 +367,11 @@ describe("phase 3 delivery detail shape", () => {
 			url: "https://example.com/webhooks",
 			description: "Production hook",
 			isActive: true,
+			disabledReason: null,
+			failingSince: null,
+			throttledUntil: null,
 			[payloadContractKey]: "thin",
-			apiVersion: "2026-08-27",
+			apiVersion: "2026-11-26",
 			createdAt: "2026-09-01T00:00:00.000Z",
 		},
 	});
@@ -212,8 +380,11 @@ describe("phase 3 delivery detail shape", () => {
 		expect(webhookDeliveryDetailSchema.safeParse(detail()).success).toBe(true);
 	});
 	it("refuses a status code that is not an integer or null", () => {
-		const withTextCode = detail();
-		(withTextCode.delivery as Record<string, unknown>).statusCode = "200";
+		const base = detail();
+		const withTextCode = {
+			...base,
+			delivery: { ...base.delivery, statusCode: "200" },
+		};
 		expect(webhookDeliveryDetailSchema.safeParse(withTextCode).success).toBe(
 			false,
 		);
@@ -265,6 +436,10 @@ describe("phase 3 error codes and ops", () => {
 			"unknown_event",
 			"unknown_webhook_endpoint",
 			"unknown_webhook_delivery",
+			"unknown_receipt",
+			"unknown_payment_method",
+			"unknown_benefit",
+			"unknown_benefit_grant",
 		] as const) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBe(404);
 		}
@@ -277,7 +452,44 @@ describe("phase 3 error codes and ops", () => {
 		expect(domainOpSchema.parse("webhook_deliveries.retry")).toBe(
 			"webhook_deliveries.retry",
 		);
-		// Phase 3 reads the money half; the retry is its only write.
+		expect(domainOpSchema.parse("receipts.list")).toBe("receipts.list");
+		expect(domainOpSchema.parse("receipts.get")).toBe("receipts.get");
+		for (const action of [
+			"list",
+			"get",
+			"create",
+			"update",
+			"attach",
+			"detach",
+			"make_default",
+			"delete",
+		]) {
+			expect(domainOpSchema.parse(`payment_methods.${action}`)).toBe(
+				`payment_methods.${action}`,
+			);
+		}
+		for (const action of [
+			"list",
+			"get",
+			"create",
+			"update",
+			"delete",
+			"attach_product",
+			"detach_product",
+		]) {
+			expect(domainOpSchema.parse(`benefits.${action}`)).toBe(
+				`benefits.${action}`,
+			);
+		}
+		expect(domainOpSchema.parse("benefit_grants.list")).toBe(
+			"benefit_grants.list",
+		);
+		expect(domainOpSchema.parse("benefit_grants.get")).toBe(
+			"benefit_grants.get",
+		);
+		expect(domainOpSchema.safeParse("benefit_grants.create").success).toBe(
+			false,
+		);
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
 		);
@@ -285,7 +497,6 @@ describe("phase 3 error codes and ops", () => {
 });
 
 describe("retryWebhookDelivery (the phase 3 write)", () => {
-	/** A delivery as the replay callable answers it: snake_case, unix seconds. */
 	const sdkDelivery = () => ({
 		id: DELIVERY_ID,
 		object: "webhook_delivery",
@@ -307,29 +518,64 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 		updated_at: 1_757_907_200,
 	});
 
-	/** A callable tree that records what the retry sent. */
-	const replayApi = (
-		replay: DomainWriteCallable,
-	): {
-		api: Parameters<typeof retryWebhookDelivery>[0];
-		contexts: unknown[];
-	} => {
-		const contexts: unknown[] = [];
-		const refuse = async (): Promise<never> => {
+	const replayApi = (replay: DomainWriteCallable) => {
+		const contexts: Array<Parameters<DomainWriteCallable>[0]> = [];
+		const refuse: DomainWriteCallable = async () => {
 			throw new Error("not under test");
 		};
-		return {
-			api: {
-				customers: { create: refuse, update: refuse, delete: refuse },
-				webhookDeliveries: {
-					replay: async (context) => {
-						contexts.push(context);
-						return replay(context);
-					},
+		const api: Parameters<typeof retryWebhookDelivery>[0] = {
+			customers: { create: refuse, update: refuse, delete: refuse },
+			webhookDeliveries: {
+				replay: async (context) => {
+					contexts.push(context);
+					return replay(context);
 				},
 			},
-			contexts,
+			products: {
+				create: refuse,
+				update: refuse,
+				delete: refuse,
+				benefits: { attach: refuse, detach: refuse },
+			},
+			prices: {
+				create: refuse,
+				update: refuse,
+				archive: refuse,
+				tiers: { create: refuse },
+			},
+			discounts: { create: refuse, update: refuse, delete: refuse },
+			invoices: {
+				create: refuse,
+				update: refuse,
+				finalize: refuse,
+				void: refuse,
+				markUncollectible: refuse,
+			},
+			invoiceItems: {
+				create: refuse,
+				retrieve: refuse,
+				update: refuse,
+				delete: refuse,
+			},
+			subscriptions: {
+				update: refuse,
+				cancel: refuse,
+				pause: refuse,
+				resume: refuse,
+			},
+			checkout: { sessions: { create: refuse, expire: refuse } },
+			meters: { create: refuse, update: refuse, usage: refuse },
+			meterEvents: { create: refuse },
+			paymentMethods: {
+				create: refuse,
+				update: refuse,
+				attach: refuse,
+				detach: refuse,
+				delete: refuse,
+			},
+			benefits: { create: refuse, update: refuse, delete: refuse },
 		};
+		return { api, contexts };
 	};
 
 	it("re-queues through the callable and answers the wire-shaped row", async () => {
@@ -337,8 +583,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 
 		const summary = await retryWebhookDelivery(api, DELIVERY_ID);
 
-		// `POST /webhook-deliveries/:id/replay` reads `ctx.params`; the id
-		// is a path parameter, never a body field.
 		expect(contexts).toEqual([{ params: { id: DELIVERY_ID } }]);
 		expect(summary).toEqual({
 			id: DELIVERY_ID,
@@ -362,7 +606,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			new Error(`Webhook delivery ${DELIVERY_ID} not found`),
 			{ statusCode: 404 },
 		);
-		// The endpoint factory wraps every handler failure one link deep.
 		const wrapped = Object.assign(new Error(notFound.message), {
 			name: "ENDPOINT_ERROR",
 			cause: notFound,
@@ -375,8 +618,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			const failure = await rejection(() =>
 				retryWebhookDelivery(api, DELIVERY_ID),
 			);
-			// This write's not-found verdict names its own resource; the
-			// api's sentence still crosses unchanged.
 			expect(failure.code).toBe("unknown_webhook_delivery");
 			expect(failure.message).toBe(`Webhook delivery ${DELIVERY_ID} not found`);
 			expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(404);

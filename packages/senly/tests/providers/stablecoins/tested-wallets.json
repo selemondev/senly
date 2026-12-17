@@ -1,0 +1,275 @@
+{
+  "wallets": ["MetaMask", "Coinbase Wallet", "Rabby"],
+  "entries": [
+    {
+      "network": "ethereum",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "ethereum",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "ethereum",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "ethereum-sepolia",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "ethereum-sepolia",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "ethereum-sepolia",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base-sepolia",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base-sepolia",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "base-sepolia",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum-sepolia",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum-sepolia",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "arbitrum-sepolia",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism-sepolia",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism-sepolia",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "optimism-sepolia",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon-amoy",
+      "wallet": "MetaMask",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon-amoy",
+      "wallet": "Coinbase Wallet",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    },
+    {
+      "network": "polygon-amoy",
+      "wallet": "Rabby",
+      "walletVersion": null,
+      "date": null,
+      "qrShowsToken": null,
+      "qrShowsAmountWithSixDecimals": null,
+      "qrShowsMerchantAsRecipient": null
+    }
+  ]
+}

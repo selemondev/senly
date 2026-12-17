@@ -1,5 +1,10 @@
-import { Badge } from "@senly/ui/badge";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
+import { Badge } from "@senly/ui/react/badge";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+} from "@senly/ui/react/sheet";
 import type { ReactElement } from "react";
 
 import type { CellValue } from "../../../../src/lanes/database/contract";
@@ -7,27 +12,21 @@ import { CellValueView } from "../../components/cell-value";
 
 export type RowField = {
 	name: string;
-	dataType: string;
+	dataType: string | null;
 	isPrimaryKey: boolean;
 	value: CellValue;
 };
 
-/**
- * The grid truncates; this is where a row is actually readable. It renders
- * the same `CellValueView` the cells use, so a JSON column looks the same in
- * both places — only unclipped.
- */
 export const RowSheet = ({
 	open,
 	onOpenChange,
-	table,
+	title,
 	rowIndex,
 	fields,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	table: string;
-	/** Absolute index in the table's current ordering, for orientation. */
+	title: string;
 	rowIndex: number;
 	fields: RowField[];
 }): ReactElement => (
@@ -35,7 +34,7 @@ export const RowSheet = ({
 		<SheetContent side="right" className="db-row-sheet">
 			<SheetHeader>
 				<SheetTitle>
-					{table}
+					{title}
 					<span className="db-row-sheet__index">row {rowIndex + 1}</span>
 				</SheetTitle>
 			</SheetHeader>
@@ -47,10 +46,16 @@ export const RowSheet = ({
 							{field.isPrimaryKey ? (
 								<Badge variant="secondary">pk</Badge>
 							) : null}
-							<span className="db-row-sheet__type">{field.dataType}</span>
+							{field.dataType === null ? null : (
+								<span className="db-row-sheet__type">{field.dataType}</span>
+							)}
 						</dt>
 						<dd className="db-row-sheet__value">
-							<CellValueView value={field.value} dataType={field.dataType} />
+							<CellValueView
+								value={field.value}
+								dataType={field.dataType}
+								layout="block"
+							/>
 						</dd>
 					</div>
 				))}

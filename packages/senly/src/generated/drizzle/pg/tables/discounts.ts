@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	index,
@@ -32,9 +33,15 @@ export const discountSchema: any = pgTable(
 		name: varchar("name", { length: 255 }),
 		description: text("description"),
 		type: discountType("type").notNull().default("FIXED_AMOUNT"),
-		value: integer("value").notNull(),
-		minimumAmount: integer("minimum_amount").notNull(),
-		maximumDiscountAmount: integer("maximum_discount_amount").notNull(),
+		value: bigint("value", { mode: "number" }).notNull(),
+		percentOff: integer("percent_off"),
+		amountOff: bigint("amount_off", { mode: "number" }),
+		currency: varchar("currency", { length: 3 }),
+		percentBasisPoints: integer("percent_basis_points"),
+		minimumAmount: bigint("minimum_amount", { mode: "number" }).notNull(),
+		maximumDiscountAmount: bigint("maximum_discount_amount", {
+			mode: "number",
+		}).notNull(),
 		maxUses: integer("max_uses"),
 		maxUsesPerCustomer: integer("max_uses_per_customer").notNull().default(1),
 		duration: discountDuration("duration").notNull().default("ONCE"),
@@ -80,7 +87,9 @@ export const discountSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("discounts_active_idx").on(table.active, table.deleted),
@@ -89,9 +98,19 @@ export const discountSchema: any = pgTable(
 			.where(sql.raw('"deleted" = false')),
 		check("discounts_value_positive_check", sql.raw('"value" > 0')),
 		check(
-			"discounts_percentage_range_check",
+			"discounts_currency_check",
+			sql.raw('("currency" IS NULL) OR ("currency" ~ \'^[A-Z]{3}$\')'),
+		),
+		check(
+			"discounts_value_by_type_check",
 			sql.raw(
-				'(("type" = \'PERCENTAGE\') AND ("value" > 0) AND ("value" <= 100)) OR ("type" = \'FIXED_AMOUNT\')',
+				'(("type" = \'PERCENTAGE\') AND ("percent_off" IS NOT NULL) AND ("percent_off" >= 1) AND ("percent_off" <= 100) AND ("amount_off" IS NULL)) OR (("type" = \'FIXED_AMOUNT\') AND ("amount_off" IS NOT NULL) AND ("amount_off" > 0) AND ("percent_off" IS NULL) AND ("currency" IS NOT NULL))',
+			),
+		),
+		check(
+			"discounts_currency_required_for_amounts_check",
+			sql.raw(
+				'("currency" IS NOT NULL) OR (("amount_off" IS NULL) AND ("minimum_amount" = 0) AND ("maximum_discount_amount" = 0))',
 			),
 		),
 		check(

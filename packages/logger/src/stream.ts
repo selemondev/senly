@@ -20,10 +20,6 @@ export interface LogStream {
 	[Symbol.asyncIterator](): AsyncIterator<WideEvent>;
 }
 
-/**
- * Adapts evlog streams to WideEvent inputs, subscriber filters, isolated
- * asynchronous listeners, and filterable history.
- */
 export const createLogStream = (options: LogStreamOptions = {}): LogStream => {
 	const inner = createStreamDrain({
 		buffer: Math.max(0, options.buffer ?? 100),
@@ -72,3 +68,85 @@ export const subscribeToLogs = (
 
 export const getRecentLogs = (filter?: LogStreamFilter): WideEvent[] =>
 	defaultStream.recent(filter);
+
+export interface NormalizedLogFacets {
+	domain?: string;
+	action?: string;
+	outcome?: string;
+	message?: string;
+}
+
+const isPlainObject = (value: unknown): value is object =>
+	Object(value) === value &&
+	!(value instanceof Function) &&
+	!Array.isArray(value);
+
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	Object(value) !== value;
+
+export const normalizeLogRecord = <T extends object>(
+	record: T,
+): T & NormalizedLogFacets => {
+	const rawEvent = "event" in record ? record.event : undefined;
+	const event = isPlainObject(rawEvent) ? rawEvent : undefined;
+	const rawData =
+		event !== undefined && "data" in event ? event.data : undefined;
+	const data = isPlainObject(rawData) ? rawData : undefined;
+
+	const lifted: NormalizedLogFacets = {};
+	let hasLifted = false;
+	if (data !== undefined) {
+		if (
+			"domain" in data &&
+			isStringValue(data.domain) &&
+			(!("domain" in record) || record.domain === undefined)
+		) {
+			lifted.domain = data.domain;
+			hasLifted = true;
+		}
+		if (
+			"action" in data &&
+			isStringValue(data.action) &&
+			(!("action" in record) || record.action === undefined)
+		) {
+			lifted.action = data.action;
+			hasLifted = true;
+		}
+		if (
+			"outcome" in data &&
+			isStringValue(data.outcome) &&
+			(!("outcome" in record) || record.outcome === undefined)
+		) {
+			lifted.outcome = data.outcome;
+			hasLifted = true;
+		}
+	}
+	if (!("message" in record) || record.message === undefined) {
+		const requestLogs =
+			"requestLogs" in record ? record.requestLogs : undefined;
+		const lastLog: unknown = Array.isArray(requestLogs)
+			? requestLogs.at(-1)
+			: undefined;
+		const lastMessage =
+			isPlainObject(lastLog) &&
+			"message" in lastLog &&
+			isStringValue(lastLog.message)
+				? lastLog.message
+				: undefined;
+		const eventType =
+			event !== undefined && "type" in event && isStringValue(event.type)
+				? event.type
+				: undefined;
+		const message = lastMessage ?? eventType;
+		if (message !== undefined) {
+			lifted.message = message;
+			hasLifted = true;
+		}
+	}
+	if (!hasLifted) {
+		// SAFETY: no facets were lifted, so returning `record` preserves identity and all existing fields.
+		return record as T & NormalizedLogFacets;
+	}
+	return { ...record, ...lifted };
+};

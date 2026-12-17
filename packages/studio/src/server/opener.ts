@@ -11,16 +11,16 @@ const platformArgs = (command: string, url: string): string[] =>
 
 export type BrowserOpener = { open(url: string): Promise<void> };
 
-const runSpawn = (cmd: string, args: string[]): Promise<unknown> => {
-	const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+const runSpawn = (cmd: string, args: string[]): Promise<void> => {
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
 	const child = spawn(cmd, args, { stdio: "ignore", detached: true });
 	child.once("error", reject);
-	child.once("spawn", () => resolve(undefined));
+	child.once("spawn", () => resolve());
 	return promise;
 };
 
 export const createBrowserOpener = (
-	spawnCommand: (cmd: string, args: string[]) => Promise<unknown> = runSpawn,
+	spawnCommand: (cmd: string, args: string[]) => Promise<void> = runSpawn,
 ): BrowserOpener => ({
 	open: async (url) => {
 		const command = platformOpener();

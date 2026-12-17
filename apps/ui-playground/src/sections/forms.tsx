@@ -1,6 +1,6 @@
-import { Button } from "@senly/ui/button";
-import { Calendar } from "@senly/ui/calendar";
-import { Checkbox } from "@senly/ui/checkbox";
+import { Button } from "@senly/ui/react/button";
+import { Calendar } from "@senly/ui/react/calendar";
+import { Checkbox } from "@senly/ui/react/checkbox";
 import {
 	Combobox,
 	ComboboxContent,
@@ -8,22 +8,23 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
-import { DatePicker } from "@senly/ui/date-picker";
-import type { DateRange } from "@senly/ui/date-range-picker";
-import { DateRangePicker } from "@senly/ui/date-range-picker";
+} from "@senly/ui/react/combobox";
+import { CopyButton } from "@senly/ui/react/copy-button";
+import { DatePicker } from "@senly/ui/react/date-picker";
+import type { DateRange } from "@senly/ui/react/date-range-picker";
+import { DateRangePicker } from "@senly/ui/react/date-range-picker";
 import {
 	Field,
 	FieldControl,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/field";
-import { Input } from "@senly/ui/input";
-import { InputOTP } from "@senly/ui/input-otp";
-import { Label } from "@senly/ui/label";
-import { NumberField } from "@senly/ui/number-field";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
+} from "@senly/ui/react/field";
+import { Input } from "@senly/ui/react/input";
+import { InputOTP } from "@senly/ui/react/input-otp";
+import { Label } from "@senly/ui/react/label";
+import { NumberField } from "@senly/ui/react/number-field";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
 import {
 	Select,
 	SelectContent,
@@ -33,12 +34,12 @@ import {
 	SelectSeparator,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Slider } from "@senly/ui/slider";
-import { Switch } from "@senly/ui/switch";
-import { Textarea } from "@senly/ui/textarea";
-import { Toggle } from "@senly/ui/toggle";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
+} from "@senly/ui/react/select";
+import { Slider } from "@senly/ui/react/slider";
+import { Switch } from "@senly/ui/react/switch";
+import { Textarea } from "@senly/ui/react/textarea";
+import { Toggle } from "@senly/ui/react/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
 import type { JSX, ReactNode } from "react";
 import { useState } from "react";
 
@@ -106,7 +107,6 @@ function BoldIcon() {
 	);
 }
 
-/** Inline label wrapper for boolean controls (checkbox, switch, radio). */
 function ControlLabel({
 	children,
 	text,
@@ -170,6 +170,64 @@ function ButtonSection() {
 						Delete
 					</Button>
 					<Button variant="link">Learn more</Button>
+				</Row>
+			</Panel>
+
+			<Panel label="Pending">
+				<Row>
+					<Button pending>Save customer</Button>
+					<Button variant="outline" pending>
+						Retry delivery
+					</Button>
+					<Button size="sm" pending>
+						Run query
+					</Button>
+				</Row>
+			</Panel>
+		</Section>
+	);
+}
+
+function CopyButtonSection() {
+	return (
+		<Section
+			title="Copy button"
+			description="Copies a value, swaps its icon to a check and announces the copy."
+		>
+			<Panel label="Icon only">
+				<Row>
+					<CopyButton value="cus_1a2b3c" subject="customer ID" />
+					<CopyButton value="cus_1a2b3c" subject="customer ID" size="sm" />
+					<CopyButton
+						value="whsec_9f8e7d"
+						subject="signing secret"
+						variant="outline"
+						size="sm"
+					/>
+				</Row>
+			</Panel>
+			<Panel label="Labelled">
+				<Row>
+					<CopyButton value="cus_1a2b3c" subject="customer ID">
+						Copy ID
+					</CopyButton>
+					<CopyButton
+						value="SELECT * FROM customers;"
+						subject="query"
+						variant="secondary"
+						size="sm"
+					>
+						Copy query
+					</CopyButton>
+					<CopyButton
+						value="https://api.senly.dev/v1/customers"
+						subject="endpoint URL"
+						variant="outline"
+						size="sm"
+						iconPlacement="end"
+					>
+						Copy URL
+					</CopyButton>
 				</Row>
 			</Panel>
 		</Section>
@@ -695,6 +753,7 @@ export function FormsSections(): JSX.Element {
 	return (
 		<>
 			<ButtonSection />
+			<CopyButtonSection />
 			<InputSection />
 			<LabelSection />
 			<TextareaSection />

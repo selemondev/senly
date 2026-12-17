@@ -1,0 +1,180 @@
+---
+title: "React Router"
+description: "Mount Senly as a React Router splat route, scaffold the checkout page, and create sessions from actions."
+---
+
+Senly mounts in a React Router framework application as a single splat resource route. Other loaders and actions import and call the same `billing` instance directly.
+
+## Install the packages
+
+Run the CLI to install dependencies, generate the billing configuration, splat route, and checkout page, and populate `.env`. To skip framework detection, pass `--framework react-router`.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init --framework react-router
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli@next init --framework react-router
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli@next init --framework react-router
+```
+
+```bash tab="bun"
+bunx @senlys/cli@next init --framework react-router
+```
+
+To install manually instead, add the packages that the billing configuration and checkout page import:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+npm install -D @types/pg
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+pnpm add -D @types/pg
+```
+
+```bash tab="yarn"
+yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+yarn add -D @types/pg
+```
+
+```bash tab="bun"
+bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+bun add -d @types/pg
+```
+
+By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
+
+## Create the billing instance
+
+Create `app/lib/billing.server.ts` to export the shared Senly instance for your loaders and actions.
+
+```ts title="app/lib/billing.server.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	appName: "Acme",
+	basePath: "/api/billing",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustedIpHeaders: ["x-forwarded-for"],
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+	testClocks: process.env.NODE_ENV === "development",
+});
+```
+
+The CLI sets `appName` from the `name` field in `package.json`. The `.server` suffix excludes this module from the browser bundle. `trustedIpHeaders` loads the last IP in `x-forwarded-for` because resource routes do not expose a raw socket address. If your proxy sets a different header such as `x-real-ip`, update `trustedIpHeaders`.
+
+## Mount the handler
+
+Create `app/routes/api.billing.$.ts` to forward every request under `/api/billing` to `billing.handler`.
+
+```ts title="app/routes/api.billing.$.ts"
+// @filename: +types/api.billing.$.ts
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+export namespace Route {
+	export type LoaderArgs = LoaderFunctionArgs;
+	export type ActionArgs = ActionFunctionArgs;
+}
+// @filename: api.billing.$.ts
+// ---cut---
+import { billing } from "../lib/billing.server";
+import type { Route } from "./+types/api.billing.$";
+
+export const loader = ({ request }: Route.LoaderArgs) =>
+	billing.handler(request);
+export const action = ({ request }: Route.ActionArgs) =>
+	billing.handler(request);
+```
+
+Register both billing routes in `app/routes.ts`. Applications that use `flatRoutes()` discover both files automatically.
+
+```ts title="app/routes.ts"
+import { type RouteConfig, route } from "@react-router/dev/routes";
+
+export default [
+	route("api/billing/*", "routes/api.billing.$.ts"),
+	route("checkout/:token", "routes/checkout.$token.tsx"),
+] satisfies RouteConfig;
+```
+
+`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
+
+The CLI also creates `app/routes/checkout.$token.tsx` to render `Checkout` from `@senlys/react` for `session.url`. It adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles.
+
+## Set the environment
+
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`.
+
+```bash title=".env"
+DATABASE_URL=postgres://localhost:5432/app
+REDIS_URL=redis://localhost:6379
+SENLY_SECRET=
+SENLY_URL=http://localhost:5173
+```
+
+With `--redis upstash`, `.env` also includes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. See [Redis](/docs/redis) for details.
+
+The Vite dev server sets `NODE_ENV=development` automatically. Startup behavior depends on `NODE_ENV`:
+
+| `NODE_ENV`                | Behavior                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
+
+After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
+
+## Call Senly from server code
+
+Add a resource route action to create a checkout session and return its URL. If you do not use `flatRoutes()`, register `route("api/checkout", "routes/api.checkout.ts")` in `app/routes.ts`.
+
+```ts title="app/routes/api.checkout.ts"
+// @filename: +types/api.checkout.ts
+import type { ActionFunctionArgs } from "react-router";
+export namespace Route {
+	export type ActionArgs = ActionFunctionArgs;
+}
+declare global {
+	interface Body {
+		json(): Promise<{ customerId: string; priceId: string; attemptId: string }>;
+	}
+}
+// @filename: api.checkout.ts
+// ---cut---
+import { billing } from "../lib/billing.server";
+import type { Route } from "./+types/api.checkout";
+
+export async function action({ request }: Route.ActionArgs) {
+	const { customerId, priceId, attemptId } = await request.json();
+	const session = await billing.checkout.sessions.create(
+		{
+			mode: "SUBSCRIPTION",
+			customer_id: customerId,
+			line_items: [{ price_id: priceId, quantity: 1 }],
+			success_url: "/welcome",
+			cancel_url: "/pricing",
+		},
+		{ idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}` },
+	);
+	return { url: session.url };
+}
+```
+
+In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
+
+## Next steps
+
+- [Checkout sessions](/docs/checkout): checkout modes, guest buyers, and promotion codes
+- [UI](/docs/ui): checkout and customer portal components
+- [Webhooks](/docs/webhooks): fulfill orders when a payment succeeds
+- [Go live](/docs/go-live): production readiness checklist

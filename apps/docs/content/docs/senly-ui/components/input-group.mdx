@@ -1,0 +1,165 @@
+---
+title: "Input Group"
+description: "Combines an input or textarea with leading or trailing text, icons, and action buttons inside one shared border."
+---
+
+Input Group attaches prefixes, suffixes, icons, or inline buttons to an input or textarea while sharing a single border and focus ring.
+
+<ComponentPreview name="input-group" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/price-input-group.tsx"
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+	InputGroupText,
+} from "@senlys/ui/react/input-group";
+
+export function PriceInputGroup() {
+	return (
+		<div className="grid gap-3">
+			<InputGroup>
+				<InputGroupAddon align="inline-start">
+					<InputGroupText>KES</InputGroupText>
+				</InputGroupAddon>
+				<InputGroupInput type="number" placeholder="1500" />
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton>Apply</InputGroupButton>
+				</InputGroupAddon>
+			</InputGroup>
+			<InputGroup>
+				<InputGroupAddon align="inline-start">
+					<InputGroupText>USDC</InputGroupText>
+				</InputGroupAddon>
+				<InputGroupInput type="number" placeholder="12.00" />
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton>Apply</InputGroupButton>
+				</InputGroupAddon>
+			</InputGroup>
+		</div>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/PriceInputGroup.vue"
+<script setup lang="ts">
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+	InputGroupText,
+} from "@senlys/ui/vue/input-group";
+</script>
+
+<template>
+	<div class="grid gap-3">
+		<InputGroup>
+			<InputGroupAddon align="inline-start">
+				<InputGroupText>KES</InputGroupText>
+			</InputGroupAddon>
+			<InputGroupInput type="number" placeholder="1500" />
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton>Apply</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+		<InputGroup>
+			<InputGroupAddon align="inline-start">
+				<InputGroupText>USDC</InputGroupText>
+			</InputGroupAddon>
+			<InputGroupInput type="number" placeholder="12.00" />
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton>Apply</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+	</div>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/PriceInputGroup.svelte"
+<script lang="ts">
+	import {
+		InputGroup,
+		InputGroupAddon,
+		InputGroupButton,
+		InputGroupInput,
+		InputGroupText,
+	} from "@senlys/ui/svelte/input-group";
+</script>
+
+<div class="grid gap-3">
+	<InputGroup>
+		<InputGroupAddon align="inline-start">
+			<InputGroupText>KES</InputGroupText>
+		</InputGroupAddon>
+		<InputGroupInput type="number" placeholder="1500" />
+		<InputGroupAddon align="inline-end">
+			<InputGroupButton>Apply</InputGroupButton>
+		</InputGroupAddon>
+	</InputGroup>
+	<InputGroup>
+		<InputGroupAddon align="inline-start">
+			<InputGroupText>USDC</InputGroupText>
+		</InputGroupAddon>
+		<InputGroupInput type="number" placeholder="12.00" />
+		<InputGroupAddon align="inline-end">
+			<InputGroupButton>Apply</InputGroupButton>
+		</InputGroupAddon>
+	</InputGroup>
+</div>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="input-group"
+		label="Prefix and suffix"
+		hint="Currency label and search icon"
+	/>
+	<PreviewTile
+		name="input-group-actions"
+		label="Inline copy action"
+		hint="Read-only key paired with CopyButton"
+	/>
+</PreviewGrid>
+
+## Addon alignment
+
+`InputGroupAddon` accepts `align` with four placements:
+
+| Value            | Placement                                        |
+| ---------------- | ------------------------------------------------ |
+| `"inline-start"` | Left edge inside the input border (default).     |
+| `"inline-end"`   | Right edge inside the input border.              |
+| `"block-start"`  | Top bar above an `InputGroupTextarea`.           |
+| `"block-end"`    | Bottom footer bar below an `InputGroupTextarea`. |
+
+## Exports
+
+- `InputGroup`: Group container with shared border and focus ring.
+- `InputGroupAddon`: Slot container for text, icons, or buttons.
+- `InputGroupText`: Styled static prefix or suffix text.
+- `InputGroupInput`: Borderless input sized to fill the group.
+- `InputGroupTextarea`: Borderless textarea for multi-line groups.
+- `InputGroupButton`: Compact button styled for inline addons.

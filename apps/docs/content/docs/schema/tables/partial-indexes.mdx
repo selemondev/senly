@@ -1,0 +1,75 @@
+---
+title: "Partial indexes"
+description: "Enforce conditional uniqueness across PostgreSQL and MySQL with partial unique indexes."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Chain `.where(expression)` (or its alias `.when(expression)`) onto `unique(name).on(...columns)` to enforce uniqueness only on rows that match a predicate.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { and, column, defineTable, unique } from "@senlys/schema";
+
+export const documents = defineTable(
+	"documents",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		externalRef: column.string("external_ref", { length: 128 }),
+		deleted: column.boolean("deleted").notNull().default(false),
+	},
+	(table) => [
+		unique("documents_active_external_ref_key")
+			.on(table.workspaceId, table.externalRef)
+			.where(and(table.deleted.eq(false), table.externalRef.isNotNull())),
+	],
+);
+```
+
+Active documents (`deleted = false` with a non-null `external_ref`) must be unique per workspace. Soft-deleted documents or rows with `external_ref = null` can repeat.
+
+## How PostgreSQL and MySQL emit the same rule
+
+PostgreSQL supports partial unique indexes natively. MySQL lacks `CREATE UNIQUE INDEX ... WHERE`. Instead, `generateSQL` lowers the predicate into a stored generated column and adds that column to the unique index.
+
+### PostgreSQL output
+
+```sql title="PostgreSQL DDL"
+create unique index "documents_active_external_ref_key"
+  on "documents" ("workspace_id", "external_ref")
+  where ("deleted" = false) AND ("external_ref" is not null);
+```
+
+### MySQL output
+
+```sql title="MySQL DDL"
+alter table `documents`
+  add column `senly_documents_active_external_ref_key` tinyint
+  generated always as (case when `deleted` = false then 1 else null end) stored;
+
+create unique index `documents_active_external_ref_key`
+  on `documents` (`workspace_id`, `external_ref`, `senly_documents_active_external_ref_key`);
+```
+
+Notice two details in the MySQL output:
+
+| Detail                              | Behavior                                                                                                                                                                                                                                                                         |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Null-distinct semantics             | When the predicate evaluates to false, the generated column stores `NULL`. MySQL treats `NULL` entries in a unique index as distinct, so non-matching rows never collide.                                                                                                        |
+| Simplified `IS NOT NULL` predicates | `buildSchema` omits `keyColumn.isNotNull()` from the MySQL generated column expression because a `NULL` key column already makes the unique index entry distinct. Avoiding a generated-column dependency on a foreign-key column prevents InnoDB `ER_CANNOT_ADD_FOREIGN` errors. |
+
+## Limits and restrictions
+
+| Restriction                   | Details                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unique indexes only           | Adding `.where(...)` or `.when(...)` to a non-unique `index()` fails with `unportable_partial_index`.                                                                               |
+| Generated column name budget  | MySQL names the generated column `senly_<indexName>`, which must fit within 64 characters (`derived_identifier_too_long`).                                                          |
+| Self-referential foreign keys | On a self-referential table, `cascade` or `set_null` on `onDelete` or `onUpdate` cannot target a column in a partial-unique predicate (`unportable_self_referential_check_action`). |
+
+<Callout type="info">
+	`diffSchema` ignores `senly_` columns when it compares table definitions. It
+	drops them if you remove the partial unique index because `senly_` names
+	belong to generated emulation columns.
+</Callout>

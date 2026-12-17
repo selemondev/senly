@@ -1,0 +1,74 @@
+---
+title: "Local workflow"
+description: "Combine Studio with your dev server, CLI commands, keyboard shortcuts, and the SQL console to test billing flows locally."
+---
+
+Studio connects directly to the same database and Redis instance as your local application. Every API request, webhook delivery, and CLI event appears in the UI immediately.
+
+## Three-terminal setup
+
+Start your application, Studio, and the Senly CLI side by side during active development:
+
+| Terminal                      | Command or action                                                                                                         | Purpose                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Terminal 1 (Your application) | Start your framework dev server with `NODE_ENV=development`.                                                              | Activates billing routes and test clocks.                   |
+| Terminal 2 (Studio)           | Start Studio with `NODE_ENV=development npx @senlys/studio@next ./src/billing.ts` (or `pnpm dlx`, `yarn dlx`, or `bunx`). | Inspects records, advances test clocks, and browses tables. |
+| Terminal 3 (Senly CLI)        | Run `npx @senlys/cli@next listen` or `npx @senlys/cli@next trigger invoice.paid`.                                         | Streams webhook events or generates test activity.          |
+
+To test local on-chain or provider callbacks, start local development chains with `npx @senlys/cli@next dev`. That command also pays open attempts automatically.
+
+## Command palette and shortcuts
+
+Press `Cmd+K` (macOS) or `Ctrl+K` (Windows/Linux) anywhere in Studio to open the command palette:
+
+| Action               | How to use                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Jump to pages        | Type a section name such as `Customers`, `Invoices`, `Webhooks`, `Test clocks`, or `SQL`.                  |
+| Trigger page actions | Edit the current record, grant or debit a balance, create a price, or rotate a signing secret.             |
+| Find records by ID   | Paste a full Senly ID (`cus_...`, `pi_...`, `inv_...`, `sub_...`), a provider receipt ID, or a request ID. |
+
+Press `G` followed by a single key to switch sections from anywhere outside text inputs:
+
+| Shortcut     | Section         |
+| ------------ | --------------- |
+| `G` then `C` | Customers       |
+| `G` then `P` | Products        |
+| `G` then `R` | Prices          |
+| `G` then `D` | Discounts       |
+| `G` then `A` | Payment intents |
+| `G` then `T` | Transactions    |
+| `G` then `S` | Subscriptions   |
+| `G` then `I` | Invoices        |
+| `G` then `E` | Events          |
+| `G` then `W` | Webhooks        |
+| `G` then `K` | Test clocks     |
+| `G` then `J` | Jobs            |
+| `G` then `L` | Logs            |
+| `G` then `B` | Database tables |
+| `G` then `Q` | SQL console     |
+
+## Database Explorer and SQL console
+
+Studio includes a Tables browser, a [schema visualizer](/docs/studio/schema-visualizer), and an SQL console under the Database group in the sidebar.
+
+| Feature                  | Behavior                                                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Open in database         | Most detail pages provide an Open in database action in the menu. It opens the physical row in the table browser, filtered by `id`.                                                  |
+| Filter and sort          | Filter any table column with `eq`, `ne`, `contains`, `starts_with`, range operators (`gt`, `gte`, `lt`, `lte`), or null filters (`is_null`, `is_not_null`).                          |
+| Safe SQL console         | Execute `SELECT` or `EXPLAIN` statements with PostgreSQL or MySQL syntax highlighting and shareable query URLs.                                                                      |
+| Read-only billing policy | Apply billing changes through Studio actions or the Senly API. The [SQL console is read-only](/docs/studio/access#sql-access) on every connector, even when domain edits are active. |
+
+## Logs and background jobs
+
+Keep Logs (`/logs`) or Jobs (`/jobs`) open in another tab while testing checkout or renewal flows:
+
+| View | Details                                                                                                                                                            |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Logs | Streams structured runtime logs over Server-Sent Events (SSE), with filters for log level, domain, and outcome.                                                    |
+| Jobs | Displays queue backlogs, active and failed jobs, hourly throughput metrics, and recurring schedulers. You can retry failed jobs or trigger schedulers immediately. |
+
+## Related
+
+- [Events](/docs/studio/events): Inspect events, live logs, and background jobs in detail.
+- [Test clocks](/docs/studio/test-clocks): Simulate months of renewals and dunning in seconds.
+- [CLI](/docs/cli): Full reference for `listen`, `trigger`, `clock`, and `doctor`.

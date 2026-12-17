@@ -5,7 +5,9 @@
 import { sql } from "drizzle-orm";
 import {
 	boolean,
+	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -14,6 +16,8 @@ import {
 	uuid,
 	varchar,
 } from "drizzle-orm/pg-core";
+
+import { testClockSchema } from "./test-clocks";
 
 export const customerSchema: any = pgTable(
 	"customers",
@@ -32,6 +36,8 @@ export const customerSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		testClockId: uuid("test_clock_id"),
+		stateVersion: integer("state_version").notNull().default(0),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -43,18 +49,29 @@ export const customerSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
+		timeZone: varchar("time_zone", { length: 64 }),
+		accountReference: varchar("account_reference", { length: 20 }),
 	},
 	(table) => [
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "customers_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("customer_first_name_idx").on(table.firstName),
 		uniqueIndex("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.where(sql.raw('("phone_number" IS NOT NULL) AND ("deleted" = false)')),
-		uniqueIndex("customer_email_idx")
-			.on(table.email)
-			.where(sql.raw('"deleted" = false')),
+		uniqueIndex("customer_account_reference_idx")
+			.on(table.accountReference)
+			.where(sql.raw('"account_reference" IS NOT NULL')),
+		index("customer_email_idx").on(table.email),
 		uniqueIndex("customer_external_id_idx")
 			.on(table.externalId)
 			.where(sql.raw('("external_id" IS NOT NULL) AND ("deleted" = false)')),
+		index("customers_test_clock_idx").on(table.testClockId),
 	],
 );

@@ -21,11 +21,18 @@ coverage
 # Vercel
 .vercel
 
+# Cloudflare Wrangler
+.wrangler
+
 # Build Outputs
 .next/
 out/
 build
 dist
+hosted-dist
+
+# e2e runner output (reports, artifacts, replay cache, logs)
+.e2e
 
 
 # Debug
@@ -38,6 +45,5 @@ yarn-error.log*
 *.pem
 
 # Studio connector scratch: the RPC audit journal and report spool a local
-# `senly-studio` run writes beside the app it booted.
+# `bunx @senly/studio` run writes beside the app it booted.
 .senly/
-.omp/

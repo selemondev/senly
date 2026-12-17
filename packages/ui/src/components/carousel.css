@@ -10,10 +10,12 @@
 
 :where(.senly-carousel__track) {
 	display: flex;
+	margin-left: -1rem;
 }
 
 :where(.senly-carousel__track--vertical) {
 	flex-direction: column;
+	margin-left: 0;
 }
 
 :where(.senly-carousel__item) {
@@ -31,7 +33,6 @@
 	padding-left: 0;
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-carousel__button) {
 	position: absolute;
 	top: 50%;
@@ -50,7 +51,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -98,7 +99,6 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-carousel__button:disabled) {
 	opacity: 0.5;
 	cursor: default;

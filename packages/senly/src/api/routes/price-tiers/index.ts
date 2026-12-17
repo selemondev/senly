@@ -1,11 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	Model,
-	SubscriptionStatus,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -14,30 +10,32 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import type {
 	PriceTierCreateRequest,
+	PriceTierListRequest,
 	PriceTierListResponse,
+	PriceResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
-import { priceTierCreateRequestSchema } from "@/core/schemas";
+import {
+	priceTierCreateRequestSchema,
+	priceTierListRequestSchema,
+	priceTierPriceRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -61,11 +59,9 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			enum: ["price_tier"],
 		},
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price this tier belongs to",
-		},
+		}),
 		up_to: {
 			type: "integer",
 			nullable: true,
@@ -77,7 +73,19 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		flat_amount: {
 			type: "integer",
-			description: "Fixed fee in the smallest currency unit for this tier",
+			description:
+				"Fixed fee in the smallest currency unit for this tier. The first tier's fee is billed for a period with zero quantity or usage.",
+		},
+		currency_options: {
+			type: "object",
+			additionalProperties: {
+				type: "object",
+				properties: {
+					unit_amount: { type: "integer" },
+					flat_amount: { type: "integer" },
+				},
+				required: ["unit_amount", "flat_amount"],
+			},
 		},
 		created_at: {
 			type: "integer",
@@ -91,6 +99,7 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"up_to",
 		"unit_amount",
 		"flat_amount",
+		"currency_options",
 		"created_at",
 	],
 };
@@ -103,19 +112,25 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "array",
 			items: priceTierResponseOpenApiSchema,
 		},
-		price_id: { type: "string", format: "uuid" },
+		price_id: publicIdOpenApi("price"),
+		has_more: {
+			type: "boolean",
+			description: "Whether there are more results beyond this page.",
+		},
+		url: {
+			type: "string",
+			description: "The URL for this list endpoint.",
+		},
 	},
-	required: ["object", "data", "price_id"],
+	required: ["object", "data", "price_id", "has_more", "url"],
 };
 
 const priceTierDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price whose tiers were deleted",
-		},
+		}),
 		object: {
 			type: "string",
 			enum: ["price_tier"],
@@ -176,33 +191,6 @@ const getPriceTierApiEventMeta = (
 			}
 		: null;
 
-const getPriceTierErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitPriceTierFailure = (
 	ctx: PriceTierRouteContext,
 	options: {
@@ -211,10 +199,10 @@ const emitPriceTierFailure = (
 		startedAt: number;
 		error: unknown;
 		priceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: PriceTiersBody;
 	},
 ) => {
-	const errorMeta = getPriceTierErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -267,42 +255,36 @@ const buildPriceTiersResult = (
 		object: "list",
 		data: tiers,
 		price_id: priceId,
+		has_more: false,
 	};
-};
-
-const ensurePriceHasNoActiveSubscriptions = async (
-	ctx: PriceTierRouteContext,
-	priceId: string,
-): Promise<void> => {
-	const activeSubscriptions =
-		await ctx.context.internalAdapter.findSubscriptionsByPrice(
-			priceId,
-			SubscriptionStatus.ACTIVE,
-		);
-
-	if (activeSubscriptions.length > 0) {
-		throw new ApiError(
-			`Price '${priceId}' has active subscriptions and its tiers cannot be changed`,
-			"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-			400,
-		);
-	}
 };
 
 type CreatePriceTiersAtomicResult = {
 	response: PriceTierListResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
 
 type ReplacePriceTiersAtomicResult = {
 	response: PriceTierListResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
 
 type DeletePriceTiersAtomicResult = {
 	response: PriceTierDeleteResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
+
+class UnchangedPriceTiers extends Error {
+	readonly tiers: PriceTierResponse[];
+
+	constructor(tiers: PriceTierResponse[]) {
+		super();
+		this.tiers = tiers;
+	}
+}
 
 export const validateTierOrder = (tiers: PriceTierCreateRequest[]): void => {
 	if (tiers.length === 0) {
@@ -397,9 +379,11 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "createPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
@@ -409,42 +393,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 						"Create price tiers for a TIERED or VOLUME pricing model price. " +
 						"Tiers must be provided in ascending order by up_to, with exactly one tier having up_to as null and that tier must be last. " +
 						"Fails if tiers already exist; use PUT to replace existing tiers.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["tiers"],
-									properties: {
-										tiers: {
-											type: "array",
-											minItems: 1,
-											maxItems: 50,
-											items: {
-												type: "object",
-												required: ["up_to", "unit_amount"],
-												properties: {
-													up_to: {
-														type: "integer",
-														nullable: true,
-													},
-													unit_amount: {
-														type: "integer",
-														minimum: 0,
-													},
-													flat_amount: {
-														type: "integer",
-														minimum: 0,
-														default: 0,
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Price tiers created successfully",
@@ -455,70 +403,32 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request or tier configuration",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-										"INVALID_TIERS",
-										"INVALID_TIER_ORDER",
-										"INVALID_TIER_VALUE",
-										"MISSING_INFINITY_TIER",
-										"MULTIPLE_INFINITY_TIERS",
-										"DUPLICATE_UP_TO",
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Price tiers already exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TIERS_ALREADY_EXIST",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or tier configuration",
+							[
+								"INVALID_PRICING_MODEL",
+								"INVALID_TIER_ORDER",
+								"INVALID_TIER_VALUE",
+								"INVALID_TIERS",
+								"MISSING_INFINITY_TIER",
+								"MULTIPLE_INFINITY_TIERS",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Price tiers already exist, or a subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS", "TIERS_ALREADY_EXIST"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 			const { tiers } = ctx.body;
@@ -526,7 +436,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				validateTierOrder(tiers);
 
@@ -536,6 +445,9 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const existing =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
@@ -556,9 +468,13 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 								return {
 									response: buildPriceTiersResult(price_id, created),
 									previousTiers: existing.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ response, previousTiers }) => ({
+							event: ({ response, previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,
@@ -585,10 +501,10 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 										after: { tiers: result.response.data },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {
@@ -648,9 +564,11 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "replacePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
@@ -660,36 +578,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 						"Replace all price tiers for a TIERED or VOLUME pricing model price. " +
 						"This atomically deletes all existing tiers and creates the new set. " +
 						"Tiers must be provided in ascending order by up_to, with exactly one tier having up_to as null and that tier must be last.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["tiers"],
-									properties: {
-										tiers: {
-											type: "array",
-											minItems: 1,
-											maxItems: 50,
-											items: {
-												type: "object",
-												required: ["up_to", "unit_amount"],
-												properties: {
-													up_to: { type: "integer", nullable: true },
-													unit_amount: { type: "integer", minimum: 0 },
-													flat_amount: {
-														type: "integer",
-														minimum: 0,
-														default: 0,
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Price tiers replaced successfully",
@@ -700,59 +588,32 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request or tier configuration",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-										"INVALID_TIERS",
-										"INVALID_TIER_ORDER",
-										"INVALID_TIER_VALUE",
-										"MISSING_INFINITY_TIER",
-										"MULTIPLE_INFINITY_TIERS",
-										"DUPLICATE_UP_TO",
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or tier configuration",
+							[
+								"INVALID_PRICING_MODEL",
+								"INVALID_TIER_ORDER",
+								"INVALID_TIER_VALUE",
+								"INVALID_TIERS",
+								"MISSING_INFINITY_TIER",
+								"MULTIPLE_INFINITY_TIERS",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 			const { tiers } = ctx.body;
@@ -760,7 +621,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				validateTierOrder(tiers);
 
@@ -770,10 +630,31 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const previousTiers =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
 									);
+								if (
+									previousTiers.data.length === tiers.length &&
+									tiers.every((tier, index) => {
+										const stored = previousTiers.data[index];
+										return (
+											stored !== undefined &&
+											stored.up_to === tier.up_to &&
+											stored.unit_amount === tier.unit_amount &&
+											stored.flat_amount === tier.flat_amount &&
+											isDeepStrictEqual(
+												stored.currency_options ?? {},
+												tier.currency_options ?? {},
+											)
+										);
+									})
+								) {
+									throw new UnchangedPriceTiers(previousTiers.data);
+								}
 								const created =
 									await ctx.context.internalAdapter.replacePriceTiers(
 										price_id,
@@ -782,9 +663,13 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								return {
 									response: buildPriceTiersResult(price_id, created),
 									previousTiers: previousTiers.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ response, previousTiers }) => ({
+							event: ({ response, previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,
@@ -811,10 +696,10 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 										after: { tiers: result.response.data },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {
@@ -854,6 +739,11 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result.response, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedPriceTiers) {
+					return ctx.json(buildPriceTiersResult(price_id, error.tiers), {
+						status: 200,
+					});
+				}
 				emitPriceTierFailure(ctx, {
 					type: "price_tier.replace_failed",
 					route,
@@ -874,12 +764,16 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceTierPriceRequestSchema,
+			query: priceTierListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { query: {} as PriceTierListRequest },
 				openapi: openapi({
 					summary: "List price tiers",
 					tags: ["Price Tiers"],
 					description:
-						"List all price tiers for a TIERED or VOLUME pricing model price, sorted by up_to in ascending order with the infinity tier last.",
+						"List the tiers of a TIERED or VOLUME pricing model price in ascending up_to order, with the infinity tier last.",
 					responses: {
 						"200": {
 							description: "Price tiers retrieved successfully",
@@ -890,37 +784,20 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid pricing model",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path or query parameter, or the price is not tiered",
+							["INVALID_PRICING_MODEL"],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 
@@ -928,8 +805,13 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
 
-				const result =
-					await ctx.context.internalAdapter.findPriceTiersByPrice(price_id);
+				const { limit, starting_after, ending_before } = ctx.query;
+				const result = await ctx.context.internalAdapter.listPriceTiers(
+					price_id,
+					limit,
+					starting_after,
+					ending_before,
+				);
 
 				emitEvent(ctx.context, {
 					type: "price_tier.listed",
@@ -971,6 +853,7 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deletePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceTierPriceRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete price tiers",
@@ -987,45 +870,33 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid pricing model",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Price not found or no tiers exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-										"NO_TIERS_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the price is not tiered",
+							["INVALID_PRICING_MODEL"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Price not found or no tiers exist",
+							["NO_TIERS_FOUND", "PRICE_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				const { result, event } =
 					await atomicStateChange<DeletePriceTiersAtomicResult>(
@@ -1033,6 +904,9 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const previousTiers =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
@@ -1056,9 +930,13 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 										deleted: true,
 									},
 									previousTiers: previousTiers.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ previousTiers }) => ({
+							event: ({ previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,
@@ -1084,10 +962,10 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 										before: { tiers: result.previousTiers },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {

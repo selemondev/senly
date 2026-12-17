@@ -1,4 +1,6 @@
-import { ApiError } from "@senly/errors";
+import { isDeepStrictEqual } from "node:util";
+
+import { ApiError, type ErrorContext } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -6,6 +8,7 @@ import {
 	EventsEnum,
 	Model,
 	Price,
+	TaxBehavior,
 	TransformQuantityRound,
 	UsageAggregation,
 } from "@senly/shared";
@@ -16,22 +19,19 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import type { PaymentMethodRouter } from "@/core/payments/payment-method-router";
 import type {
 	PriceCreateRequest,
 	PriceDeleteResponse,
@@ -42,43 +42,90 @@ import type {
 import {
 	priceCreateSchema,
 	priceListSchema,
+	priceRetrieveSchema,
 	priceUpdateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
-const priceCurrencyEnum = Object.values(Currency) as [string, ...string[]];
-const priceTypeEnum = Object.values(Price) as [string, ...string[]];
-const priceModelEnum = Object.values(Model) as [string, ...string[]];
-const usageAggregationEnum = Object.values(UsageAggregation) as [
-	string,
-	...string[],
-];
-const transformQuantityRoundEnum = Object.values(TransformQuantityRound) as [
-	string,
-	...string[],
-];
+const priceCurrencyEnum = Object.values(Currency);
+const priceTypeEnum = Object.values(Price);
+const priceModelEnum = Object.values(Model);
+const usageAggregationEnum = Object.values(UsageAggregation);
+const transformQuantityRoundEnum = Object.values(TransformQuantityRound);
+const taxBehaviorEnum = Object.values(TaxBehavior);
 
 const toPriceCurrency = (value: string | undefined): Currency | undefined =>
-	value && priceCurrencyEnum.includes(value) ? (value as Currency) : undefined;
+	priceCurrencyEnum.find((currency) => currency === value);
 
 const toPriceType = (value: string | undefined): Price | undefined =>
-	value && priceTypeEnum.includes(value) ? (value as Price) : undefined;
+	priceTypeEnum.find((priceType) => priceType === value);
 
 const toPriceModel = (value: string | undefined): Model | undefined =>
-	value && priceModelEnum.includes(value) ? (value as Model) : undefined;
+	priceModelEnum.find((model) => model === value);
+
+const refuseUnchargeablePriceAmounts = (
+	router: Pick<PaymentMethodRouter, "amountRules">,
+	price: {
+		type: string;
+		currency: string;
+		unit_amount?: number | null;
+		currency_options?: PriceCreateRequest["currency_options"];
+	},
+): void => {
+	if (price.type !== Price.ONE_TIME) return;
+	const amounts: [string, string, number | null | undefined][] = [
+		["unit_amount", price.currency, price.unit_amount],
+		...Object.entries(price.currency_options ?? {}).map(
+			([currency, option]): [string, string, number | null | undefined] => [
+				`currency_options.${currency}.unit_amount`,
+				currency,
+				option?.unit_amount,
+			],
+		),
+	];
+	for (const [param, currency, amount] of amounts) {
+		if (amount === null || amount === undefined) continue;
+		refuseAmountOffStep(
+			amount,
+			currency,
+			router.amountRules(currency),
+			param,
+			param,
+		);
+	}
+};
 
 const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
-		product_id: { type: "string", format: "uuid" },
+		product_id: publicIdOpenApi("prod"),
 		meter_id: { type: "string", nullable: true },
 		unit_amount: { type: "integer", nullable: true },
 		currency: { type: "string", enum: priceCurrencyEnum },
+		currency_options: {
+			type: "object",
+			additionalProperties: {
+				type: "object",
+				properties: {
+					unit_amount: { type: "integer", nullable: true },
+					billing_thresholds: {
+						type: "object",
+						nullable: true,
+						required: ["amount_gte"],
+						properties: {
+							amount_gte: { type: "integer", minimum: 1 },
+						},
+					},
+				},
+				required: ["unit_amount"],
+			},
+		},
 		type: { type: "string", enum: priceTypeEnum },
 		pricing_model: {
 			type: "string",
@@ -109,6 +156,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			required: ["divide_by", "round"],
 		},
 		active: { type: "boolean" },
+		tax_behavior: { type: "string", enum: taxBehaviorEnum },
 		archived_at: { type: "integer", nullable: true },
 		metadata: {
 			type: "object",
@@ -126,6 +174,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"meter_id",
 		"unit_amount",
 		"currency",
+		"currency_options",
 		"type",
 		"pricing_model",
 		"billing_interval",
@@ -133,6 +182,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"trial_period_days",
 		"usage_aggregation",
 		"transform_quantity",
+		"tax_behavior",
 		"active",
 		"archived_at",
 		"metadata",
@@ -158,7 +208,7 @@ const priceListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const priceDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
 		deleted: { type: "boolean", enum: [true] },
 	},
@@ -207,33 +257,6 @@ const getPriceApiEventMeta = (
 			}
 		: null;
 
-const getPriceErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitPriceFailure = (
 	ctx: PriceRouteContext,
 	options: {
@@ -242,10 +265,10 @@ const emitPriceFailure = (
 		startedAt: number;
 		error: unknown;
 		priceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
-	const errorMeta = getPriceErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -277,6 +300,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: priceCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PriceCreateRequest,
 				},
@@ -285,71 +309,6 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Create a new price for a product. Prices define how much and how often to charge.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										product_id: { type: "string", format: "uuid" },
-										meter_id: {
-											type: "string",
-											description: "Meter ID required for METERED prices",
-										},
-										unit_amount: { type: "integer", minimum: 0 },
-										currency: {
-											type: "string",
-											enum: priceCurrencyEnum,
-											default: Currency.KES,
-										},
-										type: {
-											type: "string",
-											enum: priceTypeEnum,
-											default: Price.ONE_TIME,
-										},
-										pricing_model: {
-											type: "string",
-											enum: priceModelEnum,
-											default: Model.FLAT,
-										},
-										billing_interval: {
-											type: "string",
-											enum: ["DAY", "WEEK", "MONTH", "YEAR"],
-										},
-										billing_interval_count: { type: "integer", minimum: 1 },
-										trial_period_days: { type: "integer", minimum: 0 },
-										usage_aggregation: {
-											type: "string",
-											enum: usageAggregationEnum,
-										},
-										active: { type: "boolean", default: true },
-										transform_quantity: {
-											type: "object",
-											properties: {
-												divide_by: {
-													type: "number",
-													exclusiveMinimum: 0,
-												},
-												round: {
-													type: "string",
-													enum: transformQuantityRoundEnum,
-													default: TransformQuantityRound.UP,
-												},
-											},
-											required: ["divide_by"],
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-									required: ["product_id"],
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Price created successfully",
@@ -360,58 +319,32 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_ACTIVE",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, inactive product, or a usage aggregation without a meter",
+							[
+								"PRODUCT_NOT_ACTIVE",
+								"USAGE_AGGREGATION_NEEDS_METER",
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"INVALID_AMOUNT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices";
 			const {
 				product_id,
 				meter_id,
 				unit_amount,
 				currency,
+				currency_options,
 				type,
 				pricing_model,
 				billing_interval,
@@ -420,6 +353,8 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				usage_aggregation,
 				active,
 				transform_quantity,
+				billing_thresholds,
+				tax_behavior,
 				metadata,
 			} = ctx.body;
 
@@ -443,6 +378,13 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				refuseUnchargeablePriceAmounts(ctx.context.paymentRegistry.router(), {
+					type,
+					currency,
+					unit_amount,
+					currency_options,
+				});
+
 				const { result, event } = await atomicStateChange<PriceResponse>(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
@@ -453,6 +395,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								meter_id,
 								unit_amount,
 								currency,
+								currency_options,
 								type,
 								pricing_model,
 								billing_interval,
@@ -461,6 +404,8 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								usage_aggregation,
 								active,
 								transform_quantity,
+								billing_thresholds,
+								tax_behavior,
 								metadata,
 							}),
 						event: (price) => ({
@@ -483,10 +428,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								object_id: price.id,
 								changes: { after: price },
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: { request_id: ctx.context.requestId },
 							});
@@ -538,6 +480,7 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -546,14 +489,6 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a price",
 					tags: ["Prices"],
 					description: "Retrieve a price by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price retrieved successfully",
@@ -564,26 +499,15 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 
 			try {
@@ -629,8 +553,10 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceRetrieveSchema,
 			body: priceUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PriceUpdateRequest,
 				},
@@ -638,33 +564,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					summary: "Update a price",
 					tags: ["Prices"],
 					description:
-						"Update an existing price. Only active status and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										active: { type: "boolean" },
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-								},
-							},
-						},
-					},
+						"Update the active status, metadata, or currency options of a price. A currency option can be added, and its billing threshold changed, but the amount it charges stays fixed.",
 					responses: {
 						"200": {
 							description: "Price updated successfully",
@@ -675,56 +575,29 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"400": {
-							description: "Price cannot be updated",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_ALREADY_ARCHIVED",
-										"PRODUCT_NOT_ACTIVE",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or the product is not active",
+							["PRODUCT_NOT_ACTIVE", "INVALID_AMOUNT"],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PRICE_ALREADY_ARCHIVED", "PRICE_AMOUNT_IMMUTABLE"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 			const { id } = ctx.params;
-			const { active, metadata } = ctx.body;
+			const { active, currency_options, metadata } = ctx.body;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findPriceById(id, {
@@ -743,9 +616,16 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Price '${id}' is already archived`,
 						"PRICE_ALREADY_ARCHIVED",
-						400,
+						409,
+						{ archived_at: existing.archived_at },
 					);
 				}
+
+				refuseUnchargeablePriceAmounts(ctx.context.paymentRegistry.router(), {
+					type: existing.type,
+					currency: existing.currency,
+					currency_options,
+				});
 
 				if (active === true && existing.active !== true) {
 					const product = await ctx.context.internalAdapter.findProductById(
@@ -769,9 +649,23 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					}
 				}
 
-				const previousAttributes: Record<string, unknown> = {};
+				if (
+					(active === undefined || active === existing.active) &&
+					currency_options === undefined &&
+					(metadata === undefined ||
+						isDeepStrictEqual(metadata, existing.metadata))
+				) {
+					return ctx.json(existing, { status: 200 });
+				}
+
+				const previousAttributes: Partial<
+					Pick<PriceResponse, "active" | "currency_options" | "metadata">
+				> = {};
 				if (active !== undefined && active !== existing.active) {
 					previousAttributes.active = existing.active;
+				}
+				if (currency_options !== undefined) {
+					previousAttributes.currency_options = existing.currency_options;
 				}
 				if (metadata !== undefined) {
 					previousAttributes.metadata = existing.metadata;
@@ -784,6 +678,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 						execute: () =>
 							ctx.context.internalAdapter.updatePrice(id, {
 								active,
+								currency_options,
 								metadata,
 							}),
 						event: (price) => ({
@@ -809,10 +704,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 									after: price,
 								},
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: { request_id: ctx.context.requestId },
 							});
@@ -862,6 +754,7 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "archivePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -871,14 +764,6 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Archive a price. Archived prices can no longer be used for new subscriptions or purchases.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price archived successfully",
@@ -889,37 +774,20 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Price already archived",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_ALREADY_ARCHIVED",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PRICE_ALREADY_ARCHIVED"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 
 			try {
@@ -940,7 +808,8 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Price '${id}' is already archived`,
 						"PRICE_ALREADY_ARCHIVED",
-						400,
+						409,
+						{ archived_at: existing.archived_at },
 					);
 				}
 
@@ -971,10 +840,7 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 								object_id: price.id,
 								changes: { before: existing },
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: { request_id: ctx.context.requestId },
 							});
@@ -1025,6 +891,7 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: priceListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as PriceListRequest,
 				},
@@ -1032,64 +899,6 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 					summary: "List prices",
 					tags: ["Prices"],
 					description: "List all prices with optional filtering.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "product_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: { type: "boolean" },
-						},
-						{
-							name: "currency",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: priceCurrencyEnum },
-						},
-						{
-							name: "type",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: priceTypeEnum },
-						},
-						{
-							name: "pricing_model",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: priceModelEnum,
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of prices",
@@ -1100,30 +909,12 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices";
 			const {
 				limit,

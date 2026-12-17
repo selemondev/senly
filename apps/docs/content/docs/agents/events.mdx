@@ -1,0 +1,83 @@
+---
+title: "Events"
+description: "Stored events and webhook payloads emitted for agent identities, policies, quotes, orders, and x402 payments."
+---
+
+<DocsHero
+	eyebrow="Agent events"
+	headline="React to agent order and x402 lifecycle webhooks"
+	summary="Senly records an event and dispatches matching webhooks whenever an agent identity, policy, quote, or order changes, or when an x402 payment needs operator attention."
+/>
+
+## Agent commerce events
+
+| Event type                           | Object                       | Payload fields                                        |
+| ------------------------------------ | ---------------------------- | ----------------------------------------------------- |
+| `agent_identity.created`             | `agent_identity`             | `{ agent_identity }`                                  |
+| `agent_identity.updated`             | `agent_identity`             | `{ agent_identity, previous_attributes }`             |
+| `agent_authorization_policy.created` | `agent_authorization_policy` | `{ agent_authorization_policy }`                      |
+| `agent_authorization_policy.updated` | `agent_authorization_policy` | `{ agent_authorization_policy, previous_attributes }` |
+| `agent_quote.created`                | `agent_quote`                | `{ agent_quote }`                                     |
+| `agent_quote.updated`                | `agent_quote`                | `{ agent_quote, previous_attributes }`                |
+| `agent_order.created`                | `agent_order`                | `{ agent_order }`                                     |
+| `agent_order.updated`                | `agent_order`                | `{ agent_order, approval?, previous_attributes }`     |
+| `x402_payment.undelivered`           | `x402_payment`               | `{ x402_payment }`                                    |
+| `x402_payment.delivery_lost`         | `x402_payment`               | `{ x402_payment }`                                    |
+
+## When events fire
+
+| Action                               | Emitted events                                                                                                                                                                                                                     |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order creation                       | Creating an order emits `agent_order.created` and `agent_quote.updated` with `status` set to `ACCEPTED`.                                                                                                                           |
+| Order approval                       | Recording a human approval emits `agent_order.updated` with the new `approval` record in `data.approval`.                                                                                                                          |
+| Checkout and settlement              | Opening a checkout session emits `checkout_session.created`, `payment_intent.created`, and `agent_order.updated` (`CHECKOUT_CREATED`). Settled payment emits `checkout_session.completed` and `agent_order.updated` (`COMPLETED`). |
+| Undelivered or dropped x402 payments | Delivered x402 requests emit no `x402_payment.*` event. Capturing a transfer without delivery emits `x402_payment.undelivered`. Losing a delivered transfer before finality emits `x402_payment.delivery_lost`.                    |
+| Voided x402 payments                 | Voiding an expired, unsettled x402 payment emits `payment_intent.canceled` when no other attempt is live on the payment intent.                                                                                                    |
+
+## Process agent events in TypeScript
+
+Use `InferWebhookEvents` from `@senlys/core` to narrow incoming webhook payloads by `event.type`:
+
+```ts title="src/agent-webhooks.ts"
+import type { InferWebhookEvents } from "@senlys/core";
+
+import { billing } from "./billing";
+
+type AgentEvent = InferWebhookEvents<
+	typeof billing,
+	"agent_order.updated" | "x402_payment.undelivered"
+>;
+
+export async function handleAgentEvent(event: AgentEvent) {
+	switch (event.type) {
+		case "agent_order.updated":
+			if (event.data.agent_order.status === "COMPLETED") {
+				// Fulfill completed agent order
+			}
+			break;
+		case "x402_payment.undelivered":
+			// Inspect event.data.x402_payment and refund or keep
+			break;
+	}
+}
+```
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Webhooks"
+		description="Inspect webhook signatures and manage endpoint delivery retries."
+		href="/docs/webhooks"
+	/>
+	<Card
+		title="Events"
+		description="Query stored event logs, retention windows, and live streams."
+		href="/docs/concepts/events"
+	/>
+	<Card
+		title="Webhook events API"
+		description="Browse every outbound webhook event type and schema."
+		href="/docs/api/webhook-events"
+	/>
+</Cards>

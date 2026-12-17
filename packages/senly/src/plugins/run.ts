@@ -1,3 +1,4 @@
+import type { BenefitResponse } from "../schemas";
 import type { ResolvedSenlyPlugin } from "./link";
 import { createPluginLogger } from "./link";
 import type { SenlyAnyPlugin, SenlyPluginContext } from "./types";
@@ -18,16 +19,6 @@ const closePluginJobResources = async (
 	}
 };
 
-/**
- * Run phase: execute each plugin's `init` in declared order against the
- * fully linked registries. A failing `init` aborts startup — billing
- * infrastructure must not boot partially initialized — and closes any job
- * queues the link phase opened so no connections leak.
- *
- * Job workers are only started here, after EVERY plugin's `init` has
- * completed, so jobs persisted from a previous run can never execute
- * against a not-yet-initialized plugin.
- */
 export const runPlugins = async (
 	resolved: readonly ResolvedSenlyPlugin[],
 ): Promise<void> => {
@@ -58,32 +49,91 @@ export const runPlugins = async (
 	}
 };
 
-// Dispatch a typed lifecycle hook (see SenlyPluginHooks) to every resolved
-// plugin that implements it. Errors from one plugin are isolated so a single
-// misbehaving plugin cannot break the others or the caller. Intended to run
-// AFTER the state change has committed.
+export const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 30_000;
+
+const TIMED_OUT = Symbol("timed out");
+
+const runsPastDeadline = async (
+	run: () => void | Promise<void>,
+	timeoutMs: number,
+): Promise<boolean> => {
+	const deadline = Promise.withResolvers<typeof TIMED_OUT>();
+	const timer = setTimeout(() => deadline.resolve(TIMED_OUT), timeoutMs);
+	try {
+		const invocation = (async () => run())();
+		return (await Promise.race([invocation, deadline.promise])) === TIMED_OUT;
+	} finally {
+		clearTimeout(timer);
+	}
+};
+
+type LifecycleHookName = keyof NonNullable<SenlyAnyPlugin["hooks"]>;
+type LifecycleHookEvent<Name extends LifecycleHookName> = Parameters<
+	NonNullable<NonNullable<SenlyAnyPlugin["hooks"]>[Name]>
+>[0];
+
+export type PluginHookOutcome =
+	| { status: "completed" }
+	| { status: "failed"; error: string };
+
+export const runPluginLifecycleHook = async <Name extends LifecycleHookName>(
+	resolved: ResolvedSenlyPlugin,
+	name: Name,
+	event: LifecycleHookEvent<Name>,
+): Promise<PluginHookOutcome> => {
+	const handler = resolved.plugin.hooks?.[name];
+	if (!handler) return { status: "completed" };
+	const timeoutMs = resolved.hookTimeoutMs ?? DEFAULT_PLUGIN_HOOK_TIMEOUT_MS;
+	try {
+		// SAFETY: `handler` was indexed by `name`, so it accepts `LifecycleHookEvent<Name>` and `SenlyPluginContext`.
+		const invoke = handler as (
+			e: LifecycleHookEvent<Name>,
+			ctx: SenlyPluginContext,
+		) => void | Promise<void>;
+		const timedOut = await runsPastDeadline(
+			() => invoke(event, resolved.pluginContext),
+			timeoutMs,
+		);
+		if (timedOut) {
+			const message = `Plugin lifecycle hook '${String(name)}' timed out after ${timeoutMs}ms.`;
+			createPluginLogger(resolved.id).error(message);
+			return { status: "failed", error: message };
+		}
+		return { status: "completed" };
+	} catch (error) {
+		createPluginLogger(resolved.id).error(
+			`Plugin lifecycle hook '${String(name)}' failed.`,
+			error,
+		);
+		return {
+			status: "failed",
+			error: error instanceof Error ? error.message : String(error),
+		};
+	}
+};
+
 export const dispatchPluginLifecycleHook = async <
-	Name extends keyof NonNullable<SenlyAnyPlugin["hooks"]>,
+	Name extends LifecycleHookName,
 >(
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	name: Name,
-	event: Parameters<NonNullable<NonNullable<SenlyAnyPlugin["hooks"]>[Name]>>[0],
+	event: LifecycleHookEvent<Name>,
 ): Promise<void> => {
 	for (const resolved of plugins ?? []) {
-		const handler = resolved.plugin.hooks?.[name];
-		if (!handler) continue;
-		try {
-			await (
-				handler as (
-					e: typeof event,
-					ctx: SenlyPluginContext,
-				) => void | Promise<void>
-			)(event, resolved.pluginContext);
-		} catch (error) {
-			createPluginLogger(resolved.id).error(
-				`Plugin lifecycle hook '${String(name)}' failed.`,
-				error,
-			);
-		}
+		if (
+			(name === "onBenefitGranted" || name === "onBenefitRevoked") &&
+			resolved.plugin.benefitHookDelivery === "event"
+		)
+			continue;
+		await runPluginLifecycleHook(resolved, name, event);
+	}
+};
+
+export const dispatchPluginValidateBenefit = async (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	input: { type: string; properties: BenefitResponse["properties"] },
+): Promise<void> => {
+	for (const resolved of plugins ?? []) {
+		await resolved.plugin.validateBenefit?.(input, resolved.pluginContext);
 	}
 };

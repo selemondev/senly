@@ -1,8 +1,8 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { AspectRatio } from "@senly/ui/aspect-ratio";
-import { Avatar, AvatarFallback, AvatarImage } from "@senly/ui/avatar";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { AspectRatio } from "@senly/ui/react/aspect-ratio";
+import { Avatar, AvatarFallback, AvatarImage } from "@senly/ui/react/avatar";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	Card,
 	CardAction,
@@ -11,26 +11,26 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@senly/ui/card";
+} from "@senly/ui/react/card";
 import {
 	Carousel,
 	CarouselContent,
 	CarouselItem,
 	CarouselNext,
 	CarouselPrevious,
-} from "@senly/ui/carousel";
-import type { ChartConfig } from "@senly/ui/chart";
+} from "@senly/ui/react/carousel";
+import type { ChartConfig } from "@senly/ui/react/chart";
 import {
 	ChartContainer,
 	ChartLegend,
 	ChartLegendContent,
 	ChartTooltip,
 	ChartTooltipContent,
-} from "@senly/ui/chart";
-import { Kbd } from "@senly/ui/kbd";
-import { Progress } from "@senly/ui/progress";
-import { Separator } from "@senly/ui/separator";
-import { Skeleton } from "@senly/ui/skeleton";
+} from "@senly/ui/react/chart";
+import { Kbd } from "@senly/ui/react/kbd";
+import { Progress } from "@senly/ui/react/progress";
+import { Separator } from "@senly/ui/react/separator";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Table,
 	TableBody,
@@ -40,14 +40,14 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/table";
+import { toast } from "@senly/ui/react/toast";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipProvider,
 	TooltipTrigger,
-} from "@senly/ui/tooltip";
+} from "@senly/ui/react/tooltip";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 
 import { Panel, Row, Section, Stack } from "../harness";
@@ -359,7 +359,7 @@ export function SurfacesSections() {
 
 			<Section
 				title="Toast"
-				description="Transient notifications stacked in a fixed viewport; fire them from the buttons."
+				description="Typed notifications stacked in a deck; hover or focus the deck to expand it."
 			>
 				<Panel>
 					<Row>
@@ -367,36 +367,114 @@ export function SurfacesSections() {
 							variant="outline"
 							onClick={() =>
 								toast({
-									title: "Saved",
-									description: "Your changes have been saved.",
+									title: "Draft restored",
+									description: "Invoice INV-0042",
 								})
 							}
 						>
-							Show toast
+							Show neutral
 						</Button>
 						<Button
 							variant="outline"
 							onClick={() =>
-								toast({
-									title: "Scheduled",
-									description: "Meeting set for Friday at 10:00.",
-									timeout: 8000,
+								toast.success({
+									title: "Customer created",
+									description: "Ada Lovelace",
 								})
 							}
 						>
-							Long-lived toast
+							Show success
 						</Button>
 						<Button
-							variant="destructive"
+							variant="outline"
 							onClick={() =>
-								toast({
+								toast.error({
 									title: "Upload failed",
-									description: "The file exceeds the 10 MB limit.",
-									type: "error",
+									description:
+										"The file exceeds the 10 MB limit. Choose a smaller file, then try again.",
 								})
 							}
 						>
-							Error toast
+							Show error
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								toast.warning({
+									title: "2 of 5 jobs retried",
+									description: "3 jobs failed. First: lock timeout",
+								})
+							}
+						>
+							Show warning
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => toast.info({ title: "Test clock advancing" })}
+						>
+							Show info
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => {
+								const id = toast.loading({ title: "Retrying 3 jobs" });
+								setTimeout(
+									() => toast.update(id, { description: "2 of 3" }),
+									1500,
+								);
+								setTimeout(
+									() =>
+										toast.update(id, {
+											type: "success",
+											title: "3 jobs retried",
+											description: null,
+										}),
+									3000,
+								);
+							}}
+						>
+							Show loading
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								void toast.promise(
+									new Promise<string>((_, reject) => {
+										setTimeout(
+											() => reject(new Error("Connector timed out")),
+											3000,
+										);
+									}),
+									{
+										loading: { title: "Advancing test clock" },
+										success: (frozenTime) => ({
+											title: "Test clock advanced",
+											description: frozenTime,
+										}),
+										error: (error) => ({
+											title: "Couldn't advance the test clock",
+											description: `${error instanceof Error ? error.message : "Unknown error"}. Check the connector output, then try again.`,
+										}),
+									},
+								)
+							}
+						>
+							Run failing promise
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								toast.success({
+									title: "Job enqueued",
+									description: "job_01JA7Z3K9QWERTYUIOPASDFGHJ",
+									action: {
+										label: "Open job",
+										onClick: () => toast.info({ title: "Opened job" }),
+									},
+								})
+							}
+						>
+							Show action
 						</Button>
 					</Row>
 				</Panel>

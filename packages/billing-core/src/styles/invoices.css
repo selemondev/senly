@@ -1,0 +1,611 @@
+:where(.senly-invoices, .senly-invoice) {
+	--senly-invoice-panel: var(--senly-color-card, #ffffff);
+	--senly-invoice-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 6%,
+		var(--senly-invoice-panel)
+	);
+	--senly-invoice-tint-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 9%,
+		var(--senly-invoice-panel)
+	);
+	--senly-invoice-tint-muted: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground, #5f5f6f) 72%,
+		var(--senly-color-foreground, #131316)
+	);
+	--senly-invoice-quiet: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #131316) 3%,
+		var(--senly-invoice-panel)
+	);
+	--senly-invoice-bar: var(--senly-color-brand, #ff5800);
+	--senly-invoice-chip: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #131316) 7%,
+		transparent
+	);
+	--senly-invoice-shadow:
+		0 0 0 1px var(--senly-color-border, rgb(19 19 22 / 8%)),
+		0 1px 2px rgb(19 19 22 / 4%), 0 12px 32px -12px rgb(19 19 22 / 14%);
+	--senly-invoice-ease-out: var(
+		--senly-ease-out,
+		cubic-bezier(0.23, 1, 0.32, 1)
+	);
+
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	border-radius: var(--senly-radius-surface, 0.75rem);
+	background-color: var(--senly-invoice-panel);
+	box-shadow: var(--senly-invoice-shadow);
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+:where(.dark, [data-senly-theme="dark"])
+	:where(.senly-invoices, .senly-invoice) {
+	--senly-invoice-panel: var(--senly-color-popover, #212126);
+	--senly-invoice-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff6a1a) 8%,
+		var(--senly-invoice-panel)
+	);
+	--senly-invoice-tint-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff6a1a) 12%,
+		var(--senly-invoice-panel)
+	);
+	--senly-invoice-shadow:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 12px 32px -12px rgb(0 0 0 / 60%);
+}
+
+:where(.senly-invoices *, .senly-invoice *) {
+	box-sizing: border-box;
+}
+
+:where(
+	.senly-invoices p,
+	.senly-invoices h2,
+	.senly-invoice p,
+	.senly-invoice h2
+) {
+	margin: 0;
+}
+
+:where(.senly-invoices__status) {
+	display: inline-flex;
+	align-items: center;
+	height: 1.25rem;
+	padding: 0 0.5rem;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background-color: transparent;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+:where(
+	.senly-invoices__status[data-status="paid"],
+	.senly-invoices__status[data-status="overdue"]
+) {
+	gap: 0.375rem;
+}
+
+:where(
+	.senly-invoices__status[data-status="paid"],
+	.senly-invoices__status[data-status="overdue"]
+)::before {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	flex-shrink: 0;
+	border-radius: 999px;
+	background-color: currentColor;
+}
+
+:where(.senly-invoices__status[data-status="paid"]) {
+	border-color: transparent;
+	background-color: var(--senly-color-success-subtle, #e6fae9);
+	color: var(--senly-color-success-subtle-foreground, #21763c);
+}
+
+:where(.senly-invoices__status[data-status="overdue"]) {
+	border-color: transparent;
+	background-color: var(--senly-color-destructive-subtle, #feedec);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+}
+
+:where(.senly-invoices__status[data-status="void"]),
+:where(.senly-invoices__status[data-status="draft"]) {
+	border-color: transparent;
+	background-color: var(--senly-invoice-chip);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-invoices__number),
+:where(.senly-invoice__number) {
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: 0;
+	overflow-wrap: anywhere;
+}
+
+:where(.senly-invoices) {
+	container: senly-invoices / inline-size;
+	display: flex;
+	flex-direction: column;
+}
+
+:where(.senly-invoices__header) {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 3.25rem;
+	padding: 0.875rem 1.25rem;
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-invoices__title) {
+	font-size: 0.875rem;
+	font-weight: 600;
+	line-height: 1.375rem;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+}
+
+:where(.senly-invoices__count) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.25rem;
+	height: 1.25rem;
+	padding: 0 0.375rem;
+	border-radius: 999px;
+	background-color: var(--senly-invoice-chip);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+	line-height: 1;
+}
+
+:where(.senly-invoices__empty) {
+	padding: 2.5rem 1.25rem;
+	text-align: center;
+	text-wrap: pretty;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-invoices__scroll) {
+	overflow-x: auto;
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, currentColor 28%, transparent) transparent;
+}
+
+:where(.senly-invoices__table) {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+}
+
+:where(.senly-invoices__table th) {
+	height: 2.25rem;
+	padding: 0 0.75rem;
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	background-color: var(--senly-invoice-quiet);
+	text-align: left;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+	white-space: nowrap;
+}
+
+:where(.senly-invoices__table td) {
+	height: 3.75rem;
+	padding: 0.625rem 0.75rem;
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	vertical-align: middle;
+	transition: background-color 150ms var(--senly-invoice-ease-out);
+}
+
+:where(.senly-invoices__table tr:last-child td) {
+	box-shadow: none;
+}
+
+:where(.senly-invoices__table :is(th, td):first-child) {
+	padding-left: 1.25rem;
+}
+
+:where(.senly-invoices__table :is(th, td):last-child) {
+	padding-right: 1.25rem;
+}
+
+:where(.senly-invoices[data-interactive] .senly-invoices__row) {
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	:where(.senly-invoices[data-interactive] .senly-invoices__row:hover) > td {
+		background-color: var(--senly-invoice-quiet);
+	}
+}
+
+:where(.senly-invoices__row:has(:focus-visible) > .senly-invoices__cell) {
+	background-color: var(--senly-invoice-quiet);
+}
+
+:where(.senly-invoices__row)[data-selected] > td {
+	background-color: var(--senly-invoice-tint);
+}
+
+:where(.senly-invoices__row)[data-selected] > td:first-child {
+	box-shadow:
+		inset 2px 0 0 var(--senly-invoice-bar),
+		inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-invoices__table tr:last-child)[data-selected] > td:first-child {
+	box-shadow: inset 2px 0 0 var(--senly-invoice-bar);
+}
+
+@media (hover: hover) {
+	:where(
+			.senly-invoices[data-interactive] .senly-invoices__row
+		)[data-selected]:hover
+		> td {
+		background-color: var(--senly-invoice-tint-hover);
+	}
+}
+
+:where(.senly-invoices__row)[data-selected] :where(.senly-invoices__dates) {
+	color: var(--senly-invoice-tint-muted);
+}
+
+:where(.senly-invoices__dates > span:not(.senly-invoices__dates-sep)) {
+	white-space: nowrap;
+}
+
+:where(.senly-invoices__open) {
+	position: relative;
+	display: block;
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: none;
+	color: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+:where(.senly-invoices__open)::after {
+	content: "";
+	position: absolute;
+	inset: -0.1875rem 0;
+}
+
+:where(.senly-invoices__open:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(.senly-invoices__invoice .senly-invoices__number) {
+	display: block;
+	font-weight: 500;
+	line-height: 1.125rem;
+}
+
+:where(.senly-invoices__dates) {
+	display: block;
+	margin-top: 0.125rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+	line-height: 1rem;
+}
+
+:where(.senly-invoices__table .senly-invoices__amount) {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+:where(.senly-invoices__table td.senly-invoices__amount) {
+	font-weight: 500;
+}
+
+:where(.senly-invoice) {
+	container: senly-invoice / inline-size;
+	display: flex;
+	flex-direction: column;
+}
+
+:where(.senly-invoice__band) {
+	--senly-color-muted-foreground: var(--senly-invoice-tint-muted);
+
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	padding: 1.25rem 1.5rem 1.5rem;
+	background-color: var(--senly-invoice-tint);
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-invoice__header) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem 1rem;
+}
+
+:where(.senly-invoice__merchant) {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	min-width: 0;
+}
+
+:where(.senly-invoice__logo) {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	max-height: 2rem;
+}
+
+:where(.senly-invoice__logo > img, .senly-invoice__logo > svg) {
+	max-height: 2rem;
+	width: auto;
+}
+
+:where(.senly-invoice__merchant-name) {
+	font-size: 0.875rem;
+	font-weight: 600;
+	line-height: 1.375rem;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+}
+
+:where(.senly-invoice__heading) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	min-width: 0;
+	gap: 0.625rem;
+}
+
+:where(.senly-invoice__title) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-base, 1.125rem);
+}
+
+:where(.senly-invoice__title .senly-invoice__number) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-invoice__summary) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+:where(.senly-invoice__summary-label) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+}
+
+:where(.senly-invoice__summary-amount) {
+	font-size: 1.75rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+	line-height: 2.25rem;
+}
+
+:where(.senly-invoice__summary-due) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-invoice__body) {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 1.5rem;
+	padding: 1.25rem 1.5rem 1.5rem;
+}
+
+:where(.senly-invoice__meta) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+	gap: 1rem 1.5rem;
+	margin: 0;
+}
+
+:where(.senly-invoice__meta-item) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+:where(.senly-invoice__meta-item dt) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-invoice__meta-item dd) {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+:where(.senly-invoice__email) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-weight: 400;
+}
+
+:where(.senly-invoice__lines) {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+:where(.senly-invoice__lines th) {
+	padding: 0 0 0.5rem;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	text-align: left;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-invoice__lines td) {
+	padding: 0.75rem 0;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	vertical-align: top;
+}
+
+:where(.senly-invoice__lines td:first-child) {
+	overflow-wrap: anywhere;
+}
+
+:where(.senly-invoice__lines th + th, .senly-invoice__lines td + td) {
+	padding-left: 1rem;
+}
+
+:where(.senly-invoice__numeric) {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+:where(.senly-invoice__lines th.senly-invoice__numeric) {
+	text-align: right;
+}
+
+:where(.senly-invoice__totals) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	width: 100%;
+	max-width: 17rem;
+	margin: -0.5rem 0 0 auto;
+}
+
+:where(.senly-invoice__total-row) {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+:where(.senly-invoice__total-row dt) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-invoice__total-row dd) {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
+:where(.senly-invoice__total-row--due) {
+	margin-top: 0.25rem;
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	font-size: 0.875rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+}
+
+:where(.senly-invoice__total-row--due dt) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-invoice__footer) {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	padding: 0.875rem 1.5rem;
+	background-color: var(--senly-invoice-quiet);
+	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+@container senly-invoice (min-width: 34rem) {
+	:where(.senly-invoice__summary-amount) {
+		font-size: 2rem;
+		line-height: 2.5rem;
+	}
+}
+
+@container senly-invoice (max-width: 26rem) {
+	:where(.senly-invoice__band, .senly-invoice__body) {
+		padding-inline: 1.25rem;
+	}
+
+	:where(.senly-invoice__footer) {
+		padding-inline: 1.25rem;
+	}
+
+	:where(.senly-invoice) .senly-invoice__footer > * {
+		flex: 1 1 auto;
+	}
+}
+
+@container senly-invoices (max-width: 22rem) {
+	:where(.senly-invoices__header) {
+		padding-inline: 1rem;
+	}
+
+	:where(.senly-invoices__table :is(th, td)) {
+		padding-inline: 0.5rem;
+	}
+
+	:where(.senly-invoices__table :is(th, td):first-child) {
+		padding-left: 1rem;
+	}
+
+	:where(.senly-invoices__table :is(th, td):last-child) {
+		padding-right: 1rem;
+	}
+
+	:where(.senly-invoices__dates > span) {
+		display: block;
+	}
+
+	:where(.senly-invoices__dates > .senly-invoices__dates-sep) {
+		display: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-invoices__table td) {
+		transition-duration: 0.01ms;
+	}
+}

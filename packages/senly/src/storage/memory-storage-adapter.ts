@@ -8,35 +8,22 @@ import type {
 
 const DEFAULT_EXPIRES_SECONDS = 300;
 
-/**
- * In-memory StorageAdapter for tests and local development.
- *
- * Keeps object bytes in a Map and mints fake, expiry-bearing `memory://` URLs.
- * NOT for production — there is no persistence and no real access control on the
- * returned URL. It exists so the FILE_DOWNLOADS flow can be driven end-to-end
- * (upload → entitlement check → signed-URL issue) without a live bucket, and so
- * the adapter contract itself is testable.
- */
+/** In-memory storage for tests and local development; no persistence or access control. */
 export const memoryStorageAdapter = (): StorageAdapter & {
-	/** Test helper: read stored bytes back. */
 	read(key: string): Uint8Array | undefined;
-	/** Test helper: how many objects are stored. */
 	size(): number;
 } => {
 	const store = new Map<string, { body: Uint8Array; contentType?: string }>();
 
-	const toBytes = (body: StoragePutInput["body"]): Uint8Array => {
-		if (body instanceof Uint8Array) return Buffer.from(body);
-		// ReadableStream is not materialised by the fake — tests pass Buffers.
-		throw new Error(
-			"memoryStorageAdapter: pass a Buffer or Uint8Array (streams unsupported in the fake)",
-		);
-	};
+	const toBytes = async (body: StoragePutInput["body"]): Promise<Uint8Array> =>
+		body instanceof Uint8Array
+			? Buffer.from(body)
+			: new Uint8Array(await new Response(body).arrayBuffer());
 
 	return {
 		async put(input: StoragePutInput): Promise<void> {
 			store.set(input.key, {
-				body: toBytes(input.body),
+				body: await toBytes(input.body),
 				contentType: input.contentType,
 			});
 		},

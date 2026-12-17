@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 
 import type { RateLimiters } from "@/core/types/redis";
@@ -19,64 +21,35 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
-import { getDurationMs } from "@/core/api/utils/request-timing";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
+import { violatesConstraint } from "@/core/idempotency";
+import { dispatchPluginValidateBenefit } from "@/core/plugins/run";
 import type {
 	BenefitCreateRequest,
 	BenefitListRequest,
-	BenefitTypeName,
+	BenefitResponse,
 	BenefitUpdateRequest,
 	ProductBenefitAttachRequest,
+	ProductBenefitListRequest,
 } from "@/core/schemas";
 import {
 	benefitCreateSchema,
 	benefitListSchema,
 	benefitPropertiesSchemaFor,
+	benefitRetrieveRequestSchema,
 	benefitUpdateSchema,
 	productBenefitAttachSchema,
+	productBenefitListSchema,
+	productBenefitRequestSchema,
+	productRetrieveRequestSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
 
-type BenefitRouteContext = {
-	context: PaymentContext & { requestId?: string };
-	request?: Request;
-};
-
-const requestMeta = (
-	ctx: BenefitRouteContext,
-	route: string,
-	startedAt: number,
-	statusCode: number,
-) => ({
-	requestId: ctx.context.requestId ?? null,
-	method: ctx.request?.method ?? null,
-	route,
-	statusCode,
-	durationMs: getDurationMs(startedAt),
-	userAgent: ctx.request?.headers.get("user-agent") ?? null,
-	forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
-	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
-});
-
-const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
-	api_version: apiVersion,
-	ip_address:
-		ctx.request?.headers.get("x-forwarded-for") ??
-		ctx.request?.headers.get("x-real-ip") ??
-		undefined,
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+import { auditContext, requestMeta } from "./route-context";
 
 const isSlugConflict = (cause: unknown): boolean =>
-	cause instanceof Error && cause.message.includes("benefits_slug_idx");
+	violatesConstraint(cause, "benefits_slug_idx");
 
 const benefitResponseOpenApiSchema = {
 	type: "object" as const,
@@ -85,7 +58,17 @@ const benefitResponseOpenApiSchema = {
 		object: { type: "string", enum: ["benefit"] },
 		type: {
 			type: "string",
-			enum: ["CUSTOM", "CREDITS", "LICENSE_KEYS", "FEATURE_FLAG"],
+			enum: [
+				"CUSTOM",
+				"CREDITS",
+				"LICENSE_KEYS",
+				"FEATURE_FLAG",
+				"FILE_DOWNLOADS",
+				"DISCORD",
+				"GITHUB_REPOSITORY",
+				"SLACK_CONNECT",
+				"LIMIT",
+			],
 		},
 		name: { type: "string" },
 		slug: { type: "string" },
@@ -101,13 +84,16 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: benefitCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitCreateRequest },
 				openapi: openapi({
 					summary: "Create a benefit",
 					tags: ["Benefits"],
 					description:
 						"Create a benefit. `properties` are validated against the benefit " +
-						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG).",
+						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG, FILE_DOWNLOADS, " +
+						"DISCORD, GITHUB_REPOSITORY, SLACK_CONNECT, LIMIT). A LIMIT benefit " +
+						"carries `{ key, limit }`, a whole number such as 5 seats or 10 projects.",
 					responses: {
 						"201": {
 							description: "Benefit created",
@@ -116,16 +102,23 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"409": errorResponseOpenApi(
+							409,
+							"A benefit with this slug already exists",
+							["BENEFIT_SLUG_CONFLICT"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { type, name, slug, description, properties, metadata } = ctx.body;
+
+			await dispatchPluginValidateBenefit(ctx.context.plugins, {
+				type,
+				properties,
+			});
 
 			try {
 				const { result } = await atomicStateChange(
@@ -138,7 +131,7 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 								name,
 								slug,
 								description,
-								properties: properties as Record<string, unknown>,
+								properties,
 								metadata,
 							}),
 						event: (benefit) => ({
@@ -197,6 +190,7 @@ export const retrieveBenefit = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a benefit",
@@ -210,9 +204,9 @@ export const retrieveBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -236,6 +230,7 @@ export const listBenefits = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: benefitListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as BenefitListRequest },
 				openapi: openapi({
 					summary: "List benefits",
@@ -246,9 +241,6 @@ export const listBenefits = (rateLimiter: RateLimiters) =>
 							description: "Benefits retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -272,8 +264,10 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: benefitRetrieveRequestSchema,
 			body: benefitUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitUpdateRequest },
 				openapi: openapi({
 					summary: "Update a benefit",
@@ -289,15 +283,25 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the request changes the benefit type or slug",
+							["BENEFIT_SLUG_IMMUTABLE", "BENEFIT_TYPE_IMMUTABLE"],
+						),
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
+						"422": errorResponseOpenApi(
+							422,
+							"Benefit properties are invalid for its type",
+							["BENEFIT_INVALID_PROPERTIES"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { name, description, properties, active, metadata, type, slug } =
 				ctx.body;
@@ -322,11 +326,9 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 				throw new ApiError(`Benefit ${id} not found`, "BENEFIT_NOT_FOUND", 404);
 			}
 
-			let validatedProperties: Record<string, unknown> | undefined;
+			let validatedProperties: BenefitResponse["properties"] | undefined;
 			if (properties !== undefined) {
-				const schema = benefitPropertiesSchemaFor(
-					existing.type as BenefitTypeName,
-				);
+				const schema = benefitPropertiesSchemaFor(existing.type);
 				const parsed = schema.safeParse(properties);
 				if (!parsed.success) {
 					throw new ApiError(
@@ -337,23 +339,43 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 						422,
 					);
 				}
-				validatedProperties = parsed.data as Record<string, unknown>;
+				validatedProperties = parsed.data;
+				await dispatchPluginValidateBenefit(ctx.context.plugins, {
+					type: existing.type,
+					properties: validatedProperties,
+				});
 			}
+
+			if (
+				(name === undefined || name === existing.name) &&
+				(description === undefined || description === existing.description) &&
+				(validatedProperties === undefined ||
+					isDeepStrictEqual(validatedProperties, existing.properties)) &&
+				(active === undefined || active === existing.active) &&
+				(metadata === undefined ||
+					isDeepStrictEqual(metadata, existing.metadata))
+			) {
+				return ctx.json(existing, { status: 200 });
+			}
+
+			type BenefitUpdatePatch = Parameters<
+				typeof ctx.context.internalAdapter.updateBenefit
+			>[1];
+			const updatePatch: BenefitUpdatePatch = {};
+			if (name !== undefined) updatePatch.name = name;
+			if (description !== undefined) updatePatch.description = description;
+			if (validatedProperties !== undefined) {
+				updatePatch.properties = validatedProperties;
+			}
+			if (active !== undefined) updatePatch.active = active;
+			if (metadata !== undefined) updatePatch.metadata = metadata;
 
 			const { result } = await atomicStateChange(
 				ctx.context.adapter,
 				ctx.context.internalAdapter,
 				{
 					execute: () =>
-						ctx.context.internalAdapter.updateBenefit(id, {
-							...(name !== undefined ? { name } : {}),
-							...(description !== undefined ? { description } : {}),
-							...(validatedProperties !== undefined
-								? { properties: validatedProperties }
-								: {}),
-							...(active !== undefined ? { active } : {}),
-							...(metadata !== undefined ? { metadata } : {}),
-						}),
+						ctx.context.internalAdapter.updateBenefit(id, updatePatch),
 					event: (benefit) => ({
 						type: EventsEnum.BENEFIT_UPDATED,
 						data: { benefit, previous_attributes: existing },
@@ -400,41 +422,37 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a benefit",
 					tags: ["Benefits"],
 					description:
-						"Soft-delete a benefit. Rejected if it has any GRANTED grants.",
+						"Soft-delete a benefit. Rejected while any grant is GRANTED; pending grants are revoked.",
 					responses: {
 						"200": {
 							description: "Benefit deleted",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["BENEFIT_HAS_ACTIVE_GRANTS"],
+						),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			const existing = await ctx.context.internalAdapter.findBenefitById(id);
 			if (!existing) {
 				throw new ApiError(`Benefit ${id} not found`, "BENEFIT_NOT_FOUND", 404);
-			}
-
-			const grantedCount =
-				await ctx.context.internalAdapter.countGrantedGrantsForBenefit(id);
-			if (grantedCount > 0) {
-				throw new ApiError(
-					`Benefit ${id} has ${grantedCount} active grant(s) and cannot be deleted`,
-					"BENEFIT_HAS_ACTIVE_GRANTS",
-					409,
-				);
 			}
 
 			const { result } = await atomicStateChange(
@@ -451,6 +469,20 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 								404,
 							);
 						}
+						const grantedCount =
+							await ctx.context.internalAdapter.countGrantedGrantsForBenefit(
+								id,
+							);
+						if (grantedCount > 0) {
+							throw new ApiError(
+								`Benefit ${id} has ${grantedCount} active grant(s) and cannot be deleted`,
+								"BENEFIT_HAS_ACTIVE_GRANTS",
+								409,
+							);
+						}
+						await ctx.context.internalAdapter.revokeUngrantedGrantsForBenefit(
+							id,
+						);
 						return deleted;
 					},
 					event: (benefit) => ({
@@ -508,8 +540,10 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "attachProductBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: productRetrieveRequestSchema,
 			body: productBenefitAttachSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as ProductBenefitAttachRequest },
 				openapi: openapi({
 					summary: "Attach a benefit to a product",
@@ -520,9 +554,15 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 							description: "Benefit attached",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit or product not found", [
+							"BENEFIT_NOT_FOUND",
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["BENEFIT_ALREADY_ATTACHED"],
+						),
 					},
 				}),
 			},
@@ -564,10 +604,7 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 				);
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				if (
-					error instanceof Error &&
-					error.message.includes("product_benefits_product_benefit_idx")
-				) {
+				if (violatesConstraint(error, "product_benefits_product_benefit_idx")) {
 					throw new ApiError(
 						`Benefit ${benefit_id} is already attached to product ${id}`,
 						"BENEFIT_ALREADY_ATTACHED",
@@ -586,6 +623,7 @@ export const detachProductBenefit = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "detachProductBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: productBenefitRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Detach a benefit from a product",
@@ -596,9 +634,11 @@ export const detachProductBenefit = (rateLimiter: RateLimiters) =>
 							description: "Benefit detached",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Benefit not attached to the product",
+							["BENEFIT_NOT_ATTACHED"],
+						),
 					},
 				}),
 			},
@@ -635,19 +675,24 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listProductBenefits",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: productRetrieveRequestSchema,
+			query: productBenefitListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { query: {} as ProductBenefitListRequest },
 				openapi: openapi({
 					summary: "List product benefits",
 					tags: ["Benefits"],
-					description: "List the benefits attached to a product.",
+					description:
+						"List the benefits attached to a product, most recently attached first.",
 					responses: {
 						"200": {
 							description: "Product benefits retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -658,7 +703,13 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			if (!product) {
 				throw new ApiError(`Product ${id} not found`, "PRODUCT_NOT_FOUND", 404);
 			}
-			const result = await ctx.context.internalAdapter.listProductBenefits(id);
+			const { limit, starting_after, ending_before } = ctx.query;
+			const result = await ctx.context.internalAdapter.listProductBenefits(
+				id,
+				limit,
+				starting_after,
+				ending_before,
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);

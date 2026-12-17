@@ -1,4 +1,8 @@
-import { ApiError } from "@senly/errors";
+import {
+	ApiError,
+	type ErrorContext,
+	IdempotencyKeyReuseError,
+} from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -7,29 +11,41 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock, runWithClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
+import { stableStringify, violatesConstraint } from "@/core/idempotency";
+import { USAGE_MAX_FUTURE_MS } from "@/core/metering/usage-time";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
+	UsageRecordResponse,
 } from "@/core/schemas";
-import { usageRecordCreateSchema, usageRecordListSchema } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import {
+	usageRecordCreateSchema,
+	usageRecordListSchema,
+	usageRecordRetrieveSchema,
+} from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type {
+	PaymentContext,
+	UsageAlertEvaluation,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	fireUsageAlerts,
+	reportUsageCapRelease,
+} from "@/core/usage-alerts/fire";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentEndpoint } from "../..";
@@ -76,33 +92,6 @@ const getUsageRecordApiEventMeta = (
 			}
 		: null;
 
-const getUsageRecordErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitUsageRecordFailure = (
 	ctx: UsageRecordRouteContext,
 	options: {
@@ -111,10 +100,10 @@ const emitUsageRecordFailure = (
 		startedAt: number;
 		error: unknown;
 		usageRecordId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
-	const errorMeta = getUsageRecordErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
@@ -137,23 +126,33 @@ const emitUsageRecordFailure = (
 	});
 };
 
-const isUsageRecordIdempotencyConflict = (cause: unknown): boolean => {
-	if (!(cause instanceof Error)) {
-		return false;
+const isUsageRecordIdempotencyConflict = (cause: unknown): boolean =>
+	violatesConstraint(cause, "usage_records_idempotency_key_idx");
+
+const assertSameUsageRecordRequest = (
+	stored: UsageRecordResponse,
+	request: UsageRecordCreateRequest,
+) => {
+	if (
+		stripPrefix(stored.subscription_item_id) !==
+			stripPrefix(request.subscription_item_id) ||
+		stored.quantity !== request.quantity ||
+		(request.recorded_at !== undefined &&
+			stored.recorded_at !== request.recorded_at) ||
+		stableStringify(stored.metadata ?? {}) !==
+			stableStringify(request.metadata ?? {})
+	) {
+		throw new IdempotencyKeyReuseError("usage_record.create");
 	}
-
-	const message = cause.message.toLowerCase();
-
-	return message.includes("usage_records_idempotency_key_idx");
 };
 
 const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("mbur"),
 		object: { type: "string", enum: ["usage_record"] },
-		subscription_id: { type: "string", format: "uuid" },
-		subscription_item_id: { type: "string", format: "uuid" },
+		subscription_id: publicIdOpenApi("sub"),
+		subscription_item_id: publicIdOpenApi("si"),
 		quantity: { type: "integer" },
 		recorded_at: {
 			type: "integer",
@@ -170,6 +169,11 @@ const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "integer",
 			description: "Unix timestamp",
 		},
+		canceled_at: {
+			type: "integer",
+			nullable: true,
+			description: "Unix timestamp",
+		},
 	},
 	required: [
 		"id",
@@ -180,6 +184,7 @@ const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"recorded_at",
 		"metadata",
 		"created_at",
+		"canceled_at",
 	],
 };
 export const createUsageRecord = (rateLimiter: RateLimiters) =>
@@ -191,6 +196,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: usageRecordCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as UsageRecordCreateRequest,
 				},
@@ -198,63 +204,18 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					summary: "Create a usage record",
 					tags: ["Usage Records"],
 					description:
-						"Report usage for a metered subscription item. Usage records are append-only " +
-						"and feed into tiered/volume billing calculations at invoice time. " +
-						"Once created, a usage record cannot be updated or deleted through the API. " +
+						"Report usage for a metered subscription item. Usage records are append-only. " +
+						"At renewal, the period's records are aggregated with the price's usage_aggregation " +
+						"and billed through its tiers as a usage line, separate from the item's licensed quantity. " +
+						"A usage record cannot be updated; POST /usage_records/:id/cancel cancels one within 24 hours. " +
 						"The subscription item must belong to a price with a usage-based pricing model " +
 						"(TIERED or VOLUME with usage_aggregation set). " +
+						"Prices of type METERED bill from meter events and refuse usage records. " +
 						"Use idempotency_key to safely retry requests without double-counting.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: [
-										"subscription_item_id",
-										"quantity",
-										"idempotency_key",
-									],
-									properties: {
-										subscription_item_id: {
-											type: "string",
-											format: "uuid",
-											description: "The subscription item to report usage for",
-										},
-										quantity: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"The usage quantity to record. Must be a positive integer.",
-										},
-										recorded_at: {
-											type: "integer",
-											description:
-												"Unix timestamp of when the usage occurred. Defaults to the current time. " +
-												"Must not be in the future.",
-										},
-										idempotency_key: {
-											type: "string",
-											format: "uuid",
-											description:
-												"Required unique key to prevent duplicate usage records. If a record with this " +
-												"key already exists for this subscription item, the existing record is returned.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-											description:
-												"Arbitrary key-value pairs for your own tracking",
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
-							description: "Usage record created successfully",
+							description:
+								"Usage record created. A repeat with the same idempotency_key and body returns the stored record with the same status",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -262,72 +223,41 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body or subscription item does not support usage reporting",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"NOT_USAGE_BASED",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"RECORDED_AT_IN_FUTURE",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Subscription item or subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_ITEM_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A usage record with this idempotency key already exists. " +
-								"The existing record is returned.",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: usageRecordResponseOpenApiSchema,
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_UUID",
-											"INVALID_QUANTITY",
-											"INVALID_RECORDED_AT",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or subscription item does not support usage reporting",
+							[
+								"NOT_USAGE_BASED",
+								"RECORDED_AT_IN_FUTURE",
+								"RECORDED_AT_IN_INVOICED_PERIOD",
+								"USAGE_RECORD_ON_METERED_PRICE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Subscription item or subscription not found",
+							["SUBSCRIPTION_ITEM_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is not ACTIVE, TRIALING or PAST_DUE (error.context.status names its status), or the usage would pass a usage alert's limit with stop_at_limit and nothing is recorded",
+							["SUBSCRIPTION_NOT_ACTIVE", "USAGE_LIMIT_REACHED"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The idempotency key was already used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
+						"500": errorResponseOpenApi(500, "Internal server error", [
+							"INTERNAL_ERROR",
+							"INTERNAL_SERVER_ERROR",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records";
 			const {
 				subscription_item_id,
@@ -343,7 +273,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						idempotency_key,
 					);
 				if (existingByKey) {
-					return ctx.json(existingByKey, { status: 409 });
+					assertSameUsageRecordRequest(existingByKey, ctx.body);
+					ctx.setStatus(201);
+					return ctx.json(existingByKey, { status: 201 });
 				}
 
 				const subscriptionItem =
@@ -369,118 +301,172 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						subscription.test_clock_id,
+					),
+					async () => {
+						if (
+							subscription.status !== "ACTIVE" &&
+							subscription.status !== "TRIALING" &&
+							subscription.status !== "PAST_DUE"
+						) {
+							throw new ApiError(
+								`Cannot report usage for a subscription in ${subscription.status} status. ` +
+									`Subscription must be ACTIVE, TRIALING or PAST_DUE.`,
+								"SUBSCRIPTION_NOT_ACTIVE",
+								409,
+								{ status: subscription.status },
+							);
+						}
 
-				if (
-					subscription.status !== "ACTIVE" &&
-					subscription.status !== "TRIALING"
-				) {
-					throw new ApiError(
-						`Cannot report usage for a subscription in ${subscription.status} status. ` +
-							`Subscription must be ACTIVE or TRIALING.`,
-						"SUBSCRIPTION_NOT_ACTIVE",
-						400,
-					);
-				}
+						const price = await ctx.context.internalAdapter.findPriceById(
+							subscriptionItem.price_id,
+							{ includeArchived: true },
+						);
+						if (price?.type === "METERED") {
+							throw new ApiError(
+								`Price ${price.id} bills from meter events of meter ${price.meter_id} and refuses usage records`,
+								"USAGE_RECORD_ON_METERED_PRICE",
+								400,
+								{ price_id: price.id, meter_id: price.meter_id },
+							);
+						}
+						if (
+							!price ||
+							(price.pricing_model !== Model.TIERED &&
+								price.pricing_model !== Model.VOLUME) ||
+							!price.usage_aggregation
+						) {
+							throw new ApiError(
+								"This subscription item's price does not support usage-based billing. " +
+									"Usage records can only be created for prices with TIERED or VOLUME pricing models " +
+									"that have usage_aggregation configured.",
+								"NOT_USAGE_BASED",
+								400,
+							);
+						}
 
-				const price = await ctx.context.internalAdapter.findPriceById(
-					subscriptionItem.price_id,
-				);
-				if (
-					!price ||
-					(price.pricing_model !== Model.TIERED &&
-						price.pricing_model !== Model.VOLUME) ||
-					!price.usage_aggregation
-				) {
-					throw new ApiError(
-						"This subscription item's price does not support usage-based billing. " +
-							"Usage records can only be created for prices with TIERED or VOLUME pricing models " +
-							"that have usage_aggregation configured.",
-						"NOT_USAGE_BASED",
-						400,
-					);
-				}
+						if (
+							recorded_at !== undefined &&
+							recorded_at >
+								getCurrentUnixTimestamp() + USAGE_MAX_FUTURE_MS / 1000
+						) {
+							throw new ApiError(
+								"recorded_at is more than 5 minutes after the current time",
+								"RECORDED_AT_IN_FUTURE",
+								400,
+							);
+						}
 
-				const now = getCurrentUnixTimestamp();
-				const effectiveRecordedAt = recorded_at ?? now;
-
-				if (effectiveRecordedAt > now + 60) {
-					throw new ApiError(
-						"recorded_at cannot be in the future",
-						"RECORDED_AT_IN_FUTURE",
-						400,
-					);
-				}
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.createUsageRecord({
-								subscription_item_id,
-								quantity,
-								recorded_at: effectiveRecordedAt,
-								idempotency_key,
-								metadata,
-							});
-						},
-						event: (usageRecord) => ({
-							type: EventsEnum.USAGE_RECORD_CREATED,
-							data: {
-								usage_record: usageRecord,
-								subscription_item: subscriptionItem,
-							},
-							object_type: "usage_record",
-							object_id: usageRecord.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.USAGE_RECORD_CREATED,
-								usageRecord.id,
-							),
-						}),
-						afterEvent: async ({ result: usageRecord, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "usage_record",
-								object_id: usageRecord.id,
-								changes: { after: usageRecord },
-								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
-								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-								metadata: { request_id: ctx.context.requestId },
-							});
-						},
-					},
-				);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "usage_record.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "usage_record.created",
-							data: buildEventData({
-								domain: "usage_record",
-								action: "created",
-								resource: result,
-								request: getUsageRecordRequestMeta(ctx, route, startedAt, 201),
-								apiEvent: getUsageRecordApiEventMeta(event),
-								related: {
-									subscriptionId: subscription.id,
-									subscriptionItemId: subscription_item_id,
-									priceId: price?.id ?? null,
+						let measured: UsageAlertEvaluation[] | undefined;
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () => {
+									return ctx.context.internalAdapter.createUsageRecord(
+										{
+											subscription_item_id,
+											quantity,
+											recorded_at,
+											idempotency_key,
+											metadata,
+										},
+										{
+											onUsageAlertsMeasured: (evaluations) => {
+												measured = evaluations;
+											},
+										},
+									);
 								},
-							}),
-						});
-					},
-				});
+								event: (usageRecord) => ({
+									type: EventsEnum.USAGE_RECORD_CREATED,
+									data: {
+										usage_record: usageRecord,
+										subscription_item: subscriptionItem,
+									},
+									object_type: "usage_record",
+									object_id: usageRecord.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.USAGE_RECORD_CREATED,
+										usageRecord.id,
+									),
+								}),
+								afterEvent: async ({ result: usageRecord, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.CREATE,
+										actor_type: AuditActor.API,
+										object_type: "usage_record",
+										object_id: usageRecord.id,
+										changes: { after: usageRecord },
+										api_version: event.api_version,
+										ip_address: getAuditIpAddress(
+											ctx.request,
+											ctx.context.options,
+										),
+										user_agent:
+											ctx.request?.headers.get("user-agent") ?? undefined,
+										metadata: { request_id: ctx.context.requestId },
+									});
+								},
+							},
+						).catch(
+							// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before ApiError inspection.
+							async (error: unknown) => {
+								if (
+									error instanceof ApiError &&
+									error.errorCode === "USAGE_LIMIT_REACHED"
+								) {
+									await fireUsageAlerts(ctx, {
+										subscription_item_id: subscriptionItem.id,
+									});
+								}
+								throw error;
+							},
+						);
 
-				return ctx.json(result, { status: 201 });
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "usage_record.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "usage_record.created",
+									data: buildEventData({
+										domain: "usage_record",
+										action: "created",
+										resource: result,
+										request: getUsageRecordRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											201,
+										),
+										apiEvent: getUsageRecordApiEventMeta(event),
+										related: {
+											subscriptionId: subscription.id,
+											subscriptionItemId: subscription_item_id,
+											priceId: price?.id ?? null,
+										},
+									}),
+								});
+							},
+						});
+
+						if (measured) {
+							await fireUsageAlerts(
+								ctx,
+								{ subscription_item_id: subscriptionItem.id },
+								measured,
+							);
+						}
+						ctx.setStatus(201);
+						return ctx.json(result, { status: 201 });
+					},
+				);
 			} catch (error) {
 				if (isUsageRecordIdempotencyConflict(error)) {
 					const existingByKey =
@@ -489,7 +475,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						);
 
 					if (existingByKey) {
-						return ctx.json(existingByKey, { status: 409 });
+						assertSameUsageRecordRequest(existingByKey, ctx.body);
+						ctx.setStatus(201);
+						return ctx.json(existingByKey, { status: 201 });
 					}
 
 					throw new ApiError(
@@ -523,12 +511,13 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveUsageRecord",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: usageRecordRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a usage record",
 					tags: ["Usage Records"],
 					description:
-						"Retrieve a usage record by its ID. Usage records are append-only and immutable once created.",
+						"Retrieve a usage record by its ID. A canceled record carries canceled_at in Unix seconds.",
 					responses: {
 						"200": {
 							description: "Usage record retrieved successfully",
@@ -539,26 +528,15 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Usage record not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"USAGE_RECORD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Usage record not found", [
+							"USAGE_RECORD_NOT_FOUND",
+						]),
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records/:id";
 			const { id } = ctx.params;
 
@@ -596,6 +574,115 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			}
 		},
 	);
+export const cancelUsageRecord = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/usage_records/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelUsageRecord",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: usageRecordRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Cancel a usage record",
+					tags: ["Usage Records"],
+					description:
+						"Cancel a usage record within 24 hours of recording it, while its billing period is not invoiced. " +
+						"A canceled record leaves invoices, usage limits and the usage record list, and keeps canceled_at. " +
+						"Canceling a canceled record returns it unchanged. A record created more than 24 hours ago is " +
+						"refused (409 USAGE_RECORD_CANCEL_WINDOW_CLOSED), and one dated in an invoiced billing period is " +
+						"refused (409 USAGE_RECORD_PERIOD_INVOICED).",
+					responses: {
+						"200": {
+							description: "Usage record canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: usageRecordResponseOpenApiSchema,
+								},
+							},
+						},
+						"404": errorResponseOpenApi(404, "Usage record not found", [
+							"USAGE_RECORD_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The record was created more than 24 hours ago, or its billing period is invoiced",
+							[
+								"USAGE_RECORD_CANCEL_WINDOW_CLOSED",
+								"USAGE_RECORD_PERIOD_INVOICED",
+							],
+						),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const route = "/usage_records/:id/cancel";
+			const { id } = ctx.params;
+			const { internalAdapter } = ctx.context;
+
+			try {
+				const existing = await internalAdapter.findUsageRecordById(id);
+				if (!existing) {
+					throw new ApiError(
+						`Usage record ${id} not found`,
+						"USAGE_RECORD_NOT_FOUND",
+						404,
+					);
+				}
+				const subscription = await internalAdapter.findSubscriptionById(
+					existing.subscription_id,
+				);
+				const clock = await resolveRowClock(
+					internalAdapter,
+					subscription?.test_clock_id ?? null,
+				);
+				const canceled = await runWithClock(clock, () =>
+					internalAdapter.cancelUsageRecord(id),
+				);
+				if (!canceled) {
+					throw new ApiError(
+						`Usage record ${id} not found`,
+						"USAGE_RECORD_NOT_FOUND",
+						404,
+					);
+				}
+				if (subscription && !existing.canceled_at) {
+					await runWithClock(clock, () =>
+						reportUsageCapRelease(ctx, {
+							customer_id: subscription.customer_id,
+							subscription_item_id: canceled.subscription_item_id,
+						}),
+					);
+					emitEvent(ctx.context, {
+						type: "usage_record.canceled",
+						data: buildEventData({
+							domain: "usage_record",
+							action: "canceled",
+							resource: canceled,
+							request: getUsageRecordRequestMeta(ctx, route, startedAt, 200),
+							related: {
+								subscriptionId: subscription.id,
+								subscriptionItemId: canceled.subscription_item_id,
+							},
+						}),
+					});
+				}
+				return ctx.json(canceled, { status: 200 });
+			} catch (error) {
+				emitUsageRecordFailure(ctx, {
+					type: "usage_record.cancel_failed",
+					route,
+					startedAt,
+					error,
+					usageRecordId: id,
+				});
+				throw error;
+			}
+		},
+	);
 export const listUsageRecords = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/usage_records",
@@ -605,6 +692,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: usageRecordListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as UsageRecordListRequest,
 				},
@@ -614,69 +702,8 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 					description:
 						"List usage records with optional filtering by subscription, subscription item, " +
 						"and time range. Results are sorted by recorded_at descending. " +
-						"Usage records are append-only and cannot be updated or deleted once created. " +
+						"Canceled records are not listed. " +
 						"Use recorded_at_gte and recorded_at_lte to query a specific billing period.",
-					parameters: [
-						{
-							name: "subscription_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-							description: "Filter by subscription ID",
-						},
-						{
-							name: "subscription_item_id",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-							description: "Filter by subscription item ID",
-						},
-						{
-							name: "recorded_at_gte",
-							in: "query",
-							required: false,
-							schema: { type: "integer" },
-							description:
-								"Only return usage records recorded at or after this Unix timestamp",
-						},
-						{
-							name: "recorded_at_lte",
-							in: "query",
-							required: false,
-							schema: { type: "integer" },
-							description:
-								"Only return usage records recorded at or before this Unix timestamp",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-							description: "Number of results to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for forward pagination. Returns results after this usage record ID.",
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for backward pagination. Returns results before this usage record ID. " +
-								"Mutually exclusive with starting_after.",
-						},
-					],
 					responses: {
 						"200": {
 							description: "Usage records retrieved successfully",
@@ -703,28 +730,12 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_UUID", "INVALID_LIMIT", "INVALID_RECORDED_AT"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records";
 			const {
 				subscription_id,

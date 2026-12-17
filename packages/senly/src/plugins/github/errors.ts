@@ -1,11 +1,5 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/**
- * GitHub plugin error contract. Mirrors `discord/errors.ts`: each entry becomes
- * a typed factory producing a plugin-scoped `SenlyPluginError` that the API
- * layer normalizes into a `plugin_error` response. Messages never carry tokens
- * or user PII.
- */
 export const githubErrors = defineSenlyErrors("github", {
 	portalTokenInvalid: {
 		code: "GITHUB_PORTAL_TOKEN_INVALID",
@@ -26,5 +20,16 @@ export const githubErrors = defineSenlyErrors("github", {
 		code: "GITHUB_API_ERROR",
 		message: "A GitHub API call failed.",
 		statusCode: 502,
+	},
+	repositoryUnavailable: {
+		code: "GITHUB_REPOSITORY_UNAVAILABLE",
+		message:
+			"The GitHub credential cannot administer this repository, or the repository does not exist.",
+		statusCode: 422,
+	},
+	rateLimited: {
+		code: "GITHUB_RATE_LIMITED",
+		message: "GitHub rate limited the request.",
+		statusCode: 503,
 	},
 });

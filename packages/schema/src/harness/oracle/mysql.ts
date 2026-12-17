@@ -1,24 +1,12 @@
-/**
- * The MySQL half of the oracle.
- *
- * Two shapes of the generated artifact need special handling and are handled
- * here rather than by pre-processing the generator's output, because the
- * generator's output is the thing under test:
- *
- *  - the trigger artifact is emitted inside a `DELIMITER $$` region
- *    (`triggers.ts:256`). `DELIMITER` is a client directive, not SQL, so the
- *    applier interprets it exactly as the `mysql` CLI would rather than sending
- *    it to the server;
- *  - MySQL has no transactional DDL, so a prefix application really does leave
- *    a half-built schema behind. That is the point of the mid-DDL fault sweep.
- */
+// `DELIMITER` is handled here, not by preprocessing, because the generator's output is what is under test.
+// MySQL has no transactional DDL, so a partial apply really leaves a half-built schema.
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { createConnection } from "mysql2/promise";
 
 import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 import type { Container } from "@/harness/oracle/docker";
-import { freePort, MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
-import type { Observed, ObservedTable } from "@/harness/oracle/observed";
+import { MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
+import type { Observed } from "@/harness/oracle/observed";
 import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 import type { StatementResult } from "@/harness/oracle/postgres";
 
@@ -43,10 +31,8 @@ const connect = async (port: number): Promise<Connection> =>
 	});
 
 export const startMysql = async (): Promise<MysqlOracle> => {
-	const port = await freePort();
 	const container = await startContainer({
 		image: MYSQL_IMAGE,
-		port,
 		containerPort: 3306,
 		env: {
 			MYSQL_ROOT_PASSWORD: "harness",
@@ -62,7 +48,7 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 		},
 	});
 
-	const connection = await connect(port);
+	const connection = await connect(container.port);
 	const reset = async (): Promise<void> => {
 		await connection.query("set foreign_key_checks = 0");
 		const [rows] = await connection.query<
@@ -89,16 +75,10 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 			await connection.end().catch(() => {});
 			container.stop();
 		},
-	} as MysqlOracle & { connection: Connection };
+	};
 };
 
-/**
- * Expand a generated statement list into what the `mysql` client would send.
- *
- * `delimiter $$` / `delimiter ;` are client directives; the statements between
- * them are single trigger bodies terminated with `$$`, which must reach the
- * server with the `$$` stripped and as one statement each.
- */
+/** Expands `delimiter $$` regions like the `mysql` client: each trigger body is sent alone, `$$` stripped. */
 export const expandMysqlStatements = (
 	statements: readonly string[],
 ): string[] => {
@@ -127,11 +107,12 @@ export const applyMysql = async (
 			await oracle.connection.query(statement);
 			applied += 1;
 		} catch (error) {
+			const rawMessage = error instanceof Error ? error.message : String(error);
 			return {
 				applied,
 				error: {
 					statement,
-					message: String((error as Error).message).split("\n")[0] ?? "",
+					message: rawMessage.split("\n")[0] ?? "",
 				},
 			};
 		}
@@ -142,12 +123,15 @@ export const applyMysql = async (
 export const introspectMysql = async (
 	oracle: MysqlOracle,
 ): Promise<Observed> => {
-	const query = async <T>(
+	const query = async <T extends object>(
 		sql: string,
-		params: unknown[] = [],
+		params: string[] = [],
 	): Promise<T[]> => {
-		const [rows] = await oracle.connection.query<RowDataPacket[]>(sql, params);
-		return rows as unknown as T[];
+		const [rows] = await oracle.connection.query<(RowDataPacket & T)[]>(
+			sql,
+			params,
+		);
+		return rows;
 	};
 
 	const tables = await query<{ TABLE_NAME: string }>(
@@ -220,9 +204,7 @@ export const introspectMysql = async (
 		[DATABASE],
 	);
 
-	// The DDL foreign key uses NO ACTION when triggers emulate its action.
-	// Recover the logical action from those triggers so comparison sees the
-	// declared behavior instead of the physical fallback.
+	// The DDL FK says NO ACTION, so recover the declared action from the emulation triggers.
 	const emulationTriggers = await query<{
 		TRIGGER_NAME: string;
 		EVENT_OBJECT_TABLE: string;
@@ -259,8 +241,7 @@ export const introspectMysql = async (
 			autoIncrement: row.EXTRA.includes("auto_increment"),
 		});
 	}
-	// MySQL has no UUID type. The generated UUID domain CHECK makes varchar(36)
-	// unambiguous without misclassifying an authored string(36) column.
+	// MySQL has no UUID type; the generated domain CHECK tells a uuid apart from an authored string(36).
 	for (const row of checks) {
 		if (
 			!row.CONSTRAINT_NAME.startsWith("senly_domain_") ||
@@ -295,8 +276,7 @@ export const introspectMysql = async (
 	for (const entry of byIndex.values()) {
 		const table = observed[entry.table.toLowerCase()];
 		if (!table) continue;
-		// Emulation columns identify conditional unique keys. Exclude them from both
-		// comparable sets, as PostgreSQL partial indexes are excluded.
+		// Emulation columns mark conditional uniques, excluded just like PostgreSQL partial indexes.
 		if (entry.columns.some((name) => name.startsWith("senly_"))) continue;
 		table.uniques.push([...entry.columns].sort());
 	}
@@ -331,8 +311,7 @@ export const introspectMysql = async (
 	for (const entry of fkByName.values()) {
 		const table = observed[entry.table.toLowerCase()];
 		if (!table) continue;
-		// An emulation trigger supersedes one or both constraint actions, which are
-		// declared NO ACTION so MySQL permits the CHECK/generated-column shape.
+		// The constraint is NO ACTION so MySQL allows the CHECK/generated-column shape; the trigger holds the real action.
 		const emulatedAction = (
 			operation: "delete" | "update",
 		): string | undefined => {
@@ -363,7 +342,7 @@ export const introspectMysql = async (
 		table.checks.push(row.CONSTRAINT_NAME);
 	}
 
-	for (const table of Object.values(observed) as ObservedTable[]) {
+	for (const table of Object.values(observed)) {
 		table.uniques = sortKeyLists(table.uniques);
 		table.checks.sort();
 	}
@@ -378,11 +357,24 @@ export const runMysql = async (
 		await oracle.connection.query(statement);
 		return { ok: true };
 	} catch (error) {
-		const mysqlError = error as { sqlState?: string; message?: string };
+		const sqlstate =
+			error instanceof Object &&
+			"sqlState" in error &&
+			error.sqlState !== undefined
+				? String(error.sqlState)
+				: "";
+		const rawMessage =
+			error instanceof Error
+				? error.message
+				: error instanceof Object &&
+					  "message" in error &&
+					  error.message !== undefined
+					? String(error.message)
+					: "";
 		return {
 			ok: false,
-			sqlstate: mysqlError.sqlState ?? "",
-			message: String(mysqlError.message ?? "").split("\n")[0] ?? "",
+			sqlstate,
+			message: rawMessage.split("\n")[0] ?? "",
 		};
 	}
 };

@@ -1,0 +1,69 @@
+---
+title: "and, or and not"
+description: "Combine and negate boolean expressions in CHECK constraints and partial unique predicates with and(), or(), and not()."
+---
+
+`and()`, `or()`, and `not()` combine boolean expressions into compound `CHECK` constraints and partial `unique().where(...)` predicates.
+
+## Signatures
+
+```ts title="signatures.ts"
+import type { ExpressionIR } from "@senlys/schema";
+// ---cut---
+declare function and(...expressions: ExpressionIR[]): ExpressionIR;
+declare function or(...expressions: ExpressionIR[]): ExpressionIR;
+declare function not(expression: ExpressionIR): ExpressionIR;
+```
+
+## Usage
+
+```ts title="src/schema.ts"
+import {
+	and,
+	check,
+	column,
+	defineTable,
+	not,
+	or,
+	unique,
+} from "@senlys/schema";
+
+export const subscriptions = defineTable(
+	"subscriptions",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		planCode: column.string("plan_code", { length: 64 }).notNull(),
+		canceled: column.boolean("canceled").notNull().default(false),
+		endedAt: column.timestamptz("ended_at"),
+		trialEndsAt: column.timestamptz("trial_ends_at"),
+	},
+	(table) => [
+		check(
+			"subscriptions_ended_consistency",
+			or(not(table.canceled), table.endedAt.isNotNull()),
+		),
+		unique("subscriptions_active_customer_plan_key")
+			.on(table.customerId, table.planCode)
+			.where(and(table.canceled.eq(false), table.endedAt.isNull())),
+	],
+);
+```
+
+## SQL rendering
+
+- `and(a, b)` renders `(a) AND (b)`.
+- `or(a, b)` renders `(a) OR (b)`.
+- `not(a)` renders `not (a)`.
+
+## Validation rules
+
+| Rule                | Behavior                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Non-empty arguments | Calling `and()` or `or()` with zero expressions fails compilation with `empty_expression`. Both PostgreSQL and MySQL reject `check ()` as a syntax error. |
+| Boolean operands    | Passing a non-boolean operand (such as an integer column) to `and()`, `or()`, or `not()` fails with `incompatible_expression_operands`.                   |
+
+## Next steps
+
+- [`isNull` and `isNotNull`](/docs/schema/expressions/null) tests for nullability inside logical predicates.
+- [Partial indexes](/docs/schema/tables/partial-indexes) shows how MySQL lowers `and(...)` predicates on partial unique keys.

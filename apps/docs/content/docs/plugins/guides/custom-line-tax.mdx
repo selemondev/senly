@@ -1,0 +1,38 @@
+---
+title: Custom line tax
+description: Replace Senly's built-in line-tax calculation with a single synchronous calculateLineTax plugin hook.
+---
+
+A plugin can replace the default VAT calculation of Senly by declaring `calculateLineTax` on `defineSenlyPlugin()`. Senly calls it inside the database transaction that prices invoice and checkout lines whenever a line has a tax subject and no fixed tax.
+
+For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs/tax#tax-plugins).
+
+## Contract
+
+`calculateLineTax` takes one input object (no `ctx`) and returns `{ amount, taxAmount }` synchronously:
+
+| Input field   | Type                         | Meaning                                                           |
+| ------------- | ---------------------------- | ----------------------------------------------------------------- |
+| `amount`      | `number`                     | Line amount in minor units (negative for credits and prorations). |
+| `taxRate`     | `number`                     | Product tax rate in percent (`0` to `100`).                       |
+| `taxBehavior` | `"exclusive" \| "inclusive"` | Price tax behavior.                                               |
+| `productId`   | `string`                     | Product identifier.                                               |
+| `priceId`     | `string \| undefined`        | Price identifier when present.                                    |
+| `customerId`  | `string \| undefined`        | Customer identifier when present.                                 |
+| `currency`    | `string`                     | ISO 4217 currency code of the line.                               |
+
+## Rules enforced by Senly
+
+- `calculateLineTax` executes inside the pricing database transaction, so it must stay synchronous, pure, and local. Do not make network calls or database writes inside it. Pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (read [Rates from a tax service](/docs/tax#rates-from-a-tax-service)).
+- At most one plugin per application can declare `calculateLineTax`. Registering a second plugin with `calculateLineTax` aborts `createSenly()` at startup. Combine every tax or levy into one plugin.
+- Senly tests strict line-tax invariants on every return value before writing the line. Any violation or thrown error fails the request with `500` `INVALID_LINE_TAX`:
+  - Both `amount` and `taxAmount` must be safe integers (`Number.isSafeInteger`).
+  - `taxAmount` must share the sign of `input.amount` (`Math.sign(taxAmount) * Math.sign(input.amount) >= 0`).
+  - `Math.abs(taxAmount)` must not exceed `Math.abs(input.amount)`.
+  - Either `amount === input.amount` (tax added on top) or `amount + taxAmount === input.amount` (tax included in the line amount) must hold.
+
+## Related pages
+
+- [Tax plugins](/docs/tax#tax-plugins): Multi-levy calculation and cached external rate examples.
+- [Build a plugin](/docs/plugins/build-a-plugin): Submit paid or finalized invoices to an external system after commit and store `external_references`.
+- [Reference](/docs/plugins/reference): Full plugin field and startup validation tables.

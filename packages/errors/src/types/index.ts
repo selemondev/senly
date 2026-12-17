@@ -1,8 +1,8 @@
-import type { PaymentProvider } from "@senly/shared";
+import type { ServedPaymentErrorCode } from "../served-payment-error-codes";
 
-import type { CanonicalDarajaErrorCode } from "../providers/daraja/registry";
 export type ProviderErrorCode = string | number;
-export type ProviderId = PaymentProvider;
+
+export type { ServedPaymentErrorCode };
 export const ERROR_TYPE = {
 	INVALID_REQUEST: "INVALID_REQUEST_ERROR",
 	PAYMENT: "PAYMENT_ERROR",
@@ -11,6 +11,20 @@ export const ERROR_TYPE = {
 	PROVIDER: "PROVIDER_ERROR",
 	API: "API_ERROR",
 } as const;
+
+/** The lower-case `type` each `ERROR_TYPE` takes in HTTP error bodies and on a stored `last_error`. */
+export const ENVELOPE_ERROR_TYPE = {
+	INVALID_REQUEST_ERROR: "invalid_request_error",
+	PAYMENT_ERROR: "payment_error",
+	AUTHENTICATION_ERROR: "authentication_error",
+	RATE_LIMIT_ERROR: "rate_limit_error",
+	PROVIDER_ERROR: "provider_error",
+	API_ERROR: "api_error",
+} as const satisfies Record<ErrorType, Lowercase<ErrorType>>;
+
+export type EnvelopeErrorType = (typeof ENVELOPE_ERROR_TYPE)[ErrorType];
+
+export const ENVELOPE_ERROR_TYPES = Object.values(ENVELOPE_ERROR_TYPE);
 
 export type DrizzleAdapterErrorCode =
 	| "PROVIDER_DETECTION_FAILED"
@@ -22,7 +36,8 @@ export type DrizzleAdapterErrorCode =
 	| "IR_MISSING_DECIMAL_SCALE"
 	| "IR_MISSING_ENUM_VALUES"
 	| "IR_MISSING_STRING_LENGTH"
-	| "IR_UNSAFE_OPERATOR";
+	| "IR_UNSAFE_OPERATOR"
+	| "DECIMAL_NOT_STRING";
 
 export type ValidationErrorCode =
 	| "COLUMN_STRING_MISSING_LENGTH"
@@ -62,50 +77,57 @@ export type ValidationErrorCode =
 
 export type ErrorType = (typeof ERROR_TYPE)[keyof typeof ERROR_TYPE];
 
-export type ProviderAdapter = {
-	id: ProviderId;
-	mapErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
-};
-interface Details {
-	description: string;
-	url: string;
-}
+export type AgentRetry =
+	| "same_request"
+	| "new_attempt"
+	| "new_request"
+	| "after_wait"
+	| "none";
 
-export interface ErrorDefinition {
-	statusCode: number;
-	code: CanonicalDarajaErrorCode;
-	type: ErrorType;
+/** What an automated client does next: whether to retry, how long to wait, and whether the buyer must act first. */
+export type AgentGuidance = {
+	retry: AgentRetry;
+	wait_seconds?: number;
+	needs_customer: boolean;
+	instruction: string;
+};
+
+/** What the app's engineers do next (`action`) and what an automated client does next (`agent`). */
+export type ErrorGuidance = {
+	action: string;
+	agent: AgentGuidance;
+};
+
+/** Senly's stored and published error for a payment, such as a payment intent's `last_error`. */
+export type PaymentError = {
+	type: EnvelopeErrorType;
+	code: ServedPaymentErrorCode;
 	message: string;
-	description: string;
+	action: string;
+	agent: AgentGuidance;
 	url: string;
-}
-
-export interface ErrorDefinitionResponse {
-	provider: ProviderId;
-	statusCode: number;
-	code: CanonicalDarajaErrorCode;
-	type: ErrorType;
-	message: string;
-	details: Details;
-}
-
-export interface ErrorMap {
-	errorCode: string | number;
-	errorType: string;
-}
-
-export type ErrorResponse = {
-	error: ErrorDefinitionResponse;
+	provider_code: string | null;
+	timestamp: string;
+	details?: { field: string };
 };
 
-export type IndexableRegistry = Record<string, ErrorDefinition> & {
-	unknown_error: ErrorDefinition;
-};
+export type ErrorContextValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| null
+	| undefined
+	| Date
+	| readonly ErrorContextValue[]
+	| { readonly [key: string]: ErrorContextValue };
+
+export type ErrorContext = Readonly<Record<string, ErrorContextValue>>;
 
 export type PersistenceErrorRequestContext = {
 	readonly path?: string;
 	readonly method?: string;
-	readonly body?: Record<string, unknown>;
+	readonly body?: ErrorContext;
 	readonly requestId?: string;
 };
 

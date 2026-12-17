@@ -1,12 +1,4 @@
-/**
- * Evaluate schema IR against the harness invariant registry. Generators,
- * write-sequence planning, live oracles, and fault injection all report through
- * {@link checkSchema}.
- *
- * Invariants are never weakened to make tests pass. Known defects stay mapped
- * in {@link KNOWN_FINDINGS}, while every predicate reads executable IR rather
- * than documentation.
- */
+// Invariants are never weakened to make tests pass; each predicate reads executable IR, not documentation.
 import type {
 	ColumnIR,
 	ExpressionIR,
@@ -18,13 +10,7 @@ import type {
 	UniqueIR,
 } from "@/engine/ir";
 
-/**
- * - `enforced` — the compiler must reject this shape. A violation is a
- *   regression.
- * - `open` — a known defect tracked in {@link KNOWN_FINDINGS}.
- * - `divergence` — a legal schema whose behavior differs by database target or
- *   whose declared guarantee is narrower than its name.
- */
+/** `enforced`: the compiler must reject it; `open`: a known defect; `divergence`: legal but target-dependent. */
 export type InvariantStatus = "enforced" | "open" | "divergence";
 
 export interface Violation {
@@ -47,10 +33,7 @@ export interface Invariant {
 	check(schema: SchemaIR): Violation[];
 }
 
-/**
- * Map open invariant IDs to tracking IDs. Tests require each open invariant to
- * have one entry and every entry to name a live invariant.
- */
+/** Tests require one entry per open invariant, each naming a live invariant. */
 export const KNOWN_FINDINGS: Readonly<Record<string, string>> = {} as const;
 
 /** Model MySQL's normalized 64-character identifier space for collision checks. */
@@ -130,10 +113,11 @@ const allExpressions = (
 	for (const check of table.checks) {
 		out.push({ object: check.name, expression: check.expression });
 	}
-	for (const extra of [...table.indexes, ...table.uniques] as (
-		| IndexIR
-		| UniqueIR
-	)[]) {
+	const extras: readonly (IndexIR | UniqueIR)[] = [
+		...table.indexes,
+		...table.uniques,
+	];
+	for (const extra of extras) {
 		if (extra.where) out.push({ object: extra.name, expression: extra.where });
 		for (const expression of extra.expressions ?? []) {
 			out.push({ object: extra.name, expression });
@@ -142,11 +126,7 @@ const allExpressions = (
 	return out;
 };
 
-/**
- * Every identifier the generators DERIVE rather than read, with the target
- * whose truncation rule applies. Mirrors `triggers.ts:67-72`, `sql.ts:410,
- * 504, 508` and `table.ts:186-192`.
- */
+/** Identifiers the generators derive, mirroring `triggers.ts`, `sql.ts` and `table.ts`. */
 export interface DerivedName {
 	name: string;
 	kind: string;
@@ -154,7 +134,7 @@ export interface DerivedName {
 	/** Character limit the target silently truncates at (postgres) or errors at (mysql). */
 	limit: number;
 	dialect: "postgres" | "mysql";
-	/** Postgres truncates silently; MySQL raises 1059. Only the silent one can corrupt. */
+	/** Only PostgreSQL's silent truncation can corrupt; MySQL raises 1059. */
 	silentlyTruncates: boolean;
 }
 
@@ -378,9 +358,7 @@ const representation: Invariant[] = [
 		description: "at most one mutation guard per table",
 		check: (schema) =>
 			schema.tables
-				.filter((table) =>
-					Array.isArray((table as { mutationGuard?: unknown }).mutationGuard),
-				)
+				.filter((table) => Array.isArray(table.mutationGuard))
 				.map((table) => ({
 					id: "UNQ-004",
 					status: "enforced" as const,
@@ -390,8 +368,7 @@ const representation: Invariant[] = [
 	},
 ];
 
-// ASCII-only identifiers have equal character and byte lengths. Reintroduce a
-// byte-length invariant if `identifierPattern` permits non-ASCII identifiers.
+// Identifiers are ASCII-only, so no byte-length invariant; add one if `identifierPattern` allows non-ASCII.
 
 const typeSystem: Invariant[] = [
 	{
@@ -570,13 +547,7 @@ export const INVARIANTS_BY_ID: ReadonlyMap<string, Invariant> = new Map(
 	INVARIANTS.map((invariant) => [invariant.id, invariant]),
 );
 
-/**
- * Evaluate every invariant against a schema.
- *
- * Never throws: an invariant whose own body throws is reported as a violation
- * of itself, because a checker that dies on a weird input is indistinguishable
- * from one that passes it.
- */
+/** Never throws: a crashing invariant reports a violation of itself, since a dead checker looks like a pass. */
 export const checkSchema = (schema: SchemaIR): Violation[] => {
 	const out: Violation[] = [];
 	for (const invariant of INVARIANTS) {
@@ -597,7 +568,6 @@ export const checkSchema = (schema: SchemaIR): Violation[] => {
 export const regressions = (violations: readonly Violation[]): Violation[] =>
 	violations.filter((violation) => violation.status === "enforced");
 
-/** Violations assigned to known library defects. */
 export const knownFindings = (violations: readonly Violation[]): Violation[] =>
 	violations.filter((violation) => violation.status === "open");
 

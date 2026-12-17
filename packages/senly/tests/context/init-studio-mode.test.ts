@@ -1,16 +1,18 @@
-/**
- * Studio-mode boot contract: with `SENLY_STUDIO=1`, `init()` boots the context
- * (adapter, queues, endpoints) but must not start BullMQ workers or register
- * repeatable job schedulers — those belong to the host app's process, and a
- * Studio connector session must never duplicate them (spec section D, rule 3).
- */
-
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "vitest";
 
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
+import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
@@ -20,7 +22,6 @@ import {
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;
 
-/** Minimal adapter factory SenlyOptions.database accepts; reads stay unused. */
 const studioAdapterFactory = () => ({
 	async create() {
 		throw new Error("studio boot test never reads");
@@ -45,10 +46,11 @@ const studioAdapterFactory = () => ({
 describeRedis("studio-mode boot", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 	const savedNodeEnv = process.env.NODE_ENV;
+	const savedSecret = process.env.SENLY_SECRET;
 
 	let redis: TestRedis;
 	let client: Redis;
-	let senly: Payment<never> | undefined;
+	let senly: Payment | undefined;
 
 	beforeAll(async () => {
 		redis = await createTestRedis();
@@ -68,8 +70,8 @@ describeRedis("studio-mode boot", () => {
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
-		// init() installs a module-level Redis singleton; reset it so this
-		// suite owns a clean boot regardless of execution order.
+		process.env.SENLY_SECRET =
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 		resetRedis();
 	});
 
@@ -78,29 +80,22 @@ describeRedis("studio-mode boot", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 		if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
 		else process.env.NODE_ENV = savedNodeEnv;
+		if (savedSecret === undefined) delete process.env.SENLY_SECRET;
+		else process.env.SENLY_SECRET = savedSecret;
 
-		// BullMQ Queue instances hold ioredis connections; close them so the
-		// suite exits cleanly even when the assertion fails.
-		const queues = await senly?.$queues;
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
+		await senly?.close();
 		resetRedis();
 	});
 
 	it("boots the context without registering schedulers", async () => {
-		// SAFETY: the whole options object is cast because the stub adapter
-		// implements only the factory call shape a boot touches — a studio
-		// boot must never invoke it, and the stub omits unused adapter methods.
-		senly = await createSenly({
+		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
+		senly = await createSenly<SenlyOptions>({
+			version: "2026-11-26",
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
-			secret: "studio-test-secret",
 			database: studioAdapterFactory,
 			redis: ioRedisAdapter({
-				// SAFETY: bridge ioredis' overloaded method signatures onto the
-				// adapter's structural client surface (rate-limit suite does
-				// the same); the underlying client is fully compatible.
+				// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
 				client: client as never,
 			}),
 		} as never);
@@ -113,4 +108,22 @@ describeRedis("studio-mode boot", () => {
 			expect(schedulers).toHaveLength(0);
 		}
 	});
+
+	it.each(["staging", undefined])(
+		"applies the production startup checks when NODE_ENV is %s",
+		async (nodeEnv) => {
+			if (nodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
+			expect(() =>
+				// SAFETY: the stub adapter implements only the factory shape; validation refuses before it is used.
+				createSenly<SenlyOptions>({
+					version: "2026-11-26",
+					appName: "studio-boot-test",
+					baseURL: "https://billing.example.co.ke",
+					database: studioAdapterFactory,
+					redis: ioRedisAdapter({ client: client as never }),
+				} as never),
+			).toThrow(/No client IP source is configured/);
+		},
+	);
 });

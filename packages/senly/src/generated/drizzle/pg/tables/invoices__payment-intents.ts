@@ -5,6 +5,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -22,14 +23,16 @@ import { uuidv7 } from "uuidv7";
 
 import {
 	collectionMethodType,
-	currencyType,
+	invoiceBillingReason,
+	invoicePartialPayments,
 	invoiceStatus,
 	paymentIntentStatus,
-	providerType,
 } from "../enums";
 import { customerSchema } from "./customers";
+import { paymentAttemptSchema } from "./payment-attempts";
 import { paymentMethodSchema } from "./payment-methods";
 import { subscriptionSchema } from "./subscriptions";
+import { testClockSchema } from "./test-clocks";
 
 export const invoiceSchema: any = pgTable(
 	"invoices",
@@ -38,19 +41,28 @@ export const invoiceSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		number: varchar("number", { length: 20 }).notNull(),
+		number: varchar("number", { length: 20 }),
 		paymentIntentId: uuid("payment_intent_id"),
 		customerId: uuid("customer_id").notNull(),
 		subscriptionId: uuid("subscription_id"),
 		paymentMethodId: uuid("payment_method_id"),
 		status: invoiceStatus("status").notNull().default("DRAFT"),
-		subtotal: integer("subtotal").notNull().default(0),
-		tax: integer("tax").notNull().default(0),
-		discount: integer("discount").notNull().default(0),
-		total: integer("total").notNull().default(0),
-		amountPaid: integer("amount_paid").notNull().default(0),
-		amountDue: integer("amount_due").notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		subtotal: bigint("subtotal", { mode: "number" }).notNull().default(0),
+		tax: bigint("tax", { mode: "number" }).notNull().default(0),
+		discount: bigint("discount", { mode: "number" }).notNull().default(0),
+		total: bigint("total", { mode: "number" }).notNull().default(0),
+		amountPaid: bigint("amount_paid", { mode: "number" }).notNull().default(0),
+		amountDue: bigint("amount_due", { mode: "number" }).notNull().default(0),
+		balanceApplied: bigint("balance_applied", { mode: "number" })
+			.notNull()
+			.default(0),
+		amountCredited: bigint("amount_credited", { mode: "number" })
+			.notNull()
+			.default(0),
+		taxCredited: bigint("tax_credited", { mode: "number" })
+			.notNull()
+			.default(0),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		periodStart: timestamp("period_start", {
 			precision: 6,
 			withTimezone: true,
@@ -76,12 +88,22 @@ export const invoiceSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		dunningStartedAt: timestamp("dunning_started_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		dunningRemindedAttempt: integer("dunning_reminded_attempt"),
+		lastFailureCode: varchar("last_failure_code", { length: 100 }),
+		prorationPurpose: varchar("proration_purpose", { length: 20 }),
+		partialPayments: invoicePartialPayments("partial_payments"),
 		customerName: varchar("customer_name", { length: 255 }),
 		customerEmail: varchar("customer_email", { length: 255 }),
 		customerPhone: varchar("customer_phone", { length: 20 }),
 		paymentToken: varchar("payment_token", { length: 255 }),
 		description: text("description"),
 		metadata: jsonb("metadata"),
+		externalReferences: jsonb("external_references"),
 		finalizedAt: timestamp("finalized_at", {
 			precision: 6,
 			withTimezone: true,
@@ -102,6 +124,7 @@ export const invoiceSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -113,9 +136,14 @@ export const invoiceSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
+		billingReason: invoiceBillingReason("billing_reason"),
+		vatBasis: varchar("vat_basis", { length: 10 }),
 	},
 	(table) => [
+		check("invoices_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.paymentIntentId],
 			foreignColumns: [paymentIntentSchema.id],
@@ -136,16 +164,29 @@ export const invoiceSchema: any = pgTable(
 			foreignColumns: [paymentMethodSchema.id],
 			name: "invoices_payment_method_id_payment_methods_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "invoices_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("invoices_customer_status_idx").on(table.customerId, table.status),
 		index("invoices_payment_intent_idx").on(table.paymentIntentId),
 		index("invoices_subscription_idx").on(table.subscriptionId),
 		index("invoices_status_idx").on(table.status),
+		index("invoices_customer_id_idx").on(table.customerId, table.id),
 		index("invoices_due_date_idx").on(table.dueDate, table.status),
 		index("invoices_next_attempt_idx").on(
 			table.nextPaymentAttempt,
 			table.status,
 		),
-		uniqueIndex("invoices_number_idx").on(table.number),
+		index("invoices_finalized_at_idx").on(table.finalizedAt),
+		index("invoices_voided_at_idx").on(table.voidedAt),
+		index("invoices_marked_uncollectible_at_idx").on(
+			table.markedUncollectibleAt,
+		),
+		uniqueIndex("invoices_number_idx")
+			.on(table.number)
+			.where(sql.raw('"number" IS NOT NULL')),
 		uniqueIndex("invoices_payment_token_idx")
 			.on(table.paymentToken)
 			.where(sql.raw('"payment_token" IS NOT NULL')),
@@ -153,7 +194,7 @@ export const invoiceSchema: any = pgTable(
 			.on(table.subscriptionId, table.periodStart)
 			.where(
 				sql.raw(
-					'("subscription_id" IS NOT NULL) AND ("period_start" IS NOT NULL) AND ("status" != \'VOID\')',
+					'("subscription_id" IS NOT NULL) AND ("period_start" IS NOT NULL) AND ("status" != \'VOID\') AND ("proration_purpose" IS NULL)',
 				),
 			),
 		check("invoices_subtotal_non_negative_check", sql.raw('"subtotal" >= 0')),
@@ -169,11 +210,30 @@ export const invoiceSchema: any = pgTable(
 			sql.raw('("amount_paid" >= 0) AND ("amount_paid" <= "total")'),
 		),
 		check(
+			"invoices_number_check",
+			sql.raw(
+				'(("finalized_at" IS NOT NULL) != true) OR (("number" IS NOT NULL))',
+			),
+		),
+		check(
+			"invoices_balance_applied_non_negative_check",
+			sql.raw('"balance_applied" >= 0'),
+		),
+		check(
+			"invoices_amount_credited_non_negative_check",
+			sql.raw('"amount_credited" >= 0'),
+		),
+		check(
+			"invoices_tax_credited_non_negative_check",
+			sql.raw('"tax_credited" >= 0'),
+		),
+		check(
 			"invoices_period_range_check",
 			sql.raw(
 				'("period_start" IS NULL) OR ("period_end" IS NULL) OR ("period_start" < "period_end")',
 			),
 		),
+		index("invoices_test_clock_idx").on(table.testClockId),
 	],
 );
 
@@ -185,22 +245,15 @@ export const paymentIntentSchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
-		amount: integer("amount").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
-		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
-		paymentProvider: providerType("payment_provider")
-			.notNull()
-			.default("DARAJA"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		status: paymentIntentStatus("status")
 			.notNull()
 			.default("REQUIRES_CONFIRMATION"),
 		subscriptionId: uuid("subscription_id"),
 		invoiceId: uuid("invoice_id"),
-		providerTransactionId: varchar("provider_transaction_id", { length: 255 }),
-		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
 		description: text("description"),
-		lastError: jsonb("last_error"),
 		metadata: jsonb("metadata"),
 		completedAt: timestamp("completed_at", {
 			precision: 6,
@@ -208,6 +261,16 @@ export const paymentIntentSchema: any = pgTable(
 			mode: "date",
 		}),
 		canceledAt: timestamp("canceled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		testClockId: uuid("test_clock_id"),
+		latestAttemptId: uuid("latest_attempt_id"),
+		amountReceived: bigint("amount_received", { mode: "number" })
+			.notNull()
+			.default(0),
+		reconciliationRequiredAt: timestamp("reconciliation_required_at", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
@@ -228,6 +291,10 @@ export const paymentIntentSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"payment_intents_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],
@@ -243,8 +310,21 @@ export const paymentIntentSchema: any = pgTable(
 			foreignColumns: [invoiceSchema.id],
 			name: "payment_intents_invoice_id_invoices_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "payment_intents_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("payment_intent_customer_idx").on(table.customerId),
 		index("payment_intent_status_idx").on(table.status, table.createdAt),
+		index("payment_intent_status_updated_idx").on(
+			table.status,
+			table.updatedAt,
+		),
+		index("payment_intent_status_completed_idx").on(
+			table.status,
+			table.completedAt,
+		),
 		index("payment_intent_invoice_idx").on(table.invoiceId),
 		index("payment_intent_subscription_idx").on(table.subscriptionId),
 		index("payment_intent_customer_status_idx").on(
@@ -254,9 +334,6 @@ export const paymentIntentSchema: any = pgTable(
 		uniqueIndex("payment_intent_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
-		uniqueIndex("payment_intent_provider_transaction_idx")
-			.on(table.providerTransactionId)
-			.where(sql.raw('"provider_transaction_id" IS NOT NULL')),
 		uniqueIndex("payment_intent_open_invoice_idx")
 			.on(table.invoiceId)
 			.where(
@@ -265,6 +342,10 @@ export const paymentIntentSchema: any = pgTable(
 				),
 			),
 		check("payment_intent_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"payment_intent_amount_received_check",
+			sql.raw('"amount_received" >= 0'),
+		),
 		check(
 			"payment_intent_completed_at_check",
 			sql.raw(
@@ -277,5 +358,12 @@ export const paymentIntentSchema: any = pgTable(
 				'(("status" = \'CANCELED\') != true) OR (("canceled_at" IS NOT NULL))',
 			),
 		),
+		index("payment_intents_test_clock_idx").on(table.testClockId),
+		index("payment_intent_latest_attempt_idx").on(table.latestAttemptId),
+		foreignKey({
+			columns: [table.latestAttemptId],
+			foreignColumns: [paymentAttemptSchema.id],
+			name: "payment_intent_latest_attempt_fk",
+		}).onDelete("restrict"),
 	],
 );

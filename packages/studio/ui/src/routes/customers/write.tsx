@@ -6,32 +6,53 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@senly/ui/react/combobox";
+import {
+	Field,
+	FieldControl,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	Sheet,
 	SheetClose,
 	SheetContent,
-	SheetDescription,
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sheet";
+import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
-import type { ChangeEvent, ReactElement, RefObject } from "react";
+import { Plus, X } from "lucide-react";
+import { useCallback, useId, useState } from "react";
+import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
+import { SheetError } from "../../components/sheet-error";
+import { useAddedRowFocus } from "../../components/use-added-row-focus";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
+import { WriteForm } from "../../components/write-form";
+import { handshakeTimeZone } from "../../lib/domain-format";
 import {
 	useCreateCustomer,
 	useDeleteCustomer,
 	useUpdateCustomer,
 } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
-import { customerName } from "./format";
+import { customerName, defaultTimeZoneLabel } from "./format";
 import {
 	addMetadataRow,
 	confirmationMatches,
@@ -44,101 +65,37 @@ import {
 	editMetadataRow,
 	EMPTY_CUSTOMER_FORM,
 	removeMetadataRow,
+	timeZoneOptions,
+	timeZoneRefusal,
 	validateCustomerCreate,
+	withoutMetadataRowError,
 } from "./write-form";
 import type {
 	CustomerEditForm,
 	CustomerFormErrors,
 	CustomerFormValues,
 	CustomerTextField,
+	EditableCustomer,
 	MetadataRow,
 } from "./write-form";
 
-/**
- * A customer as the edit sheet needs it: the summary the list and the detail
- * header both hold, plus the metadata only the detail read carries.
- */
-type EditableCustomer = CustomerSummary & { metadata?: unknown };
-
-/**
- * The one country code the schema accepts: `/^\+254\d{9}$/`. It is furniture
- * rather than a box, so there is nothing about it for a reader to mistype and
- * nothing for the form to validate.
- */
-const PHONE_PREFIX = "+254";
-
-/**
- * The number the schema wants, out of the digits the reader typed. An empty
- * box stays an empty number rather than a bare prefix: phone is optional, and
- * `+254` on its own is not a number the callable would take. A pasted number
- * that already carries the country code loses it here instead of doubling it.
- */
-const phoneValue = (typed: string): string => {
-	const digits = typed.replace(/\D/gu, "");
-	const national =
-		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;
-	// The national trunk form and the E.164 form name the same number: the 0 of
-	// 0712345678 stands in for +254, so it is a prefix rather than a tenth
-	// subscriber digit and the schema wants the number without it.
-	const local =
-		national.length === 10 && national.startsWith("0")
-			? national.slice(1)
-			: national;
-	return local === "" ? "" : `${PHONE_PREFIX}${local}`;
+export const normalizePhoneInput = (typed: string): string => {
+	const compact = typed.replace(/[\s().-]/gu, "");
+	if (!/^\+?\d*$/u.test(compact)) return typed;
+	return compact === "" || compact.startsWith("+") ? compact : `+${compact}`;
 };
 
-/** Reading order, which is also the order an invalid submit walks them in. */
-const FIELD_ORDER: readonly CustomerTextField[] = [
-	"first_name",
-	"last_name",
-	"email",
-	"phone_number",
-	"external_id",
-];
-
-/**
- * A metadata box's field name. Rows are addressed by their own id rather than
- * their position, so removing one leaves the survivors' names alone.
- */
-const metaName = (id: string, part: "key" | "value"): string =>
+export const metaName = (id: string, part: "key" | "value"): string =>
 	`metadata.${id}.${part}`;
 
-const firstInvalidName = (
-	errors: CustomerFormErrors,
-	rows: MetadataRow[],
-): string | undefined => {
-	const field = FIELD_ORDER.find((name) => errors[name] !== undefined);
-	if (field !== undefined) return field;
-	const row =
-		rows.find(
-			(candidate) => errors.metadataRows?.[candidate.id] !== undefined,
-		) ??
-		// A message about the map as a whole belongs to the row the reader is
-		// most likely to have to fix, and the first one is the one on screen.
-		(errors.metadata === undefined ? undefined : rows[0]);
-	return row === undefined ? undefined : metaName(row.id, "key");
-};
+export type MetadataErrors = Pick<
+	CustomerFormErrors,
+	"metadata" | "metadataRows"
+>;
 
-/**
- * An invalid submit has to put the reader in the box that needs them: the
- * sheet body scrolls, and an error four sections above the footer is an error
- * they never see. Controls are found by the `name` the field primitive puts
- * on them, which keeps this free of one ref per input.
- */
-const useInvalidFocus = (): [
-	RefObject<HTMLDivElement | null>,
-	(errors: CustomerFormErrors, rows: MetadataRow[]) => void,
-] => {
-	const body = useRef<HTMLDivElement>(null);
-	return [
-		body,
-		(errors, rows) => {
-			const name = firstInvalidName(errors, rows);
-			if (name === undefined) return;
-			body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
-		},
-	];
-};
+export type ForgetRowError = (
+	forget: <T extends MetadataErrors>(errors: T) => T,
+) => void;
 
 const TextField = ({
 	field,
@@ -148,6 +105,7 @@ const TextField = ({
 	error,
 	disabled,
 	full = false,
+	required = false,
 	onChange,
 }: {
 	field: CustomerTextField;
@@ -156,18 +114,22 @@ const TextField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	/** Spans both grid columns, for a field that owns its row. */
 	full?: boolean;
+	required?: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 }): ReactElement => (
 	<Field
 		name={field}
 		className={full ? "customer-sheet__grid--full" : undefined}
 		invalid={error !== undefined}
+		required={required}
 	>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			type={type}
+			autoCapitalize={
+				type === "email" || field === "external_id" ? "none" : "words"
+			}
 			value={value}
 			disabled={disabled}
 			autoComplete="off"
@@ -180,110 +142,157 @@ const TextField = ({
 	</Field>
 );
 
-/**
- * Metadata is the one part of a customer with no fixed shape, so it is the
- * one part that needs an editor rather than a box. Rows are keyed by their
- * id: keyed by index, removing a row would re-key every row below it and take
- * the reader's focus with it.
- */
-const MetadataEditor = ({
+export const MetadataEditor = ({
 	rows,
 	errors,
 	disabled,
 	onMetadata,
+	onErrors,
 }: {
 	rows: MetadataRow[];
-	errors: CustomerFormErrors;
+	errors: MetadataErrors;
 	disabled: boolean;
 	onMetadata: (rows: MetadataRow[]) => void;
-}): ReactElement => (
-	<>
-		<div className="customer-sheet__meta">
-			{rows.length === 0 ? null : (
-				// Visible column labels for the boxes below; each box also names
-				// its own row for a screen reader, so this row is hidden from it.
-				<div className="customer-sheet__meta-row" aria-hidden="true">
-					<span className="customer-sheet__meta-head">Key</span>
-					<span className="customer-sheet__meta-head">Value</span>
-				</div>
-			)}
-			{rows.map((row, index) => {
-				const error = errors.metadataRows?.[row.id];
-				const named = row.key === "" ? `entry ${index + 1}` : row.key;
-				return (
-					<div key={row.id} className="customer-sheet__meta-row">
-						<Field name={metaName(row.id, "key")} invalid={error !== undefined}>
-							<FieldControl
-								value={row.key}
-								aria-label={`Metadata key, ${named}`}
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onMetadata(
-										editMetadataRow(rows, row.id, {
-											key: event.target.value,
-										}),
-									)
-								}
-							/>
-							<FieldError match={error !== undefined}>{error}</FieldError>
-						</Field>
-						<Field name={metaName(row.id, "value")}>
-							<FieldControl
-								value={row.value}
-								aria-label={`Metadata value for ${named}`}
-								disabled={disabled}
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									onMetadata(
-										editMetadataRow(rows, row.id, {
-											value: event.target.value,
-										}),
-									)
-								}
-							/>
-						</Field>
-						<Button
-							variant="ghost"
-							size="icon"
-							// Named, not just "Remove": a column of identical buttons
-							// tells a screen reader nothing about which key goes.
-							aria-label={`Remove metadata ${named}`}
-							disabled={disabled}
-							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
-						>
-							<X size={13} aria-hidden="true" />
-						</Button>
+	onErrors: ForgetRowError;
+}): ReactElement => {
+	const lastKey = useAddedRowFocus(rows.length);
+	return (
+		<>
+			<div className="customer-sheet__meta">
+				{rows.length === 0 ? null : (
+					<div className="customer-sheet__meta-row" aria-hidden="true">
+						<span className="customer-sheet__meta-head">Key</span>
+						<span className="customer-sheet__meta-head">Value</span>
 					</div>
-				);
-			})}
-			<Button
-				variant="outline"
-				size="sm"
-				className="customer-sheet__meta-add"
-				disabled={disabled}
-				onClick={() => onMetadata(addMetadataRow(rows))}
-			>
-				<Plus size={13} aria-hidden="true" />
-				Add metadata
-			</Button>
-		</div>
-		{errors.metadata === undefined ? null : (
-			<Field name="metadata" invalid>
-				<FieldError match>{errors.metadata}</FieldError>
-			</Field>
-		)}
-	</>
+				)}
+				{rows.map((row, index) => {
+					const error = errors.metadataRows?.[row.id];
+					const valueError = errors.metadataRows?.[`${row.id}.value`];
+					const named = row.key === "" ? `entry ${index + 1}` : row.key;
+					return (
+						<div key={row.id} className="customer-sheet__meta-row">
+							<Field
+								name={metaName(row.id, "key")}
+								invalid={error !== undefined}
+							>
+								<FieldControl
+									ref={index === rows.length - 1 ? lastKey : undefined}
+									value={row.key}
+									aria-label={`Metadata key, ${named}`}
+									disabled={disabled}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										onMetadata(
+											editMetadataRow(rows, row.id, {
+												key: event.target.value,
+											}),
+										)
+									}
+								/>
+								<FieldError match={error !== undefined}>{error}</FieldError>
+							</Field>
+							<Field
+								name={metaName(row.id, "value")}
+								invalid={valueError !== undefined}
+							>
+								<FieldControl
+									value={row.value}
+									aria-label={`Metadata value for ${named}`}
+									disabled={disabled}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										onMetadata(
+											editMetadataRow(rows, row.id, {
+												value: event.target.value,
+											}),
+										)
+									}
+								/>
+								<FieldError match={valueError !== undefined}>
+									{valueError}
+								</FieldError>
+							</Field>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={`Remove metadata ${named}`}
+								disabled={disabled}
+								onClick={() => {
+									onMetadata(removeMetadataRow(rows, row.id));
+									onErrors((current) =>
+										withoutMetadataRowError(current, row.id),
+									);
+								}}
+							>
+								<X aria-hidden="true" />
+							</Button>
+						</div>
+					);
+				})}
+				<Button
+					variant="outline"
+					size="sm"
+					className="customer-sheet__meta-add"
+					disabled={disabled}
+					onClick={() => onMetadata(addMetadataRow(rows))}
+				>
+					<Plus aria-hidden="true" data-icon="inline-start" />
+					Add metadata
+				</Button>
+			</div>
+			{errors.metadata === undefined ? null : (
+				<Field name="metadata" invalid>
+					<FieldError match>{errors.metadata}</FieldError>
+				</Field>
+			)}
+		</>
+	);
+};
+
+const PhoneField = ({
+	value,
+	error,
+	disabled,
+	required,
+	onChange,
+}: {
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	required: boolean;
+	onChange: (field: CustomerTextField, value: string) => void;
+}): ReactElement => (
+	<Field
+		name="phone_number"
+		className="customer-sheet__grid--full"
+		invalid={error !== undefined}
+		required={required}
+	>
+		<FieldLabel>Phone</FieldLabel>
+		<FieldControl
+			type="tel"
+			inputMode="tel"
+			value={value}
+			placeholder="+254712345678"
+			disabled={disabled}
+			autoComplete="off"
+			spellCheck={false}
+			onChange={(event: ChangeEvent<HTMLInputElement>) =>
+				onChange("phone_number", normalizePhoneInput(event.target.value))
+			}
+		/>
+		{error === undefined ? (
+			<FieldDescription>
+				Include the country code, for example +254712345678.
+			</FieldDescription>
+		) : null}
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
 );
 
-/**
- * The box holds the nine digits after the country code and the prefix is
- * painted beside it, so the value in state stays the `+254…` string the
- * schema matches while the reader never types a character of it.
- */
-const PhoneField = ({
+const TimeZoneField = ({
 	value,
 	error,
 	disabled,
@@ -294,64 +303,78 @@ const PhoneField = ({
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 }): ReactElement => {
-	const digits = value.startsWith(PHONE_PREFIX)
-		? value.slice(PHONE_PREFIX.length)
-		: value;
+	const { handshake } = useConnection();
+	const fallback = defaultTimeZoneLabel(handshakeTimeZone(handshake));
+	const zoneLabel = (zone: string): string => (zone === "" ? fallback : zone);
 
 	return (
 		<Field
-			name="phone_number"
+			name="time_zone"
 			className="customer-sheet__grid--full"
 			invalid={error !== undefined}
 		>
-			<FieldLabel>Phone</FieldLabel>
-			<div className="customer-sheet__phone">
-				<span className="customer-sheet__phone-prefix">{PHONE_PREFIX}</span>
-				<FieldControl
-					type="tel"
-					inputMode="numeric"
-					value={digits}
-					placeholder="712345678"
-					disabled={disabled}
+			<FieldLabel>Time zone</FieldLabel>
+			<Combobox
+				items={["", ...timeZoneOptions(value)]}
+				value={value}
+				disabled={disabled}
+				itemToStringLabel={zoneLabel}
+				onValueChange={(zone: string | null) =>
+					onChange("time_zone", zone ?? "")
+				}
+			>
+				<ComboboxInput
+					name="time_zone"
+					aria-label="Time zone"
+					aria-invalid={error !== undefined || undefined}
+					translate="no"
+					placeholder="Search time zones"
 					autoComplete="off"
 					spellCheck={false}
-					onChange={(event: ChangeEvent<HTMLInputElement>) =>
-						onChange("phone_number", phoneValue(event.target.value))
-					}
 				/>
-			</div>
+				<ComboboxContent>
+					<ComboboxEmpty>No time zone matches that name.</ComboboxEmpty>
+					<ComboboxList>
+						{(zone: string) => (
+							<ComboboxItem key={zone === "" ? "default" : zone} value={zone}>
+								{zoneLabel(zone)}
+							</ComboboxItem>
+						)}
+					</ComboboxList>
+				</ComboboxContent>
+			</Combobox>
+			<FieldDescription>New subscriptions use this time zone.</FieldDescription>
 			<FieldError match={error !== undefined}>{error}</FieldError>
 		</Field>
 	);
 };
 
-/**
- * Both sheets hold the same form, in the same four sections, because a
- * customer is the same object whichever call writes it: a reader who learned
- * the create form has already learned the edit form.
- */
 const CustomerSheetBody = ({
-	bodyRef,
 	values,
+	shown,
 	errors,
+	failure,
 	disabled,
 	onChange,
 	onMetadata,
+	onErrors,
 }: {
-	bodyRef: RefObject<HTMLDivElement | null>;
 	values: CustomerFormValues;
+	shown?: CustomerFormValues;
 	errors: CustomerFormErrors;
+	failure: Error | null;
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 	onMetadata: (rows: MetadataRow[]) => void;
+	onErrors: ForgetRowError;
 }): ReactElement => (
-	<div className="customer-sheet__body" ref={bodyRef}>
+	<div className="customer-sheet__body">
 		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Name</h3>
-			<div className="customer-sheet__grid">
+			<div className="customer-sheet__grid customer-sheet__grid--name">
 				<TextField
 					field="first_name"
 					label="First name"
+					required={shown === undefined || !!shown.first_name.trim()}
 					value={values.first_name}
 					error={errors.first_name}
 					disabled={disabled}
@@ -360,49 +383,49 @@ const CustomerSheetBody = ({
 				<TextField
 					field="last_name"
 					label="Last name"
+					required={!!shown?.last_name.trim()}
 					value={values.last_name}
 					error={errors.last_name}
 					disabled={disabled}
 					onChange={onChange}
 				/>
 			</div>
-		</div>
 
-		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Contact</h3>
-			<div className="customer-sheet__grid">
-				<TextField
-					field="email"
-					label="Email"
-					type="email"
-					value={values.email}
-					error={errors.email}
-					disabled={disabled}
-					full
-					onChange={onChange}
-				/>
-				<PhoneField
-					value={values.phone_number}
-					error={errors.phone_number}
-					disabled={disabled}
-					onChange={onChange}
-				/>
-			</div>
-		</div>
+			<TextField
+				field="email"
+				label="Email"
+				required={shown === undefined || !!shown.email.trim()}
+				type="email"
+				value={values.email}
+				error={errors.email}
+				disabled={disabled}
+				full
+				onChange={onChange}
+			/>
+			<PhoneField
+				required={!!shown?.phone_number.trim()}
+				value={values.phone_number}
+				error={errors.phone_number}
+				disabled={disabled}
+				onChange={onChange}
+			/>
 
-		<div className="customer-sheet__section">
-			<h3 className="customer-sheet__section-title">Reference</h3>
-			<div className="customer-sheet__grid">
-				<TextField
-					field="external_id"
-					label="External ID"
-					value={values.external_id}
-					error={errors.external_id}
-					disabled={disabled}
-					full
-					onChange={onChange}
-				/>
-			</div>
+			<TextField
+				field="external_id"
+				label="External ID"
+				value={values.external_id}
+				error={errors.external_id}
+				disabled={disabled}
+				full
+				onChange={onChange}
+			/>
+
+			<TimeZoneField
+				value={values.time_zone}
+				error={errors.time_zone}
+				disabled={disabled}
+				onChange={onChange}
+			/>
 		</div>
 
 		<div className="customer-sheet__section">
@@ -412,17 +435,14 @@ const CustomerSheetBody = ({
 				errors={errors}
 				disabled={disabled}
 				onMetadata={onMetadata}
+				onErrors={onErrors}
 			/>
 		</div>
+		<SheetError error={failure} />
 	</div>
 );
 
-/**
- * A backdrop click and an Escape both close a sheet, and either is one slip
- * away from a form the reader has been typing into for a minute. A form with
- * nothing in it closes without a word.
- */
-const DiscardGuard = ({
+export const DiscardGuard = ({
 	open,
 	onOpenChange,
 	onDiscard,
@@ -434,10 +454,9 @@ const DiscardGuard = ({
 	<AlertDialog open={open} onOpenChange={onOpenChange}>
 		<AlertDialogContent className="domain-write">
 			<AlertDialogHeader>
-				<AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+				<AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
 				<AlertDialogDescription>
-					This form has changes that were never sent. Closing it now throws them
-					away.
+					Closing this form will erase your edits.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
 			<AlertDialogFooter>
@@ -452,11 +471,6 @@ const DiscardGuard = ({
 	</AlertDialog>
 );
 
-/**
- * A failed write leaves the sheet open with the typed values intact — the
- * toast the mutation cache raises explains it, and closing the sheet would
- * throw away work the reader would only have to retype.
- */
 export const CustomerCreateDialog = ({
 	open,
 	onOpenChange,
@@ -466,97 +480,81 @@ export const CustomerCreateDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateCustomer(client);
+	const create = useCreateCustomer(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
-	const [errors, setErrors] = useState<CustomerFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [body, focusInvalid] = useInvalidFocus();
+	const dialog = useWriteDialog({
+		open,
+		onOpenChange,
+		dirty: createFormDirty(values),
+		values,
+		check: (next) => verdictErrors(validateCustomerCreate(next), {}),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(EMPTY_CUSTOMER_FORM),
+	});
+	const { errors, setErrors, pending } = dialog;
+
+	const zoneRefusal = timeZoneRefusal(create.error);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
 			return;
 		}
 		setErrors({});
+		if (!dialog.submitted()) return;
 		create.mutate(verdict.input, {
 			onSuccess: (customer) => {
-				toast({
+				toast.success({
 					title: "Customer created",
 					description: customerName(customer),
 				});
-				setValues(EMPTY_CUSTOMER_FORM);
-				onOpenChange(false);
-				// The reader created this person in order to do something with
-				// them, and the list they came from is a page of rows this one is
-				// somewhere in. Their own screen is the useful place to land.
-				void navigate({ to: "/customers/$id", params: { id: customer.id } });
+				dialog.succeeded(() => {
+					void navigate({ to: "/customers/$id", params: { id: customer.id } });
+				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(EMPTY_CUSTOMER_FORM);
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
-			return;
-		}
-		if (createFormDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New customer</SheetTitle>
-					<SheetDescription>
-						Creates a customer on this instance.
-					</SheetDescription>
+					<SheetTitle>Create customer</SheetTitle>
 				</SheetHeader>
-				<CustomerSheetBody
-					bodyRef={body}
-					values={values}
-					errors={errors}
-					disabled={create.isPending}
-					onChange={(field, value) =>
-						setValues((current) => ({ ...current, [field]: value }))
-					}
-					onMetadata={(rows) =>
-						setValues((current) => ({ ...current, metadata: rows }))
-					}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={create.isPending}
-						aria-busy={create.isPending}
-						onClick={submit}
-					>
-						{create.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : null}
-						Create customer
-					</Button>
-				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<WriteForm submit={submit}>
+					<CustomerSheetBody
+						values={values}
+						errors={
+							zoneRefusal === undefined
+								? errors
+								: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
+						}
+						failure={zoneRefusal === undefined ? create.error : null}
+						disabled={pending}
+						onChange={(field, value) => {
+							if (field === "time_zone" && zoneRefusal !== undefined) {
+								dialog.dismissFailure();
+							}
+							setValues((current) => ({ ...current, [field]: value }));
+						}}
+						onMetadata={(rows) =>
+							setValues((current) => ({ ...current, metadata: rows }))
+						}
+						onErrors={setErrors}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button size="sm" pending={pending} type="submit">
+							Create customer
+						</Button>
+					</SheetFooter>
+				</WriteForm>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -572,126 +570,178 @@ export const CustomerEditDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateCustomer(client, customer.id);
+	const update = useUpdateCustomer(
+		client,
+		customer.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<CustomerEditForm>(() =>
 		customerEditForm(customer),
 	);
-	const [errors, setErrors] = useState<CustomerFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
-	const [body, focusInvalid] = useInvalidFocus();
+	const reseed = (): void => setForm(customerEditForm(customer));
+	const dialog = useWriteDialog({
+		open,
+		onOpenChange,
+		dirty: editFormDirty(form),
+		values: form,
+		check: (next) => verdictErrors(customerUpdatePatch(next), {}),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 
-	// The sheet outlives one editing session, so opening it again has to re-read
-	// the row. An update replaces the metadata column outright rather than
-	// merging into it, and a stale map here would send keys the customer no
-	// longer has — or drop keys another writer added since.
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open) {
-			setForm(customerEditForm(customer));
-			setErrors({});
-		}
-	}
+	const zoneRefusal = timeZoneRefusal(update.error);
 
 	const submit = (): void => {
 		const verdict = customerUpdatePatch(form);
-		// Nothing changed is not an error and not a request: closing is the
-		// honest answer to a reader who opened the form and thought better of
-		// it, and the callable refuses an empty body anyway.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
 		}
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
 		setErrors({});
+		if (!dialog.submitted()) return;
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Customer updated", description: customerName(saved) });
-				onOpenChange(false);
+				toast.success({
+					title: "Customer updated",
+					description: customerName(saved),
+				});
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(customerEditForm(customer));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
-			return;
-		}
-		if (editFormDirty(form)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit customer</SheetTitle>
-					<SheetDescription>
-						Only the fields you change are sent.
-					</SheetDescription>
 				</SheetHeader>
-				<CustomerSheetBody
-					bodyRef={body}
-					values={form.values}
-					errors={errors}
-					disabled={update.isPending}
-					onChange={(field, value) =>
-						setForm((current) => editCustomerField(current, field, value))
-					}
-					onMetadata={(rows) =>
-						setForm((current) => ({
-							...current,
-							values: { ...current.values, metadata: rows },
-						}))
-					}
-				/>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button
-						size="sm"
-						disabled={update.isPending}
-						aria-busy={update.isPending}
-						onClick={submit}
-					>
-						{update.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : null}
-						Save changes
-					</Button>
-				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<WriteForm submit={submit}>
+					<CustomerSheetBody
+						values={form.values}
+						shown={form.shown}
+						errors={
+							zoneRefusal === undefined
+								? errors
+								: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
+						}
+						failure={zoneRefusal === undefined ? update.error : null}
+						disabled={pending}
+						onChange={(field, value) => {
+							if (field === "time_zone" && zoneRefusal !== undefined) {
+								dialog.dismissFailure();
+							}
+							setForm((current) => editCustomerField(current, field, value));
+						}}
+						onMetadata={(rows) =>
+							setForm((current) => ({
+								...current,
+								values: { ...current.values, metadata: rows },
+							}))
+						}
+						onErrors={setErrors}
+					/>
+					<SheetFooter>
+						<SheetClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</SheetClose>
+						<Button
+							size="sm"
+							disabled={!dialog.dirty}
+							pending={pending}
+							type="submit"
+						>
+							Save customer
+						</Button>
+					</SheetFooter>
+				</WriteForm>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
 };
 
-/**
- * Delete is the one action with no undo on this screen, so it is an
- * `AlertDialog` and it is gated on transcription: the reader types the
- * customer's email address (their id, for a customer that has no email)
- * before the button becomes pressable. Trimmed and case-folded — deliberate,
- * not fussy.
- */
+export const ConfirmDeleteDialog = ({
+	open,
+	onOpenChange,
+	title,
+	description,
+	target,
+	action,
+	pending,
+	onDelete,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	title: string;
+	description: string;
+	target: string;
+	action: string;
+	pending: boolean;
+	onDelete: () => void;
+}): ReactElement => {
+	const formId = useId();
+	const [typed, setTyped] = useState("");
+	const clear = useCallback((): void => setTyped(""), []);
+	useResetOnOpen(open, { isPending: pending, reset: clear });
+	const confirmed = confirmationMatches(typed, target);
+
+	const submit = (event: FormEvent<HTMLFormElement>): void => {
+		event.preventDefault();
+		if (pending || !confirmed) return;
+		onDelete();
+	};
+
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent className="domain-write">
+				<AlertDialogHeader>
+					<AlertDialogTitle>{title}</AlertDialogTitle>
+					<AlertDialogDescription>{description}</AlertDialogDescription>
+				</AlertDialogHeader>
+				<form id={formId} onSubmit={submit}>
+					<Field name="confirmation" required>
+						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
+						<FieldControl
+							value={typed}
+							disabled={pending}
+							autoComplete="off"
+							spellCheck={false}
+							translate="no"
+							onChange={(event: ChangeEvent<HTMLInputElement>) =>
+								setTyped(event.target.value)
+							}
+						/>
+					</Field>
+				</form>
+				<AlertDialogFooter>
+					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
+						Cancel
+					</AlertDialogClose>
+					<Button
+						type="submit"
+						form={formId}
+						variant="destructive"
+						size="sm"
+						disabled={!confirmed}
+						pending={pending}
+					>
+						{action}
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+};
+
 export const CustomerDeleteDialog = ({
 	customer,
 	open,
@@ -705,14 +755,11 @@ export const CustomerDeleteDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const remove = useDeleteCustomer(client);
-	const [typed, setTyped] = useState("");
-	const target = deleteConfirmationTarget(customer);
-	const confirmed = confirmationMatches(typed, target);
 
 	const submit = (): void => {
 		remove.mutate(customer.id, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Customer deleted",
 					description: customerName(customer),
 				});
@@ -723,44 +770,15 @@ export const CustomerDeleteDialog = ({
 	};
 
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write">
-				<AlertDialogHeader>
-					<AlertDialogTitle>Delete this customer?</AlertDialogTitle>
-					<AlertDialogDescription>
-						{`Deleting ${customerName(customer)} marks them deleted on this instance. Subscriptions and invoices they own are not removed.`}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<Field name="confirmation">
-					<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
-					<FieldControl
-						value={typed}
-						disabled={remove.isPending}
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event: ChangeEvent<HTMLInputElement>) =>
-							setTyped(event.target.value)
-						}
-					/>
-				</Field>
-				<AlertDialogFooter>
-					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</AlertDialogClose>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={!confirmed || remove.isPending}
-						aria-busy={remove.isPending}
-						onClick={submit}
-					>
-						{remove.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : null}
-						Delete customer
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<ConfirmDeleteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Delete customer?"
+			description={`This marks ${customerName(customer)} as deleted. Their subscriptions and invoices remain.`}
+			target={deleteConfirmationTarget(customer)}
+			action="Delete customer"
+			pending={remove.isPending}
+			onDelete={submit}
+		/>
 	);
 };

@@ -1,0 +1,72 @@
+---
+title: "Column and table refs"
+description: "Use TableRef, ColumnRef, and SchemaContextOf for typed expressions, foreign keys, and schema helpers."
+---
+
+Inside `defineTable`, `definePlugin`, and `SchemaContextOf`, Senly Schema represents columns and tables with `ColumnRef` and `TableRef` instead of raw strings.
+
+## How `TableRef` and `ColumnRef` work
+
+When `defineTable` calls your `extras` callback, it passes a `table` object of type `TableRef<TColumns, TSchemaContext>`. Each property on `table` is a `ColumnRef` with the column's physical `name`, `propertyName`, and type-filtered expression methods:
+
+| Column type                                                                              | Methods on `ColumnRef`            |
+| ---------------------------------------------------------------------------------------- | --------------------------------- |
+| All columns                                                                              | `isNull()`, `isNotNull()`         |
+| Comparable scalars (all except `json` and arrays)                                        | `eq()`, `ne()`, `in()`, `notIn()` |
+| Ordered types (`id`, `integer`, `bigint`, `decimal`, `timestamp`, `timestamptz`, `date`) | `gt()`, `gte()`, `lt()`, `lte()`  |
+| Character types (`string`, `text`)                                                       | `like()`, `matches()`             |
+
+Calling `table.payload.gt(...)` on a `json` column produces a TypeScript compile error because `json` columns expose no ordered or equality operators.
+
+## Typing cross-table references with `SchemaContextOf`
+
+Use `SchemaContextOf<typeof schema>` or `SchemaTablesOf<typeof schema>` to inspect the composed tables (including plugin tables and extended columns) of a compiled schema or `defineSchema` input:
+
+```ts title="src/schema-types.ts"
+import {
+	column,
+	definePlugin,
+	defineTable,
+	type InferSelect,
+	type SchemaContextOf,
+	type SchemaTablesOf,
+} from "@senlys/schema";
+import { defineSchema } from "@senlys/schema/engine";
+
+const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull(),
+});
+
+const crmPlugin = definePlugin({
+	name: "crm",
+	extend: (schema) => ({
+		customers: schema.extendTable("customers", {
+			columns: {
+				accountTier: column.string("account_tier", { length: 32 }),
+			},
+		}),
+	}),
+});
+
+export const schema = defineSchema({
+	tables: { customers },
+	plugins: [crmPlugin],
+});
+
+export type AppTables = SchemaTablesOf<typeof schema>;
+export type CustomerWithCrm = InferSelect<AppTables["customers"]>;
+export type AppContext = SchemaContextOf<typeof schema>;
+```
+
+## Helper types exported from `@senlys/schema`
+
+| Type                                 | Purpose                                                             |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `TableRef<TColumns, TSchemaContext>` | Maps column keys to typed `ColumnRef` objects                       |
+| `ColumnRef<TColumn, TSchemaContext>` | Typed column reference passed to constraints and expressions        |
+| `AnyColumnRef`                       | Unconstrained `ColumnRef` accepted by constraint helpers            |
+| `ColumnsOf<TTable>`                  | Extracts the `columns` record from a `TableBuilder` or `TableIR`    |
+| `SchemaContext<TTables>`             | Maps table keys to `TableContext` objects for foreign key resolvers |
+| `SchemaTablesOf<TSchema>`            | Computes final table shapes after plugin composition                |
+| `SchemaContextOf<TSchema>`           | Wraps `SchemaTablesOf<TSchema>` in `SchemaContext`                  |

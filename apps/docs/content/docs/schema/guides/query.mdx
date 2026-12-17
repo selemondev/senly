@@ -1,0 +1,85 @@
+---
+title: "Query your tables with Kysely or Drizzle"
+description: "Use @senlys/schema physical and property row types to query tables with Kysely or Drizzle ORM."
+---
+
+Senly Schema defines your schema and generates DDL without bundling an ORM or query runtime. It exports `InferPhysicalSelect`, `InferPhysicalInsert`, `InferSelect`, and `InferInsert` so you can type queries in Kysely, Drizzle, `pg`, or `mysql2` directly.
+
+## Kysely (physical column names)
+
+Kysely table interfaces map directly to physical SQL column names. Use `InferPhysicalSelect` (or `ColumnType` wrappers for generated keys) to build your Kysely `Database` interface from Senly Schema tables.
+
+```ts title="src/db/kysely.ts"
+import {
+	column,
+	defineTable,
+	type InferPhysicalInsert,
+	type InferPhysicalSelect,
+} from "@senlys/schema";
+import { Kysely, PostgresDialect, type ColumnType } from "kysely";
+import { Pool } from "pg";
+
+export const invoices = defineTable("invoices", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	customerId: column.uuid("customer_id").notNull(),
+	amount: column.bigint("amount").notNull(),
+	currency: column.string("currency", { length: 3 }).notNull(),
+	createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+});
+
+type PhysicalInvoice = InferPhysicalSelect<typeof invoices>;
+type NewPhysicalInvoice = InferPhysicalInsert<typeof invoices>;
+
+export interface Database {
+	invoices: {
+		id: string;
+		customer_id: string;
+		amount: bigint;
+		currency: string;
+		created_at: ColumnType<Date, Date | undefined, never>;
+	};
+}
+
+export const db = new Kysely<Database>({
+	dialect: new PostgresDialect({
+		pool: new Pool({ connectionString: process.env.DATABASE_URL }),
+	}),
+});
+
+export type InvoiceRow = PhysicalInvoice;
+export type NewInvoiceRow = NewPhysicalInvoice;
+```
+
+## Raw pg or mysql2 queries
+
+With `pg` or `mysql2/promise`, `InferPhysicalSelect` types returned SQL rows (`SELECT *`), and `InferPhysicalInsert` types insert payloads. `uuid` columns with `.runtimeDefaultUuidV7()` have no database `DEFAULT`, so raw SQL inserts must supply an `id` value explicitly.
+
+```ts title="src/db/queries.ts"
+import { column, defineTable, type InferPhysicalSelect } from "@senlys/schema";
+import { Pool } from "pg";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull().unique(),
+});
+
+export type CustomerRow = InferPhysicalSelect<typeof customers>;
+
+export async function findCustomerByEmail(pool: Pool, email: string) {
+	const result = await pool.query<CustomerRow>(
+		"select id, email from customers where email = $1",
+		[email],
+	);
+	return result.rows[0] ?? null;
+}
+```
+
+## Sharing a pool with Drizzle
+
+Your application can query its own tables with Drizzle ORM while Senly Schema manages Senly or plugin tables. In that setup, share one `pg` or `mysql2` pool between Drizzle and Senly. See [Drizzle database setup](/docs/database/drizzle) for sharing pools.
+
+## Next steps
+
+- [Physical row types](/docs/schema/types/physical) documents `InferPhysicalSelect` and `InferPhysicalInsert`.
+- [Infer types](/docs/schema/types/infer) documents `InferSelect` and `InferInsert`.
+- [Kysely database setup](/docs/database/kysely) documents passing Kysely to `createSenly()`.

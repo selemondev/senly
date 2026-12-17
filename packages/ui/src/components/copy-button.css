@@ -1,0 +1,51 @@
+:where(.senly-copy-swap) {
+	display: inline-grid;
+	place-items: center;
+	flex-shrink: 0;
+}
+
+:where(.senly-copy-swap > svg) {
+	grid-area: 1 / 1;
+	transition-property: opacity, scale, filter;
+	transition-duration: var(--senly-duration-swap, 300ms);
+	transition-timing-function: var(--senly-ease-swap, ease-out);
+}
+
+:where(.senly-copy-swap__check) {
+	color: var(--senly-color-success-subtle-foreground);
+}
+
+:where(
+	.senly-copy-swap__check,
+	[data-copied] > .senly-copy-swap .senly-copy-swap__copy
+) {
+	opacity: 0;
+	scale: 0.25;
+	filter: blur(4px);
+}
+
+:where([data-copied] > .senly-copy-swap .senly-copy-swap__check) {
+	opacity: 1;
+	scale: 1;
+	filter: none;
+}
+
+:where(.senly-copy-button__status) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-copy-swap > svg) {
+		transition-property: opacity;
+		scale: 1;
+		filter: none;
+	}
+}

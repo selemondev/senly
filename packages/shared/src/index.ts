@@ -1,4 +1,8 @@
-// @senly/shared — framework-wide domain constants, enums, and base types.
-// A pure, zero-dependency leaf that lower-level packages (errors, adapters)
-// may depend on without creating an upward dependency.
 export * from "./constants";
+export * from "./customer-state";
+export * from "./phone";
+export * from "./billing-files";
+export * from "./currency";
+export * from "./money";
+export * from "./money-format";
+export * from "./package-quantity";

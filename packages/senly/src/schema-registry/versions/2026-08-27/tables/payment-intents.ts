@@ -1,16 +1,12 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: payment_intents
- *
- * Source of truth for `paymentIntentSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
+	check,
 	and,
 	column,
 	defineTable,
 	foreignKey,
 	freezeWhen,
 	index,
+	nonNegative,
 	positive,
 	requiredWhen,
 	unique,
@@ -21,18 +17,8 @@ export const paymentIntentSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
-		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
-		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		status: column
 			.enum(
 				"status",
@@ -50,16 +36,15 @@ export const paymentIntentSchema = defineTable(
 			.notNull(),
 		subscriptionId: column.uuid("subscription_id"),
 		invoiceId: column.uuid("invoice_id"),
-		providerTransactionId: column.string("provider_transaction_id", {
-			length: 255,
-		}),
-		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
 		description: column.text("description"),
-		lastError: column.json("last_error"),
 		metadata: column.json("metadata"),
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
+		testClockId: column.uuid("test_clock_id"),
+		latestAttemptId: column.uuid("latest_attempt_id"),
+		amountReceived: column.bigint("amount_received").default(0n).notNull(),
+		reconciliationRequiredAt: column.timestamptz("reconciliation_required_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -68,6 +53,10 @@ export const paymentIntentSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		paymentIntentsCurrencyCheck: check(
+			"payment_intents_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		paymentIntentCustomerIdxIndex: index("payment_intent_customer_idx").on(
 			table.customerId,
 		),
@@ -75,6 +64,12 @@ export const paymentIntentSchema = defineTable(
 			table.status,
 			table.createdAt,
 		),
+		paymentIntentStatusUpdatedIdxIndex: index(
+			"payment_intent_status_updated_idx",
+		).on(table.status, table.updatedAt),
+		paymentIntentStatusCompletedIdxIndex: index(
+			"payment_intent_status_completed_idx",
+		).on(table.status, table.completedAt),
 		paymentIntentInvoiceIdxIndex: index("payment_intent_invoice_idx").on(
 			table.invoiceId,
 		),
@@ -89,11 +84,6 @@ export const paymentIntentSchema = defineTable(
 		)
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
-		paymentIntentProviderTransactionIdxUnique: unique(
-			"payment_intent_provider_transaction_idx",
-		)
-			.on(table.providerTransactionId)
-			.when(table.providerTransactionId.isNotNull()),
 		paymentIntentOpenInvoiceIdxUnique: unique("payment_intent_open_invoice_idx")
 			.on(table.invoiceId)
 			.when(
@@ -109,6 +99,10 @@ export const paymentIntentSchema = defineTable(
 		paymentIntentAmountCheck: positive(
 			"payment_intent_amount_check",
 			table.amount,
+		),
+		paymentIntentAmountReceivedCheck: nonNegative(
+			"payment_intent_amount_received_check",
+			table.amountReceived,
 		),
 		paymentIntentCompletedAtCheck: requiredWhen(
 			"payment_intent_completed_at_check",
@@ -136,9 +130,24 @@ export const paymentIntentSchema = defineTable(
 			.columns(table.invoiceId)
 			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
-		paymentIntentTerminalFreeze: freezeWhen(table.status, [
-			"SUCCEEDED",
-			"CANCELED",
-		]),
+		paymentIntentTerminalFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
+			writable: [table.latestAttemptId, table.amountReceived, table.updatedAt],
+		}),
+		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
+			table.testClockId,
+		),
+		paymentIntentsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"payment_intents_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
+		paymentIntentLatestAttemptIdx: index(
+			"payment_intent_latest_attempt_idx",
+		).on(table.latestAttemptId),
+		paymentIntentLatestAttemptFk: foreignKey("payment_intent_latest_attempt_fk")
+			.columns(table.latestAttemptId)
+			.references((schema) => schema.paymentAttemptSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

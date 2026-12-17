@@ -1,0 +1,144 @@
+---
+title: "Navigation Menu"
+description: "Top-level navigation bar with expandable link panels and keyboard navigation."
+---
+
+Navigation Menu renders a top-level `<nav>` list with direct links and dropdown content panels.
+
+<ComponentPreview name="navigation-menu" />
+
+## Usage
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/top-nav.tsx"
+import {
+	NavigationMenu,
+	NavigationMenuContent,
+	NavigationMenuItem,
+	NavigationMenuLink,
+	NavigationMenuList,
+	NavigationMenuTrigger,
+} from "@senlys/ui/react/navigation-menu";
+
+export function TopNav() {
+	return (
+		<NavigationMenu>
+			<NavigationMenuList>
+				<NavigationMenuItem>
+					<NavigationMenuTrigger>Billing</NavigationMenuTrigger>
+					<NavigationMenuContent>
+						<NavigationMenuLink href="/docs/subscriptions">
+							Subscriptions
+						</NavigationMenuLink>
+						<NavigationMenuLink href="/docs/invoices">
+							Invoices
+						</NavigationMenuLink>
+					</NavigationMenuContent>
+				</NavigationMenuItem>
+				<NavigationMenuItem>
+					<NavigationMenuLink href="/docs/api">API</NavigationMenuLink>
+				</NavigationMenuItem>
+			</NavigationMenuList>
+		</NavigationMenu>
+	);
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/TopNav.vue"
+<script setup lang="ts">
+import {
+	NavigationMenu,
+	NavigationMenuContent,
+	NavigationMenuItem,
+	NavigationMenuLink,
+	NavigationMenuList,
+	NavigationMenuTrigger,
+} from "@senlys/ui/vue/navigation-menu";
+</script>
+
+<template>
+	<NavigationMenu>
+		<NavigationMenuList>
+			<NavigationMenuItem>
+				<NavigationMenuTrigger>Billing</NavigationMenuTrigger>
+				<NavigationMenuContent>
+					<NavigationMenuLink href="/docs/subscriptions">
+						Subscriptions
+					</NavigationMenuLink>
+					<NavigationMenuLink href="/docs/invoices"
+						>Invoices</NavigationMenuLink
+					>
+				</NavigationMenuContent>
+			</NavigationMenuItem>
+			<NavigationMenuItem>
+				<NavigationMenuLink href="/docs/api">API</NavigationMenuLink>
+			</NavigationMenuItem>
+		</NavigationMenuList>
+	</NavigationMenu>
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/TopNav.svelte"
+<script lang="ts">
+	import {
+		NavigationMenu,
+		NavigationMenuContent,
+		NavigationMenuItem,
+		NavigationMenuLink,
+		NavigationMenuList,
+		NavigationMenuTrigger,
+	} from "@senlys/ui/svelte/navigation-menu";
+</script>
+
+<NavigationMenu>
+	<NavigationMenuList>
+		<NavigationMenuItem>
+			<NavigationMenuTrigger>Billing</NavigationMenuTrigger>
+			<NavigationMenuContent>
+				<NavigationMenuLink href="/docs/subscriptions">
+					Subscriptions
+				</NavigationMenuLink>
+				<NavigationMenuLink href="/docs/invoices">Invoices</NavigationMenuLink>
+			</NavigationMenuContent>
+		</NavigationMenuItem>
+		<NavigationMenuItem>
+			<NavigationMenuLink href="/docs/api">API</NavigationMenuLink>
+		</NavigationMenuItem>
+	</NavigationMenuList>
+</NavigationMenu>
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Variations
+
+<PreviewGrid columns={2}>
+	<PreviewTile
+		name="navigation-menu"
+		label="With dropdown"
+		hint="Nested billing links"
+	/>
+	<PreviewTile
+		name="navigation-menu-flat"
+		label="Flat links"
+		hint="Top-level navigation items"
+	/>
+</PreviewGrid>
+
+## Exports
+
+- `NavigationMenu`, `NavigationMenuList`, `NavigationMenuItem`, `NavigationMenuTrigger`, `NavigationMenuContent`, `NavigationMenuLink`.

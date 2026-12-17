@@ -1,20 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src", "./tests"],
-  // The database and domain lane integration tests drive the shared Postgres
-  // harness in packages/senly/tests/support, whose files sit outside this
-  // package's rootDir — a combination a composite project rejects (TS6059).
-  // They are kept out of THIS program only; `tsconfig.tests.json` is a
-  // non-composite, check-only program that does cover them, and `check-types`
-  // runs both.
-  "exclude": [
-    "**/dist/**",
-    "**/node_modules/**",
-    "./tests/database-lane.test.ts",
-    "./tests/domain-lane.test.ts",
-    "./tests/domain-reads-phase3.test.ts",
-    "./tests/domain-routes-phase3.test.ts"
-  ],
+  // package.json is listed because src/version.ts imports it as JSON.
+  "include": ["./src", "./package.json"],
+  "exclude": ["**/dist/**", "**/node_modules/**"],
   "compilerOptions": {
     "paths": {
       "@/core/*": ["../senly/src/*"],

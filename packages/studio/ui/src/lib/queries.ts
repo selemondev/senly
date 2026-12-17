@@ -1,11 +1,13 @@
 import {
 	keepPreviousData,
+	skipToken,
 	useMutation,
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as z from "zod";
 
 import type {
 	CancelResult,
@@ -17,30 +19,153 @@ import type {
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
 import type {
+	AccountBalanceRequested,
+	AccountBalanceSnapshot,
+	BenefitCreateInput,
+	BenefitDeleted,
+	BenefitDetail,
+	BenefitGrantDetail,
+	BenefitGrantList,
+	BenefitGrantListQueryInput,
+	BenefitList,
+	BenefitListQueryInput,
+	BenefitUpdateInput,
+	CheckoutSessionCreateInput,
+	CheckoutSessionDetail,
+	CheckoutSessionList,
+	CheckoutSessionListQueryInput,
+	CheckoutSessionSummary,
+	CreditNoteCreateInput,
+	CreditNoteDetail,
+	CreditNoteList,
+	CreditNoteListQueryInput,
+	PaymentLinkList,
+	PaymentLinkListQueryInput,
+	CustomerBalanceTransaction,
+	CustomerBalanceTransactionCreateInput,
+	CustomerBalanceTransactionList,
+	CustomerBalanceTransactionListQueryInput,
 	CustomerCreateInput,
 	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
 	CustomerListQueryInput,
+	CustomerState,
 	CustomerSummary,
 	CustomerUpdateInput,
 	DeliveryList,
 	DeliveryListQueryInput,
 	DeliverySummary,
+	DiscountCreateInputDraft,
+	DiscountDeleted,
+	DiscountDetail,
+	DiscountList,
+	DiscountListQueryInput,
+	DiscountSummary,
+	DiscountUpdateInput,
 	DomainOverview,
+	OverviewMoney,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	GithubRepositoryList,
+	InvoiceCreateInputDraft,
+	InvoiceDetail,
+	InvoiceLine,
+	InvoiceLineCreateInputDraft,
+	InvoiceLineDeleted,
+	InvoiceLineUpdateInput,
+	InvoiceList,
+	InvoiceListQueryInput,
+	InvoiceSummary,
+	InvoiceUpdateInput,
+	ListTotalResource,
+	FacetField,
+	FacetResource,
+	MeterCreateInput,
+	MeterDetail,
+	MeterList,
+	MeterListQueryInput,
+	MeterSummary,
+	MeterUpdateInput,
+	MeterUsage,
+	MeterUsageQuery,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PaymentMethodAttachInput,
+	PaymentMethodCreateInput,
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
+	PaymentMethodList,
+	PaymentMethodListQueryInput,
+	PaymentMethodUpdateInput,
+	PayoutCreateInput,
+	PayoutDetail,
+	PayoutList,
+	PayoutListQueryInput,
+	X402PaymentDetail,
+	X402PaymentKeepInput,
+	X402PaymentList,
+	X402PaymentListQueryInput,
+	PriceArchived,
+	PriceCreateInputDraft,
+	PriceCreateResult,
+	PriceDetail,
+	PriceList,
+	PriceListQueryInput,
+	PriceSummary,
+	PriceUpdateInput,
+	ProductCreateInput,
+	ProductDeleted,
+	ProductDetail,
+	ProductList,
+	ProductListQueryInput,
+	ProductSummary,
+	ProductUpdateInput,
+	CorrelationSearch,
+	ProvidersReportView,
+	ReceiptCreditInput,
+	ReceiptDetail,
+	ReceiptReassignCreditInput,
+	ReceiptResolveInput,
+	RefundAttachTransactionInput,
+	RefundCreateInput,
+	RefundDetail,
+	ReceiptList,
+	ReceiptListQueryInput,
+	SubscriptionCancelInput,
+	SubscriptionCancelResult,
+	SubscriptionDetail,
+	SubscriptionList,
+	SubscriptionListQueryInput,
+	SubscriptionBillingThresholdInput,
+	SubscriptionCancelChangeInput,
+	SubscriptionPauseInput,
+	SubscriptionResumeInput,
+	SubscriptionSummary,
+	TestClockAdvanceInput,
+	TestClockCreateInput,
+	TestClockDeleted,
+	TestClockDetail,
+	TestClockList,
+	TestClockListQueryInput,
+	TestClockSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	UsageEventCreateInput,
+	UsageEventList,
+	UsageEventListQueryInput,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
+	WebhookEndpointFull,
 	WebhookEndpointList,
 	WebhookEndpointListQueryInput,
+	WebhookEndpointRotateSecretInput,
+	WebhookEndpointSecret,
+	WebhookEndpointSecretRotation,
 } from "../../../src/lanes/domain/contract";
 import type {
 	EventStreamQueryInput,
@@ -61,19 +186,27 @@ import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
+import {
+	isStaleBalanceWrite,
+	isStaleBenefitWrite,
+	isStaleCheckoutSessionWrite,
+	isStaleCreditNoteWrite,
+	isStaleInvoiceWrite,
+	isStalePaymentMethodWrite,
+	isStalePayoutWrite,
+	isStaleX402Keep,
+	isStaleReceiptCredit,
+	isStaleRefundWrite,
+	isStaleSubscriptionWrite,
+} from "./domain-errors";
+import { download } from "./download";
+import { JobsLaneError } from "./jobs-client";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
-/**
- * Invalidation roots live beside the leaf keys so a mutation can drop every
- * variant of a resource at once; later phases add their resources here.
- */
 export const studioQueryKeys = {
-	// Keyed by pairing: a new connector run must not read a previous run's
-	// cached error or identity.
 	handshake: (clientId: string): string[] => ["handshake", clientId],
 	database: {
-		/** Root for the lane: invalidating this drops schema, rows and counts. */
 		all: (clientId: string): unknown[] => ["database", clientId],
 		schema: (clientId: string): unknown[] => ["database", clientId, "schema"],
 		rows: (clientId: string, query: RowsQuery): unknown[] => [
@@ -82,23 +215,34 @@ export const studioQueryKeys = {
 			"rows",
 			query,
 		],
-		// Keyed by the filters too, not the table alone: a filtered count and
-		// the table's total are different numbers and must not share an entry.
 		count: (clientId: string, query: RowsQuery): unknown[] => [
 			"database",
 			clientId,
 			"count",
 			{ schema: query.schema, table: query.table, filters: query.filters },
 		],
-		/** Runs are mutations; this is the root a run invalidates nothing of. */
 		query: (clientId: string): unknown[] => ["database", clientId, "query"],
 	},
 	domain: {
-		/** Root for the lane: invalidating this drops counters and customers. */
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
-		// The cursor is part of the key: two pages of the same filter are two
-		// different answers, and stepping back must hit the entry it left.
+		money: (clientId: string): unknown[] => ["domain", clientId, "money"],
+		providerReport: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"provider-report",
+		],
+		listTotal: (clientId: string, resource: ListTotalResource): unknown[] => [
+			"domain",
+			clientId,
+			"list-total",
+			resource,
+		],
+		facets: (
+			clientId: string,
+			resource: FacetResource,
+			field: string,
+		): unknown[] => ["domain", clientId, "facets", resource, field],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -111,9 +255,17 @@ export const studioQueryKeys = {
 			"customer",
 			id,
 		],
-		// The Phase 3 resources keep the same discipline: the query object is
-		// part of the key so a filtered page and an unfiltered one never share
-		// an entry, and each detail owns its id leaf.
+		customerState: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"customerState",
+			id,
+		],
+		customerBalanceTransactions: (
+			clientId: string,
+			id: string,
+			query: CustomerBalanceTransactionListQueryInput,
+		): unknown[] => ["domain", clientId, "customerBalance", id, query],
 		paymentIntents: (
 			clientId: string,
 			query: PaymentIntentListQueryInput,
@@ -132,6 +284,67 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"transaction",
+			id,
+		],
+		receipts: (clientId: string, query: ReceiptListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"receipts",
+			query,
+		],
+		receipt: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"receipt",
+			id,
+		],
+		refund: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"refund",
+			id,
+		],
+		correlation: (clientId: string, term: string): unknown[] => [
+			"domain",
+			clientId,
+			"correlation",
+			term,
+		],
+		paymentMethods: (
+			clientId: string,
+			query: PaymentMethodListQueryInput,
+		): unknown[] => ["domain", clientId, "payment-methods", query],
+		paymentMethod: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"payment-method",
+			id,
+		],
+		benefits: (clientId: string, query: BenefitListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"benefits",
+			query,
+		],
+		benefit: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"benefit",
+			id,
+		],
+		githubRepositories: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"github-repositories",
+		],
+		benefitGrants: (
+			clientId: string,
+			query: BenefitGrantListQueryInput,
+		): unknown[] => ["domain", clientId, "benefit-grants", query],
+		benefitGrant: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"benefit-grant",
 			id,
 		],
 		events: (clientId: string, query: EventListQueryInput): unknown[] => [
@@ -156,6 +369,12 @@ export const studioQueryKeys = {
 			"webhookEndpoint",
 			id,
 		],
+		webhookEndpointSecret: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"webhookEndpointSecret",
+			id,
+		],
 		deliveries: (
 			clientId: string,
 			query: DeliveryListQueryInput,
@@ -166,18 +385,157 @@ export const studioQueryKeys = {
 			"delivery",
 			id,
 		],
+		products: (clientId: string, query: ProductListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"products",
+			query,
+		],
+		product: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"product",
+			id,
+		],
+		prices: (clientId: string, query: PriceListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"prices",
+			query,
+		],
+		price: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"price",
+			id,
+		],
+		meters: (clientId: string, query: MeterListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"meters",
+			query,
+		],
+		discounts: (clientId: string, query: DiscountListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"discounts",
+			query,
+		],
+		discount: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"discount",
+			id,
+		],
+		invoices: (clientId: string, query: InvoiceListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"invoices",
+			query,
+		],
+		invoice: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"invoice",
+			id,
+		],
+		creditNotes: (
+			clientId: string,
+			query: CreditNoteListQueryInput,
+		): unknown[] => ["domain", clientId, "creditNotes", query],
+		creditNote: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"creditNote",
+			id,
+		],
+		payouts: (clientId: string, query: PayoutListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"payouts",
+			query,
+		],
+		payout: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"payout",
+			id,
+		],
+		x402Payments: (
+			clientId: string,
+			query: X402PaymentListQueryInput,
+		): unknown[] => ["domain", clientId, "x402Payments", query],
+		x402Payment: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"x402Payment",
+			id,
+		],
+		payoutBalance: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"payout-balance",
+		],
+		subscriptions: (
+			clientId: string,
+			query: SubscriptionListQueryInput,
+		): unknown[] => ["domain", clientId, "subscriptions", query],
+		subscription: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"subscription",
+			id,
+		],
+		checkoutSessions: (
+			clientId: string,
+			query: CheckoutSessionListQueryInput,
+		): unknown[] => ["domain", clientId, "checkout-sessions", query],
+		checkoutSession: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"checkout-session",
+			id,
+		],
+		paymentLinks: (
+			clientId: string,
+			query: PaymentLinkListQueryInput,
+		): unknown[] => ["domain", clientId, "payment-links", query],
+		meter: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"meter",
+			id,
+		],
+		meterUsage: (
+			clientId: string,
+			id: string,
+			query: MeterUsageQuery | null,
+		): unknown[] => ["domain", clientId, "meter-usage", id, query],
+		usageEvents: (
+			clientId: string,
+			query: UsageEventListQueryInput,
+		): unknown[] => ["domain", clientId, "usage-events", query],
+		testClocks: (
+			clientId: string,
+			query: TestClockListQueryInput,
+		): unknown[] => ["domain", clientId, "test-clocks", query],
+		testClock: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"test-clock",
+			id,
+		],
 	},
 };
 
-/**
- * Neither a dead connector nor a lane error the server named on purpose is a
- * transient failure: both are screens the user has to act on, so retrying
- * them behind the user's back only delays the explanation.
- */
-const retryTransportOnly = (failureCount: number, error: Error): boolean =>
+export const retryTransportOnly = (
+	failureCount: number,
+	error: Error,
+): boolean =>
 	error instanceof ConnectorError ||
 	error instanceof DatabaseLaneError ||
-	error instanceof DomainLaneError
+	error instanceof DomainLaneError ||
+	error instanceof JobsLaneError
 		? false
 		: failureCount < 1;
 
@@ -187,21 +545,12 @@ export const useHandshake = (
 	useQuery({
 		queryKey: studioQueryKeys.handshake(client.id),
 		queryFn: ({ signal }) => client.handshake(signal),
-		// The handshake is fixed for a connector run; refetching it only tells
-		// us whether the connector is still alive, which the 15s poll covers.
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchInterval: 15_000,
-		// A stale token or a dead connector is a UI state, not a transient
-		// error worth retrying behind the user's back.
 		retry: (failureCount, error) =>
 			error instanceof ConnectorError ? false : failureCount < 1,
 	});
 
-/**
- * The schema is stable for a connector run in every practical sense — a
- * migration during a session is the exception — so it is cached for a minute
- * and otherwise refreshed on demand from the explorer's refresh action.
- */
 export const useSchemaSnapshot = (
 	client: DatabaseClient,
 ): UseQueryResult<SchemaSnapshot, Error> =>
@@ -213,27 +562,20 @@ export const useSchemaSnapshot = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * `keepPreviousData` is what makes paging and sorting feel like a table
- * instead of a page load: the previous page stays on screen (dimmed by the
- * grid's `isFetching`) rather than collapsing to a skeleton on every step.
- */
 export const useTableRows = (
 	client: DatabaseClient,
 	query: RowsQuery,
+	enabled = true,
 ): UseQueryResult<RowsPage, Error> =>
 	useQuery({
 		queryKey: studioQueryKeys.database.rows(client.id, query),
+		enabled,
 		queryFn: ({ signal }) => client.fetchRows(query, signal),
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
 
-/**
- * An exact count is a full scan on a large table, so it never runs with the
- * page: the footer asks for it only when the user presses the count button.
- */
 export const useTableRowCount = (
 	client: DatabaseClient,
 	query: RowsQuery,
@@ -248,17 +590,45 @@ export const useTableRowCount = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * A run is a mutation because it is not idempotent in the way a cache entry
- * needs: the same SQL at two moments is two answers, `now()` moves, and a
- * second press of Run must reach the database rather than replay a cached
- * page. It invalidates nothing — reading cannot have changed a row.
- *
- * `meta.surface` is what keeps the app-wide mutation toast off this one: the
- * console puts a failed run in the results panel, where the reader is
- * already looking, and a toast saying the same thing in the domain lane's
- * words would be a second, wrong surface.
- */
+export type MutationSurface = "inline" | "toast" | "caller";
+
+declare module "@tanstack/react-query" {
+	interface Register {
+		mutationMeta: {
+			surface?: MutationSurface;
+			shown?: { current: boolean };
+		};
+	}
+}
+
+const useDomainWrite = <TData, TVariables>(
+	client: DomainClient,
+	surface: MutationSurface,
+	mutationFn: (variables: TVariables) => Promise<TData>,
+	isStale: (error: Error) => boolean = () => false,
+): UseMutationResult<TData, Error, TVariables> => {
+	const queryClient = useQueryClient();
+	const shown = useRef(false);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	return useMutation({
+		mutationFn,
+		meta: { surface, shown },
+		onSuccess: refresh,
+		onError: (error) => {
+			if (isStale(error)) void refresh();
+		},
+	});
+};
+
 export const useRunQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<QueryResult, Error, QueryRequest> =>
@@ -268,12 +638,6 @@ export const useRunQuery = (
 		meta: { surface: "inline" },
 	});
 
-/**
- * Cancellation is best-effort and its answer is a fact, not a state: the run
- * itself comes back as `cancelled` (499) through {@link useRunQuery}, which
- * is the error the panel shows. A failure to cancel is silent on purpose —
- * the run is already finishing either way.
- */
 export const useCancelQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<CancelResult, Error, string> =>
@@ -282,12 +646,6 @@ export const useCancelQuery = (
 		meta: { surface: "inline" },
 	});
 
-/**
- * The counters are aggregates over the whole instance: cheap to be a few
- * seconds stale, expensive to recompute on every navigation back to the
- * dashboard. The poll keeps an open dashboard roughly live without making
- * the page feel like it reloads.
- */
 export const useDomainOverview = (
 	client: DomainClient,
 ): UseQueryResult<DomainOverview, Error> =>
@@ -299,11 +657,54 @@ export const useDomainOverview = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * `keepPreviousData` is what keeps cursor paging from flashing: the page the
- * reader is looking at stays put (dimmed by the grid's `isFetching`) while
- * the next cursor resolves, instead of collapsing to a skeleton every step.
- */
+export const useOverviewMoney = (
+	client: DomainClient,
+): UseQueryResult<OverviewMoney, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.money(client.id),
+		queryFn: ({ signal }) => client.fetchMoney(signal),
+		staleTime: 10_000,
+		refetchInterval: 30_000,
+		retry: retryTransportOnly,
+	});
+
+export const useListTotal = (
+	client: DomainClient,
+	resource: ListTotalResource,
+	enabled: boolean,
+): number | undefined => {
+	const total = useQuery({
+		queryKey: studioQueryKeys.domain.listTotal(client.id, resource),
+		queryFn: ({ signal }) => client.getListTotal(resource, signal),
+		enabled,
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	});
+	return enabled ? total.data?.total : undefined;
+};
+
+export const useFacetCounts = <R extends FacetResource>(
+	client: DomainClient,
+	resource: R,
+	field: FacetField<R>,
+): Record<string, number> | undefined =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.facets(client.id, resource, field),
+		queryFn: ({ signal }) => client.getFacetCounts(resource, field, signal),
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	}).data?.counts;
+
+export const useProviderReport = (
+	client: DomainClient,
+): UseQueryResult<ProvidersReportView, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.providerReport(client.id),
+		queryFn: ({ signal }) => client.getProviderReport(signal),
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	});
+
 export const useCustomerList = (
 	client: DomainClient,
 	query: CustomerListQueryInput,
@@ -319,7 +720,6 @@ export const useCustomerList = (
 export const useCustomer = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this customer — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<CustomerDetail, Error> =>
 	useQuery({
@@ -330,80 +730,117 @@ export const useCustomer = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * Every write drops the whole lane root rather than a leaf key.
- *
- * A created customer moves the overview's counter and belongs on the first
- * page of the list; a renamed one changes the row behind whichever page the
- * reader came from as well as their own detail entry; a deleted one leaves a
- * hole in pages the reader can step back to. The root drops all of it in one
- * call, which is what its doc comment above promises, and the only cost is an
- * aggregate read the dashboard already polls for.
- *
- * Nothing is written through into the cache. A write answers with a
- * `CustomerSummary`, while the detail entry holds a `CustomerDetail` — the
- * summary plus `metadata` and three related lists. Merging one into the other
- * would have to invent the parts the response does not carry, and `metadata`
- * is a field an update can change, so the merge would show a stale value.
- *
- * Failures are not handled here: the client throws `DomainLaneError`, and
- * `app.tsx`'s `MutationCache` turns it into the one toast every write shares.
- */
+export const useCustomerState = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<CustomerState, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customerState(client.id, id),
+		queryFn: ({ signal }) => client.fetchCustomerState(id, signal),
+		enabled,
+		staleTime: 5_000,
+		refetchInterval: 30_000,
+		retry: retryTransportOnly,
+	});
+
 export const useCreateCustomer = (
 	client: DomainClient,
-): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: CustomerCreateInput) => client.createCustomer(input),
-		// Returning the promise keeps `isPending` true until the list is fresh,
-		// so the dialog closes onto a page that already has the new row.
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> =>
+	useDomainWrite(client, surface, (input: CustomerCreateInput) =>
+		client.createCustomer(input),
+	);
 
 export const useUpdateCustomer = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<CustomerSummary, Error, CustomerUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: CustomerUpdateInput) =>
-			client.updateCustomer(id, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<CustomerSummary, Error, CustomerUpdateInput> =>
+	useDomainWrite(client, surface, (input: CustomerUpdateInput) =>
+		client.updateCustomer(id, input),
+	);
 
-/**
- * The deleted customer's own entry is inside the root this invalidates, so
- * the page that is showing it would refetch an id the lane now answers
- * `unknown_customer` for. That is why {@link useCustomer} takes `enabled`:
- * the detail page switches its read off the moment the delete succeeds, and a
- * disabled query is marked stale by an invalidation without being refetched.
- */
 export const useDeleteCustomer = (
 	client: DomainClient,
-): UseMutationResult<CustomerDeleted, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.deleteCustomer(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<CustomerDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteCustomer(id));
 
-// ---------------------------------------------------------------------------
-// The Phase 3 resources: the same read hooks the customers pair has, over
-// the same client, with the same paging discipline — only the resources are
-// new. The one write is the delivery retry.
-// ---------------------------------------------------------------------------
+export const useCustomerBalanceTransactions = (
+	client: DomainClient,
+	customerId: string,
+	query: CustomerBalanceTransactionListQueryInput,
+	enabled = true,
+): UseQueryResult<CustomerBalanceTransactionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customerBalanceTransactions(
+			client.id,
+			customerId,
+			query,
+		),
+		queryFn: ({ signal }) =>
+			client.listCustomerBalanceTransactions(customerId, query, signal),
+		enabled,
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCustomerBalanceTransaction = (
+	client: DomainClient,
+	customerId: string,
+	surface: MutationSurface,
+): UseMutationResult<
+	CustomerBalanceTransaction,
+	Error,
+	CustomerBalanceTransactionCreateInput
+> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: CustomerBalanceTransactionCreateInput) =>
+			client.createCustomerBalanceTransaction(customerId, input),
+		isStaleBalanceWrite,
+	);
+
+export const useCreditReceipt = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptCreditInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptCreditInput) => client.creditReceipt(id, input),
+		isStaleReceiptCredit,
+	);
+
+export const useResolveReceipt = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptResolveInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptResolveInput) => client.resolveReceipt(id, input),
+		isStaleReceiptCredit,
+	);
+
+export const useReassignReceiptCredit = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptReassignCreditInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptReassignCreditInput) =>
+			client.reassignReceiptCredit(id, input),
+		isStaleReceiptCredit,
+	);
+
+const PAYMENT_INTENT_POLL_MS = 3_000;
 
 export const usePaymentIntentList = (
 	client: DomainClient,
@@ -415,6 +852,13 @@ export const usePaymentIntentList = (
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
+		refetchInterval: (current) =>
+			current.state.data?.data.some(
+				(intent) =>
+					intent.status === "PROCESSING" && !intent.needsReconciliation,
+			)
+				? PAYMENT_INTENT_POLL_MS
+				: false,
 	});
 
 export const usePaymentIntent = (
@@ -447,6 +891,111 @@ export const useTransaction = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.transaction(client.id, id),
 		queryFn: ({ signal }) => client.getTransaction(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useReceiptList = (
+	client: DomainClient,
+	query: ReceiptListQueryInput,
+): UseQueryResult<ReceiptList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.receipts(client.id, query),
+		queryFn: ({ signal }) => client.listReceipts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useReceipt = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<ReceiptDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.receipt(client.id, id),
+		queryFn: ({ signal }) => client.getReceipt(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useRefund = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<RefundDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.refund(client.id, id),
+		queryFn: ({ signal }) => client.getRefund(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateRefund = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<RefundDetail, Error, RefundCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: RefundCreateInput) => client.createRefund(input),
+		isStaleRefundWrite,
+	);
+
+export const useProcessRefund = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<RefundDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.processRefund(id),
+		isStaleRefundWrite,
+	);
+
+export const useStartRefund = (
+	client: DomainClient,
+): UseMutationResult<RefundDetail, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.processRefund(id),
+		isStaleRefundWrite,
+	);
+
+export const useCancelRefund = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<RefundDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.cancelRefund(id),
+		isStaleRefundWrite,
+	);
+
+export const useAttachRefundTransaction = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<RefundDetail, Error, RefundAttachTransactionInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: RefundAttachTransactionInput) =>
+			client.attachRefundTransaction(id, input),
+		isStaleRefundWrite,
+	);
+
+export const useCorrelationSearch = (
+	client: DomainClient | null,
+	term: string,
+): UseQueryResult<CorrelationSearch, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.correlation(client?.id ?? "", term),
+		queryFn: ({ signal }) => {
+			if (client === null) throw new Error("studio: no paired session");
+			return client.searchCorrelation(term, signal);
+		},
+		enabled: client !== null && term !== "",
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
@@ -497,6 +1046,45 @@ export const useWebhookEndpoint = (
 		retry: retryTransportOnly,
 	});
 
+export const useWebhookEndpointSecret = (
+	client: DomainClient,
+	id: string,
+	enabled: boolean,
+): UseQueryResult<WebhookEndpointSecret, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.webhookEndpointSecret(client.id, id),
+		queryFn: ({ signal }) => client.revealWebhookEndpointSecret(id, signal),
+		enabled,
+		gcTime: 0,
+		retry: retryTransportOnly,
+	});
+
+export const useEnableWebhookEndpoint = (
+	client: DomainClient,
+): UseMutationResult<WebhookEndpointFull, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.enableWebhookEndpoint(id),
+	);
+
+export type RotateWebhookEndpointSecretVariables = {
+	id: string;
+	input: WebhookEndpointRotateSecretInput;
+};
+
+export const useRotateWebhookEndpointSecret = (
+	client: DomainClient,
+): UseMutationResult<
+	WebhookEndpointSecretRotation,
+	Error,
+	RotateWebhookEndpointSecretVariables
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		({ id, input }: RotateWebhookEndpointSecretVariables) =>
+			client.rotateWebhookEndpointSecret(id, input),
+	);
+
 export const useDeliveryList = (
 	client: DomainClient,
 	query: DeliveryListQueryInput,
@@ -520,36 +1108,1049 @@ export const useDelivery = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * A retried delivery changes the delivery itself, the event's delivery
- * counters and possibly the endpoint's next page — the lane root drop is
- * the established answer to "which of those went stale".
- */
+export const useSendWebhookEndpointTest = (
+	client: DomainClient,
+): UseMutationResult<DeliverySummary, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.sendWebhookEndpointTest(id),
+	);
+
 export const useRetryDelivery = (
 	client: DomainClient,
-): UseMutationResult<DeliverySummary, Error, string> => {
+): UseMutationResult<DeliverySummary, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.retryWebhookDelivery(id),
+	);
+
+export const useProductList = (
+	client: DomainClient,
+	query: ProductListQueryInput,
+): UseQueryResult<ProductList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.products(client.id, query),
+		queryFn: ({ signal }) => client.listProducts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useProduct = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<ProductDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.product(client.id, id),
+		queryFn: ({ signal }) => client.getProduct(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateProduct = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<ProductSummary, Error, ProductCreateInput> =>
+	useDomainWrite(client, surface, (input: ProductCreateInput) =>
+		client.createProduct(input),
+	);
+
+export const useUpdateProduct = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ProductSummary, Error, ProductUpdateInput> =>
+	useDomainWrite(client, surface, (patch: ProductUpdateInput) =>
+		client.updateProduct(id, patch),
+	);
+
+export const useArchiveProduct = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<ProductSummary, Error, void> =>
+	useDomainWrite(client, "toast", () => client.archiveProduct(id));
+
+export const useUnarchiveProduct = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<ProductSummary, Error, void> =>
+	useDomainWrite(client, "caller", () => client.unarchiveProduct(id));
+
+export const useDeleteProduct = (
+	client: DomainClient,
+): UseMutationResult<ProductDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteProduct(id));
+
+export const usePriceList = (
+	client: DomainClient,
+	query: PriceListQueryInput,
+): UseQueryResult<PriceList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.prices(client.id, query),
+		queryFn: ({ signal }) => client.listPrices(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePrice = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<PriceDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.price(client.id, id),
+		queryFn: ({ signal }) => client.getPrice(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useMeterList = (
+	client: DomainClient,
+	query: MeterListQueryInput,
+): UseQueryResult<MeterList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meters(client.id, query),
+		queryFn: ({ signal }) => client.listMeters(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreatePrice = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PriceCreateInputDraft) => client.createPrice(input),
+		() => true,
+	);
+
+export const useUpdatePrice = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<PriceSummary, Error, PriceUpdateInput> =>
+	useDomainWrite(client, surface, (patch: PriceUpdateInput) =>
+		client.updatePrice(id, patch),
+	);
+
+export const useArchivePrice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PriceArchived, Error, void> =>
+	useDomainWrite(client, "toast", () => client.archivePrice(id));
+
+export const useDiscountList = (
+	client: DomainClient,
+	query: DiscountListQueryInput,
+): UseQueryResult<DiscountList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.discounts(client.id, query),
+		queryFn: ({ signal }) => client.listDiscounts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useDiscount = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<DiscountDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.discount(client.id, id),
+		queryFn: ({ signal }) => client.getDiscount(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateDiscount = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<DiscountSummary, Error, DiscountCreateInputDraft> =>
+	useDomainWrite(client, surface, (input: DiscountCreateInputDraft) =>
+		client.createDiscount(input),
+	);
+
+export const useUpdateDiscount = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<DiscountSummary, Error, DiscountUpdateInput> =>
+	useDomainWrite(client, surface, (patch: DiscountUpdateInput) =>
+		client.updateDiscount(id, patch),
+	);
+
+export const useDeleteDiscount = (
+	client: DomainClient,
+): UseMutationResult<DiscountDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteDiscount(id));
+
+export const usePaymentMethodList = (
+	client: DomainClient,
+	query: PaymentMethodListQueryInput,
+): UseQueryResult<PaymentMethodList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentMethods(client.id, query),
+		queryFn: ({ signal }) => client.listPaymentMethods(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePaymentMethod = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<PaymentMethodDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentMethod(client.id, id),
+		queryFn: ({ signal }) => client.getPaymentMethod(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreatePaymentMethod = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PaymentMethodCreateInput) => client.createPaymentMethod(input),
+		isStalePaymentMethodWrite,
+	);
+
+export const useUpdatePaymentMethod = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodUpdateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(patch: PaymentMethodUpdateInput) => client.updatePaymentMethod(id, patch),
+		isStalePaymentMethodWrite,
+	);
+
+export const useAttachPaymentMethod = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodAttachInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PaymentMethodAttachInput) => client.attachPaymentMethod(id, input),
+		isStalePaymentMethodWrite,
+	);
+
+export const useDetachPaymentMethod = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PaymentMethodDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.detachPaymentMethod(id),
+		isStalePaymentMethodWrite,
+	);
+
+export const useDeletePaymentMethod = (
+	client: DomainClient,
+): UseMutationResult<PaymentMethodDeleted, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.deletePaymentMethod(id),
+		isStalePaymentMethodWrite,
+	);
+
+export const useMakeDefaultPaymentMethod = (
+	client: DomainClient,
+): UseMutationResult<PaymentMethodDetail, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.makeDefaultPaymentMethod(id),
+		isStalePaymentMethodWrite,
+	);
+
+export const useBenefitList = (
+	client: DomainClient,
+	query: BenefitListQueryInput,
+): UseQueryResult<BenefitList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefits(client.id, query),
+		queryFn: ({ signal }) => client.listBenefits(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefit = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<BenefitDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefit(client.id, id),
+		queryFn: ({ signal }) => client.getBenefit(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useGithubRepositories = (
+	client: DomainClient,
+): UseQueryResult<GithubRepositoryList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.githubRepositories(client.id),
+		queryFn: ({ signal }) => client.listGithubRepositories(signal),
+		staleTime: 60_000,
+		refetchOnWindowFocus: false,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefitGrantList = (
+	client: DomainClient,
+	query: BenefitGrantListQueryInput,
+): UseQueryResult<BenefitGrantList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefitGrants(client.id, query),
+		queryFn: ({ signal }) => client.listBenefitGrants(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefitGrant = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<BenefitGrantDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefitGrant(client.id, id),
+		queryFn: ({ signal }) => client.getBenefitGrant(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateBenefit = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<BenefitDetail, Error, BenefitCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: BenefitCreateInput) => client.createBenefit(input),
+		isStaleBenefitWrite,
+	);
+
+export const useUpdateBenefit = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<BenefitDetail, Error, BenefitUpdateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(patch: BenefitUpdateInput) => client.updateBenefit(id, patch),
+		isStaleBenefitWrite,
+	);
+
+export const useSetBenefitActive = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<BenefitDetail, Error, boolean> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(active: boolean) => client.updateBenefit(id, { active }),
+		isStaleBenefitWrite,
+	);
+
+export const useDeleteBenefit = (
+	client: DomainClient,
+): UseMutationResult<BenefitDeleted, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.deleteBenefit(id),
+		isStaleBenefitWrite,
+	);
+
+export type BenefitProductLink = { benefitId: string; productId: string };
+
+export const useAttachBenefitProduct = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
+	useDomainWrite(
+		client,
+		surface,
+		({ benefitId, productId }: BenefitProductLink) =>
+			client.attachBenefitProduct(benefitId, { productId }),
+		isStaleBenefitWrite,
+	);
+
+export const useDetachBenefitProduct = (
+	client: DomainClient,
+): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
+	useDomainWrite(
+		client,
+		"toast",
+		({ benefitId, productId }: BenefitProductLink) =>
+			client.detachBenefitProduct(benefitId, productId),
+		isStaleBenefitWrite,
+	);
+
+export const useTestClockList = (
+	client: DomainClient,
+	query: TestClockListQueryInput,
+): UseQueryResult<TestClockList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
+		queryFn: ({ signal }) => client.listTestClocks(query, signal),
+		placeholderData: keepPreviousData,
+		refetchInterval: (current) =>
+			current.state.data?.data.some((clock) => clock.status === "ADVANCING")
+				? ADVANCE_POLL_MS
+				: false,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useTestClocksEnabled = (
+	client: DomainClient,
+	handshake: Handshake | undefined,
+): boolean => {
+	const query = { limit: 1 };
+	const reported = handshake?.testClocks;
+	const probe = useQuery({
+		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
+		queryFn: ({ signal }) => client.listTestClocks(query, signal),
+		enabled: handshake !== undefined && reported === undefined,
+		staleTime: 60_000,
+		retry: retryTransportOnly,
+	});
+	if (reported !== undefined) return reported;
+	return probe.data !== undefined && probe.error === null;
+};
+
+const ADVANCE_POLL_MS = 1_000;
+
+export const useTestClock = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<TestClockDetail, Error> => {
+	const queryClient = useQueryClient();
+	const result = useQuery({
+		queryKey: studioQueryKeys.domain.testClock(client.id, id),
+		queryFn: ({ signal }) => client.getTestClock(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (query) =>
+			query.state.data?.clock.status === "ADVANCING" ? ADVANCE_POLL_MS : false,
+	});
+	const status = result.data?.clock.status;
+	const previous = useRef(status);
+	useEffect(() => {
+		const was = previous.current;
+		previous.current = status;
+		if (was === "ADVANCING" && status !== undefined && status !== "ADVANCING") {
+			void queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			});
+		}
+	}, [status, client.id, queryClient]);
+	return result;
+};
+
+export const useCreateTestClock = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<TestClockSummary, Error, TestClockCreateInput> =>
+	useDomainWrite(client, surface, (input: TestClockCreateInput) =>
+		client.createTestClock(input),
+	);
+
+export const useAdvanceTestClock = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<TestClockSummary, Error, TestClockAdvanceInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: TestClockAdvanceInput) => client.advanceTestClock(id, input),
+		(error) =>
+			error instanceof DomainLaneError && error.code === "test_clock_advancing",
+	);
+
+export const useDeleteTestClock = (
+	client: DomainClient,
+): UseMutationResult<TestClockDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteTestClock(id));
+
+export const useInvoiceList = (
+	client: DomainClient,
+	query: InvoiceListQueryInput,
+): UseQueryResult<InvoiceList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.invoices(client.id, query),
+		queryFn: ({ signal }) => client.listInvoices(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useInvoice = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<InvoiceDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.invoice(client.id, id),
+		queryFn: ({ signal }) => client.getInvoice(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useDownloadInvoicePdf = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<void, Error, void> => {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (id: string) => client.retryWebhookDelivery(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
+		mutationFn: async () => {
+			const pdf = await client.getInvoicePdf(id);
+			download(pdf.blob, pdf.filename, "application/pdf");
+		},
+		meta: { surface: "toast" },
+		onError: (error) => {
+			if (!isStaleInvoiceWrite(error)) return;
+			void queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.invoice(client.id, id),
+			});
+		},
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The system lane's two live tails. Both are streams, not queries: no cache
-// and no invalidation, just a buffer capped in place and a connection state
-// the page's chip renders.
-// ---------------------------------------------------------------------------
+export const useDownloadCreditNotePdf = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<void, Error, void> =>
+	useMutation({
+		mutationFn: async () => {
+			const pdf = await client.getCreditNotePdf(id);
+			download(pdf.blob, pdf.filename, "application/pdf");
+		},
+		meta: { surface: "toast" },
+	});
+
+export const useCreateInvoice = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<InvoiceSummary, Error, InvoiceCreateInputDraft> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: InvoiceCreateInputDraft) => client.createInvoice(input),
+		isStaleInvoiceWrite,
+	);
+
+export const useUpdateInvoice = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<InvoiceSummary, Error, InvoiceUpdateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(patch: InvoiceUpdateInput) => client.updateInvoice(id, patch),
+		isStaleInvoiceWrite,
+	);
+
+export const useFinalizeInvoice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.finalizeInvoice(id),
+		isStaleInvoiceWrite,
+	);
+
+export const useVoidInvoice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.voidInvoice(id),
+		isStaleInvoiceWrite,
+	);
+
+export const useMarkInvoiceUncollectible = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.markInvoiceUncollectible(id),
+		isStaleInvoiceWrite,
+	);
+
+export const useCreateInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+	surface: MutationSurface,
+): UseMutationResult<InvoiceLine, Error, InvoiceLineCreateInputDraft> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: InvoiceLineCreateInputDraft) =>
+			client.createInvoiceLine(invoiceId, input),
+		isStaleInvoiceWrite,
+	);
+
+type LinePatch = { lineId: string; patch: InvoiceLineUpdateInput };
+
+export const useUpdateInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+	surface: MutationSurface,
+): UseMutationResult<InvoiceLine, Error, LinePatch> =>
+	useDomainWrite(
+		client,
+		surface,
+		({ lineId, patch }: LinePatch) =>
+			client.updateInvoiceLine(invoiceId, lineId, patch),
+		isStaleInvoiceWrite,
+	);
+
+export const useDeleteInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+): UseMutationResult<InvoiceLineDeleted, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(lineId: string) => client.deleteInvoiceLine(invoiceId, lineId),
+		isStaleInvoiceWrite,
+	);
+
+export const useCreditNoteList = (
+	client: DomainClient,
+	query: CreditNoteListQueryInput,
+	enabled = true,
+): UseQueryResult<CreditNoteList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.creditNotes(client.id, query),
+		queryFn: ({ signal }) => client.listCreditNotes(query, signal),
+		enabled,
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreditNote = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<CreditNoteDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.creditNote(client.id, id),
+		queryFn: ({ signal }) => client.getCreditNote(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCreditNote = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<CreditNoteDetail, Error, CreditNoteCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: CreditNoteCreateInput) => client.createCreditNote(input),
+		isStaleCreditNoteWrite,
+	);
+
+export const useVoidCreditNote = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<CreditNoteDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.voidCreditNote(id),
+		isStaleCreditNoteWrite,
+	);
+
+const PAYOUT_POLL_MS = 3_000;
+
+export const usePayoutList = (
+	client: DomainClient,
+	query: PayoutListQueryInput,
+): UseQueryResult<PayoutList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payouts(client.id, query),
+		queryFn: ({ signal }) => client.listPayouts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (current) =>
+			current.state.data?.data.some(
+				(payout) =>
+					payout.status === "PROCESSING" && !payout.needsReconciliation,
+			)
+				? PAYOUT_POLL_MS
+				: false,
+	});
+
+export const usePayout = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<PayoutDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payout(client.id, id),
+		queryFn: ({ signal }) => client.getPayout(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (current) => {
+			const payout = current.state.data?.payout;
+			return payout?.status === "PROCESSING" && payout.notices.length === 0
+				? PAYOUT_POLL_MS
+				: false;
+		},
+	});
+
+export const usePayoutBalance = (
+	client: DomainClient,
+	pollMs: number | false,
+): UseQueryResult<AccountBalanceSnapshot, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payoutBalance(client.id),
+		queryFn: ({ signal }) => client.getAccountBalance(signal),
+		staleTime: 5_000,
+		refetchInterval: pollMs,
+		retry: retryTransportOnly,
+	});
+
+export const useRequestPayoutBalance = (
+	client: DomainClient,
+): UseMutationResult<AccountBalanceRequested, Error, void> =>
+	useDomainWrite(client, "toast", () => client.requestAccountBalance());
+
+export const useCreatePayout = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<PayoutDetail, Error, PayoutCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PayoutCreateInput) => client.createPayout(input),
+		isStalePayoutWrite,
+	);
+
+export const useX402PaymentList = (
+	client: DomainClient,
+	query: X402PaymentListQueryInput,
+): UseQueryResult<X402PaymentList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.x402Payments(client.id, query),
+		queryFn: ({ signal }) => client.listX402Payments(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useX402Payment = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<X402PaymentDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.x402Payment(client.id, id),
+		queryFn: ({ signal }) => client.getX402Payment(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useKeepX402Payment = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<X402PaymentDetail, Error, X402PaymentKeepInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: X402PaymentKeepInput) => client.keepX402Payment(id, input),
+		isStaleX402Keep,
+	);
+
+export const useProcessPayout = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PayoutDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.processPayout(id),
+		isStalePayoutWrite,
+	);
+
+export const useCancelPayout = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PayoutDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.cancelPayout(id),
+		isStalePayoutWrite,
+	);
+
+export const useSubscriptionList = (
+	client: DomainClient,
+	query: SubscriptionListQueryInput,
+): UseQueryResult<SubscriptionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.subscriptions(client.id, query),
+		queryFn: ({ signal }) => client.listSubscriptions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useSubscription = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<SubscriptionDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.subscription(client.id, id),
+		queryFn: ({ signal }) => client.getSubscription(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCancelSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionCancelResult,
+	Error,
+	SubscriptionCancelInput
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionCancelInput) => client.cancelSubscription(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const useKeepSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.keepSubscription(id),
+		isStaleSubscriptionWrite,
+	);
+
+export const useSetSubscriptionBillingThreshold = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionSummary,
+	Error,
+	SubscriptionBillingThresholdInput
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionBillingThresholdInput) =>
+			client.setSubscriptionBillingThreshold(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const usePauseSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, SubscriptionPauseInput> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionPauseInput) => client.pauseSubscription(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const useCancelSubscriptionChange = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionSummary,
+	Error,
+	SubscriptionCancelChangeInput
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionCancelChangeInput) =>
+			client.cancelSubscriptionChange(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const useResumeSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, SubscriptionResumeInput> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionResumeInput) => client.resumeSubscription(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const useCheckoutSessionList = (
+	client: DomainClient,
+	query: CheckoutSessionListQueryInput,
+): UseQueryResult<CheckoutSessionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.checkoutSessions(client.id, query),
+		queryFn: ({ signal }) => client.listCheckoutSessions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePaymentLinkList = (
+	client: DomainClient,
+	query: PaymentLinkListQueryInput,
+): UseQueryResult<PaymentLinkList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentLinks(client.id, query),
+		queryFn: ({ signal }) => client.listPaymentLinks(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCheckoutSession = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<CheckoutSessionDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.checkoutSession(client.id, id),
+		queryFn: ({ signal }) => client.getCheckoutSession(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCheckoutSession = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<
+	CheckoutSessionSummary,
+	Error,
+	CheckoutSessionCreateInput
+> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: CheckoutSessionCreateInput) => client.createCheckoutSession(input),
+		isStaleCheckoutSessionWrite,
+	);
+
+export const useExpireCheckoutSession = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<CheckoutSessionSummary, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.expireCheckoutSession(id),
+		isStaleCheckoutSessionWrite,
+	);
+
+export const useMeter = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<MeterDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meter(client.id, id),
+		queryFn: ({ signal }) => client.getMeter(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useMeterUsage = (
+	client: DomainClient,
+	id: string,
+	query: MeterUsageQuery | null,
+): UseQueryResult<MeterUsage, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meterUsage(client.id, id, query),
+		queryFn:
+			query === null
+				? skipToken
+				: ({ signal }) => client.getMeterUsage(id, query, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useUsageEventList = (
+	client: DomainClient,
+	query: UsageEventListQueryInput,
+	enabled = true,
+): UseQueryResult<UsageEventList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.usageEvents(client.id, query),
+		queryFn: ({ signal }) => client.listUsageEvents(query, signal),
+		enabled,
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateMeter = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<MeterSummary, Error, MeterCreateInput> =>
+	useDomainWrite(client, surface, (input: MeterCreateInput) =>
+		client.createMeter(input),
+	);
+
+export const useUpdateMeter = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<MeterSummary, Error, MeterUpdateInput> =>
+	useDomainWrite(client, surface, (input: MeterUpdateInput) =>
+		client.updateMeter(id, input),
+	);
+
+export const useCreateUsageEvent = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<UsageEventSummary, Error, UsageEventCreateInput> =>
+	useDomainWrite(client, surface, (input: UsageEventCreateInput) =>
+		client.createUsageEvent(input),
+	);
 
 export type StreamState = "connecting" | "open" | "reconnecting";
 
-/** The logs tail keeps half a screen of history; replay tops it up. */
 export const LOG_ROWS_MAX = 500;
 
-/** The events strip is a nudge to refresh, not a feed to read. */
 export const LIVE_EVENTS_MAX = 50;
 
 type StreamHandle = {
@@ -563,26 +2164,58 @@ type StreamOpen = (input: {
 	onFrame: (frame: SseFrame) => void;
 }) => StreamHandle;
 
-/**
- * Both tails share one spine: open, hand every frame onward, and when the
- * stream ends while still wanted, reopen it with backoff carrying the last
- * seen frame id so the server resumes instead of replaying. Any frame resets
- * the backoff — a frame is proof the connection is alive.
- */
+type SystemStreamResult = {
+	state: StreamState;
+	retry: () => void;
+};
+
+export type LogRecordValue =
+	| string
+	| number
+	| boolean
+	| null
+	| LogRecordValue[]
+	| { [key: string]: LogRecordValue };
+
+export type LogRecord = { [key: string]: LogRecordValue };
+
+const logRecordValueSchema: z.ZodType<LogRecordValue> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.array(logRecordValueSchema),
+		z.record(z.string(), logRecordValueSchema),
+	]),
+);
+
+const logRecordSchema = z.record(z.string(), logRecordValueSchema);
+
+export type LogStreamResult = {
+	state: StreamState;
+	rows: LogRecord[];
+	lastEventId: string | null;
+	retry: () => void;
+	clear: () => void;
+};
+
+export type EventTailResult = {
+	state: StreamState;
+	events: RuntimeEventFrame[];
+	clear: () => void;
+};
+
 const useSystemStream = (
 	enabled: boolean,
 	open: StreamOpen,
 	onFrame: (frame: SseFrame) => void,
-): { state: StreamState; retry: () => void } => {
+): SystemStreamResult => {
 	const [state, setState] = useState<StreamState>("connecting");
-	// Bumping this tears the effect down and reopens immediately — the
-	// manual "Reconnect" that does not wait out the backoff.
 	const [nonce, setNonce] = useState(0);
 
 	useEffect(() => {
 		if (!enabled) {
-			// A disabled tail is neither open nor reconnecting; the chip shows
-			// the state it will have the moment it is switched back on.
 			setState("connecting");
 			return;
 		}
@@ -611,9 +2244,6 @@ const useSystemStream = (
 				},
 			});
 			void handle.done.then(() => {
-				// `cancelled` covers every deliberate end — unmount, a disabled
-				// toggle, a changed query — so reaching here means the tail died
-				// while still wanted: reconnect.
 				if (cancelled) return;
 				setState("reconnecting");
 				timer = window.setTimeout(openNow, nextBackoffMs(attempt));
@@ -637,62 +2267,36 @@ const useSystemStream = (
 	return { state, retry };
 };
 
-/**
- * The logger's tail: replay plus live, filtered server-side. `rows` is the
- * capped buffer and `lastEventId` the resume point a reopen carries (and a
- * clear keeps, so the cleared history is not replayed back over the empty
- * buffer).
- *
- * The buffer belongs to one scope — a connector and a wire query. A changed
- * filter is a new scope and starts empty, reset during render so the previous
- * filter's rows never paint under the new one. Pausing keeps the scope: the
- * resumed stream carries the last id seen, so the server replays only what
- * arrived after it instead of the whole buffer again.
- */
 export const useLogStream = (
 	query: LogStreamQueryInput,
 	enabled: boolean,
-): {
-	state: StreamState;
-	rows: Array<Record<string, unknown>>;
-	lastEventId: string | null;
-	retry: () => void;
-	clear: () => void;
-} => {
+): LogStreamResult => {
 	const { session } = useSession();
 	const encodedQuery = encodeLogStreamQuery(query);
 	const clientId = session?.client.id;
 	const baseUrl = session?.client.baseUrl;
 	const token = session?.pairing.token;
-	// A new object with the same wire query/connector is still the same tail.
 	const scope = useMemo(
 		() => ({ clientId, baseUrl, token, query: encodedQuery }),
 		[clientId, baseUrl, token, encodedQuery],
 	);
 	const [buffer, setBuffer] = useState<{
 		scope: typeof scope;
-		rows: Array<Record<string, unknown>>;
+		rows: LogRecord[];
 		lastEventId: string | null;
 	}>(() => ({ scope, rows: [], lastEventId: null }));
 	if (buffer.scope !== scope) {
 		setBuffer({ scope, rows: [], lastEventId: null });
 	}
 
-	// The resume point read when a stream opens. It is a ref, not a
-	// dependency of `open`, so a frame never tears the stream down; it names
-	// its scope so a new filter never resumes from the old filter's id.
 	const resume = useRef<{ scope: typeof scope; id: string } | null>(null);
 
-	// Only `log` frames carry a record; `connected` is the sentinel that
-	// opens the stream and never a row.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "log") return;
-			if (typeof frame.data !== "object" || frame.data === null) return;
-			// SAFETY: the guard above proves `data` is a non-null object, and a
-			// JSON object's own properties are string-keyed by construction —
-			// the record shape the logs page indexes into.
-			const record = frame.data as Record<string, unknown>;
+			const parsed = logRecordSchema.safeParse(frame.data);
+			if (!parsed.success) return;
+			const record = parsed.data;
 			const id = frame.id;
 			if (id !== null) resume.current = { scope, id };
 			setBuffer((current) =>
@@ -746,20 +2350,15 @@ export const useLogStream = (
 	};
 };
 
-/**
- * The runtime bus's live tail: a nudge that new events exist, capped at a
- * strip's worth. There is no resumption half — the bus keeps no buffer.
- */
 export const useEventTail = (
 	query: EventStreamQueryInput,
 	enabled: boolean,
-): { state: StreamState; events: RuntimeEventFrame[]; clear: () => void } => {
+): EventTailResult => {
 	const { session } = useSession();
 	const encodedQuery = encodeEventStreamQuery(query);
 	const clientId = session?.client.id;
 	const baseUrl = session?.client.baseUrl;
 	const token = session?.pairing.token;
-	// A new object with the same wire query/connector is still the same tail.
 	const scope = useMemo(
 		() => ({ clientId, baseUrl, token, query: encodedQuery }),
 		[clientId, baseUrl, token, encodedQuery],
@@ -768,12 +2367,8 @@ export const useEventTail = (
 		scope: typeof scope;
 		events: RuntimeEventFrame[];
 	}>(() => ({ scope, events: [] }));
-	// Reset during render so a changed filter cannot paint the previous tail,
-	// even before effect cleanup runs. Pausing retains this scope's history.
 	if (buffer.scope !== scope) setBuffer({ scope, events: [] });
 
-	// A runtime frame that does not fit the structural schema has nothing a
-	// strip can show: it is dropped rather than rendered half-shaped.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "event") return;
