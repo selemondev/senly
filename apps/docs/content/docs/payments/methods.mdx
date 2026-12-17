@@ -3,7 +3,7 @@ title: "Saved Payment Methods"
 description: "Save a customer's payment phone number, attach or detach methods, and set the default for renewals."
 ---
 
-A payment method (`pm_...`) stores a customer's saved phone number for push-prompt payments. Subscriptions charge their saved method at renewal so the customer receives a prompt without re-entering a number.
+A payment method (`pm_...`) stores a saved phone number for mobile money push-prompt payments. On mobile money subscription renewals, Senly emails a `/pay/:token` payment link instead of pushing a prompt automatically. The payment page pre-fills the masked saved contact and saved payment method, and the customer presses Pay to start the prompt without re-entering a number.
 
 ## Create a payment method
 
@@ -45,7 +45,7 @@ await billing.customers.update({
 });
 ```
 
-When a subscription sets its own `payment_method_id`, Senly charges that method. Otherwise, Senly charges the customer's default method. In the [customer portal](/docs/customer-portal), customers can save numbers and choose their default.
+When a subscription sets its own `payment_method_id`, mobile money renewal checkout preselects that method over the customer default. Otherwise, checkout preselects the customer default. Senly does not send an automatic STK push, and changing a payment method does not start a payment. In the [customer portal](/docs/customer-portal), customers can save numbers and choose a default.
 
 ## Detach and attach
 
@@ -108,7 +108,7 @@ Payment method operations emit `payment_method.created`, `payment_method.updated
 | `PAYMENT_METHOD_ALREADY_EXISTS`   | `409`  | The customer already saved this phone number. |
 | `PAYMENT_METHOD_ALREADY_ATTACHED` | `409`  | The method belongs to a customer.             |
 | `PAYMENT_METHOD_ALREADY_DETACHED` | `409`  | The method belongs to no customer.            |
-| `PAYMENT_METHOD_IN_USE`           | `409`  | An active subscription charges the method.    |
+| `PAYMENT_METHOD_IN_USE`           | `409`  | An active subscription uses the method.       |
 
 ## Next steps
 

@@ -96,5 +96,5 @@ In zones that observe daylight saving time, every renewal keeps the local clock 
 
 - Daily or weekly periods that cross a clock change last 23 or 25 real hours.
 - Spring-forward gaps shift forward by the gap. For example, a `02:30` New York anchor renews at `03:30` on 14 March 2027, then returns to `02:30` in April.
-- Fall-back ambiguous times select the earlier instant.
+- Fall-back ambiguous times select the earlier instant when computing future anchors. Subscriptions created during the second occurrence of a fall-back ambiguous hour without an explicit anchor bill a full first period and advance strictly past their start timestamp.
 - Use the [daylight saving test clock recipe](/docs/test-clocks#daylight-saving) to test daylight saving boundaries locally.

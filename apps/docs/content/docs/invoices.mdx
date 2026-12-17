@@ -13,20 +13,18 @@ Every invoice amount is an integer in minor units paired with an ISO 4217 curren
 
 1. A new invoice starts in `DRAFT` with `number: null`. You can change lines, discounts, and settings in `DRAFT`, or move the draft to `VOID` without consuming a sequence number.
 2. Finalizing moves the invoice from `DRAFT` to `OPEN` and assigns the next sequential number (`INV-000001`). Senly applies available [customer balance](/docs/customer-balance) in the same currency automatically. An invoice with `0` left due moves straight to `PAID`.
-3. On an `OPEN` invoice, `CHARGE_AUTOMATICALLY` starts the automatic charge, while `SEND_INVOICE` collects payment through a payment link or payment call. Partial payments lower `amount_due` until payments, [credit notes](/docs/credit-notes), or customer balance clear the remainder and move the invoice to `PAID`.
+3. On an `OPEN` invoice, Senly collects payment through a `/pay/:token` payment link or API payment call. Every invoice uses `collection_method: "SEND_INVOICE"`: omitting `days_until_due` creates a due-on-receipt invoice (`due_date: null`), while setting `days_until_due` (`1` to `3,650`) sets an explicit due date. Due-on-receipt mobile money renewals with a balance due move the subscription to `PAST_DUE` and email the `/pay/:token` payment link where the customer presses Pay. Partial payments lower `amount_due` until payments, [credit notes](/docs/credit-notes), or customer balance clear the remainder and move the invoice to `PAID`.
 4. An unpaid `OPEN` invoice can move to `UNCOLLECTIBLE` through the API, when dunning ends unpaid, or when a paused subscription marks invoices uncollectible. An `OPEN` or `UNCOLLECTIBLE` invoice can also move to `VOID` as a final state. An `UNCOLLECTIBLE` invoice can still settle to `PAID` through payment or customer balance.
 
-## Automatic charge recovery
+## Renewal collection and recovery
 
-When Senly finalizes a live invoice with automatic collection active, it records a pending first charge alongside the event. This applies to open invoices with a positive balance, zero attempts, and `auto_advance` active. Test clocks follow their own execution path.
+For due-on-receipt mobile money subscription renewals (`due_date: null`) with a positive balance due, Senly never queues an automatic push prompt. Finalization moves the subscription to `PAST_DUE` and emails a `/pay/:token` payment link, while a missing `email` adapter keeps the draft unfinalized while a positive amount is due.
 
-The invoice worker scans every five minutes and can recover a missed enqueue after a two-minute grace period passes. Before queueing the recovered job and again at execution, it reads the invoice, amount, currency, customer, payment method, and existing attempts again. A single matching unsent intent can continue through this recovery path. After the first payment attempt starts, the payment status or dunning workflow owns that invoice.
+Mobile money subscriptions never send automatic push prompts on resume, and due drafts follow the normal finalization scan. Legacy unconfirmed queued subscription prompts are retired and need fresh customer confirmation on the payment link.
 
-When a subscription resumes, Senly records each held automatic charge in the resume transaction. Look for `hook = 'subscription.held_charge'` in `plugin_hook_deliveries`. Retries reuse the same job ID for that invoice and resume event. A change to the amount, currency, payment method, or attempt invalidates the old job. Due drafts follow the normal finalization scan.
+To inspect pending collection recovery deliveries, query `plugin_hook_deliveries` where `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. Inspect worker logs for `invoice_collection_recovery`. Senly deletes the row when the queue accepts the job or when the invoice terms no longer qualify. Inspect the invoice and provider receipts before intervening.
 
-To diagnose a first charge, query `plugin_hook_deliveries` where `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row marks a pending recovery review, even when the immediate job already finished. If the queue rejects the job, the row stays pending until its claim expires. Inspect the worker logs for `invoice_collection_recovery`. Senly deletes the row when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
-
-This recovery applies to new finalization and resume events. Upgrade the API and workers together so every instance recognizes the reserved delivery rows. Keep Redis durable to preserve jobs that the queue acknowledged.
+Upgrade the API and workers together so every instance recognizes the reserved delivery rows. Keep Redis durable to preserve jobs that the queue acknowledged.
 
 ## Manual invoice creation
 
@@ -60,8 +58,9 @@ const response = await fetch("http://localhost:3000/api/billing/invoices", {
 const invoice: InvoiceResponse = await response.json();
 ```
 
-- Each entry in `lines` accepts `price_id` or `unit_amount` with `description`, plus optional `quantity` (default `1`), `discount_id`, and `metadata`. Lines must match the invoice currency (`400` `CURRENCY_MISMATCH`). Senly refuses direct quotes on tiered, volume, package, and metered prices (`400` `PRICE_NOT_QUOTABLE`).
-- `finalize: true` moves the invoice from `DRAFT` to `OPEN` and assigns its sequential number in the same transaction. On `CHARGE_AUTOMATICALLY` invoices, it starts the automatic charge immediately.
+- Each entry in `lines` accepts `price_id` or `unit_amount` with `description`, plus optional `quantity` (default `1`, max `1,000,000`), `discount_id`, and `metadata`. Lines must match the invoice currency (`400` `CURRENCY_MISMATCH`). Standalone line `discount_id` entries validate active status, schedule window, usage limits, `minimum_amount`, customer restrictions, and product/price restrictions, and reserve or release redemptions as lines are added, updated, deleted, or voided. Senly refuses direct quotes on tiered, volume, package, and metered prices (`400` `PRICE_NOT_QUOTABLE`).
+- `collection_method` defaults to `SEND_INVOICE`. `days_until_due` is optional (`1` to `3,650`, or `null` on draft update to clear an existing due date).
+- `finalize: true` moves the invoice from `DRAFT` to `OPEN` and assigns its sequential number in the same transaction. On due-on-receipt mobile money renewals with a balance due (`due_date: null`), it moves the subscription to `PAST_DUE` and emails the `/pay/:token` payment link instead of pushing a phone prompt.
 - `send: true` requires `finalize: true`, an email adapter, and `baseURL`. It sends the invoice email with a payment link and emits `invoice.sent`. If the email fails with `503` `SERVICE_UNAVAILABLE`, the finalized invoice stays committed. Retry with the same `Idempotency-Key` to send the email once.
 - `Idempotency-Key` is required when sending `lines` or `finalize`. Retrying with the same key returns the original invoice. Reusing the key with a different body returns `422` `IDEMPOTENCY_KEY_REUSE`.
 
@@ -183,7 +182,7 @@ This rule applies only to currencies whose active payment provider charges whole
 
 When a currency's active payment provider accepts only multiples of `100` minor units, Senly refuses non-multiples upfront with `400` `INVALID_AMOUNT`. This refusal happens before creating any payment intent or charge:
 
-- Refused at creation or finalization: `ONE_TIME` prices (`POST /prices`), `PAYMENT` checkout sessions (`param: "line_items"`), and `SEND_INVOICE` invoices (`param: "amount_due"`).
+- Refused at creation or finalization: `ONE_TIME` prices (`POST /prices`), `PAYMENT` checkout sessions (`param: "line_items"`), and invoices with an explicit `due_date` (`param: "amount_due"`).
 - Refused at payment: `POST /payment_intents`, `POST /invoices/:id/pay`, `POST /pay/:token`, and part payments that leave a non-whole-unit remainder.
-- Automatic subscription invoices round down instead. First invoices, renewals, and plan-change prorations collected with `CHARGE_AUTOMATICALLY` add a negative `Rounding` line (such as `-33` on `29333` to charge `29300`). Prorations that round to `0` finalize as `PAID` with no payment prompt.
-- If an automatic charge hits an unrounded API-created invoice, Senly records `invoice.payment_failed` with code `invalid_amount`. That stop-class failure in [Failed Payments & Dunning](/docs/subscriptions/dunning) never retries.
+- Due-on-receipt subscription invoices (`due_date: null`) round down instead. First invoices, renewals, and plan-change prorations without an explicit due date add a negative `Rounding` line (such as `-33` on `29333` to bill `29300`). Invoices and prorations that round to `0` finalize as `PAID` with no payment prompt or payment link.
+- When collection hits an unrounded API-created invoice, Senly records `invoice.payment_failed` with code `invalid_amount`. That stop-class failure in [Failed Payments & Dunning](/docs/subscriptions/dunning) never retries.

@@ -5,7 +5,7 @@ description: Schedule future plan changes, multi-phase pricing ramps, and end-of
 
 A subscription schedule (`ss_...`) queues future item and quantity changes on an existing [subscription](/docs/subscriptions) so they apply at upcoming renewals. For example, a customer who downgrades from Pro to Starter stays on Pro until period end. An enterprise contract can bill 2 monthly periods at an introductory rate before moving to the standard tier.
 
-Senly applies due phases inside the same database transaction as renewal. Metered usage from the ending period bills against the old items. The new period bills against the new phase items without mid-cycle proration prompts or duplicate phase applications.
+Senly applies due phases inside the same database transaction as renewal. Metered usage from the ending period bills against the old items. The new period bills against the new phase items without mid-cycle proration invoices or duplicate phase applications.
 
 ## Schedule lifecycle
 

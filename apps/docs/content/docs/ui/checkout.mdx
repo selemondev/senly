@@ -50,12 +50,12 @@ To attach thumbnails or icons to server line items without carrying prices, pass
 
 `createCheckoutClient` wraps `createHttpCheckoutTransport` with `credentials: "omit"` so the browser never sends cookies to public token routes.
 
-| Behavior           | Details                                                                                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Idempotent retries | `Checkout` creates an `Idempotency-Key` for each payment submission and reuses it across retries for the same attempt.                                                                                        |
-| ETag polling       | `pollAttempt()` polls every 3 seconds for the first 2 minutes (`CHECKOUT_POLL_FAST_MS`), then every 10 seconds (`CHECKOUT_POLL_SLOW_MS`). It sends `If-None-Match` and pauses when `document.hidden` is true. |
-| Preloaded options  | When your server loader already fetches `payment_options`, pass `initialPaymentOptions` to `createCheckoutClient` to skip the initial client request.                                                         |
-| Pay-link mode      | When you mount `Checkout` for an invoice pay token instead of a checkout session token, pass `kind: "pay"`.                                                                                                   |
+| Behavior           | Details                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Idempotent retries | `Checkout` creates an `Idempotency-Key` for each payment submission and reuses it across retries for the same attempt.                                                                                                                                                                                                               |
+| ETag polling       | `pollAttempt()` polls every 3 seconds for the first 2 minutes (`CHECKOUT_POLL_FAST_MS`), then every 10 seconds (`CHECKOUT_POLL_SLOW_MS`). It sends `If-None-Match` and pauses when `document.hidden` is true.                                                                                                                        |
+| Preloaded options  | When your server loader already fetches `payment_options`, pass `initialPaymentOptions` to `createCheckoutClient` to skip the initial client request.                                                                                                                                                                                |
+| Pay-link mode      | Mount `Checkout` at `/pay/:token` on the merchant origin with `kind: "pay"` (using the `/api/billing` API route). For mobile money renewals, the server returns `invoicePrefill` with the masked saved contact and saved payment method, `GET` never triggers an STK prompt, and the push starts only when the customer presses Pay. |
 
 ## Multi-currency switching
 

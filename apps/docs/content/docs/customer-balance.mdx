@@ -48,7 +48,7 @@ const invoice = await billing.invoices.applyBalance({
 - Goodwill grants: positive `amount` on `POST /customers/:id/balance_transactions` (`ADJUSTMENT`).
 - Unabsorbed proration credit: downgrade credit (`proration_behavior: "CREATE_PRORATIONS"`) left over when a subscription ends (`PRORATION_CREDIT`).
 - Credit notes: issuing a `CUSTOMER_BALANCE` [credit note](/docs/credit-notes) (`CREDIT_NOTE`).
-- Voided partial invoices: voiding an open invoice partially paid by balance returns that credit (`INVOICE_VOID_RETURNED`).
+- Voided partial invoices: voiding an open invoice partially paid by balance returns that credit (`INVOICE_VOID_RETURNED`), whether paid via customer balance or partial cash payment.
 - Overpayments and unmatched payments: partial payments, overpayments, or payments credited with `paymentReceipts.credit` (`PAYMENT_RECEIPT`). See [Reference transfers](#reference-transfers).
 
 Balance never expires, and Senly never combines or converts amounts in different currencies. Deleting a customer who still holds a balance, an in-flight balance refund, or an in-flight payout returns `409` `CUSTOMER_HAS_BALANCE` with per-currency totals in `context`.
@@ -102,7 +102,8 @@ const receipt = await billing.paymentReceipts.resolve(
 ```
 
 - `action` is `apply_to_attempt`, `credit_customer`, or `ignore`. Once applied, resolution cannot be undone, and non-reviewable receipts return `409` `PAYMENT_RECEIPT_NOT_REVIEWABLE`.
-- Competing hints require `confirm_competing_hints: true`, blocked screening requires `override_screening: true`, and predating transfers require `transfer_predates_attempt: true`. Setting any of these flags, or resolving an amount `>= high_value_from`, returns `202` until a team member approves it through the [approvals API](/docs/api/operator-approvals). A buyer-reported transfer (`buyer_claim`) always requires a second team member (`409` `OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED`).
+- Competing hints require `confirm_competing_hints: true`, blocked screening requires `override_screening: true`, and predating transfers require `transfer_predates_attempt: true`. Setting any of these flags, or resolving a cumulative amount `>= high_value_from` (including `SUCCEEDED_LATE` payments), returns `202` until a team member approves it through the [approvals API](/docs/api/operator-approvals). A buyer-reported transfer (`buyer_claim`) always requires a second team member (`409` `OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED`).
+- When a chain reorganization relocates an already-credited stablecoin transfer to a different block or log index, Senly blocks duplicate credit across automated settlement, recheck, and `paymentReceipts.resolve`. Genuine equal-value logs in the same transaction continue to settle separately.
 - Reassign a mistakenly credited receipt to another customer with `POST /payment_receipts/:id/reassign_credit` (`{ actor, note, customer }`). Passing the same customer returns `400` `PAYMENT_RECEIPT_SAME_CUSTOMER`.
 - Fetch receipts with `GET /payment_receipts` and `GET /payment_receipts/:id`.
 
@@ -118,7 +119,7 @@ const refund = await billing.paymentIntents.externalReversals.create({
 });
 ```
 
-- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). If the payment credited customer balance, Senly debits that balance down to `0`.
+- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). When the payment credited customer balance, Senly debits that balance down to `0`; if part or all of the balance was already spent, Senly flags `balance_already_spent` and emits `refund.review_required` with the unrecovered shortfall. Cumulative external reversals reaching `high_value_from` wait for operator approval.
 - Senly also records an external reversal found at the provider when no refund is in progress.
 
 ## Reference
