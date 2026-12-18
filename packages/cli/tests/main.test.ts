@@ -175,6 +175,17 @@ const out = (): string => stdout.join("");
 const err = (): string => stderr.join("");
 
 describe("runCli errors", () => {
+	it.each(Object.getOwnPropertyNames(Object.prototype))(
+		"rejects inherited command %s as a usage error",
+		async (name) => {
+			expect(await run(["group", name, "--json"])).toBe(2);
+			expect(JSON.parse(err())).toMatchObject({
+				reason: "unknown_command",
+				data: { command: name },
+			});
+		},
+	);
+
 	it("exits 2 with a usage error for an unknown command, suggesting one close match", async () => {
 		expect(await run(["refus", "--json"])).toBe(2);
 		expect(out()).toBe("");
@@ -324,8 +335,8 @@ describe("runCli help", () => {
 		const headings = [
 			"Usage",
 			"Options",
-			"Global Options",
 			"Examples",
+			"Global Options",
 			"Notes",
 			"Learn more",
 		];

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import pkg from "../../package.json" with { type: "json" };
 import { beginRun, cancelError } from "../core/abort";
+import { formatDuration } from "../core/duration";
 import { type CliError, EXIT, toCliError } from "../core/errors";
 import { detectMode, type Mode, type ModeInput } from "../core/mode";
 import { createOutput, flushOutput, type Output } from "../core/output";
@@ -23,6 +24,7 @@ import {
 	takeRunNote,
 	telemetryNotice,
 } from "../core/telemetry";
+import type { firstWelcome } from "../core/welcome";
 import {
 	type ArgsDef,
 	type Command,
@@ -65,12 +67,17 @@ const scan = (argv: string[]): Scan => {
 	};
 	for (const token of argv) {
 		if (token === "--") break;
-		if (token === "--help" || token === "-h") found.help = true;
-		else if (token === "--version" || token === "-v") found.version = true;
+		const switches = /^-[hdvy]+/.exec(token)?.[0];
+		if (switches) {
+			found.help ||= switches.includes("h");
+			found.version ||= switches.includes("v");
+			found.debug ||= switches.includes("d");
+		} else if (token === "--help") found.help = true;
+		else if (token === "--version") found.version = true;
 		else if (token === "--json") found.json = true;
 		else if (token === "--non-interactive") found.nonInteractive = true;
 		else if (token === "--no-color") found.color = false;
-		else if (token === "--debug" || token === "-d") found.debug = true;
+		else if (token === "--debug") found.debug = true;
 	}
 	return found;
 };
@@ -115,6 +122,10 @@ const emit = (output: Output, result: CommandResult): void => {
 	}
 	for (const warning of warnings) output.warn(warning.message);
 	if (result.text !== undefined) output.print(result.text);
+	if (mode.interactive && mode.stdout.tty && result.next?.length) {
+		output.nextSteps(result.next);
+		return;
+	}
 	for (const step of result.next ?? []) {
 		output.command(step.command, `${step.when}:`);
 	}
@@ -122,6 +133,7 @@ const emit = (output: Output, result: CommandResult): void => {
 
 export interface RunOptions {
 	telemetry?: CliTelemetry;
+	welcome?: typeof firstWelcome;
 	prompts?: Prompts;
 	mode?: Pick<ModeInput, "env" | "stdin" | "stdout" | "stderr" | "stdinInput">;
 	runtime?: { current: RuntimeName | null; exec: RuntimeExec };
@@ -132,6 +144,7 @@ export const runCli = async (
 	argv: string[],
 	{
 		telemetry = defaultTelemetry,
+		welcome,
 		prompts,
 		mode: terminal,
 		runtime,
@@ -167,7 +180,52 @@ export const runCli = async (
 	let result: CommandResult | undefined;
 	let noticeShown = false;
 	try {
-		const resolved = await resolveCommand(root, argv);
+		const env = terminal?.env ?? process.env;
+		const interactive =
+			root.name === "senly" &&
+			mode.interactive &&
+			mode.stdout.tty &&
+			env.TERM !== "dumb";
+		const input = prompts ?? createPrompts(mode, signal);
+		const showWelcome = async (cwd: string, manager?: string) => {
+			const panel = await welcome?.(mode, cwd, env, manager);
+			if (panel) {
+				output.blank();
+				output.progress(panel);
+				output.blank();
+			}
+		};
+		let resolved = await resolveCommand(root, argv);
+		const guided =
+			interactive &&
+			!globals.version &&
+			!globals.help &&
+			!resolved.unknown &&
+			!argv.includes("--") &&
+			((resolved.cmd.run === undefined &&
+				resolved.cmd.commands !== undefined) ||
+				(resolved.path[0] === "help" && argv.length === 1));
+		if (guided) {
+			const { options } = parseCommand(
+				resolved.cmd,
+				resolved.path,
+				resolved.rest,
+			);
+			const cwd = resolve(stringOption(options.cwd) ?? process.cwd());
+			await showWelcome(cwd);
+			const { launch } = await import("../core/ui/launcher");
+			const action = await launch(
+				root,
+				input,
+				cwd,
+				env,
+				stringOption(options.config),
+				resolved.path[0],
+			);
+			argv = [...action, ...resolved.rest];
+			globals.help = action.includes("--help");
+			resolved = await resolveCommand(root, argv);
+		}
 		const { cmd, path } = resolved;
 		if (resolved.unknown !== undefined) {
 			throw unknownCommand(path, resolved.unknown, cmd);
@@ -187,7 +245,7 @@ export const runCli = async (
 			return finish(0);
 		}
 		if (path.length > 0) ran = { path, flags: [] };
-		const parsed = parseCommand(cmd, path, resolved.rest);
+		const parsed = parseCommand(cmd, path, resolved.rest, interactive);
 		if (ran !== undefined) {
 			ran = { ...ran, flags: parsed.flags };
 		}
@@ -195,6 +253,19 @@ export const runCli = async (
 		const cwdOption = stringOption(values.cwd);
 		const cwd = resolve(cwdOption ?? process.cwd());
 		if (ran !== undefined) ran.cwd = cwdOption !== undefined ? cwd : undefined;
+		if (
+			!guided &&
+			root.name === "senly" &&
+			!["mcp", "completion", "help", "telemetry"].includes(path[0] ?? "") &&
+			!env[REEXEC_ENV]
+		) {
+			await showWelcome(
+				path[0] === "init" && parsed.args.dir && !Array.isArray(parsed.args.dir)
+					? resolve(cwd, parsed.args.dir)
+					: cwd,
+				stringOption(values["package-manager"]),
+			);
+		}
 		if (
 			!mode.json &&
 			path[0] !== "telemetry" &&
@@ -232,11 +303,24 @@ export const runCli = async (
 				}
 				appRuntime = target;
 			}
-			if (cmd.runtimeRow !== false) {
-				output.rows([["Runtime", describeRuntime(appRuntime)]]);
+		}
+		const framed =
+			interactive &&
+			!["help", "completion", "mcp", "init", "studio", "listen"].includes(
+				path[0] ?? "",
+			) &&
+			path.join(" ") !== "agents run";
+		if (framed) output.intro(`Senly · ${path.join(" ")}`);
+		if (appRuntime && cmd.runtimeRow !== false)
+			output.rows([["Runtime", describeRuntime(appRuntime)]]);
+		if (interactive) {
+			for (const [name, arg] of Object.entries(cmd.args ?? {})) {
+				if (parsed.args[name] === undefined && arg.prompt)
+					parsed.args[name] = await arg.prompt(input);
 			}
 		}
 		const context: Context<OptionsDef, ArgsDef> = {
+			startedAt,
 			// SAFETY: parseCommand builds options from this command's own definitions and includes all GlobalValues.
 			options: values as Context<OptionsDef, ArgsDef>["options"],
 			args: parsed.args,
@@ -248,7 +332,7 @@ export const runCli = async (
 			mode,
 			signal,
 			runtime: appRuntime,
-			prompts: prompts ?? createPrompts(mode, signal),
+			prompts: input,
 		};
 		const running = Promise.resolve().then(() => cmd.run!(context));
 		running.catch(() => {});
@@ -272,6 +356,10 @@ export const runCli = async (
 			throw error;
 		}
 		if (result !== undefined) emit(output, result);
+		if (framed)
+			output.outro(
+				`Finished in ${formatDuration(performance.now() - startedAt)}`,
+			);
 	} catch (error) {
 		failure = toCliError(error);
 		if (mode.debug && error instanceof Error && error.stack !== undefined) {

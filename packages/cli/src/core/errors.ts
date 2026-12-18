@@ -4,7 +4,7 @@ import { CLI_ERROR_AGENT, type Reason } from "./error-agents";
 import type { Mode } from "./mode";
 import { plain } from "./redact";
 import { cli } from "./runner";
-import { wrapLine, wrapText } from "./wrap";
+import { wrapText } from "./wrap";
 
 export const EXIT = {
 	ok: 0,
@@ -98,6 +98,8 @@ export const REASON_CLASS = {
 	invalid_rename: "usage",
 	rename_not_matched: "usage",
 	file_exists: "conflict",
+	project_changed: "conflict",
+	invalid_manifest: "config",
 	test_clock_advancing: "conflict",
 	test_clock_time_backwards: "conflict",
 	test_clock_advance_too_far: "conflict",
@@ -131,8 +133,6 @@ export const REASON_CLASS = {
 	agent_failed: "platform",
 	settings_not_saved: "platform",
 	paybill_registration_failed: "platform",
-	scaffold_failed: "platform",
-	scaffold_missing: "platform",
 	test_clock_advance_failed: "platform",
 	timeout: "unknown",
 	unknown_outcome: "unknown",
@@ -149,6 +149,7 @@ export const REASON_CLASS = {
 } as const satisfies Record<Reason, ErrorClass>;
 
 export interface Fix {
+	steps?: NextStep[];
 	text?: string;
 	command?: string;
 }
@@ -272,15 +273,10 @@ export const errorDocument = (error: CliError): ErrorDocument => {
 		reason: error.reason,
 		message: error.message,
 		next:
-			fix?.command === undefined
+			fix?.steps ??
+			(fix?.command === undefined
 				? []
-				: [
-						{
-							command: fix.command,
-							argv: splitCommand(fix.command),
-							when: fix.text ?? "to continue",
-						},
-					],
+				: [nextStep(fix.text ?? "to continue", fix.command)]),
 		data: error.data,
 		retryable: agent.retry !== "none",
 		agent,
@@ -295,10 +291,17 @@ export const splitCommand = (command: string): string[] => {
 	let current = "";
 	let quote: string | null = null;
 	let started = false;
-	for (const char of command) {
+	for (let i = 0; i < command.length; i++) {
+		const char = command.charAt(i);
 		if (quote !== null) {
-			if (char === quote) quote = null;
+			if (char === '"' && quote === '"' && command[i + 1] === '"') {
+				current += char;
+				i++;
+			} else if (char === quote) quote = null;
 			else current += char;
+		} else if (char === "\\" && command[i + 1] === "'") {
+			current += "'";
+			i++;
 		} else if (char === "'" || char === '"') {
 			quote = char;
 			started = true;
@@ -312,7 +315,11 @@ export const splitCommand = (command: string): string[] => {
 	return words;
 };
 
-export const renderError = (error: CliError, mode: Mode): string => {
+export const renderError = (
+	error: CliError,
+	mode: Mode,
+	includeMessage = true,
+): string => {
 	if (mode.json) return `${JSON.stringify(errorDocument(error))}\n`;
 	const { err } = mode;
 	const width = mode.stderr.tty
@@ -320,17 +327,22 @@ export const renderError = (error: CliError, mode: Mode): string => {
 		: Number.POSITIVE_INFINITY;
 	const indent = "  ";
 	const [head = "", ...more] = wrapText(error.message, width - 2);
-	const lines = [
-		`${err.red(mode.glyphs.error)} ${head}`,
-		...more.map((line) => `${indent}${line}`),
-	];
+	const lines = includeMessage
+		? [
+				`${err.red(mode.glyphs.error)} ${head}`,
+				...more.map((line) => `${indent}${line}`),
+			]
+		: [];
 	if (error.why !== undefined)
 		for (const line of wrapText(error.why, width - indent.length))
 			lines.push(`${indent}${line}`);
 	for (const [label, value] of error.rows) {
 		const padded = label.padEnd(Math.max(16, label.length + 2));
 		const room = width - indent.length - padded.length;
-		const [first = "", ...rest] = room >= 20 ? wrapLine(value, room) : [value];
+		const [first = "", ...rest] = wrapText(
+			value,
+			room >= 20 ? room : Number.POSITIVE_INFINITY,
+		);
 		lines.push(`${indent}${padded}${first}`.trimEnd());
 		for (const line of rest)
 			lines.push(`${indent}${" ".repeat(padded.length)}${line}`);

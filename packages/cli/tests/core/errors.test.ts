@@ -15,6 +15,7 @@ import {
 	toCliError,
 } from "../../src/core/errors";
 import { detectMode } from "../../src/core/mode";
+import { quote } from "../../src/core/runner";
 
 const RETRIES = [
 	"same_request",
@@ -280,6 +281,37 @@ describe("renderError", () => {
 });
 
 describe("splitCommand and nextStep", () => {
+	it("round-trips generated path arguments without losing the next flag", () => {
+		let seed = 0x5e11;
+		const alphabet = [
+			"a",
+			" ",
+			"'",
+			"\\",
+			'"',
+			"店",
+			"🧪",
+			"-",
+			"/",
+			"&",
+			"\t",
+		];
+		for (let i = 0; i < 512; i++) {
+			let path = "";
+			for (let n = 0; n < i % 31; n++) {
+				seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+				path += alphabet[seed % alphabet.length];
+			}
+			for (const platform of ["linux", "win32"] as const) {
+				const step = nextStep(
+					"Preview",
+					"init --cwd " + quote(path, platform) + " --dry-run",
+				);
+				expect(step.argv).toEqual(["init", "--cwd", path, "--dry-run"]);
+			}
+		}
+	});
+
 	it("splits on spaces and keeps quoted words whole", () => {
 		expect(splitCommand("npx @senly/cli trigger 'a b' \"c d\" ''")).toEqual([
 			"npx",

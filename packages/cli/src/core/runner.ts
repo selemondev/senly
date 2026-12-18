@@ -36,3 +36,11 @@ export const quote = (
 		? `"${arg.replaceAll('"', '""')}"`
 		: `'${arg.replaceAll("'", "'\\''")}'`;
 };
+
+export const projectFlags = (options: {
+	cwd?: string;
+	config?: string;
+}): string[] => [
+	...(options.cwd ? ["--cwd", quote(options.cwd)] : []),
+	...(options.config ? ["--config", quote(options.config)] : []),
+];

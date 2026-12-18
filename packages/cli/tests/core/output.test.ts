@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CliError } from "../../src/core/errors";
@@ -181,6 +183,14 @@ describe("createOutput human", () => {
 });
 
 describe("createOutput spinner", () => {
+	it("completes one turn even on a warm cache", async () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Setup");
+		const spin = output.spinner({ indicator: "timer" });
+		spin.start("Installing");
+		await spin.finishCycle("Installed");
+		expect(text(stderr)).toMatch(/◒.*◐.*◓.*◑/s);
+	});
 	it("prints one plain line per phase without a terminal", () => {
 		const spin = outputFor().spinner();
 		spin.start("Waiting for claude");
@@ -196,7 +206,7 @@ describe("createOutput spinner", () => {
 		expect(stdout).toEqual([]);
 	});
 
-	it("animates on stderr only when stderr is a color terminal outside CI", () => {
+	it("restores the cursor after animating on a color terminal", () => {
 		const spin = outputFor({ out: true, err: true }).spinner();
 		spin.start("Checking the setup");
 		expect(text(stderr)).toContain("\u001b[?25l");
@@ -247,4 +257,162 @@ describe("createOutput color", () => {
 		outputFor().progress("\u001b[31mred\u001b[39m");
 		expect(text(stderr)).toBe("red\n");
 	});
+});
+
+describe("createOutput clack session", () => {
+	it("frames intro, steps, notes, rows, receipts and outro on stderr in interactive TTY mode", () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Set up Senly");
+		output.step("Creating my-app (Next.js)…");
+		output.rows([["Framework", "Next.js"]]);
+		output.note("├─ lib/billing.ts  new", "Plan");
+		output.receipt("Created", "my-app");
+		output.outro("Billing is mounted at /api/billing");
+		expect(stdout).toEqual([]);
+		const printed = text(stderr);
+		expect(printed).toContain("Set up Senly");
+		expect(printed).toContain("Creating my-app (Next.js)…");
+		expect(printed).toContain("Framework");
+		expect(printed).toContain("Plan");
+		expect(printed).toContain("Created");
+		expect(printed).toContain("Billing is mounted at /api/billing");
+	});
+
+	it("closes an active clack session cleanly on cancel without printing an error block", () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Set up Senly");
+		output.fail(
+			new CliError({
+				reason: "canceled",
+				message: "Canceled. Nothing was written.",
+			}),
+		);
+		expect(stdout).toEqual([]);
+		expect(text(stderr)).toContain("Canceled. Nothing was written.");
+	});
+
+	it("still prints recovery rows and fix commands when cancel carries details", () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Set up Senly");
+		output.fail(
+			new CliError({
+				reason: "canceled",
+				message: "Canceled during migration.",
+				rows: [["Committed", "2 statements"]],
+				fix: { text: "Finish with:", command: "npx @senly/cli migrate" },
+			}),
+		);
+		const printed = text(stderr);
+		expect(printed.split("Canceled during migration.")).toHaveLength(2);
+		expect(printed).toContain("Committed");
+		expect(printed).toContain("npx @senly/cli migrate");
+	});
+
+	it.each([true, false])(
+		"draws the first install frame before returning and times a cached install (color %s)",
+		(color) => {
+			const output = outputFor({ out: true, err: true, color });
+			output.intro("Set up Senly");
+			const spin = output.spinner({ indicator: "timer" });
+			spin.start("Installing packages");
+			expect(stripVTControlCharacters(text(stderr))).toContain(
+				"◒  Installing packages",
+			);
+			spin.stop("Installed packages");
+			const printed = text(stderr);
+			if (color)
+				expect(printed).toContain(
+					"\x1b[38;5;141m◒\x1b[39m  Installing packages",
+				);
+			else expect(printed).not.toContain("\x1b");
+			expect(printed).toMatch(/Installed packages in \d+ms/);
+			expect(stdout).toEqual([]);
+		},
+	);
+	it("keeps the install static on a dumb terminal", () => {
+		const output = outputFor({ out: true, err: true, env: { TERM: "dumb" } });
+		output.intro("Set up Senly");
+		const spin = output.spinner({ indicator: "timer" });
+		spin.start("Installing packages");
+		spin.stop("Installed packages");
+		expect(text(stderr)).not.toContain("\r");
+		expect(text(stderr)).toContain("Installed packages in ");
+	});
+
+	it("drops clack framing in CI and non-TTY output", () => {
+		const output = outputFor();
+		output.intro("Set up Senly");
+		output.step("Reading the project…");
+		output.outro("Done");
+		const printed = text(stderr);
+		expect(printed).not.toContain("Set up Senly");
+		expect(printed).not.toContain("│");
+		expect(printed).toContain("Reading the project…");
+		expect(printed).toContain("✓ Done");
+	});
+
+	it("streams taskLog lines, clears on success, and retains on error", () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Set up Senly");
+		const log = output.taskLog({ title: "Installing dependencies with bun" });
+		log.message("Resolving packages");
+		log.success("Installed dependencies with bun");
+		expect(text(stderr)).toContain("Installed dependencies with bun");
+
+		stderr.length = 0;
+		const failed = output.taskLog({
+			title: "Installing dependencies with npm",
+		});
+		failed.message("ERR! E404 package not found");
+		failed.error("Failed to install dependencies", { showLog: true });
+		const failedText = text(stderr);
+		expect(failedText).toContain("Failed to install dependencies");
+		expect(failedText).toContain("ERR! E404 package not found");
+	});
+
+	it("runs tasks sequentially and keeps them quiet in json mode", async () => {
+		const ran: string[] = [];
+		const quiet = outputFor({ json: true });
+		await quiet.tasks([
+			{
+				title: "Step 1",
+				task: async () => {
+					ran.push("one");
+					return "Done 1";
+				},
+			},
+			{
+				title: "Skipped",
+				enabled: false,
+				task: async () => {
+					ran.push("skip");
+				},
+			},
+		]);
+		expect(ran).toEqual(["one"]);
+		expect(stdout).toEqual([]);
+		expect(stderr).toEqual([]);
+	});
+
+	it("renders rounded box panels inside an active clack session", () => {
+		const output = outputFor({ out: true, err: true });
+		output.intro("Set up Senly");
+		output.box("bun run dev", "Next steps");
+		const printed = text(stderr);
+		expect(printed).toContain("Next steps");
+		expect(printed).toContain("bun run dev");
+	});
+});
+
+it("keeps a long next command intact outside the frame on narrow terminals", () => {
+	const output = outputFor({
+		out: true,
+		err: true,
+		color: false,
+		stderr: { isTTY: true, columns: 32 },
+	});
+	output.intro("Providers");
+	const command = "bunx @senly/cli doctor --cwd 'my project'";
+	output.nextSteps([{ command, argv: [], when: "Check your app" }]);
+	expect(text(stderr)).toContain(command);
 });
