@@ -162,6 +162,8 @@ describe("upgrade", () => {
 
 		expect(run.code).toBe(0);
 		expect(asked.map((ask) => ask.message)).toEqual(["Rewrite 1 file?"]);
+		expect(run.stderr).toContain("Rename priceId to price");
+		expect(run.stderr).toMatch(/Rewrites\s+1 file/);
 		expect(await read(dir)).toBe(AFTER);
 	});
 
