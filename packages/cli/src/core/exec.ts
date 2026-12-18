@@ -1,7 +1,12 @@
-import { spawn } from "node:child_process";
+import { spawn as nativeSpawn } from "node:child_process";
+
+import crossSpawn from "cross-spawn";
 
 import { runSignal } from "./abort";
 import { CliError } from "./errors";
+
+export const spawnCommand =
+	process.platform === "win32" ? crossSpawn : nativeSpawn;
 
 export interface RunResult {
 	code: number;
@@ -33,15 +38,16 @@ export const run = (
 		inherit?: boolean;
 		env?: NodeJS.ProcessEnv;
 		input?: string;
-		shell?: boolean;
+		shell?: false;
+		onOutput?: (chunk: string) => void;
 	},
 ): Promise<RunResult> =>
 	new Promise((resolvePromise, reject) => {
+		const spawn = opts.shell === false ? nativeSpawn : spawnCommand;
 		const child = spawn(cmd, args, {
 			cwd: opts.cwd,
 			env: opts.env ?? process.env,
 			stdio: runStdio(opts),
-			shell: opts.shell ?? process.platform === "win32",
 			signal: runSignal(),
 		});
 		if (opts.input !== undefined) {
@@ -52,9 +58,11 @@ export const run = (
 		let stderr = "";
 		child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
 			stdout += chunk;
+			opts.onOutput?.(chunk);
 		});
 		child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
 			stderr += chunk;
+			opts.onOutput?.(chunk);
 		});
 		child.on("error", (error: NodeJS.ErrnoException) => {
 			reject(
