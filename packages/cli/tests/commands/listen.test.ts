@@ -74,6 +74,7 @@ interface Streaming {
 const stream = (
 	args: string[],
 	telemetry: CliTelemetry = silentTelemetry,
+	interactive = false,
 ): Streaming => {
 	const stdout: string[] = [];
 	const stderr: string[] = [];
@@ -88,7 +89,7 @@ const stream = (
 	vi.spyOn(process, "exit").mockImplementation((code) => {
 		throw new ExitCalled(Number(code));
 	});
-	const terminal = { isTTY: false, columns: 80 };
+	const terminal = { isTTY: interactive, columns: 80 };
 	const done = (async (): Promise<number> => {
 		try {
 			await runCli(main, ["listen", "--cwd", project.dir, ...args], {
@@ -1133,6 +1134,42 @@ describe("listen --forward-to", () => {
 			message: "Can't sign forwarded events. The signing secret isn't valid.",
 		});
 		expect(app.requests).toEqual([]);
+	});
+
+	it("identifies HTTP rejection and shows its time while listening", async () => {
+		forwardPoll.intervalMs = 10;
+		const target = await startTarget(503);
+		app = await startDevApp((request, response) =>
+			json(response, 200, {
+				data: request.path.endsWith("limit=1") ? [] : [EVENT],
+				has_more: false,
+			}),
+		);
+		const running = stream(
+			[
+				"--forward-to",
+				target.url,
+				"--url",
+				app.url,
+				"--secret",
+				SECRET,
+				"--no-color",
+			],
+			silentTelemetry,
+			true,
+		);
+		try {
+			await vi.waitFor(() => expect(running.err()).toContain("HTTP 503"));
+			expect(running.err()).toContain("Connected to");
+			expect(running.err()).toContain("Rejected");
+			expect(running.err()).toContain(
+				new Date(EVENT.created_at * 1000).toTimeString().slice(0, 8),
+			);
+			expect(running.out()).toBe("");
+		} finally {
+			await interrupt(running);
+			await target.close();
+		}
 	});
 
 	it("forwards each new event, signed, and exits 130 on Ctrl+C", async () => {

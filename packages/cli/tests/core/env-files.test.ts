@@ -13,7 +13,7 @@ import { useNpxRunner } from "../npx-runner";
 
 useNpxRunner();
 
-const RUNBOOK = "https://senly.dev/docs/runbooks/leaked-env-key";
+const RUNBOOK = "https://beta.senly.dev/docs/env-checks#finding-codes";
 const PUBLIC_KEY = 'DOTENV_PUBLIC_KEY="02fixturepublickey"';
 
 const dirs: string[] = [];

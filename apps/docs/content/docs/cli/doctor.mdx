@@ -3,7 +3,7 @@ title: "doctor"
 description: "Inspect the runtime, environment, database, Redis, payment providers, and application routes with 22 diagnostic tests."
 ---
 
-The `doctor` command inspects a local or deployed Senly setup. It reports every failure or warning and prints the exact command or edit needed to fix it.
+The `doctor` command inspects a local or deployed Senly setup. It is read-only and never edits files or installs packages automatically. It reports every failure or warning and prints the command or edit needed to fix it.
 
 ## Usage
 
@@ -79,6 +79,26 @@ Each diagnostic reports `pass`, `warn`, `fail`, or `skip`:
 - `doctor` exits with `1` (`checks_failed`) when one or more diagnostics report `fail`.
 - Diagnostics that report only `warn`, such as a stopped local dev server, still exit with `0`.
 - A diagnostic reports `skip` when an earlier diagnostic fails. Examples include `schema` when `database` fails, or later diagnostics when `.env` values remain encrypted.
+
+## Interactive grouping and missing-config preview
+
+In an interactive terminal without `--debug`, `doctor` uses a compact layout:
+
+- Checks print in severity order: `fail`, then `warn`, then `pass`.
+- Skipped checks that share the same reason and fix collapse into a single grouped row listing the count, the reason, and the skipped check names.
+- When `config` fails because no billing file exists, `doctor` prints a `Preview setup changes` command (`init --dry-run`). When `schema` fails, it prints `Preview schema changes` (`migrate --dry-run`).
+
+Pass `--debug`, pass `--json`, or run in non-interactive mode to print all 22 checks in their fixed order without grouping skipped checks.
+
+In an interactive terminal, when the default billing file is missing and neither `--debug` nor an explicit `--config` is passed, `doctor` offers an optional read-only preview. If it detects a framework, the preview prints the planned file changes, the number of environment keys to add, the packages to install, and the setup command. If it detects no framework, it suggests `init --dry-run`. The command still exits with code `1` and `checks_failed`.
+
+```txt title="Terminal output (missing config)"
+Config           Couldn't find a billing file in /path/to/app.
+Preview setup changes
+    npx @senlys/cli@next init --dry-run
+14 skipped       the config didn't load
+                 Database, Decimals, Schema, Migration, Endpoint secrets, Instance mode, Providers, Paybill URLs, Local chains, Receipts, Go live, VAT basis, Tunnel, Routes
+```
 
 ## Sample terminal and JSON output
 

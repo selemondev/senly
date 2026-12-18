@@ -518,8 +518,10 @@ describe("billing file", () => {
 	});
 
 	it("passes a mysql2 pool built from DATABASE_URL", () => {
-		expect(billing({ database: "mysql" })?.content).toContain(
-			"  database: createPool({ uri: process.env.DATABASE_URL }),",
+		const content = billing({ database: "mysql" })?.content;
+		expect(content).toContain("uri: process.env.DATABASE_URL");
+		expect(content).toContain(
+			"serverPublicKey: process.env.MYSQL_SERVER_PUBLIC_KEY",
 		);
 	});
 

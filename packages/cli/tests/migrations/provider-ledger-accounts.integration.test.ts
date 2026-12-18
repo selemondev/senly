@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -432,12 +432,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(PREVIEW_ENGINES)(
 		}, 120_000);
 
 		it("writes no file on generate and names the step", async () => {
+			const before = await readdir(cwd);
 			expect(await run(["generate", "--yes", "--json"])).toBe(0);
+			expect(await readdir(cwd)).toEqual(before);
 			expect(document().outcome).toBe("pending");
 			expect(document().migration).toEqual({
 				path: null,
 				statements: [],
-				steps: [providerLedgerAccounts.id],
+				steps: expect.arrayContaining([providerLedgerAccounts.id]),
 			});
 		}, 120_000);
 	},

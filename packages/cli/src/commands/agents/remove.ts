@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { confirmDestructive } from "../../core/confirm";
-import { cli } from "../../core/runner";
+import { cli, projectFlags } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
 import {
@@ -48,7 +48,13 @@ export default defineCommand({
 						.map((state) => state.id)
 				: parseAgentList(options.agent, {
 						allowEmpty: false,
-						fix: cli("agents", "remove", "--agent", "claude,codex"),
+						fix: cli(
+							"agents",
+							"remove",
+							"--agent",
+							"claude,codex",
+							...projectFlags(options),
+						),
 					});
 		const changes = await planAgentRemoval(cwd, agents);
 		if (changes.length === 0) {
@@ -58,7 +64,14 @@ export default defineCommand({
 		for (const change of changes) {
 			output.diff(change.path, change.before, change.after ?? "");
 		}
-		const rerun = cli("agents", "remove", "--agent", agents.join(","), "--yes");
+		const rerun = cli(
+			"agents",
+			"remove",
+			"--agent",
+			agents.join(","),
+			...projectFlags(options),
+			"--yes",
+		);
 		await confirmDestructive(
 			{ output, prompts, yes: options.yes },
 			{

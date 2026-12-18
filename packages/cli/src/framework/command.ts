@@ -20,6 +20,7 @@ export interface OptionDef {
 export type OptionsDef = Record<string, OptionDef>;
 
 export interface ArgDef {
+	prompt?: (prompts: Prompts) => Promise<string>;
 	summary: string;
 	required?: boolean;
 	variadic?: boolean;
@@ -86,6 +87,7 @@ export interface CommandResult {
 }
 
 export interface Context<O extends OptionsDef, A extends ArgsDef> {
+	startedAt: number;
 	options: ParsedOptions<O> & GlobalValues;
 	args: ParsedArgs<A>;
 	path: string[];

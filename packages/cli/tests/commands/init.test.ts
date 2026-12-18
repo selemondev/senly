@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+	chmod,
 	mkdir,
 	mkdtemp,
 	readFile,
@@ -103,6 +104,74 @@ const nextApp = async (): Promise<void> => {
 const PACKAGES = "@senly/core @senly/schema bullmq @senly/redis ioredis pg";
 
 describe("init", () => {
+	it.each(["-dh", "-hd", "-yh", "-vy", "-ydv"])(
+		"does no work for grouped help or version flags %s",
+		async (flags) => {
+			const result = await run(
+				"sample",
+				"--framework",
+				"hono",
+				"--no-install",
+				"--yes",
+				"--json",
+				flags,
+			);
+			expect(result.code).toBe(0);
+			if (flags.includes("h")) expect(document(result).path).toEqual(["init"]);
+			else expect(document(result).version).toEqual(expect.any(String));
+			expect(await snapshot()).toEqual({});
+		},
+	);
+	it.each([
+		"null",
+		"{",
+		"[]",
+		'{"name":42}',
+		'{"packageManager":2}',
+		'{"dependencies":{"hono":false}}',
+	])("stops before writing for a malformed manifest %s", async (text) => {
+		await put("package.json", text);
+		const result = await run(
+			"--framework",
+			"hono",
+			"--no-install",
+			"--yes",
+			"--json",
+		);
+		expect(result.code).toBe(1);
+		expect(failure(result).reason).toBe("invalid_manifest");
+		expect(await snapshot()).toEqual({ "package.json": text });
+	});
+	it("keeps directory changes separate from failed install arguments in JSON", async () => {
+		if (process.platform === "win32") {
+			await put("bin/npm.cmd", "@echo off\r\nexit /b 42\r\n");
+		} else {
+			await put("bin/npm", "#!/bin/sh\nexit 42\n");
+			await chmod(join(dir, "bin/npm"), 0o755);
+		}
+		vi.stubEnv("PATH", join(dir, "bin"));
+		const result = await run(
+			"demo",
+			"--framework",
+			"hono",
+			"--package-manager",
+			"npm",
+			"--no-migrate",
+			"--yes",
+			"--json",
+		);
+		expect(result.code).toBe(1);
+		expect(JSON.parse(result.stderr)).toMatchObject({
+			reason: "install_failed",
+			data: { exitCode: 42 },
+			next: [
+				{ argv: ["cd", relative(process.cwd(), join(dir, "demo"))] },
+				{ argv: ["npm", "install"] },
+			],
+		});
+		expect(await read("demo/package.json")).toContain("hono");
+	});
+
 	it("writes the Next.js route and the billing file", async () => {
 		await nextApp();
 
@@ -368,6 +437,69 @@ describe("init", () => {
 		await expect(read("lib/billing.ts")).rejects.toThrow();
 	});
 
+	it("keeps a framework retry in preview mode in the original folder", async () => {
+		await app({});
+		const result = await run(
+			"--dry-run",
+			"--no-install",
+			"--no-migrate",
+			"--json",
+		);
+		const retry = failure(result).next[0].argv;
+		expect(retry).toEqual(
+			expect.arrayContaining([
+				"--cwd",
+				dir,
+				"--dry-run",
+				"--no-install",
+				"--no-migrate",
+			]),
+		);
+		expect(retry).not.toContain("--yes");
+	});
+	it("keeps invalid framework corrections in preview mode with the same target", async () => {
+		const result = await run(
+			"target",
+			"--framework",
+			"hen",
+			"--dry-run",
+			"--no-install",
+			"--no-migrate",
+			"--json",
+		);
+		expect(failure(result).next[0].argv).toEqual(
+			expect.arrayContaining([
+				"target",
+				"--dry-run",
+				"--no-install",
+				"--no-migrate",
+				dir,
+			]),
+		);
+	});
+	it("previews a starter and its dependencies without creating the folder", async () => {
+		const result = await run(
+			"demo",
+			"--framework",
+			"hono",
+			"--dry-run",
+			"--json",
+		);
+		expect(result.code).toBe(0);
+		expect(document(result)).toMatchObject({
+			outcome: "planned",
+			install: { ran: false },
+			files: [],
+		});
+		expect(document(result).changes).not.toContainEqual(
+			expect.objectContaining({ status: "update" }),
+		);
+		expect(document(result).changes).toContainEqual({
+			path: "package.json",
+			status: "create",
+		});
+		expect(await snapshot()).toEqual({});
+	});
 	it("needs --framework when it can't detect one and can't ask", async () => {
 		await app({});
 
@@ -676,6 +808,7 @@ describe("init", () => {
 		expect(billing).toContain('from "@upstash/redis";');
 		expect(billing).not.toContain('from "pg";');
 		const env = await read(".env");
+		expect(env).toMatch(/^# MYSQL_SERVER_PUBLIC_KEY=$/m);
 		expect(env).toMatch(/^UPSTASH_REDIS_REST_URL=$/m);
 		expect(env).toMatch(/^UPSTASH_REDIS_REST_TOKEN=$/m);
 		expect(env).toMatch(/^REDIS_URL=$/m);
@@ -825,7 +958,7 @@ describe("init", () => {
 		const error = failure(result);
 		expect(error.reason).toBe("confirmation_required");
 		expect(error.next[0].command).toBe(
-			'npx @senly/cli init --framework hono --package-manager npm --agent "" --dialect mysql --redis upstash --no-migrate --yes',
+			`npx @senly/cli init --cwd ${dir} --framework hono --package-manager npm --agent "" --dialect mysql --redis upstash --no-migrate --yes`,
 		);
 	});
 
@@ -889,14 +1022,56 @@ describe("init", () => {
 			await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
 		});
 
+		it.each([".env", "package.json", "src/billing.js"])(
+			"preserves changes to %s made while awaiting approval",
+			async (path) => {
+				const { prompts } = fakePrompts(["continue"]);
+				const before = await snapshot();
+				const changed = path === "package.json" ? "{}" : "CUSTOM=keep-me\n";
+				prompts.confirm = async () => {
+					await put(path, changed);
+					return true;
+				};
+				const result = await runWith(
+					{ terminal: true, prompts },
+					...FLAGS,
+					"--no-tunnel",
+					"--no-migrate",
+				);
+				expect(result.code).toBe(1);
+				expect(printed(result)).toContain("project file changed");
+				expect(await snapshot()).toEqual({ ...before, [path]: changed });
+			},
+		);
+		it("resumes a blank URL privately and respects --no-tunnel", async () => {
+			await put(".env", "DATABASE_URL=\n");
+			const url = "postgres://demo:test-password@localhost/app";
+			const { prompts, asked } = fakePrompts([url, "continue", true]);
+			const result = await runWith(
+				{ terminal: true, prompts },
+				...FLAGS,
+				"--no-migrate",
+				"--no-tunnel",
+			);
+			expect(result.code).toBe(0);
+			expect(asked.map((item) => item.kind)).toEqual([
+				"password",
+				"select",
+				"confirm",
+			]);
+			expect(await read(".env")).toContain("DATABASE_URL=" + url);
+			expect(printed(result)).not.toContain("test-password");
+		});
+
 		it("doesn't offer the migration when --no-install left its packages out", async () => {
-			const { prompts, asked } = fakePrompts([false, true]);
+			const { prompts, asked } = fakePrompts([false, "continue", true]);
 
 			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
 
 			expect(result.code).toBe(0);
 			expect(asked.map((question) => question.message)).toEqual([
 				"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				"Review setup",
 				expect.stringMatching(/^Write \d+ files\?$/),
 			]);
 			const text = printed(result);
@@ -913,7 +1088,7 @@ describe("init", () => {
 					sent.push(properties);
 				},
 			};
-			const { prompts } = fakePrompts([false, false]);
+			const { prompts } = fakePrompts([false, "continue", false]);
 
 			const result = await runWith(
 				{ terminal: true, prompts, telemetry },
@@ -968,22 +1143,22 @@ describe("init", () => {
 			await expect(read("src/billing.ts")).rejects.toThrow();
 		});
 
-		it("ends a flow of three questions with the full command without prompts", async () => {
+		it("does not print a headless rerun command after interactive prompts", async () => {
 			await rm(join(dir, ".env"));
-			const { prompts } = fakePrompts(["", false, true]);
+			const { prompts } = fakePrompts(["", false, "continue", true]);
 
 			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
 
 			expect(result.code).toBe(0);
-			expect(result.stdout).toBe("src/billing.js\n");
+			expect(result.stdout).toBe("");
+			expect(printed(result)).toMatch(/Billing file\s+src\/billing.js/);
+			expect(printed(result)).toContain("Finished in");
+			expect(printed(result)).toContain("Next steps");
 			const text = stripVTControlCharacters(result.stderr);
-			expect(text).toContain("Run this again without prompts:");
-			expect(text).toContain(
-				"\n    npx @senly/cli init --framework hono --package-manager npm --agent claude --dialect postgres --redis ioredis --no-install --yes\n",
-			);
+			expect(text).not.toContain("Run this again without prompts");
 		});
 
-		it("asks nothing when --yes answers and skips the rerun command", async () => {
+		it("asks nothing when --yes answers", async () => {
 			const { prompts, asked } = fakePrompts();
 
 			const result = await runWith(
@@ -1006,6 +1181,7 @@ describe("init", () => {
 				"ioredis",
 				false,
 				[],
+				"continue",
 				true,
 			]);
 			const recording: Prompts = {
@@ -1016,6 +1192,10 @@ describe("init", () => {
 				select: (input) => {
 					options.push(input.option);
 					return prompts.select(input);
+				},
+				autocomplete: (input) => {
+					options.push(input.option);
+					return prompts.autocomplete(input);
 				},
 				multiselect: (input) => {
 					options.push(input.option);
@@ -1046,22 +1226,19 @@ describe("init", () => {
 				"--tunnel",
 				"--agent",
 				"--yes",
+				"--yes",
 			]);
-			expect(
-				stripVTControlCharacters(result.stderr).match(
-					/\n {4}(npx @senly\/cli init .*)\n/,
-				)?.[1],
-			).toBe(
-				'npx @senly/cli init --framework hono --package-manager npm --agent "" --dialect postgres --redis ioredis --no-install --yes',
+			expect(stripVTControlCharacters(result.stderr)).not.toContain(
+				"Run this again without prompts",
 			);
 		});
 
-		it("shows the framework lists in a scrolling window of 7", async () => {
+		it("uses searchable autocomplete with a scrolling window of 7 for framework lists", async () => {
 			const shown: { message: string; maxItems?: number }[] = [];
-			const { prompts } = fakePrompts();
+			const { prompts } = fakePrompts(["my-app"]);
 			const stopping: Prompts = {
 				...prompts,
-				select: async ({ message, maxItems }) => {
+				autocomplete: async ({ message, maxItems }) => {
 					shown.push({ message, maxItems });
 					throw new Error("stop after the framework question");
 				},
@@ -1081,6 +1258,291 @@ describe("init", () => {
 				{ message: "Framework for the new app", maxItems: 7 },
 				{ message: "Which framework does this app use?", maxItems: 7 },
 			]);
+		});
+
+		it("shows hints on framework choices and marks the active package manager as current", async () => {
+			vi.stubEnv("npm_config_user_agent", "bun/1.4.0 npm/? node/v24.0.0");
+			await rm(join(dir, "package.json"));
+			const autocompletes: {
+				message: string;
+				options: { value: string; label?: string; hint?: string }[];
+			}[] = [];
+			const selects: {
+				message: string;
+				options: { value: string; label?: string; hint?: string }[];
+			}[] = [];
+			const { prompts } = fakePrompts(["shop", "next", "bun"]);
+			const inspecting: Prompts = {
+				...prompts,
+				autocomplete: async (input) => {
+					autocompletes.push({
+						message: input.message,
+						options: input.options,
+					});
+					return prompts.autocomplete(input);
+				},
+				select: async (input) => {
+					selects.push({ message: input.message, options: input.options });
+					throw new Error("stop after package manager");
+				},
+			};
+
+			await runWith({ terminal: true, prompts: inspecting });
+
+			const frameworkPrompt = autocompletes[0];
+			expect(frameworkPrompt?.message).toBe("Framework for the new app");
+			expect(
+				frameworkPrompt?.options.find((o) => o.value === "next")?.hint,
+			).toContain("App Router");
+			const pmPrompt = selects[0];
+			expect(pmPrompt?.message).toBe(
+				"Which package manager would you like to use?",
+			);
+			expect(pmPrompt?.options.find((o) => o.value === "bun")?.hint).toBe(
+				"current",
+			);
+			expect(
+				pmPrompt?.options.find((o) => o.value === "npm")?.hint,
+			).toBeUndefined();
+		});
+
+		it("recovers interactively when the chosen folder already has files", async () => {
+			await rm(join(dir, "package.json"));
+			await put("shop/keep.txt", "mine");
+			const { prompts } = fakePrompts([
+				"shop",
+				"different",
+				"shop-two",
+				"next",
+				"npm",
+				"postgres",
+				"",
+				"ioredis",
+				false,
+				[],
+				false,
+				"continue",
+			]);
+
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"--no-install",
+				"--no-migrate",
+			);
+
+			expect(result.code).toBe(0);
+			expect(await read("shop/keep.txt")).toBe("mine");
+			expect(JSON.parse(await read("shop-two/package.json"))).toMatchObject({
+				name: "shop-two",
+			});
+			expect(await read("shop-two/lib/billing.ts")).toContain("createSenly");
+		});
+
+		it("rebuilds the starter from reviewed answers and never prints the database URL", async () => {
+			const { prompts } = fakePrompts([
+				"hono",
+				"bun",
+				"postgres",
+				"postgres://test:hide-this@localhost/app",
+				"ioredis",
+				false,
+				[],
+				"edit",
+				"Framework",
+				"next",
+				"edit",
+				"Database",
+				"mysql",
+				"",
+				"continue",
+			]);
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"changed",
+				"--no-git",
+				"--no-install",
+				"--no-migrate",
+			);
+			expect(result.code).toBe(0);
+			expect(printed(result)).not.toContain("hide-this");
+			const manifest = JSON.parse(await read("changed/package.json"));
+			expect(manifest.dependencies.next).toBeDefined();
+			expect(manifest.dependencies.mysql2).toBeDefined();
+			expect(await read("changed/.env")).not.toContain("hide-this");
+		});
+
+		it("leaves the project untouched when canceled at review", async () => {
+			const { prompts } = fakePrompts([
+				"postgres",
+				"",
+				"ioredis",
+				false,
+				[],
+				"cancel",
+			]);
+			const before = await snapshot();
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"fresh",
+				"--framework",
+				"hono",
+				"--package-manager",
+				"bun",
+				"--no-git",
+			);
+			expect(result.code).toBe(130);
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it("shows redacted logs and retries installation without rewriting the app", async () => {
+			await put(
+				"bin/npm",
+				`#!/bin/sh
+if [ ! -f first ]; then
+ echo "API_TOKEN=secret-value" >&2
+ echo "keep" > first
+ echo "edited" >> src/billing.ts
+ exit 1
+fi
+exit 0
+`,
+			);
+			await chmod(join(dir, "bin/npm"), 0o755);
+			vi.stubEnv("PATH", join(dir, "bin"));
+			const { prompts } = fakePrompts([
+				"postgres",
+				"",
+				"ioredis",
+				false,
+				[],
+				"continue",
+				"log",
+				"retry",
+			]);
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"recovered",
+				"--framework",
+				"hono",
+				"--package-manager",
+				"npm",
+				"--no-git",
+				"--no-migrate",
+			);
+			expect(result.code).toBe(0);
+			expect(printed(result)).toContain("Install log");
+			expect(printed(result)).not.toContain("secret-value");
+			expect(await read("recovered/src/billing.ts")).toContain("edited");
+		});
+
+		it.each(["skip", "cancel", "change"])(
+			"recovers after a failed install with %s",
+			async (action) => {
+				await put("bin/npm", "#!/bin/sh\nexit 1\n");
+				await put("bin/pnpm", "#!/bin/sh\necho installed > receipt\n");
+				for (const name of ["npm", "pnpm"])
+					await chmod(join(dir, "bin", name), 0o755);
+				vi.stubEnv("PATH", join(dir, "bin"));
+				const { prompts } = fakePrompts([
+					"postgres",
+					"",
+					"ioredis",
+					false,
+					[],
+					"continue",
+					action,
+					"pnpm",
+				]);
+				const result = await runWith(
+					{ terminal: true, prompts },
+					"recover",
+					"--framework",
+					"node",
+					"--package-manager",
+					"npm",
+					"--no-git",
+					"--no-migrate",
+				);
+				expect(result.code).toBe(action === "cancel" ? 130 : 0);
+				expect(await read("recover/src/billing.ts")).toContain("createSenly");
+				if (action === "change") {
+					expect(await read("recover/receipt")).toContain("installed");
+					expect(printed(result)).toContain("pnpm run dev");
+				} else {
+					expect(printed(result)).toContain("npm install");
+					expect(printed(result)).not.toContain("Billing is mounted");
+				}
+			},
+		);
+		it("resumes a missing install without touching existing billing code", async () => {
+			await app({ "@senly/core": "latest", hono: "latest" });
+			await put("src/billing.ts", "keep");
+			await put("bin/npm", "#!/bin/sh\necho installed > receipt\n");
+			await chmod(join(dir, "bin/npm"), 0o755);
+			vi.stubEnv("PATH", join(dir, "bin"));
+			const { prompts } = fakePrompts(["resume"]);
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"--package-manager",
+				"npm",
+			);
+			expect(result.code).toBe(0);
+			expect(await read("receipt")).toContain("installed");
+			expect(await read("src/billing.ts")).toBe("keep");
+		});
+
+		it("scaffolds directly into the current empty folder when '.' is chosen with no cd next step", async () => {
+			for (const entry of await readdir(dir)) {
+				await rm(join(dir, entry), { recursive: true, force: true });
+			}
+			const { prompts } = fakePrompts([
+				".",
+				"hono",
+				"bun",
+				"postgres",
+				"",
+				"ioredis",
+				false,
+				[],
+				false,
+				"continue",
+			]);
+
+			const result = await runWith(
+				{ terminal: true, prompts },
+				"--no-install",
+				"--no-migrate",
+			);
+
+			expect(result.code).toBe(0);
+			expect(await read("src/billing.ts")).toContain("createSenly");
+			const stderrText = stripVTControlCharacters(result.stderr);
+			expect(stderrText).not.toContain("Go to the new app");
+			expect(stderrText).not.toContain("not detected");
+			expect(stderrText).not.toContain("Reading the project");
+		});
+
+		it("writes nothing to disk when a new-app flow is canceled during prompts", async () => {
+			await rm(join(dir, "package.json"));
+			const { prompts } = fakePrompts(["hono-app", "hono", "bun"]);
+			const canceling: Prompts = {
+				...prompts,
+				select: async (input) => {
+					if (input.option === "--dialect") {
+						throw canceled("Nothing was written.");
+					}
+					return prompts.select(input);
+				},
+			};
+
+			const result = await runWith(
+				{ terminal: true, prompts: canceling },
+				"--no-install",
+				"--no-migrate",
+			);
+
+			expect(result.code).toBe(130);
+			expect(await readdir(dir)).not.toContain("hono-app");
 		});
 	});
 
@@ -1107,7 +1569,21 @@ describe("init", () => {
 			expect(commands(result)[0]).toMatch(/^cd \S*shop$/);
 			expect(JSON.parse(await read("shop/package.json"))).toMatchObject({
 				name: "shop",
+				dependencies: {
+					"@hono/node-server": expect.any(String),
+					"@senly/core": expect.any(String),
+					"@senly/redis": expect.any(String),
+					"@senly/schema": expect.any(String),
+					bullmq: expect.any(String),
+					ioredis: expect.any(String),
+					pg: expect.any(String),
+				},
+				devDependencies: {
+					"@types/pg": expect.any(String),
+				},
 			});
+			expect(body.install).toEqual({ command: "npm install", ran: false });
+			expect(commands(result)).toContain("npm install");
 			expect(await read("shop/.env")).toMatch(/^SENLY_SECRET=/m);
 			expect(await read("shop/src/billing.ts")).toContain(
 				'version: "2026-11-26",',
@@ -1152,7 +1628,7 @@ describe("init", () => {
 				reason: "file_exists",
 			});
 			expect(error.next[0].command).toBe(
-				"npx @senly/cli init --framework node --name shop-app --package-manager npm --no-install",
+				`npx @senly/cli init --cwd ${dir} --framework node --name shop-app --package-manager npm --no-install`,
 			);
 			expect(await readdir(join(dir, "shop"))).toEqual(["keep.txt"]);
 		});
@@ -1165,7 +1641,7 @@ describe("init", () => {
 			const error = failure(result);
 			expect(error.reason).toBe("missing_framework");
 			expect(error.next[0].command).toBe(
-				"npx @senly/cli init --framework hono --name my-app --yes",
+				`npx @senly/cli init --cwd ${dir} --framework hono --name my-app`,
 			);
 			expect(await snapshot()).toEqual({});
 		});
@@ -1196,7 +1672,7 @@ describe("init", () => {
 
 			expect(result.code).toBe(2);
 			expect(failure(result).next[0].command).toBe(
-				"npx @senly/cli init --framework hono --name shop --dialect mysql --no-install --yes",
+				`npx @senly/cli init --cwd ${dir} --framework hono --name shop --dialect mysql --no-install`,
 			);
 		});
 
@@ -1224,9 +1700,65 @@ describe("init", () => {
 			const error = failure(result);
 			expect(error.reason).toBe("framework_not_scaffolded");
 			expect(error.next[0].command).toBe(
-				"npx @senly/cli init --framework react-router --name my-app",
+				`npx @senly/cli init --cwd ${dir} --framework react-router --name my-app`,
 			);
 			expect(await snapshot()).toEqual({});
+		});
+
+		it("initializes a git repository when --git is passed", async () => {
+			const result = await run(
+				"--framework",
+				"next",
+				"--name",
+				"shop",
+				"--git",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(result.code).toBe(0);
+			expect(await readdir(join(dir, "shop"))).toContain(".git");
+		});
+
+		it("creates a new app directly from a positional [dir] argument even inside a folder with package.json", async () => {
+			await app({ hono: "4.0.0" });
+
+			const result = await run(
+				"fresh-app",
+				"--framework",
+				"hono",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(result.code).toBe(0);
+			const body = document(result);
+			expect(body.scaffolded).toEqual({
+				framework: "hono",
+				name: "fresh-app",
+				dir: join(dir, "fresh-app"),
+			});
+			expect(await read("fresh-app/src/billing.ts")).toContain("createSenly");
+			await expect(read("src/billing.ts")).rejects.toThrow();
+		});
+
+		it("scaffolds in place with positional '.' and emits no cd step", async () => {
+			const result = await run(
+				".",
+				"--framework",
+				"node",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(result.code).toBe(0);
+			const body = document(result);
+			expect(body.scaffolded.dir).toBe(dir);
+			expect(commands(result).some((cmd) => cmd.startsWith("cd "))).toBe(false);
+			expect(await read("src/billing.ts")).toContain("createSenly");
 		});
 	});
 

@@ -28,6 +28,7 @@ const env: NodeJS.ProcessEnv = {
 		),
 	),
 	DO_NOT_TRACK: "1",
+	ASTRO_TELEMETRY_DISABLED: "1",
 	NEXT_TELEMETRY_DISABLED: "1",
 	NUXT_TELEMETRY_DISABLED: "1",
 };
@@ -112,8 +113,18 @@ const init = async (cwd: string, args: string[]): Promise<string> => {
 		return tarball === undefined ? undefined : `file:${relative(app, tarball)}`;
 	};
 	const manifestPath = join(app, "package.json");
-	const manifest: { overrides?: Record<string, string | undefined> } =
-		JSON.parse(await readFile(manifestPath, "utf8"));
+	const manifest: {
+		dependencies?: Record<string, string>;
+		devDependencies?: Record<string, string>;
+		overrides?: Record<string, string | undefined>;
+	} = JSON.parse(await readFile(manifestPath, "utf8"));
+	for (const deps of [manifest.dependencies, manifest.devDependencies]) {
+		if (!deps) continue;
+		for (const name of Object.keys(deps)) {
+			const archive = local(name);
+			if (archive) deps[name] = archive;
+		}
+	}
 	manifest.overrides = Object.fromEntries(
 		[...tarballs.keys()].map((name) => [name, local(name)]),
 	);
@@ -122,6 +133,7 @@ const init = async (cwd: string, args: string[]): Promise<string> => {
 	for (const line of report.install.command.split(" && ")) {
 		const [bin = "npm", ...rest] = line.split(" ");
 		expect(bin).toBe("npm");
+		if (rest.length === 1 && rest[0] === "install") continue;
 		await run(
 			bin,
 			[...rest.map((arg) => local(arg) ?? arg), "--no-audit", "--no-fund"],
@@ -134,11 +146,19 @@ const init = async (cwd: string, args: string[]): Promise<string> => {
 describe("apps written by senly init", () => {
 	it.each([
 		"next",
-		"react-router",
-		"tanstack-start",
-		"waku",
 		"nuxt",
 		"sveltekit",
+		"astro",
+		"react-router",
+		"solid-start",
+		"tanstack-start",
+		"waku",
+		"express",
+		"hono",
+		"elysia",
+		"nitro",
+		"node",
+		"bun",
 	])(
 		"%s builds for production",
 		async (framework) => {

@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 
 import { runSignal } from "../core/abort";
 import { discoverConfig } from "../core/config";
+import { formatDuration } from "../core/duration";
 import { CliError } from "../core/errors";
 import { detectProject } from "../core/project";
 import { defineCommand } from "../framework/command";
@@ -65,14 +67,28 @@ export const locateStudio = async (cwd: string): Promise<string | null> => {
 	}
 };
 
-export const spawnStudio = (launch: StudioLaunch): Promise<number> => {
+export const spawnStudio = (
+	launch: StudioLaunch,
+	onReady?: (port: string | undefined) => void,
+): Promise<number> => {
 	const { promise, resolve, reject } = Promise.withResolvers<number>();
 	const child = spawn(launch.cmd, launch.args, {
 		cwd: launch.cwd,
 		env: process.env,
-		stdio: ["inherit", 2, "inherit"],
+		stdio: ["inherit", onReady ? "pipe" : 2, "inherit"],
 		signal: runSignal(),
 	});
+	if (child.stdout && onReady) {
+		const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+		let ready = false;
+		lines.on("line", (line) => {
+			process.stderr.write(`${line}\n`);
+			if (!ready && line.startsWith("Senly Studio running at ")) {
+				ready = true;
+				onReady(/[&#]port=(\d+)(?:&|$)/.exec(line)?.[1]);
+			}
+		});
+	}
 	child.on("error", (error: NodeJS.ErrnoException) => {
 		reject(
 			new CliError({
@@ -174,17 +190,49 @@ export default defineCommand({
 		}),
 		outcome: t.enum(["stopped", "failed"]),
 	}),
-	run: async ({ options, cwd }) => {
+	run: async ({ options, cwd, startedAt, output, mode }) => {
 		const port = parsePort(options.port);
-		const { path, exitCode } = await startStudio({
-			cwd,
-			config: options.config,
-			options: {
-				readOnly: options["read-only"],
-				port,
-				open: options.open,
+		const live = mode.interactive && mode.stdout.tty;
+		if (live) output.intro("Senly Studio");
+		const { path, exitCode } = await startStudio(
+			{
+				cwd,
+				config: options.config,
+				options: {
+					readOnly: options["read-only"],
+					port,
+					open: options.open,
+				},
 			},
-		});
+			live
+				? {
+						locate: locateStudio,
+						spawner: (launch) => {
+							output.step(
+								options["read-only"]
+									? "Starting Studio in read-only mode"
+									: "Starting Studio",
+							);
+							return spawnStudio(launch, (actualPort) => {
+								if (actualPort)
+									output.rows([
+										["Local connector", `http://127.0.0.1:${actualPort}`],
+									]);
+								output.success(
+									`Ready in ${formatDuration(performance.now() - startedAt)}`,
+								);
+								output.info("Press Ctrl+C to stop Studio.");
+							});
+						},
+					}
+				: undefined,
+		);
+		if (live)
+			output.outro(
+				exitCode === 0
+					? "Studio stopped"
+					: `Studio exited with code ${exitCode}`,
+			);
 		return {
 			json: {
 				studio: { path, exitCode },

@@ -23,6 +23,26 @@ yarn dlx @senlys/cli@next trigger invoice.paid
 bunx @senlys/cli@next trigger invoice.paid
 ```
 
+In an interactive terminal, omit the event name to open a searchable list of all 22 events (`Which test event do you want to send?`). The picker labels API fixtures as `Create test records` and direct payment flows as `Payment through the tunnel`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next trigger
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next trigger
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next trigger
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next trigger
+```
+
+In non-interactive mode, scripts, or CI (`--json`, `--non-interactive`, or piped output), pass the event name explicitly. Omitting it exits `2` (`invalid_arguments`).
+
 Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another terminal to deliver generated events straight to a local webhook handler. The `trigger` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## Flags
@@ -93,13 +113,19 @@ bunx @senlys/cli@next trigger payment.cancelled --currency USD --network base-se
 | `payment.failed`    | Sends a payment prompt. Cancel or reject it to record a failure.                                                |
 | `payment.cancelled` | Creates a payment intent and cancels it immediately without prompting.                                          |
 
-Push-prompt payment methods require `--phone` for `payment.succeeded`, `payment.failed`, `payment_method.created`, and push-prompt subscription or invoice fixtures. When you omit `--phone`, `trigger` exits `2` (`missing_phone`). See [Test payments on a phone](/docs/cli/phone-payments).
+How missing `--phone` is handled depends on the event type and terminal mode:
+
+- Direct push-prompt payments (`payment.succeeded`, `payment.failed`): In an interactive terminal, if the resolved payment network uses a push prompt (such as M-PESA) and you omit `--phone`, `trigger` prompts for the phone number. It validates Kenyan M-PESA formats (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`). `payment.cancelled` and transfer networks (such as stablecoins) do not require or prompt for a phone number.
+- API fixtures (`payment_method.created`, and push-prompt `subscription.*` or `invoice.*` fixtures): Fixtures never prompt for a phone number. If you omit `--phone`, `trigger` exits `2` (`missing_phone`) even in an interactive terminal.
+- Non-interactive runs and automation: With `--json`, `--non-interactive`, or in CI, `trigger` never prompts. Pass `<event>` and `--phone` (when required) explicitly, or the command exits `2` (`invalid_arguments` or `missing_phone`).
+
+See [Test payments on a phone](/docs/cli/phone-payments).
 
 ## Safety guards and errors
 
-| Guard          | Requirement and error                                                                                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment    | `NODE_ENV` must be `development`, `dev`, or `test`, or `trigger` exits `1` (`production_app`).                                                                               |
-| Secret         | `SENLY_SECRET` must be set in `.env`, or `trigger` exits `2` (`app_secret_missing`).                                                                                         |
-| Local host     | `trigger` refuses non-local hosts with exit `1` (`app_not_local`) unless you pass `--allow-remote`.                                                                          |
-| Invalid inputs | Unknown events exit `2` (`unknown_event`). Malformed currencies or phones exit `2` (`invalid_currency`, `invalid_phone`). Unmatched networks exit `2` (`no_network_option`). |
+| Guard          | Requirement and error                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Environment    | `NODE_ENV` must be `development`, `dev`, or `test`, or `trigger` exits `1` (`production_app`).                                                                                                                                                                                                                                                         |
+| Secret         | `SENLY_SECRET` must be set in `.env`, or `trigger` exits `2` (`app_secret_missing`).                                                                                                                                                                                                                                                                   |
+| Local host     | `trigger` refuses non-local hosts with exit `1` (`app_not_local`) unless you pass `--allow-remote`.                                                                                                                                                                                                                                                    |
+| Invalid inputs | Unknown events exit `2` (`unknown_event`). Missing `<event>` in non-interactive mode exits `2` (`invalid_arguments`). Missing `--phone` in non-interactive mode or push-prompt fixtures exits `2` (`missing_phone`). Malformed currencies or phones exit `2` (`invalid_currency`, `invalid_phone`). Unmatched networks exit `2` (`no_network_option`). |

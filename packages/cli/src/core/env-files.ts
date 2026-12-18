@@ -14,6 +14,7 @@ import {
 	mergeClaudeSettings,
 } from "../commands/init/secrets";
 import { run } from "./exec";
+import { DOCS } from "./links";
 import {
 	ENV_FILES,
 	type EnvLine,
@@ -57,15 +58,13 @@ export interface Finding {
 	userActionRequired: boolean;
 }
 
-const DOCS = "https://senly.dev/docs";
-
 export const ENV_DOCS = {
-	runbook: `${DOCS}/runbooks/leaked-env-key`,
-	environments: `${DOCS}/environments`,
+	runbook: `${DOCS}/env-checks#finding-codes`,
+	environments: `${DOCS}/concepts/environments`,
 	secrets: `${DOCS}/secrets`,
 	encrypted: `${DOCS}/encrypted-env`,
 	deploy: `${DOCS}/deploy-secrets`,
-	agents: `${DOCS}/coding-agents`,
+	agents: `${DOCS}/cli/coding-agents`,
 } as const;
 
 const PUBLIC_PREFIXES = [

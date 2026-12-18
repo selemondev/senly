@@ -3,7 +3,7 @@ import { readAppCoreVersion } from "../core/app-version";
 import { confirmDestructive } from "../core/confirm";
 import { CliError, nextStep } from "../core/errors";
 import { detectPackageManager } from "../core/project";
-import { cli } from "../core/runner";
+import { cli, quote } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
 import {
@@ -196,6 +196,17 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 				...changes.flatMap((change) => change.notices ?? []),
 				...(await collectUpgradeNotices(cwd, unchangedFiles, pending)),
 			];
+			if (output.mode.interactive) {
+				output.rows([
+					["Scanned", plural(sourceFiles.length, "file")],
+					["Rewrites", plural(changes.length, "file")],
+					["Review", plural(notices.length, "notice")],
+				]);
+				const used = new Set(files.flatMap((file) => file.codemods));
+				for (const release of pending)
+					for (const codemod of release.codemods)
+						if (used.delete(codemod.id)) output.info(codemod.summary);
+			}
 			if (changes.length === 0) {
 				emitNotices(notices);
 				output.success("No file needs a rewrite");
@@ -215,9 +226,12 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 			emitNotices(notices);
 			const rerun = cli(
 				"upgrade",
+				...(output.mode.interactive && options.cwd
+					? ["--cwd", quote(cwd)]
+					: []),
 				...(options.from === undefined ? [] : ["--from", options.from]),
 				...(options.to === undefined ? [] : ["--to", options.to]),
-				"--yes",
+				...(output.mode.interactive ? [] : ["--yes"]),
 			);
 			if (dryRun) {
 				output.progress("Dry run. Nothing was changed.");

@@ -5,6 +5,7 @@ import type { Reason } from "./error-agents";
 import { canceled, CliError } from "./errors";
 import type { Mode } from "./mode";
 import { cli } from "./runner";
+import { createClackStream } from "./ui/stream";
 
 interface Ask {
 	option: string;
@@ -21,13 +22,27 @@ export interface Choice<T> {
 
 export interface Prompts {
 	confirm(
-		input: Ask & { message: string; initialValue?: boolean },
+		input: Ask & {
+			message: string;
+			initialValue?: boolean;
+			active?: string;
+			inactive?: string;
+		},
 	): Promise<boolean>;
 	select<T extends string>(
 		input: Ask & {
 			message: string;
 			options: Choice<T>[];
 			initialValue?: T;
+			maxItems?: number;
+		},
+	): Promise<T>;
+	autocomplete<T extends string>(
+		input: Ask & {
+			message: string;
+			options: Choice<T>[];
+			initialValue?: T;
+			placeholder?: string;
 			maxItems?: number;
 		},
 	): Promise<T>;
@@ -44,6 +59,7 @@ export interface Prompts {
 			message: string;
 			placeholder?: string;
 			defaultValue?: string;
+			initialValue?: string;
 			validate?: (value: string | undefined) => string | undefined;
 		},
 	): Promise<string>;
@@ -70,7 +86,14 @@ const missing = (ask: Ask, message: string): CliError =>
 	});
 
 export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
-	const streams = { input: process.stdin, output: process.stderr, signal };
+	const output = mode.stderr.color
+		? process.stderr
+		: createClackStream(
+				// oxlint-disable-next-line no-control-regex
+				(text) => process.stderr.write(text.replaceAll(/\x1b\[[0-9;:]*m/g, "")),
+				mode,
+			);
+	const streams = { input: process.stdin, output, signal };
 	const guard = (ask: Ask, message: string): void => {
 		if (!mode.interactive) throw missing(ask, message);
 	};
@@ -89,6 +112,8 @@ export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
 					...streams,
 					message: input.message,
 					initialValue: input.initialValue,
+					active: input.active,
+					inactive: input.inactive,
 				}),
 			);
 		},
@@ -106,6 +131,33 @@ export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
 					})),
 					initialValue: input.initialValue,
 					maxItems: input.maxItems,
+				}),
+			) as (typeof input.options)[number]["value"];
+		},
+		autocomplete: async (input) => {
+			guard(input, input.message);
+			// SAFETY: clack.autocomplete<string> only resolves to a value from input.options (or cancel, ruled out by settle); generic T extends string cannot satisfy clack's conditional Option<T> type directly.
+			return settle(
+				await clack.autocomplete<string>({
+					...streams,
+					message: input.message,
+					options: input.options.map((choice) => ({
+						value: choice.value,
+						label: choice.label ?? choice.value,
+						hint: choice.hint,
+					})),
+					initialValue: input.initialValue,
+					placeholder: input.placeholder,
+					maxItems: input.maxItems,
+					filter: (search, option) => {
+						const needle = search.trim().toLowerCase();
+						if (needle === "") return true;
+						return (
+							(option.label ?? option.value).toLowerCase().includes(needle) ||
+							option.value.toLowerCase().includes(needle) ||
+							(option.hint?.toLowerCase().includes(needle) ?? false)
+						);
+					},
 				}),
 			) as (typeof input.options)[number]["value"];
 		},
@@ -134,6 +186,7 @@ export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
 					message: input.message,
 					placeholder: input.placeholder,
 					defaultValue: input.defaultValue,
+					initialValue: input.initialValue,
 					validate: input.validate,
 				}),
 			);

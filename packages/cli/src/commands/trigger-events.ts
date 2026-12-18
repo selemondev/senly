@@ -1051,7 +1051,16 @@ export const triggerApiEvent = async (input: {
 		() => waitForEvent(app, event, after),
 		(summary) => `The app recorded ${event} ${summary.id}`,
 	);
-	output.receipt("Triggered", event);
+	if (output.mode.interactive && output.mode.stdout.tty) {
+		if (found.object_id)
+			output.rows([
+				[
+					"Object",
+					plain(`${found.object_type ?? "record"} · ${found.object_id}`),
+				],
+			]);
+		if (run.testClockId) output.rows([["Test clock", plain(run.testClockId)]]);
+	} else output.receipt("Triggered", event);
 	const eventJson: TriggerEventJson = {
 		type: event,
 		id: found.id,

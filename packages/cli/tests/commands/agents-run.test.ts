@@ -83,7 +83,6 @@ describe("agentLaunch", () => {
 		).toEqual({
 			cmd: "/usr/bin/claude",
 			args: ["-p", prompt, "--permission-mode", "acceptEdits"],
-			shell: false,
 		});
 	});
 
@@ -92,7 +91,6 @@ describe("agentLaunch", () => {
 		expect(agentLaunch({ agent: "claude", path }, prompt, "win32")).toEqual({
 			cmd: path,
 			args: ["-p", prompt, "--permission-mode", "acceptEdits"],
-			shell: false,
 		});
 	});
 
@@ -102,7 +100,7 @@ describe("agentLaunch", () => {
 			"claude.cmd",
 			[
 				"-p",
-				`"Do the task described in the input."`,
+				"Do the task described in the input.",
 				"--permission-mode",
 				"acceptEdits",
 			],
@@ -113,7 +111,7 @@ describe("agentLaunch", () => {
 			"gemini.CMD",
 			[
 				"-p",
-				`"Do the task described in the input."`,
+				"Do the task described in the input.",
 				"--approval-mode",
 				"auto_edit",
 			],
@@ -125,9 +123,8 @@ describe("agentLaunch", () => {
 			const path = `C:\\Program Files\\nodejs\\${file}`;
 			const launch = agentLaunch({ agent, path }, prompt, "win32");
 			expect(launch).toEqual({
-				cmd: `"${path}"`,
+				cmd: path,
 				args,
-				shell: true,
 				input: prompt,
 			});
 			expect(launch.args.join(" ")).not.toContain("Add a plan");
