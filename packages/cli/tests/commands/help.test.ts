@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { senlySkill } from "../../src/commands/agents/block";
 import { renderCompletion } from "../../src/core/completion";
 import { splitCommand } from "../../src/core/errors";
 import { applySkillCommands, renderSkillCommands } from "../../src/core/skill";
@@ -273,10 +272,7 @@ describe("completion", () => {
 
 describe("the agent skill", () => {
 	it("lists the commands that help --all --json prints", async () => {
-		const path = fileURLToPath(
-			new URL("../../skills/senly/SKILL.md", import.meta.url),
-		);
-		const skill = await readFile(path, "utf8");
+		const skill = await senlySkill("npm");
 
 		expect(
 			applySkillCommands(skill, renderSkillCommands(await describeAll(main))),

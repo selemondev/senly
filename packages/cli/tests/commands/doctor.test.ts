@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -33,13 +33,17 @@ import {
 	parseRedisConfigGetValue,
 	parseRedisProbe,
 	probeRedisConnection,
+	renderChecks,
 	type RedisConnection,
 	runChecks,
 } from "../../src/commands/doctor";
 import { CliError } from "../../src/core/errors";
+import { detectMode } from "../../src/core/mode";
+import { createOutput } from "../../src/core/output";
 import { type CliTelemetry, takeRunNote } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
+import { fakePrompts, runMain } from "../support/cli";
 
 useNpxRunner();
 
@@ -538,6 +542,51 @@ describe("doctor", () => {
 			expect(byId(checks, id).status).toBe("skip");
 		}
 		expect(checks.map((check) => check.id)).toEqual(IDS);
+	});
+
+	it("previews a missing billing file on request while retaining the diagnosis", async () => {
+		await writeFile(
+			join(dir, "package.json"),
+			JSON.stringify({ dependencies: { hono: "4.0.0" } }),
+		);
+		const { prompts } = fakePrompts([true]);
+		const result = await runMain(["doctor", "--cwd", dir], {
+			terminal: true,
+			prompts,
+		});
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("Setup preview");
+		expect(result.stderr).toContain("billing.js");
+		expect(result.stderr).toContain("checks failed");
+		expect(await readdir(dir)).toEqual(["package.json"]);
+	});
+	it("shows the blocking failure once and keeps full diagnostics in debug mode", async () => {
+		const checks = await runChecks({ cwd: dir });
+		const render = (debug: boolean) => {
+			stderr = [];
+			const mode = detectMode({
+				debug,
+				env: {},
+				stdin: { isTTY: true },
+				stderr: { isTTY: true, columns: 100 },
+				color: false,
+				json: false,
+				nonInteractive: false,
+			});
+			renderChecks(checks, createOutput(mode));
+			return stderr.join("");
+		};
+
+		const summary = render(false);
+		expect(summary).toContain("Couldn't find a billing file");
+		expect(summary.indexOf("Config")).toBeLessThan(summary.indexOf("Runtime"));
+		expect(summary).not.toContain("src/billing.ts");
+		expect(summary.match(/the config didn't load/g)).toHaveLength(1);
+		expect(summary).toContain("Database, Decimals");
+		expect(summary).toContain("init --dry-run");
+		const debug = render(true);
+		expect(debug).toContain("src/billing.ts");
+		expect(debug).toContain("Skipped: the config didn't load");
 	});
 
 	it("fails the database check when it can't connect", async () => {

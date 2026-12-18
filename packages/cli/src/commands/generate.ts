@@ -5,7 +5,7 @@ import type { MigrationPlan } from "@senly/schema/engine";
 
 import { confirmDestructive } from "../core/confirm";
 import { nextStep } from "../core/errors";
-import { cli } from "../core/runner";
+import { cli, quote } from "../core/runner";
 import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
 import {
@@ -15,7 +15,12 @@ import {
 } from "../migrations/run-steps";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
-import { damageHeadline, renderDamage, withMigrationPlan } from "./migration";
+import {
+	damageHeadline,
+	renderDamage,
+	renderPreview,
+	withMigrationPlan,
+} from "./migration";
 
 const DEFAULT_DIR = "senly/migrations";
 
@@ -234,7 +239,15 @@ export default defineCommand({
 					};
 				}
 
-				output.diff(file, before, content);
+				if (output.mode.interactive) {
+					renderPreview(output, plan);
+					output.rows([["SQL file", file]]);
+					output.info(
+						"Review the SQL before applying it. This command leaves the database unchanged.",
+					);
+				}
+				if (!output.mode.interactive || output.mode.debug || before !== null)
+					output.diff(file, before, content);
 				if (before !== null) {
 					await confirmDestructive(
 						{ output, prompts, yes: options.yes },
@@ -249,14 +262,31 @@ export default defineCommand({
 
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, content);
-				output.receipt("Created", file);
+				output.receipt(before === null ? "Created" : "Replaced", file);
 				return {
 					json: {
 						migration: { path: file, statements: plan.statements, steps },
 						outcome: "created",
 					},
 					text: file,
-					next: [nextStep("Apply the same changes", cli("migrate"))],
+					next: output.mode.interactive
+						? [
+								nextStep(
+									"Preview database changes",
+									cli(
+										"migrate",
+										"--dry-run",
+										...(options.cwd ? ["--cwd", quote(cwd)] : []),
+										...(options.config
+											? ["--config", quote(options.config)]
+											: []),
+										...(options.rename
+											? ["--rename", quote(options.rename)]
+											: []),
+									),
+								),
+							]
+						: [nextStep("Apply the same changes", cli("migrate"))],
 					warnings: notices,
 				};
 			},

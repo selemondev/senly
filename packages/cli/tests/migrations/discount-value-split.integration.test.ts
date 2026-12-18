@@ -190,6 +190,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						id: ids.save10,
 						code: "SAVE10",
 						normalized_code: "SAVE10",
+						max_uses_per_customer: 2,
 						type: "PERCENTAGE",
 						value: 10,
 						percent_basis_points: 1_000,

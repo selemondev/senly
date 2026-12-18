@@ -45,7 +45,7 @@ export interface Mode {
 	glyphs: Glyphs;
 	stdin: { tty: boolean };
 	stdout: { tty: boolean; color: boolean; columns: number };
-	stderr: { tty: boolean; color: boolean; columns: number };
+	stderr: { tty: boolean; color: boolean; columns: number; animate: boolean };
 	out: Palette;
 	err: Palette;
 }
@@ -126,6 +126,7 @@ export const detectMode = (input: ModeInput): Mode => {
 		},
 		stderr: {
 			tty: stderr.isTTY === true,
+			animate: reason === null && env.TERM !== "dumb" && !truthy(env.NO_MOTION),
 			color: errColor,
 			columns: stderr.columns || DEFAULT_COLUMNS,
 		},

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	appendEnv,
+	fillDatabaseUrl,
 	databaseUrlPlaceholder,
 	envKeys,
 	providerBlocks,
@@ -170,4 +171,22 @@ describe("appendEnv with provider blocks", () => {
 		expect(rendered).toMatch(/^# SENLY_TRON_ADDRESS=$/m);
 		expect(rendered).not.toMatch(/^SENLY_TRON_/m);
 	});
+});
+
+it("fills only a single blank database placeholder and preserves existing settings", () => {
+	const url = "postgres://example/db";
+	expect(fillDatabaseUrl("DATABASE_URL=\nOTHER=1\n", url)).toBe(
+		"DATABASE_URL=" + url + "\nOTHER=1\n",
+	);
+	for (const content of [
+		"DATABASE_URL=existing",
+		"DATABASE_URL=\nDATABASE_URL=\n",
+		"OTHER=1",
+		"# DATABASE_URL=",
+	]) {
+		expect(fillDatabaseUrl(content, url)).toBe(content);
+	}
+	expect(fillDatabaseUrl("DATABASE_URL=", url + "\nOTHER=2")).toBe(
+		"DATABASE_URL=",
+	);
 });

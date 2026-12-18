@@ -29,8 +29,26 @@ import type { Warning } from "../framework/command";
 import { retiringOf, schemaTablesOf } from "../migrations/run-steps";
 import { type MigratingRun, withMigratingRow } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
-import { type Database, openDatabase, type SqlDialect } from "./database";
+import {
+	type Database,
+	mysqlAuthFix,
+	openDatabase,
+	type SqlDialect,
+} from "./database";
 import { withMigrationLock } from "./migration-lock";
+
+const connectionError = (message: string, error: Error): CliError => {
+	const guidance = mysqlAuthFix(error);
+	return new CliError({
+		reason: "database_unreachable",
+		message,
+		rows: [["Cause", plain(error.message)]],
+		fix: { text: guidance ?? "Check the setup with:", command: cli("doctor") },
+		agent: guidance
+			? { retry: "none", needs_customer: false, instruction: guidance }
+			: undefined,
+	});
+};
 
 export interface MigrationInput {
 	cwd: string;
@@ -154,11 +172,43 @@ export const effectsDigestOf = (plan: MigrationPlan): string =>
 		.digest("hex")
 		.slice(0, 16);
 
+const operations: Record<PlannedStatement["kind"], string> = {
+	create: "Create",
+	"add-column": "Add column",
+	"add-index": "Add index",
+	alter: "Alter",
+	drop: "Drop",
+	registry: "Record ownership",
+};
+
+export const renderPreview = (output: Output, plan: MigrationPlan): void => {
+	const groups = new Map<string, Map<string, number>>();
+	for (const { table, kind } of onTables(plan)) {
+		const name = table || "Shared types";
+		const counts = groups.get(name) ?? new Map<string, number>();
+		const label = operations[kind];
+		counts.set(label, (counts.get(label) ?? 0) + 1);
+		groups.set(name, counts);
+	}
+	output.step(headline(plan));
+	output.rows(
+		Array.from(groups, ([name, counts]) => [
+			name,
+			Array.from(counts, ([label, count]) =>
+				count === 1 ? label : `${label} × ${count}`,
+			).join(", "),
+		]),
+	);
+	if (plan.statements.some((s) => s.kind === "registry"))
+		output.info(`Record Senly's tables in ${REGISTRY_TABLE}`);
+};
+
 export const renderPlan = (
 	output: Output,
 	plan: MigrationPlan,
 	verbose = false,
 ): void => {
+	if (output.mode.interactive && !verbose) return renderPreview(output, plan);
 	const groups = new Map<string, string[]>();
 	for (const statement of onTables(plan))
 		groups.set(statement.table, [
@@ -431,17 +481,10 @@ export const withMigrationPlan = async <T>(
 			});
 		} catch (error) {
 			reading.clear();
-			throw new CliError({
-				reason: "database_unreachable",
-				message: "Couldn't read the database.",
-				rows: [
-					[
-						"Cause",
-						plain(error instanceof Error ? error.message : String(error)),
-					],
-				],
-				fix: { text: "Check the setup with:", command: cli("doctor") },
-			});
+			throw connectionError(
+				"Couldn't read the database.",
+				error instanceof Error ? error : new Error(String(error)),
+			);
 		}
 		reading.stop("Read the database");
 		const retiring = await retiringOf({
@@ -560,17 +603,10 @@ export const withMigrationPlan = async <T>(
 			});
 		} catch (error) {
 			if (connected || error instanceof CliError) throw error;
-			throw new CliError({
-				reason: "database_unreachable",
-				message: "Couldn't connect to the database.",
-				rows: [
-					[
-						"Cause",
-						plain(error instanceof Error ? error.message : String(error)),
-					],
-				],
-				fix: { text: "Check the setup with:", command: cli("doctor") },
-			});
+			throw connectionError(
+				"Couldn't connect to the database.",
+				error instanceof Error ? error : new Error(String(error)),
+			);
 		}
 	} finally {
 		await database.close().catch(() => undefined);

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import { canceled, CliError, nextStep } from "../../core/errors";
 import { detectProject, runCommand } from "../../core/project";
+import { projectFlags } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
@@ -55,7 +56,10 @@ export default defineCommand({
 	run: async ({ options, cwd, output, mode, prompts }) => {
 		const { packageManager } = await detectProject(cwd);
 		const cli = (argv: string[]) =>
-			runCommand(packageManager, "@senly/cli", argv).join(" ");
+			runCommand(packageManager, "@senly/cli", [
+				...argv,
+				...projectFlags(options),
+			]).join(" ");
 		const ask = mode.interactive && !options.yes;
 
 		let agents: AgentId[];
@@ -141,13 +145,28 @@ export default defineCommand({
 			return { json: { agents, files: [], outcome: "unchanged" } };
 		}
 
-		for (const change of changes)
-			output.diff(change.path, change.before, change.after);
+		if (mode.interactive && mode.stdout.tty && !mode.debug) {
+			output.rows(
+				changes.map((change) => [
+					change.before === null ? "Create" : "Update",
+					change.path,
+				]),
+			);
+			output.info("Use --debug to review the full changes.");
+		} else
+			for (const change of changes)
+				output.diff(change.path, change.before, change.after);
 
 		if (!options.yes) {
 			const ok = await prompts.confirm({
 				option: "--yes",
-				rerun: cli(["agents", "add", "--agent", agents.join(",")]),
+				rerun: cli([
+					"agents",
+					"add",
+					"--agent",
+					agents.join(","),
+					...(options.mcp ? ["--mcp"] : []),
+				]),
 				message: `Write ${changes.length} ${changes.length === 1 ? "file" : "files"}?`,
 			});
 			if (!ok) throw canceled("No files were written.");

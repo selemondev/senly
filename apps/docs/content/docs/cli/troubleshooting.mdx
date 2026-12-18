@@ -45,11 +45,43 @@ The CLI did not find a billing file in the [default candidate paths](/docs/cli/g
 | `missing_secret` / `app_secret_missing` | `SENLY_SECRET` is missing from `.env` and the process environment. Generate a 24-to-64-byte secret (for example `openssl rand -hex 32`) and add it to `.env`. |
 | `secret_rejected`                       | The local `.env` `SENLY_SECRET` differs from the secret on the active dev server. Update `.env` and restart the dev server so both match.                     |
 
+## Dependency installation errors during `init`
+
+### `install_failed`, `command_not_found`, or interrupted installation
+
+When installation fails in an interactive terminal without `--yes`, the CLI keeps the generated files on disk and offers these options:
+
+- **Retry with `<manager>`**: runs only the unfinished install commands.
+- **Change package manager**: appears only when another compatible package manager is available. A parent or project lockfile, or a `packageManager` field, can prevent switching.
+- **Show install log**: prints the last 30 lines of the install log when available.
+- **Install later**: defers installation and skips migration.
+- **Stop setup**: exits with code `130`.
+
+Without interactive prompts, `install_failed` exits with code `1` and prints a retry command. `command_not_found` exits with code `1` and tells you to install the missing tool and rerun.
+
+If `@senlys/core` is listed in `package.json` but missing from `node_modules` after a failed, canceled, or deferred install, run `init` again interactively in the project folder and pick `Resume installation` to keep all project files intact and finish installing:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next init
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next init
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next init
+```
+
 ## Migration and database errors
 
 ### `confirmation_required`
 
-In non-interactive mode (CI, piped output, or `--json`), the CLI exits `2` instead of writing files or applying destructive changes without approval flags:
+CI environments, `--non-interactive`, `--json`, or piped stdin disable interactive prompts. When a required approval is missing, the CLI exits with code `2`.
 
 - For `init`, `upgrade`, `agents add`, `agents remove`, `generate`, or `clocks delete`: pass `--yes`.
 - For `providers accept-account`: pass both `--yes` and `--account <ADDRESS>`.

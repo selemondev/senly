@@ -11,6 +11,7 @@ export interface Palette {
 	yellow: Paint;
 	cyan: Paint;
 	magenta: Paint;
+	purple: Paint;
 }
 
 type Format = Parameters<typeof styleText>[0];
@@ -31,6 +32,7 @@ const colored: Palette = {
 	yellow: style("yellow"),
 	cyan: style("cyan"),
 	magenta: style("magenta"),
+	purple: (text) => `\u001B[38;5;141m${text}\u001B[39m`,
 };
 
 const uncolored: Palette = {
@@ -42,6 +44,7 @@ const uncolored: Palette = {
 	yellow: plain,
 	cyan: plain,
 	magenta: plain,
+	purple: plain,
 };
 
 export const palette = (enabled: boolean): Palette =>

@@ -1,4 +1,5 @@
 import type { Palette } from "../core/color";
+import { CLI_DOCS_URL } from "../core/links";
 import { cli } from "../core/runner";
 import { wrapLine, wrapText } from "../core/wrap";
 import {
@@ -12,8 +13,6 @@ import {
 	RUNTIME_OPTION,
 	usesAppRuntime,
 } from "./command";
-
-export const DOCS_URL = "https://senly.dev/docs/cli";
 
 const INDENT = "  ";
 const GAP = 3;
@@ -40,8 +39,13 @@ const argLabel = (
 	return required === true ? `<${name}${dots}>` : `[${name}${dots}]`;
 };
 
-const table = (rows: [string, string][], columns: number): string[] => {
-	const width = Math.max(0, ...rows.map(([label]) => label.length)) + GAP;
+export const helpTable = (
+	rows: [string, string][],
+	columns: number,
+	minWidth = 0,
+): string[] => {
+	const width =
+		Math.max(minWidth, ...rows.map(([label]) => label.length)) + GAP;
 	const room = columns - INDENT.length - width;
 	return rows.flatMap(([label, text]) => {
 		if (room < 20) {
@@ -99,14 +103,20 @@ export const renderHelp = (
 
 	if (cmd.commands !== undefined) {
 		const grouped = path.length === 0;
+		const commands = commandRows(cmd.commands, undefined);
+		const minWidth = Math.max(0, ...commands.map(([name]) => name.length));
 		const body = grouped
 			? HELP_GROUPS.flatMap((group) => {
 					const rows = commandRows(cmd.commands ?? {}, group);
 					return rows.length === 0
 						? []
-						: ["", `${INDENT}${c.bold(group)}`, ...table(rows, columns)];
+						: [
+								"",
+								`${INDENT}${c.bold(group)}`,
+								...helpTable(rows, columns, minWidth),
+							];
 				})
-			: table(commandRows(cmd.commands, undefined), columns);
+			: helpTable(commands, columns);
 		lines.push(...section(c, "Commands", grouped ? body.slice(1) : body));
 	}
 
@@ -115,7 +125,7 @@ export const renderHelp = (
 		...section(
 			c,
 			"Arguments",
-			table(
+			helpTable(
 				Object.entries(args).map(([name, def]) => [
 					argLabel(name, def.required, def.variadic),
 					def.summary,
@@ -135,7 +145,7 @@ export const renderHelp = (
 		...section(
 			c,
 			"Options",
-			table(
+			helpTable(
 				options.map(([name, def]) => [
 					optionLabel(name, def),
 					describeOption(def),
@@ -145,6 +155,19 @@ export const renderHelp = (
 		),
 	);
 
+	const examples =
+		path.length === 0
+			? [cli("init"), cli("doctor"), cli("help", "search", "webhook")]
+			: (cmd.examples ?? []).map((example) =>
+					example.replace(/^npx @senly\/cli(?= |$)/, cli()),
+				);
+	lines.push(
+		...section(
+			c,
+			"Examples",
+			examples.map((example) => INDENT + c.cyan(example)),
+		),
+	);
 	const globals = Object.entries(GLOBAL_OPTIONS).sort(([a], [b]) =>
 		a.localeCompare(b),
 	);
@@ -152,7 +175,7 @@ export const renderHelp = (
 		...section(
 			c,
 			"Global Options",
-			table(
+			helpTable(
 				globals.map(([name, def]) => [
 					optionLabel(name, def),
 					describeOption(def),
@@ -165,19 +188,12 @@ export const renderHelp = (
 	lines.push(
 		...section(
 			c,
-			"Examples",
-			(cmd.examples ?? []).map((example) => `${INDENT}${c.cyan(example)}`),
-		),
-	);
-	lines.push(
-		...section(
-			c,
 			"Notes",
 			(cmd.notes ?? []).flatMap((note) =>
 				wrapLine(`${INDENT}${note}`, columns),
 			),
 		),
 	);
-	lines.push(...section(c, "Learn more", [`${INDENT}${DOCS_URL}`]));
+	lines.push(...section(c, "Learn more", [`${INDENT}${CLI_DOCS_URL}`]));
 	return `${lines.join("\n")}\n`;
 };

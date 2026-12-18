@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
-
 import { runSignal } from "../core/abort";
 import { discoverConfig } from "../core/config";
 import { CliError } from "../core/errors";
+import { spawnCommand } from "../core/exec";
 import { detectProject, runCommand } from "../core/project";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
@@ -220,11 +219,10 @@ export default defineCommand({
 			buildSenlyMcpEntry(packageManager, { baseUrl: resolvedBaseUrl }).command;
 
 		const exitCode = await new Promise<number>((resolve, reject) => {
-			const child = spawn(commandName, args, {
+			const child = spawnCommand(commandName, args, {
 				cwd,
 				env: process.env,
 				stdio: "inherit",
-				shell: process.platform === "win32",
 				signal: runSignal(),
 			});
 			child.on("error", reject);

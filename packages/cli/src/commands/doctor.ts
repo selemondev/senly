@@ -66,16 +66,18 @@ import {
 } from "../core/dev-app";
 import { auditEnvFiles, type Finding } from "../core/env-files";
 import { CliError, toCliError } from "../core/errors";
+import { DOCS } from "../core/links";
 import { looksLikeSenly, unofficialPackages } from "../core/official-packages";
 import type { Output } from "../core/output";
 import {
 	detectFramework,
 	detectPackageManager,
+	detectProject,
 	type ProjectEnv,
 	readProjectEnv,
 } from "../core/project";
 import { plain } from "../core/redact";
-import { cli, invokingRunner } from "../core/runner";
+import { cli, invokingRunner, quote } from "../core/runner";
 import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
@@ -88,11 +90,11 @@ import {
 } from "../migrations/run-steps";
 import { readMigrationState } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
-import { type Database, openDatabase } from "./database";
+import { type Database, mysqlAuthFix, openDatabase } from "./database";
 import { parseHttpRpcUrls, readChainHeadNumber } from "./dev/rpc";
 import { readSolanaSlot } from "./dev/solana-rpc";
-import { detectRedis } from "./init/detect-stack";
-import { readDependencies } from "./init/plan";
+import { detectDatabase, detectRedis } from "./init/detect-stack";
+import { planInit, readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
 import { countChanges } from "./migration";
 import {
@@ -133,6 +135,7 @@ export interface Check {
 	id: CheckId;
 	status: CheckStatus;
 	message: string;
+	summary?: string;
 	findings?: Finding[];
 	detail?: string;
 	alert?: string;
@@ -192,7 +195,7 @@ const NETWORK_CHECK_TIMEOUT_MS = 5000;
 const MIN_NODE_MAJOR = 24;
 const rerun = (): string => cli("doctor");
 
-const PACKAGES_URL = "https://senly.dev/docs/manual-setup#install";
+const PACKAGES_URL = `${DOCS}/manual-setup#install`;
 
 const REDIS_KEYS = {
 	upstash: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "REDIS_URL"],
@@ -2549,7 +2552,9 @@ const checkDatabase = async (
 						id: "database",
 						status: "fail",
 						message: `Couldn't reach the database: ${describeError(error)}`,
-						fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
+						fix:
+							mysqlAuthFix(error instanceof Error ? error : undefined) ??
+							`start the database or fix its connection settings, then rerun ${rerun()}`,
 					},
 					target,
 				),
@@ -2797,6 +2802,10 @@ export const runChecks = async (opts: {
 			id: "config",
 			status: "fail",
 			message: describeError(error),
+			summary:
+				error instanceof CliError && error.reason === "config_not_found"
+					? plain(error.message)
+					: undefined,
 			fix: error instanceof CliError ? fixText(error) : cli("init"),
 		});
 	}
@@ -3008,12 +3017,46 @@ export const TONES = {
 	skip: undefined,
 } as const;
 
-export const renderChecks = (checks: Check[], output: Output): void => {
-	for (const check of checks) {
-		output.rows([[TITLES[check.id], check.message]], TONES[check.status]);
+export const renderChecks = (
+	checks: Check[],
+	output: Output,
+	scope: string[] = [],
+): void => {
+	const compact = output.mode.interactive && !output.mode.debug;
+	const priority = { fail: 0, warn: 1, pass: 2, skip: 3 };
+	const ordered = compact
+		? [...checks].sort((a, b) => priority[a.status] - priority[b.status])
+		: checks;
+	const skippedGroups = new Map<string, Check[]>();
+	for (const check of ordered) {
+		if (compact && check.status === "skip") {
+			const key = JSON.stringify([check.message, check.fix]);
+			const group = skippedGroups.get(key);
+			if (group) group.push(check);
+			else skippedGroups.set(key, [check]);
+			continue;
+		}
+		const message = compact ? (check.summary ?? check.message) : check.message;
+		output.rows([[TITLES[check.id], message]], TONES[check.status]);
 		if (check.detail !== undefined) output.rows([["", check.detail]]);
 		if (check.alert !== undefined) output.warn(check.alert);
-		if (check.fix !== undefined) output.rows([["", `Fix: ${check.fix}`]]);
+		if (
+			compact &&
+			check.id === "config" &&
+			check.status === "fail" &&
+			check.summary
+		) {
+			output.command(
+				cli("init", "--dry-run", ...scope),
+				"Preview setup changes",
+			);
+		} else if (compact && check.id === "schema" && check.status === "fail") {
+			output.command(
+				cli("migrate", "--dry-run", ...scope),
+				"Preview schema changes",
+			);
+		} else if (check.fix !== undefined)
+			output.rows([["", `Fix: ${check.fix}`]]);
 		for (const finding of check.findings ?? []) {
 			const where =
 				finding.file === null
@@ -3024,6 +3067,17 @@ export const renderChecks = (checks: Check[], output: Output): void => {
 			for (const step of finding.next) output.command(step.command);
 			if (finding.docs !== null) output.rows([["", `Docs: ${finding.docs}`]]);
 		}
+	}
+	for (const group of skippedGroups.values()) {
+		const first = group[0];
+		if (!first) continue;
+		const labels = group.map((check) => TITLES[check.id]).join(", ");
+		output.rows([
+			[`${group.length} skipped`, first.message.replace(/^Skipped: /, "")],
+			["", labels],
+		]);
+		if (first.fix && !first.fix.endsWith(rerun()))
+			output.rows([["", `Fix: ${first.fix}`]]);
 	}
 };
 
@@ -3070,6 +3124,54 @@ const NEXT_SCHEMA = t.object({
 	argv: t.array(t.string(), "Command as an argument list"),
 });
 
+const previewSetup = async (cwd: string, output: Output, scope: string[]) => {
+	const project = await detectProject(cwd);
+	if (!project.framework) {
+		output.command(
+			cli("init", "--dry-run", ...scope),
+			"Choose a framework to preview setup",
+		);
+		return;
+	}
+	const dependencies = await readDependencies(cwd);
+	const database =
+		detectDatabase({ dependencies, databaseUrl: project.env.DATABASE_URL }) ??
+		"postgres";
+	const redis = detectRedis(dependencies) ?? "ioredis";
+	const plan = await planInit({
+		project,
+		framework: project.framework,
+		basePath: "/api/billing",
+		tunnel: false,
+		database,
+		redis,
+		agents: [],
+		answers: {},
+	});
+	output.step(`Setup preview · ${project.framework} · ${database} · ${redis}`);
+	output.rows(
+		plan.files
+			.filter((file) => file.status !== "unchanged")
+			.map((file) => [file.status, file.path]),
+	);
+	if (plan.env.added.length)
+		output.rows([[plan.env.path, `Add ${plan.env.added.length} keys`]]);
+	const packages = [...plan.install.packages, ...plan.install.devPackages];
+	if (packages.length) output.rows([["Install", packages.join(", ")]]);
+	output.command(
+		cli(
+			"init",
+			...scope,
+			"--framework",
+			project.framework,
+			"--dialect",
+			database,
+			"--redis",
+			redis,
+		),
+		"Review and confirm setup",
+	);
+};
 export default defineCommand({
 	name: "doctor",
 	summary: "Check the Senly setup",
@@ -3106,7 +3208,7 @@ export default defineCommand({
 		),
 		outcome: t.enum(["passed", "warnings", "failed"]),
 	}),
-	run: async ({ options, cwd, output, runtime }) => {
+	run: async ({ options, cwd, output, runtime, prompts }) => {
 		output.progress("Checking the setup…");
 		const projectEnv = await readProjectEnv(cwd);
 		const checks = await runChecks({
@@ -3121,14 +3223,39 @@ export default defineCommand({
 		const skippedCount = checks.filter(
 			(check) => check.status === "skip",
 		).length;
+		const scope = output.mode.interactive
+			? [
+					...(options.cwd ? ["--cwd", quote(cwd)] : []),
+					...(options.config ? ["--config", quote(options.config)] : []),
+				]
+			: [];
 		if (!output.json) {
 			output.rows([
 				["Env files", projectEnv.files.join(", ") || "none"],
 				["Decryption", projectEnv.decryption],
 			]);
-			renderChecks(checks, output);
+			renderChecks(checks, output, scope);
 		}
 		if (failed > 0) {
+			if (
+				output.mode.interactive &&
+				!output.mode.debug &&
+				options.config === undefined &&
+				checks.some((check) => check.id === "config" && check.summary) &&
+				(await prompts.confirm({
+					option: "preview",
+					message: "Preview the setup without changing files?",
+					initialValue: false,
+				}))
+			) {
+				try {
+					await previewSetup(cwd, output, scope);
+				} catch {
+					output.warn(
+						"Could not preview the setup. Run init --dry-run to inspect the project.",
+					);
+				}
+			}
 			noteRun({ outcome: "failure" });
 			if (output.json) output.document(document);
 			throw new CliError({
@@ -3136,7 +3263,7 @@ export default defineCommand({
 				message: `${failed} of ${checks.length} checks failed.${skippedCount > 0 ? ` ${skippedCount} ${skippedCount === 1 ? "check was" : "checks were"} skipped.` : ""}`,
 				fix: {
 					text: "Fix the failed checks, then run:",
-					command: rerun(),
+					command: cli("doctor", ...scope),
 				},
 				data: { outcome: "failed" },
 			});

@@ -372,7 +372,7 @@ describe("first-run notice", () => {
 		);
 		expect(notice()).toContain("npx @senly/cli telemetry disable");
 		expect(notice()).toContain("SENLY_TELEMETRY=0");
-		expect(notice()).toContain("https://senly.dev/docs/telemetry");
+		expect(notice()).toContain("https://beta.senly.dev/docs/telemetry");
 		expect(events.join("")).not.toContain("telemetry");
 		expect(telemetry.marked).toBe(1);
 		expect(telemetry.sent).toEqual([]);

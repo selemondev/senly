@@ -111,6 +111,14 @@ const tables = (): Promise<string[]> =>
 	);
 
 describe("migrate", () => {
+	it("offers a scoped digest-bound next step for an interactive preview", async () => {
+		expect(await run(["migrate", "--dry-run"], { terminal: true })).toBe(0);
+		expect(last.stderr).toMatch(/customers\s+Create/);
+		expect(last.stderr).toContain("--effects-digest");
+		expect(last.stderr).toContain("--config");
+		expect(last.stderr).not.toContain("--yes");
+		expect(await tables()).toEqual([]);
+	}, 60000);
 	it("creates the tables with --yes, then reports up to date", async () => {
 		expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 		expect(stdoutJson().outcome).toBe("applied");
@@ -693,6 +701,19 @@ describe("migrate", () => {
 });
 
 describe("generate", () => {
+	it("shows the planned operations and path before writing SQL in a terminal", async () => {
+		expect(
+			await run(["generate", "--output", "shop.sql"], { terminal: true }),
+		).toBe(0);
+		expect(last.stderr).toMatch(/customers\s+Create/);
+		expect(last.stderr).toContain("shop.sql");
+		expect(last.stderr).not.toContain('create table "customers"');
+		expect(await readFile(join(cwd, "shop.sql"), "utf8")).toContain(
+			'create table "customers"',
+		);
+		expect(await tables()).toEqual([]);
+	}, 60000);
+
 	it("writes one file whose content is the plan, without touching the database", async () => {
 		const plan = await withDb(async (db) =>
 			diffSchema({
