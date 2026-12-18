@@ -7,7 +7,7 @@ export const SENLY_TABLES_VERSION = "2026-11-26";
 
 /** The id of the last `senly migrate` step this build needs, or `null` when it needs none; Senly refuses to start on a database at a version it does not serve. */
 export const SENLY_SCHEMA_VERSION: string | null =
-	"2026-11-30-13-unscoped-events-index";
+	"2026-12-17-01-send-invoice-collection-method";
 
 export const SENLY_RETIRED_SCHEMA_VERSIONS: readonly string[] = [
 	"2026-11-20-01-payment-attempts-backfill",
