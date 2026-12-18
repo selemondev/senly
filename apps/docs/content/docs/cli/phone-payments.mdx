@@ -53,7 +53,7 @@ Listening for payments. Press Ctrl+C to stop.
 
 ### Trigger an M-PESA push prompt in Terminal 2
 
-Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`:
+Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`. In an interactive terminal, if you omit `--phone` for `payment.succeeded` or `payment.failed` on a push-prompt network, `trigger` prompts for the number. In non-interactive mode or on push-prompt API fixtures, pass `--phone` on the command line:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
@@ -137,17 +137,17 @@ Sample `trigger payment.succeeded --json` output:
 	exits with `app_not_local`.
 </Callout>
 
-| Code                 | Exit | Cause                                                                                             |
-| -------------------- | ---- | ------------------------------------------------------------------------------------------------- |
-| `missing_phone`      | `2`  | You invoked `payment.succeeded` or `payment.failed` on a push-prompt method without `--phone`.    |
-| `invalid_phone`      | `2`  | `--phone` is not a valid Kenyan M-PESA format (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`). |
-| `app_secret_missing` | `2`  | `SENLY_SECRET` is missing from `.env`.                                                            |
-| `production_app`     | `1`  | `NODE_ENV` is unset or not `development`, `dev`, or `test`.                                       |
-| `app_not_local`      | `1`  | Target application URL is not localhost and you omitted `--allow-remote`.                         |
-| `tunnel_disabled`    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                       |
-| `tunnel_connecting`  | `1`  | Tunnel is still connecting. Retry once `listen` shows it connected.                               |
-| `secret_rejected`    | `1`  | `SENLY_SECRET` in `.env` does not match the active application.                                   |
-| `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` required).            |
+| Code                 | Exit | Cause                                                                                                                                                                 |
+| -------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_phone`      | `2`  | You omitted `--phone` in non-interactive mode for `payment.succeeded` or `payment.failed` on a push-prompt method, or omitted `--phone` on a push-prompt API fixture. |
+| `invalid_phone`      | `2`  | `--phone` is not a valid Kenyan M-PESA format (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`).                                                                     |
+| `app_secret_missing` | `2`  | `SENLY_SECRET` is missing from `.env`.                                                                                                                                |
+| `production_app`     | `1`  | `NODE_ENV` is unset or not `development`, `dev`, or `test`.                                                                                                           |
+| `app_not_local`      | `1`  | Target application URL is not localhost and you omitted `--allow-remote`.                                                                                             |
+| `tunnel_disabled`    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                                                                                           |
+| `tunnel_connecting`  | `1`  | Tunnel is still connecting. Retry once `listen` shows it connected.                                                                                                   |
+| `secret_rejected`    | `1`  | `SENLY_SECRET` in `.env` does not match the active application.                                                                                                       |
+| `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` required).                                                                                |
 
 ## Related pages
 

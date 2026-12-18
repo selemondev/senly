@@ -27,6 +27,24 @@ bunx @senlys/cli@next --version
 
 Generated fix commands and coding agent instructions match the package manager detected in the repository or the runner that started the CLI.
 
+## First-run welcome
+
+The first time you run the CLI in an interactive terminal, it prints a one-time welcome panel with the Senly logo. The panel shows the CLI `Version`, `Default API`, active `Runtime`, detected package `Manager`, and `https://beta.senly.dev/docs/cli`. On narrow terminals, it switches to a compact logo:
+
+```txt title="Terminal output"
+    ◢████████◤
+  ◢████████◤
+◢████████◤
+Senly CLI
+Version       <cli-version>
+Default API   2026-11-26
+Runtime       Node 24.0.0
+Manager       pnpm
+https://beta.senly.dev/docs/cli
+```
+
+To show the panel only once, the CLI creates `$XDG_STATE_HOME/senly/welcome` (or `~/.local/state/senly/welcome`, and `%LOCALAPPDATA%\senly\welcome` on Windows). It skips the panel in non-interactive mode, with `--json`, `--help`, or `--version`, and when `TERM=dumb`. It also skips the panel during `mcp`, `completion`, `telemetry`, and `help <command>`.
+
 ## Install in a project
 
 Install `@senlys/cli` as a dev dependency to pin the CLI version across a team and CI pipelines:

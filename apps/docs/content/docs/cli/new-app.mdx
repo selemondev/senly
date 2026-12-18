@@ -5,50 +5,43 @@ description: "Create a new application from an empty folder and wire Senly billi
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Invoke `senly init` inside an empty folder with no `package.json` to scaffold a new application. The CLI then installs Senly billing, API routes, hosted checkout and portal pages, and database tables inside the new project directory.
+Run `init` with a folder name from any directory, or run `init` inside an empty folder, to scaffold a new application. In an interactive terminal, the CLI lets you review and change your selections before writing any files. It writes the starter and Senly files, initializes Git when enabled, and installs dependencies inside the new folder. Your terminal shell stays in the parent directory.
 
 <Steps>
 <Step>
 
-### Create an empty directory
-
-```bash title="Terminal"
-mkdir billing-app && cd billing-app
-```
-
-</Step>
-<Step>
-
 ### Run `init`
 
-Run `init` interactively to pick options from prompts, or pass `--framework` and `--name`:
+Run `init` interactively to pick options from prompts, or pass a folder name and `--framework`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework next --name billing-app
+npx @senlys/cli@next init billing-app --framework next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init --framework next --name billing-app
+pnpm dlx @senlys/cli@next init billing-app --framework next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init --framework next --name billing-app
+yarn dlx @senlys/cli@next init billing-app --framework next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init --framework next --name billing-app
+bunx @senlys/cli@next init billing-app --framework next
 ```
 
-If you omit `--name` in non-interactive mode, the folder and package name default to `my-app`.
+Run `init .` (or accept `.` at the prompt) inside an empty directory to scaffold directly in place without creating a nested folder. If you omit both the folder argument and `--name` in non-interactive mode, the folder and package name default to `my-app`.
 
 </Step>
 <Step>
 
 ### Create the framework project
 
-For frameworks with an official CLI, `init` invokes that create command first. Supported official CLIs are `next`, `nuxt`, `sveltekit`, `astro`, `react-router`, `solid-start`, `tanstack-start`, `waku`, `hono`, `nitro`, and `elysia` under Bun.
+`init` writes a built-in Senly TypeScript starter for the selected framework directly into the new folder without spawning external framework CLIs. Supported starters are `next`, `nuxt`, `sveltekit`, `astro`, `react-router`, `solid-start`, `tanstack-start`, `waku`, `express`, `hono`, `elysia`, `nitro`, `node`, and `bun`.
 
-For `express` and `elysia` outside Bun, `init` writes a minimal TypeScript starter with `package.json`, `tsconfig.json`, and `src/index.ts`. For `node` and `bun`, `init` writes `package.json`, `tsconfig.json`, and an empty `src/` folder before adding the Senly entry point.
+When you choose `yarn`, `init` also writes `.yarnrc.yml` with `nodeLinker: node-modules` so framework plugins resolve modules cleanly. In interactive mode, if the target folder is not empty, `init` lets you pick another name instead of failing.
+
+In an interactive terminal, `init` prompts for `DATABASE_URL` with masked input, which you can leave empty to set later. Outside an existing Git repository, it also asks whether to initialize Git. Before writing anything, it opens a `Review setup` summary where you can choose `Change a selection` to update any unlocked option and return to the review step.
 
 </Step>
 <Step>
@@ -57,32 +50,76 @@ For `express` and `elysia` outside Bun, `init` writes a minimal TypeScript start
 
 The generated billing file sets `version: "2026-11-26"`. Every `createSenly` call requires an [API version](/docs/configuration#app).
 
-Once `package.json` exists in the new folder, `init` switches into that directory and completes billing setup:
+Once you confirm the setup, `init` creates the starter files and completes billing setup in the target folder:
 
 - Writes the billing file and mounts `/api/billing`.
 - Adds hosted `/checkout/<token>` and `/portal/<token>` pages for `next`, `nuxt`, `sveltekit`, `react-router`, `remix`, `tanstack-start`, and `waku`. New Remix projects start on `react-router`.
 - Updates `.gitignore` and adds `AGENTS.md` secrets guardrails.
 - Writes `.env` and `.env.example` with `SENLY_SECRET`, `SENLY_URL`, `DATABASE_URL`, and Redis keys.
-- Installs `@senlys/*` packages and invokes [`migrate`](/docs/cli/migrate) when `DATABASE_URL` is set.
+- Initializes a Git repository inside the target folder before dependency installation when Git initialization is enabled.
+- Installs starter and `@senlys/*` packages automatically inside the target folder with a timed spinner, then prints the elapsed duration.
+- Runs [`migrate`](/docs/cli/migrate) only when `DATABASE_URL` is non-empty, `--no-migrate` is not set, and installation succeeded without deferral. If you passed `--no-install`, required packages must already resolve from `node_modules`. With `--yes`, or when you entered `DATABASE_URL` during the new-app prompt, migration runs after installation without an extra prompt.
+- For a new app, the next steps include `cd` only when the target folder differs from your current directory. They then list any pending install or migration step and the command to start the app. The output also reports the total elapsed time.
 
 </Step>
 </Steps>
 
+## Preview before creating files
+
+Pass `--dry-run` with a target directory and `--framework` to inspect the planned starter and Senly file tree before `package.json` exists:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next init billing-app --framework hono --dry-run
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next init billing-app --framework hono --dry-run
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next init billing-app --framework hono --dry-run
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next init billing-app --framework hono --dry-run
+```
+
+`--dry-run` works in non-interactive mode without `--yes`. It prints the `Target` directory, the `Plan` file tree, and `Planned install: <manager> install`, then exits without creating the folder or writing files:
+
+```txt title="Terminal output"
+Target           /path/to/billing-app
+Plan
+  ├─ package.json  new
+  ├─ tsconfig.json  new
+  ├─ src/
+  │  ├─ billing.ts  new
+  │  └─ index.ts  new
+  ├─ .gitignore  new
+  ├─ AGENTS.md  new
+  ├─ .env.example  new
+  └─ .env  new: 4 keys
+Planned install: pnpm install
+Dry run. Nothing was written. <duration>
+```
+
+With `--json`, it returns `outcome: "planned"`, `scaffolded: null`, `files: []`, and `changes` listing every planned file.
+
 ## Flags for new applications
 
-| Flag                        | Value                  | Description                                                                                                                                    |
-| --------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--framework <FRAMEWORK>`   | framework              | Framework to create (`next`, `hono`, `nuxt`, `sveltekit`, and others).                                                                         |
-| `--name <NAME>`             | string                 | Folder and npm package name for the new application (defaults to `my-app`).                                                                    |
-| `--package-manager <NAME>`  | runner                 | Package manager to use (`npm`, `pnpm`, `yarn`, `bun`).                                                                                         |
-| `--dialect <DIALECT>`       | `postgres` \| `mysql`  | Database dialect wired into the billing file (defaults to `postgres`).                                                                         |
-| `--redis <REDIS>`           | `ioredis` \| `upstash` | Redis client wired into the billing file (defaults to `ioredis`).                                                                              |
-| `--tunnel`                  | boolean                | Activate the dev tunnel plugin for local payment provider callbacks.                                                                           |
-| `--agent <AGENT>`           | comma list             | Coding agents to set up (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). Pass `--agent ""` to skip all coding agents.                |
-| `--install`, `--no-install` | boolean                | Install Senly packages (default `true`). Pass `--no-install` to skip installation and pass the framework CLI skip-install flag when supported. |
-| `--migrate`, `--no-migrate` | boolean                | Run initial database migrations when `DATABASE_URL` is set (default `true`). Pass `--no-migrate` to skip migrations.                           |
-| `--yes`, `-y`               | boolean                | Create the project and write all files without prompts.                                                                                        |
-| `--dry-run`                 | boolean                | Preview planned changes without writing files. Requires an existing `package.json`. Exits with `invalid_arguments` inside an empty folder.     |
+| Flag                        | Value                  | Description                                                                                                                                         |
+| --------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--framework <FRAMEWORK>`   | framework              | Framework to create (`next`, `hono`, `nuxt`, `sveltekit`, and others).                                                                              |
+| `--name <NAME>`             | string                 | Folder and npm package name for the new application (defaults to `my-app`).                                                                         |
+| `--package-manager <NAME>`  | runner                 | Package manager to use (`npm`, `pnpm`, `yarn`, `bun`).                                                                                              |
+| `--dialect <DIALECT>`       | `postgres` \| `mysql`  | Database dialect wired into the billing file (defaults to `postgres`).                                                                              |
+| `--redis <REDIS>`           | `ioredis` \| `upstash` | Redis client wired into the billing file (defaults to `ioredis`).                                                                                   |
+| `--tunnel`                  | boolean                | Activate the dev tunnel plugin for local payment provider callbacks.                                                                                |
+| `--git`, `--no-git`         | boolean                | Initialize a Git repository in the new project folder. Defaults to `false` in non-interactive or `--yes` mode, and prompts outside a Git repo.      |
+| `--agent <AGENT>`           | comma list             | Coding agents to set up (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). Pass `--agent ""` to skip all coding agents.                     |
+| `--install`, `--no-install` | boolean                | Install framework and Senly packages (default `true`). Pass `--no-install` to write files without installing packages.                              |
+| `--migrate`, `--no-migrate` | boolean                | Run initial database migrations when `DATABASE_URL` is set, install is not deferred, and migration is confirmed or `--yes` is set (default `true`). |
+| `--yes`, `-y`               | boolean                | Create the project and write all files without prompts.                                                                                             |
+| `--dry-run`                 | boolean                | Preview the target folder, planned file tree, and install command without creating files. Works before `package.json` exists.                       |
 
 ## Non-interactive usage and JSON output
 
@@ -139,7 +176,7 @@ With `--json`, the result includes a `scaffolded` object alongside the generated
 		"empty": ["DATABASE_URL"]
 	},
 	"install": {
-		"command": "pnpm add @senlys/core@next @senlys/schema@next bullmq pg ioredis && pnpm add -D @types/pg",
+		"command": "pnpm install",
 		"ran": true
 	},
 	"agents": [],
@@ -152,15 +189,12 @@ With `--json`, the result includes a `scaffolded` object alongside the generated
 
 | Code                       | Exit | Cause                                                                                |
 | -------------------------- | ---- | ------------------------------------------------------------------------------------ |
-| `invalid_arguments`        | `2`  | You passed `--dry-run` before a `package.json` exists. Create the application first. |
+| `invalid_arguments`        | `2`  | Two or more flag values are invalid.                                                 |
 | `framework_not_scaffolded` | `2`  | You passed `--framework remix`. Use `--framework react-router` for new applications. |
 | `missing_framework`        | `2`  | You omitted `--framework` in non-interactive mode inside an empty folder.            |
-| `confirmation_required`    | `2`  | You omitted `--yes` in non-interactive mode.                                         |
+| `confirmation_required`    | `2`  | Non-interactive file writes require `--yes`. `--dry-run` does not require `--yes`.   |
 | `invalid_app_name`         | `2`  | `--name` is not a valid npm package name.                                            |
-| `file_exists`              | `1`  | Target folder `<name>` already exists and is not empty.                              |
-| `command_not_found`        | `1`  | The package manager or framework CLI binary is not available on `PATH`.              |
-| `scaffold_failed`          | `1`  | The framework CLI exited with a non-zero status code.                                |
-| `scaffold_missing`         | `1`  | The framework CLI finished without writing `package.json` inside `<name>`.           |
+| `file_exists`              | `1`  | Target folder `<name>` already exists and is not empty (non-interactive or `--yes`). |
 
 ## Related pages
 

@@ -3,7 +3,7 @@ title: "init"
 description: "Set up Senly billing, API routes, checkout and portal pages, environment files, and coding agent rules in a new or existing application."
 ---
 
-The `init` command inspects your project to detect the framework, package manager, TypeScript setup, database driver, Redis client, and coding agent files. It previews every change as a diff and applies the setup after you approve it.
+`init` detects your framework, package manager, TypeScript configuration, database driver, Redis, and coding agents. It lets you review planned changes before writing any files. In an existing app, you can also preview full file diffs before writing.
 
 ## Usage
 
@@ -23,36 +23,37 @@ yarn dlx @senlys/cli@next init
 bunx @senlys/cli@next init
 ```
 
-Run `init` in an empty directory without a `package.json` to scaffold a new application first. Read [Start a new application](/docs/cli/new-app). `init` also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
+Run `init <dir>` from any directory (or run `init` inside an empty directory without a `package.json`) to scaffold a new application and install dependencies automatically. Read [Start a new application](/docs/cli/new-app). `init` also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
 
 ## Flags
 
-| Flag                        | Value                  | Description                                                                                                                                                                           |
-| --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--framework <FRAMEWORK>`   | framework              | Framework to configure when detection cannot infer it.                                                                                                                                |
-| `--dialect <DIALECT>`       | `postgres` \| `mysql`  | Database dialect for the billing file.                                                                                                                                                |
-| `--redis <REDIS>`           | `ioredis` \| `upstash` | Redis client for the billing file.                                                                                                                                                    |
-| `--tunnel`                  | boolean                | Activate the dev tunnel plugin for local payment callbacks.                                                                                                                           |
-| `--agent <AGENT>`           | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). Pass `--agent ""` to skip all coding agents. Omitting `--agent` keeps detected or saved agents. |
-| `--package-manager <NAME>`  | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).                                                                                                          |
-| `--name <NAME>`             | string                 | Folder and package name when creating a new application (default `my-app`).                                                                                                           |
-| `--install`, `--no-install` | boolean                | Install Senly packages (default `true`). Pass `--no-install` to write files without installing packages and print the install command instead.                                        |
-| `--migrate`, `--no-migrate` | boolean                | Create billing tables when `DATABASE_URL` is set (default `true`). Pass `--no-migrate` to skip the initial database migration after file creation.                                    |
-| `--yes`, `-y`               | boolean                | Accept defaults and write files without interactive prompts.                                                                                                                          |
-| `--dry-run`                 | boolean                | Print the plan and file diffs without writing anything to disk.                                                                                                                       |
+| Flag                        | Value                  | Description                                                                                                                                                                            |
+| --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--framework <FRAMEWORK>`   | framework              | Framework to configure when detection cannot infer it.                                                                                                                                 |
+| `--dialect <DIALECT>`       | `postgres` \| `mysql`  | Database dialect for the billing file.                                                                                                                                                 |
+| `--redis <REDIS>`           | `ioredis` \| `upstash` | Redis client for the billing file.                                                                                                                                                     |
+| `--tunnel`                  | boolean                | Activate the dev tunnel plugin for local payment callbacks.                                                                                                                            |
+| `--git`, `--no-git`         | boolean                | Initialize a Git repository when creating a new application. Defaults to `false` in non-interactive or `--yes` mode, and prompts with default `Yes` outside an existing Git repo.      |
+| `--agent <AGENT>`           | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). Pass `--agent ""` to skip all coding agents. Omitting `--agent` keeps detected or saved agents.  |
+| `--package-manager <NAME>`  | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).                                                                                                           |
+| `--name <NAME>`             | string                 | Folder and package name when creating a new application (default `my-app`).                                                                                                            |
+| `--install`, `--no-install` | boolean                | Install Senly packages (default `true`). Pass `--no-install` to write files without installing packages and print the install command instead.                                         |
+| `--migrate`, `--no-migrate` | boolean                | Create billing tables when `DATABASE_URL` is set, installation is not deferred, and migration is confirmed or `--yes` is set (default `true`). Pass `--no-migrate` to skip migrations. |
+| `--yes`, `-y`               | boolean                | Accept defaults and write files without interactive prompts.                                                                                                                           |
+| `--dry-run`                 | boolean                | Print the planned file tree without writing files. Also prints full file diffs for existing projects and works before `package.json` exists.                                           |
 
 ## What `init` creates
 
-| Artifact                            | What `init` writes                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Billing file                        | Sets the required `version: "2026-11-26"` in `createSenly` and connects the database and Redis client.                                                                                                                                                                                                                                              |
-| API route                           | Mounts the Senly HTTP handler at `/api/billing`. On server frameworks, `init` updates the existing server entry point when possible.                                                                                                                                                                                                                |
-| Checkout route                      | Adds `/checkout/<token>` for Next.js, React Router, Remix, TanStack Start, Waku, Nuxt, and SvelteKit with `createCheckoutClient` and [`Checkout`](/docs/ui/checkout). On Vite React frameworks, configures `ssr.noExternal` for React and Senly UI packages in `vite.config`. In Nuxt, replaces `<NuxtWelcome />` in `app.vue` with `<NuxtPage />`. |
-| Portal route                        | Adds `/portal/<token>` for the same frameworks with `createCustomerPortalClient` and [`CustomerPortal`](/docs/ui/customer-portal). The `url` from [portal sessions](/docs/ui/portal-sessions) opens this page.                                                                                                                                      |
-| `.env` and `.env.example`           | Adds `DATABASE_URL`, Redis keys, a generated `SENLY_SECRET`, `SENLY_URL` matching the framework dev URL, optional tunnel keys, and commented provider blocks. Existing values stay intact, and diff previews mask values as `•••`.                                                                                                                  |
-| `.gitignore` and secrets guardrails | Appends `.env*`, `!.env.example`, `.env.keys*`, and `.senly/` to `.gitignore`. Adds a `## Secrets (Senly)` section to `AGENTS.md`. Writes deny rules for Claude Code (`.claude/settings.json`) and Grok Build (Cursor) (`.cursorignore`) when selected.                                                                                             |
-| Coding agent rules                  | Writes the same rule and skill files as [`senly agents add`](/docs/cli/agents) and stores the selection in `senly.json`.                                                                                                                                                                                                                            |
-| Packages                            | Installs `@senlys/core`, `@senlys/schema`, `bullmq`, and the adapter packages imported by the billing file.                                                                                                                                                                                                                                         |
+| Artifact                            | What `init` writes                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Billing file                        | Sets the required `version: "2026-11-26"` in `createSenly` and connects the database and Redis client.                                                                                                                                                                                                                                                                                               |
+| API route                           | Mounts the Senly HTTP handler at `/api/billing`. On server frameworks, `init` updates the existing server entry point when possible.                                                                                                                                                                                                                                                                 |
+| Checkout route                      | Adds `/checkout/<token>` for Next.js, React Router, Remix, TanStack Start, Waku, Nuxt, and SvelteKit with `createCheckoutClient` and [`Checkout`](/docs/ui/checkout). On Vite React frameworks, configures `ssr.noExternal` for React and Senly UI packages in `vite.config`. In Nuxt, replaces `<NuxtWelcome />` in `app.vue` with `<NuxtPage />`.                                                  |
+| Portal route                        | Adds `/portal/<token>` for the same frameworks with `createCustomerPortalClient` and [`CustomerPortal`](/docs/ui/customer-portal). The `url` from [portal sessions](/docs/ui/portal-sessions) opens this page.                                                                                                                                                                                       |
+| `.env` and `.env.example`           | Adds `DATABASE_URL`, Redis keys, a generated `SENLY_SECRET`, `SENLY_URL` matching the framework dev URL, optional tunnel keys, and commented provider blocks. If `.env` (or `.env.local` when `.env` does not exist) already has a single blank `DATABASE_URL=` placeholder, entering a URL fills that line in place. Existing non-empty values stay intact, and diff previews mask values as `•••`. |
+| `.gitignore` and secrets guardrails | Appends `.env*`, `!.env.example`, `.env.keys*`, and `.senly/` to `.gitignore`. Adds a `## Secrets (Senly)` section to `AGENTS.md`. Writes deny rules for Claude Code (`.claude/settings.json`) and Grok Build (Cursor) (`.cursorignore`) when selected.                                                                                                                                              |
+| Coding agent rules                  | Writes the same rule and skill files as [`senly agents add`](/docs/cli/agents) and stores the selection in `senly.json`.                                                                                                                                                                                                                                                                             |
+| Packages                            | Installs `@senlys/core`, `@senlys/schema`, `bullmq`, and the adapter packages imported by the billing file.                                                                                                                                                                                                                                                                                          |
 
 ## Redis environment keys
 
@@ -87,11 +88,26 @@ In projects with a `src/` directory, Next.js and server frameworks place the bil
 
 ## Interactive prompts and defaults
 
-In an interactive terminal, `init` prints what it detected and prompts only for missing values. It asks for the framework, database dialect, `DATABASE_URL` (masked input), Redis client, dev tunnel, and coding agents. Leaving `DATABASE_URL` empty skips the initial migration and reports the missing variable at the end.
+In an interactive terminal, `init` prints what it detected and prompts only for missing values. It asks for the framework, database dialect, `DATABASE_URL` (masked password input), Redis client, dev tunnel, and coding agents. For new applications outside an existing Git repository, it also asks whether to initialize Git. If `.env` (or `.env.local` when `.env` does not exist) has a single blank `DATABASE_URL=` placeholder, the value you enter fills that placeholder in place. Leaving `DATABASE_URL` empty skips the initial migration and reports the missing variable at the end.
+
+Before writing any files, `init` prints a summary and opens `Review setup`. You can choose `Change a selection` to edit any option that was not locked by a flag or existing detection, then return to the review step.
+
+For existing projects in interactive mode, choosing `Preview file changes` prints the planned file tree (`Plan`) and asks for confirmation before writing. Pass `--debug` or `--dry-run` (or run non-interactively) to print full line-by-line file diffs with `.env` values masked as `•••`. For new applications, `--dry-run` works before `package.json` exists and prints the target folder, planned file tree, and install command.
+
+If you choose Git setup, the CLI initializes a repository before installing packages. In an interactive terminal, it displays a timed spinner while installation runs. Installation runs inside the target folder and leaves your current shell directory unchanged. When setup finishes, the CLI reports the total time and prints the next steps.
+
+Initial database migrations run only when all of these conditions hold:
+
+- `--no-migrate` and `--dry-run` are not set.
+- `DATABASE_URL` is non-empty.
+- Dependency installation succeeded without deferral. If you passed `--no-install`, every required non-runtime package (`@senlys/core`, `@senlys/schema`, and adapter packages) must already resolve from `node_modules`.
+- Migration is approved by `--yes`, by confirming the migration prompt, or by entering `DATABASE_URL` during a new-application prompt.
+
+If `@senlys/core` is already listed in `package.json` but missing from `node_modules` (for example after an interrupted or deferred install), running `init` interactively offers `Resume installation` to keep project files intact and finish installing, `Review setup from the start`, or `Cancel`.
 
 If a target file contains custom code, `init` keeps it untouched, marks it for manual edit, and prints the snippet to add. When you run `init` again, it applies only the missing pieces.
 
-With `--yes`, `init` applies detected values and defaults to PostgreSQL and `ioredis`. It keeps detected or saved coding agents unless you pass `--agent ""` to skip all coding agents. It also applies the database migration when `DATABASE_URL` is set.
+With `--yes`, `init` applies detected values and defaults to PostgreSQL and `ioredis`. It keeps detected or saved coding agents unless you pass `--agent ""` to skip all coding agents. It runs the initial database migration when `DATABASE_URL` is set and required packages are available.
 
 ## Non-interactive execution and exit codes
 
@@ -117,7 +133,7 @@ Common failure codes:
 
 | Exit | Code                                                                                                                               | Cause                                                                                       |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `2`  | `confirmation_required`                                                                                                            | `--yes` was omitted in non-interactive mode.                                                |
+| `2`  | `confirmation_required`                                                                                                            | Non-interactive file writes require `--yes`. `--dry-run` does not require `--yes`.          |
 | `2`  | `missing_framework`                                                                                                                | No supported framework was detected and `--framework` was omitted.                          |
 | `2`  | `unknown_framework`, `unknown_dialect`, `unknown_redis`, `unknown_package_manager`, `invalid_app_name`, `framework_not_scaffolded` | One or more flag values are invalid.                                                        |
 | `1`  | `file_exists`, `install_failed`                                                                                                    | Target scaffold directory already has files, or the package manager install command failed. |
@@ -133,6 +149,8 @@ Redis client     ioredis
 Agent files      Claude Code
 
 ✓ Billing is mounted at /api/billing
+Billing file     lib/billing.ts
+Finished in <duration>
 ```
 
 With `--json`, the output includes `framework`, `database`, `redis`, `billing`, `scaffolded`, `files`, `changes`, `manual`, `env`, `install`, `agents`, `migration`, and `outcome`. Each entry in `changes` has status `create`, `update`, `unchanged`, or `manual`. `outcome` is `created`, `unchanged`, or `planned`:
