@@ -11,6 +11,7 @@ import {
 } from "../../src/commands/studio";
 import { CliError } from "../../src/core/errors";
 import { useNpxRunner } from "../npx-runner";
+import { runMain } from "../support/cli";
 
 useNpxRunner();
 
@@ -86,6 +87,26 @@ describe("studioArguments", () => {
 });
 
 describe("startStudio", () => {
+	it("waits for the connector URL and shows the port Studio actually selected", async () => {
+		const cwd = await project({
+			"src/billing.ts": billing,
+			"node_modules/@senly/studio/package.json": JSON.stringify({
+				bin: { studio: "studio.mjs" },
+			}),
+			"node_modules/@senly/studio/studio.mjs":
+				'console.log("Senly Studio running at https://studio.example/#token=example&port=4988")',
+		});
+		const result = await runMain(
+			["studio", "--cwd", cwd, "--no-open", "--no-color"],
+			{ terminal: true },
+		);
+		expect(result.code).toBe(0);
+		expect(result.stderr).toContain("http://127.0.0.1:4988");
+		expect(result.stderr).toContain("Ready in");
+		expect(result.stderr).toContain("Ctrl+C");
+		expect(result.stdout).toBe("");
+	});
+
 	it("finds src/billing.ts in the working folder and starts Studio on it", async () => {
 		const cwd = await project({ "src/billing.ts": billing });
 		const { launches, deps } = recorder();
