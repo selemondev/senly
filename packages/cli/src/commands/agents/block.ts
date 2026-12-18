@@ -4,7 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CliError } from "../../core/errors";
+import { DOCS } from "../../core/links";
 import { type PackageManager, runCommand } from "../../core/project";
+import { applySkillCommands, renderSkillCommands } from "../../core/skill";
+import { describeAll } from "../../framework/describe";
 
 export const SENLY_START = "<!-- senly:start -->";
 export const SENLY_END = "<!-- senly:end -->";
@@ -31,7 +34,7 @@ This project bills through Senly. The instance is exported as \`billing\` from \
 - After changing the billing file, run \`${CLI} migrate\`.
 - Verify the setup with \`${CLI} doctor\`.
 - When \`@senly/mcp\` is connected, use its tools (\`senly_env_check\`, \`senly_search_docs\`, \`senly_search_api\`, \`senly_lookup_error\`, \`senly_diagnose\`) instead of inspecting \`.env\` files or guessing routes.
-- Docs: https://senly.dev/docs`,
+- Docs: ${DOCS}`,
 		pm,
 	);
 
@@ -62,14 +65,16 @@ const findSkill = (pm: PackageManager): string => {
 export const senlySkill = async (
 	pm: PackageManager,
 	billingPath = DEFAULT_BILLING,
-): Promise<string> =>
-	withRunner(
-		(await readFile(findSkill(pm), "utf8")).replaceAll(
-			DEFAULT_BILLING,
-			billingPath,
-		),
-		pm,
-	);
+): Promise<string> => {
+	const template = await readFile(findSkill(pm), "utf8");
+	const { main } = await import("../../main");
+	const commands = renderSkillCommands(await describeAll(main));
+	const skill = applySkillCommands(template, commands)
+		.replaceAll("https://senly.dev/docs/lifecycles", `${DOCS}/concepts/events`)
+		.replaceAll("https://senly.dev/docs", DOCS)
+		.replaceAll(DEFAULT_BILLING, billingPath);
+	return withRunner(skill, pm);
+};
 
 export const upsertBlock = (
 	existing: string,
