@@ -1,8 +1,8 @@
 import {
 	mkdir,
 	mkdtemp,
-	readFile,
 	readdir,
+	readFile,
 	rm,
 	writeFile,
 } from "node:fs/promises";
@@ -11,18 +11,26 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { planInit } from "../../src/commands/init/plan";
 import {
+	alternateAppName,
+	isCurrentDirInput,
+	isFolderAvailable,
 	isValidAppName,
 	needsScaffold,
+	packageNameFromDir,
 	scaffoldApp,
-	type ScaffoldRun,
 } from "../../src/commands/init/scaffold";
-import type { ScaffoldFramework } from "../../src/commands/init/scaffold-commands";
+import {
+	SCAFFOLD_FRAMEWORKS,
+	type ScaffoldFramework,
+} from "../../src/commands/init/starters";
 import { TEMPLATES } from "../../src/commands/init/templates";
 import type { TemplateContext } from "../../src/commands/init/templates/types";
 import { CliError } from "../../src/core/errors";
-import { detectMode } from "../../src/core/mode";
-import { createOutput } from "../../src/core/output";
+import { detectProject, type PackageManager } from "../../src/core/project";
+
+const ALL_FRAMEWORKS = [...SCAFFOLD_FRAMEWORKS];
 
 const templateContext: TemplateContext = {
 	srcDir: true,
@@ -36,44 +44,26 @@ const templateContext: TemplateContext = {
 };
 
 let dir: string;
-let infos: string[];
 
 beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), "senly-scaffold-"));
-	infos = [];
 });
 
 afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
-const output = () => ({
-	...createOutput(
-		detectMode({
-			json: false,
-			nonInteractive: true,
-			color: false,
-			debug: false,
-			env: {},
-			stdin: {},
-			stdout: {},
-			stderr: {},
-		}),
-	),
-	progress: (text: string) => {
-		infos.push(text);
-	},
-});
-
 const scaffold = (
 	framework: ScaffoldFramework,
 	name = "my-app",
-	runner?: ScaffoldRun,
+	packageManager: PackageManager = "npm",
 ) =>
-	scaffoldApp(
-		{ cwd: dir, name, framework, packageManager: "npm", output: output() },
-		{ run: runner },
-	);
+	scaffoldApp({
+		cwd: dir,
+		name,
+		framework,
+		packageManager,
+	});
 
 const readJson = async (path: string) =>
 	JSON.parse(await readFile(path, "utf8"));
@@ -127,12 +117,83 @@ describe("isValidAppName", () => {
 	])("rejects %j", (name) => {
 		expect(isValidAppName(name)).toBe(false);
 	});
+
+	it("keeps alternateAppName within npm's 214-character limit", () => {
+		const maxName = "a".repeat(214);
+		const alt = alternateAppName(maxName);
+		expect(alt.length).toBeLessThanOrEqual(214);
+		expect(isValidAppName(alt)).toBe(true);
+		expect(alternateAppName("my-app")).toBe("my-app-app");
+	});
 });
 
-describe("scaffoldApp minimal", () => {
+describe("isFolderAvailable", () => {
+	it("returns true for a missing, empty, or git-only directory and false otherwise", async () => {
+		expect(await isFolderAvailable(join(dir, "missing"))).toBe(true);
+		await mkdir(join(dir, "empty"));
+		expect(await isFolderAvailable(join(dir, "empty"))).toBe(true);
+		await mkdir(join(dir, "git-only", ".git"), { recursive: true });
+		expect(await isFolderAvailable(join(dir, "git-only"))).toBe(true);
+		await mkdir(join(dir, "full"));
+		await writeFile(join(dir, "full", "a.txt"), "x");
+		expect(await isFolderAvailable(join(dir, "full"))).toBe(false);
+		await writeFile(join(dir, "file"), "x");
+		expect(await isFolderAvailable(join(dir, "file"))).toBe(false);
+	});
+
+	it("derives valid npm package names from directory paths and detects current-dir inputs", () => {
+		expect(isCurrentDirInput(".")).toBe(true);
+		expect(isCurrentDirInput("./")).toBe(true);
+		expect(isCurrentDirInput("my-app")).toBe(false);
+		expect(packageNameFromDir("/tmp/My Cool App")).toBe("my-cool-app");
+		expect(packageNameFromDir("/tmp/billing_api")).toBe("billing_api");
+		expect(packageNameFromDir("/tmp/...")).toBe("my-app");
+	});
+});
+
+describe("scaffoldApp starters", () => {
+	it.each<ScaffoldFramework>(ALL_FRAMEWORKS)(
+		"%s scaffolds locally without external CLIs and plans with zero manual edits",
+		async (framework) => {
+			const pm: PackageManager = framework === "bun" ? "bun" : "npm";
+			const app = await scaffold(framework, `${framework}-app`, pm);
+			expect(app).toBe(join(dir, `${framework}-app`));
+
+			const pkg = await readJson(join(app, "package.json"));
+			expect(pkg).toMatchObject({
+				name: `${framework}-app`,
+				type: "module",
+				private: true,
+			});
+			expect(pkg.scripts).toHaveProperty("dev");
+			expect(pkg.scripts).toHaveProperty("build");
+			expect(await readJson(join(app, "tsconfig.json"))).toBeTruthy();
+
+			const gitignore = await readFile(join(app, ".gitignore"), "utf8");
+			expect(gitignore).toContain("node_modules");
+
+			const project = await detectProject(app);
+			expect(project.typescript).toBe(true);
+			if (framework !== "node" && framework !== "bun") {
+				expect(project.framework).toBe(framework);
+			}
+
+			const plan = await planInit({
+				project,
+				framework,
+				basePath: "/api/billing",
+				tunnel: false,
+				database: "postgres",
+				redis: "ioredis",
+				answers: {},
+				agents: [],
+			});
+			expect(plan.files.filter((file) => file.status === "manual")).toEqual([]);
+		},
+	);
+
 	it("writes a tsx node app with an empty src for init's server file", async () => {
 		const app = await scaffold("node");
-		expect(app).toBe(join(dir, "my-app"));
 		const pkg = await readJson(join(app, "package.json"));
 		expect(pkg).toMatchObject({
 			name: "my-app",
@@ -143,14 +204,11 @@ describe("scaffoldApp minimal", () => {
 		expect(pkg.devDependencies).toHaveProperty("tsx");
 		expect(pkg.devDependencies).toHaveProperty("typescript");
 		expect(pkg.dependencies).toBeUndefined();
-		expect(await readJson(join(app, "tsconfig.json"))).toHaveProperty(
-			"compilerOptions",
-		);
 		expect(await readdir(join(app, "src"))).toEqual([]);
 	});
 
 	it("writes a bun app that runs with bun --watch", async () => {
-		const app = await scaffold("bun");
+		const app = await scaffold("bun", "my-app", "bun");
 		const pkg = await readJson(join(app, "package.json"));
 		expect(pkg).toMatchObject({
 			name: "my-app",
@@ -160,46 +218,36 @@ describe("scaffoldApp minimal", () => {
 		});
 		expect(pkg.devDependencies).toHaveProperty("@types/bun");
 		expect(pkg.devDependencies).not.toHaveProperty("tsx");
-		expect(await readJson(join(app, "tsconfig.json"))).toHaveProperty(
-			"compilerOptions",
-		);
 		expect(await readdir(join(app, "src"))).toEqual([]);
 	});
 
-	it("writes an express app with a server init can patch", async () => {
-		const app = await scaffold("express");
-		const pkg = await readJson(join(app, "package.json"));
-		expect(pkg).toMatchObject({
-			name: "my-app",
-			type: "module",
-			private: true,
-			scripts: { dev: "tsx watch --env-file=.env src/index.ts" },
-		});
-		expect(pkg.dependencies).toHaveProperty("express");
-		expect(pkg.devDependencies).toHaveProperty("@types/express");
-		const entry = await readFile(join(app, "src/index.ts"), "utf8");
-		expect(entry).toContain('import express from "express";');
-		expect(entry).toMatch(/^const app = express\(\);$/m);
-		expect(entry).toContain("app.listen(3000");
-		expect(await readJson(join(app, "tsconfig.json"))).toHaveProperty(
-			"compilerOptions",
+	it("adapts Hono and Elysia starters to Bun or Node based on package manager", async () => {
+		const honoNode = await scaffold("hono", "hono-node", "npm");
+		const honoNodePkg = await readJson(join(honoNode, "package.json"));
+		expect(honoNodePkg.dependencies).toHaveProperty("@hono/node-server");
+		expect(honoNodePkg.scripts.dev).toContain("tsx watch");
+
+		const honoBun = await scaffold("hono", "hono-bun", "bun");
+		const honoBunPkg = await readJson(join(honoBun, "package.json"));
+		expect(honoBunPkg.dependencies).not.toHaveProperty("@hono/node-server");
+		expect(honoBunPkg.scripts.dev).toBe("bun --watch src/index.ts");
+
+		const elysiaNode = await scaffold("elysia", "elysia-node", "npm");
+		const elysiaNodePkg = await readJson(join(elysiaNode, "package.json"));
+		expect(elysiaNodePkg.dependencies).toHaveProperty("@elysiajs/node");
+		expect(await readFile(join(elysiaNode, "src/index.ts"), "utf8")).toContain(
+			"adapter: node()",
 		);
+
+		const elysiaBun = await scaffold("elysia", "elysia-bun", "bun");
+		const elysiaBunPkg = await readJson(join(elysiaBun, "package.json"));
+		expect(elysiaBunPkg.dependencies).not.toHaveProperty("@elysiajs/node");
+		expect(
+			await readFile(join(elysiaBun, "src/index.ts"), "utf8"),
+		).not.toContain("@elysiajs/node");
 	});
 
-	it("writes an elysia app on the Node adapter when the package manager isn't bun", async () => {
-		const app = await scaffold("elysia");
-		const pkg = await readJson(join(app, "package.json"));
-		expect(pkg.scripts).toEqual({
-			dev: "tsx watch --env-file=.env src/index.ts",
-		});
-		expect(pkg.dependencies).toHaveProperty("elysia");
-		expect(pkg.dependencies).toHaveProperty("@elysiajs/node");
-		const entry = await readFile(join(app, "src/index.ts"), "utf8");
-		expect(entry).toContain("adapter: node()");
-		expect(entry).toContain(".listen(3000)");
-	});
-
-	it.each<ScaffoldFramework>(["express", "elysia"])(
+	it.each<ScaffoldFramework>(["express", "hono", "elysia"])(
 		"writes a %s server that init's template can patch",
 		async (framework) => {
 			const app = await scaffold(framework);
@@ -211,6 +259,15 @@ describe("scaffoldApp minimal", () => {
 			expect(mount?.patch?.(entry)).toContain("billing.handler");
 		},
 	);
+
+	it("writes .yarnrc.yml with node-modules linker when scaffolding with yarn", async () => {
+		const yarnApp = await scaffold("nuxt", "yarn-app", "yarn");
+		expect(await readFile(join(yarnApp, ".yarnrc.yml"), "utf8")).toBe(
+			"nodeLinker: node-modules\n",
+		);
+		const npmApp = await scaffold("nuxt", "npm-app", "npm");
+		expect(await readdir(npmApp)).not.toContain(".yarnrc.yml");
+	});
 
 	it("scaffolds into an existing empty folder", async () => {
 		await mkdir(join(dir, "my-app"));
@@ -236,120 +293,23 @@ describe("scaffoldApp refusals", () => {
 	it("uses the caller's fix commands", async () => {
 		await mkdir(join(dir, "my-app"));
 		await writeFile(join(dir, "my-app", "keep.txt"), "mine");
-		const fixes = {
-			retry: (name: string) => `senly init --yes --name ${name}`,
-			inside: "senly init --yes",
-		};
 		const error = await failure(
 			scaffoldApp({
 				cwd: dir,
 				name: "my-app",
 				framework: "node",
 				packageManager: "npm",
-				output: output(),
-				fixes,
+				fixes: {
+					retry: (name: string) => `senly init --yes --name ${name}`,
+				},
 			}),
 		);
 		expect(error.fix?.command).toBe("senly init --yes --name my-app-app");
-
-		const failed = await failure(
-			scaffoldApp(
-				{
-					cwd: dir,
-					name: "fresh",
-					framework: "next",
-					packageManager: "npm",
-					output: output(),
-					fixes,
-				},
-				{ run: async () => ({ code: 1, stdout: "", stderr: "" }) },
-			),
-		);
-		expect(failed.fix?.command).toBe("senly init --yes");
-		expect(failed.fix?.text).toMatch(/inside fresh:$/);
 	});
 
 	it("refuses a file in the way", async () => {
 		await writeFile(join(dir, "my-app"), "file");
 		const error = await failure(scaffold("node"));
 		expect(error.reason).toBe("file_exists");
-	});
-});
-
-describe("scaffoldApp create", () => {
-	it("runs the create command in cwd and returns the new folder", async () => {
-		const calls: {
-			cmd: string;
-			args: string[];
-			cwd: string;
-			interactive: boolean;
-		}[] = [];
-		const runner: ScaffoldRun = async (cmd, args, opts) => {
-			calls.push({ cmd, args, ...opts });
-			await mkdir(join(opts.cwd, "my-app"));
-			await writeFile(join(opts.cwd, "my-app", "package.json"), "{}");
-			return { code: 0, stdout: "", stderr: "" };
-		};
-		const app = await scaffold("next", "my-app", runner);
-		expect(app).toBe(join(dir, "my-app"));
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.cwd).toBe(dir);
-		expect(calls[0]?.interactive).toBe(false);
-		expect([calls[0]?.cmd, ...(calls[0]?.args ?? [])]).toContain("my-app");
-		expect(infos).toHaveLength(1);
-		expect(infos[0]).toContain(calls[0]?.cmd);
-		expect(infos[0]).toContain("my-app");
-	});
-
-	it("fails with the command to run by hand when it exits non-zero", async () => {
-		const runner: ScaffoldRun = async () => ({
-			code: 1,
-			stdout: "",
-			stderr: "boom",
-		});
-		const error = await failure(scaffold("next", "my-app", runner));
-		expect(error.reason).toBe("scaffold_failed");
-		expect(error.exit).toBe(1);
-		expect(error.message).toBe(
-			"Failed to create my-app. npx exited with code 1.",
-		);
-		expect(error.rows).toContainEqual(["Detail", "boom"]);
-		const command = error.rows.find(([label]) => label === "Command")?.[1];
-		expect(command).toContain("create-next-app");
-		expect(infos[0]).toContain(command);
-		expect(error.fix?.command).toContain("init");
-	});
-
-	it("keeps app text out of the error rows", async () => {
-		const runner: ScaffoldRun = async () => ({
-			code: 1,
-			stdout: "",
-			stderr: "\u001B[31mfailed\u001B[0m DATABASE_URL=postgres://u:secret@h/db",
-		});
-		const error = await failure(scaffold("next", "my-app", runner));
-		const detail = error.rows.find(([label]) => label === "Detail")?.[1] ?? "";
-		expect(detail).not.toContain("secret");
-		expect(detail).not.toContain("\u001B");
-	});
-
-	it("fails when the command leaves no package.json in the folder", async () => {
-		const runner: ScaffoldRun = async () => ({
-			code: 0,
-			stdout: "",
-			stderr: "",
-		});
-		const error = await failure(scaffold("next", "my-app", runner));
-		expect(error.reason).toBe("scaffold_missing");
-		expect(error.fix?.command).toContain("init");
-	});
-
-	it("keeps the create command's output off stdout when there is no terminal", async () => {
-		const calls: boolean[] = [];
-		const runner: ScaffoldRun = async (_cmd, _args, opts) => {
-			calls.push(opts.interactive);
-			return { code: 1, stdout: "child stdout", stderr: "" };
-		};
-		await failure(scaffold("next", "my-app", runner));
-		expect(calls).toEqual([false]);
 	});
 });

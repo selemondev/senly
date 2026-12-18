@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { describeProviders } from "@senly/core";
 
-import { parseEnv } from "../../core/project";
+import { parseEnv, parseEnvLines } from "../../core/project";
 import {
 	SOLANA_DEFAULT_RPC_URL,
 	SOLANA_LOCAL_MERCHANT_ADDRESS,
@@ -129,6 +129,22 @@ export const namesOnly = (keys: readonly EnvKey[]): EnvKey[] =>
 const format = ({ key, value }: EnvKey): string => {
 	if (!/[\s#"'`]/.test(value)) return `${key}=${value}`;
 	return value.includes('"') ? `${key}='${value}'` : `${key}="${value}"`;
+};
+
+export const fillDatabaseUrl = (content: string, value: string): string => {
+	const matches = parseEnvLines(content).filter(
+		(entry) => entry.key === "DATABASE_URL",
+	);
+	if (
+		matches.length !== 1 ||
+		matches[0]?.value !== "" ||
+		!value ||
+		/[\r\n]/.test(value)
+	)
+		return content;
+	return content.replace(/^DATABASE_URL=[ \t]*$/m, () =>
+		format({ key: "DATABASE_URL", value }),
+	);
 };
 
 export interface EnvAppend {
