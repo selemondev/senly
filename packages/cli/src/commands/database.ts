@@ -122,6 +122,11 @@ const toRows = (result: QueryRows | MysqlResultHeader | undefined): QueryRows =>
 const EXAMPLE =
 	"database: new Pool({ connectionString: process.env.DATABASE_URL })";
 
+export const mysqlAuthFix = (error: Error | undefined): string | undefined =>
+	error && "code" in error && error.code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED"
+		? "Configure MySQL TLS or pin the trusted server public key in mysql2's serverPublicKey option. New Senly apps read MYSQL_SERVER_PUBLIC_KEY."
+		: undefined;
+
 const unsupported = (source: string, why: string): CliError =>
 	new CliError({
 		reason: "database_unsupported",

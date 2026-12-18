@@ -313,8 +313,9 @@ export default defineCommand({
 				}
 
 				if (!plan.upToDate && held.length === 0) {
+					if (output.mode.interactive) renderDamage(output, damage);
 					renderPlan(output, plan, options.verbose);
-					renderDamage(output, damage);
+					if (!output.mode.interactive) renderDamage(output, damage);
 					output.rows([["Effects digest", digest]]);
 				}
 				if (dryRun) {
@@ -326,6 +327,19 @@ export default defineCommand({
 							"Pending steps",
 						);
 					output.progress("Dry run. Nothing was changed.");
+					if (
+						output.mode.interactive &&
+						held.length === 0 &&
+						pending.length === 0 &&
+						!plan.upToDate
+					) {
+						betterAuth.unshift(
+							nextStep(
+								"Apply this schema plan",
+								rerun("--effects-digest", digest),
+							),
+						);
+					}
 					return {
 						json: { migration: document(0), outcome: "planned" },
 						next: betterAuth,
