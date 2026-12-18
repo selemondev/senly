@@ -78,7 +78,7 @@ export const main = defineCommand({
 			load: () => import("./commands/paybill").then((m) => m.default),
 		},
 		providers: {
-			summary: "Manage provider receiving account pins",
+			summary: "Check provider settings and manage receiving accounts",
 			group: "Set up",
 			load: () => import("./commands/providers").then((m) => m.default),
 		},

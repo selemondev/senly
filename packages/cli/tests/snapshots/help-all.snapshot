@@ -97,8 +97,15 @@
       "summary": "Set up Senly in an app",
       "group": "Set up",
       "aliases": [],
-      "usage": "init [options]",
-      "arguments": [],
+      "usage": "init [dir] [options]",
+      "arguments": [
+        {
+          "name": "dir",
+          "summary": "Folder for a new app, or an existing app to set up",
+          "required": false,
+          "variadic": false
+        }
+      ],
       "options": [
         {
           "name": "agent",
@@ -143,6 +150,17 @@
           "negated": false,
           "required": false,
           "summary": "Set the framework"
+        },
+        {
+          "name": "git",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": true,
+          "negated": false,
+          "required": false,
+          "summary": "Initialize a git repository for a new app"
         },
         {
           "name": "install",
@@ -225,6 +243,7 @@
       "commands": [],
       "examples": [
         "npx @senly/cli init",
+        "npx @senly/cli init my-app",
         "npx @senly/cli init --framework next --yes",
         "npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
         "npx @senly/cli init --agent claude --dry-run"
@@ -232,8 +251,8 @@
       "notes": [
         "Frameworks: next, nuxt, sveltekit, astro, react-router, remix, solid-start, tanstack-start, waku, express, hono, elysia, nitro, node, bun.",
         "Databases: postgres, mysql. Redis clients: ioredis, upstash.",
-        "Package managers: npm, pnpm, yarn, bun. Coding agents: claude, codex, cursor, gemini, copilot, windsurf.",
-        "A folder without package.json gets a new app first; --framework picks which."
+        "Package managers: npm, pnpm, yarn, bun. Coding agents: claude, codex, cursor, gemini, copilot, zed.",
+        "Pass a folder (e.g. init my-app or init .) to create a new app, or run inside an existing app."
       ],
       "result": {
         "type": "object",
@@ -3389,7 +3408,18 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Set up these agents, comma-separated (claude, codex, cursor, gemini, copilot, windsurf)"
+          "summary": "Set up these agents, comma-separated (claude, codex, cursor, gemini, copilot, zed)"
+        },
+        {
+          "name": "mcp",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Also configure @senly/mcp in .mcp.json, .cursor/mcp.json, and .zed/settings.json"
         },
         {
           "name": "runtime",
@@ -3435,7 +3465,7 @@
                 "cursor",
                 "gemini",
                 "copilot",
-                "windsurf"
+                "zed"
               ]
             }
           },
@@ -3508,7 +3538,7 @@
                     "cursor",
                     "gemini",
                     "copilot",
-                    "windsurf"
+                    "zed"
                   ]
                 },
                 "name": {
@@ -3565,7 +3595,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Remove these agents, comma-separated (claude, codex, cursor, gemini, copilot, windsurf); defaults to every agent with Senly rules"
+          "summary": "Remove these agents, comma-separated (claude, codex, cursor, gemini, copilot, zed); defaults to every agent with Senly rules"
         },
         {
           "name": "runtime",
@@ -3610,7 +3640,7 @@
                 "cursor",
                 "gemini",
                 "copilot",
-                "windsurf"
+                "zed"
               ]
             }
           },
@@ -3784,6 +3814,198 @@
     },
     {
       "path": [
+        "mcp"
+      ],
+      "summary": "Start @senly/mcp auto-configured for this project",
+      "group": "Coding agents",
+      "aliases": [],
+      "usage": "mcp [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "allowed-origin",
+          "short": null,
+          "type": "string",
+          "hint": "<ORIGIN>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Browser Origin allowed to call the HTTP transport, such as an MCP inspector"
+        },
+        {
+          "name": "audit-log",
+          "short": null,
+          "type": "string",
+          "hint": "<FILE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Append hash-chained JSONL audit entries to this file path"
+        },
+        {
+          "name": "base-url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Override the discovered Senly API base URL"
+        },
+        {
+          "name": "host",
+          "short": null,
+          "type": "string",
+          "hint": "<HOST>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "HTTP bind host when --transport http is set (default 127.0.0.1)"
+        },
+        {
+          "name": "mode",
+          "short": null,
+          "type": "string",
+          "hint": "<MODE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Execution mode: read-only (default), dev, or operate"
+        },
+        {
+          "name": "openapi-file",
+          "short": null,
+          "type": "string",
+          "hint": "<FILE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Read the Senly OpenAPI document from this JSON file (production apps do not serve it)"
+        },
+        {
+          "name": "path",
+          "short": null,
+          "type": "string",
+          "hint": "<PATH>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "HTTP endpoint path when --transport http is set (default /mcp)"
+        },
+        {
+          "name": "port",
+          "short": null,
+          "type": "string",
+          "hint": "<PORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "HTTP bind port when --transport http is set (default 3845)"
+        },
+        {
+          "name": "print-config",
+          "short": null,
+          "type": "string",
+          "hint": "<EDITOR>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Print ready-to-paste MCP config for zed, cursor, or claude"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "stateful",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Enable mcp-session-id session tracking in HTTP mode"
+        },
+        {
+          "name": "transport",
+          "short": null,
+          "type": "string",
+          "hint": "<TRANSPORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "MCP transport: stdio (default) or http"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli mcp",
+        "npx @senly/cli mcp --mode dev --transport http --port 3845",
+        "npx @senly/cli mcp --print-config zed"
+      ],
+      "notes": [
+        "Automatically discovers your billing file and baseURL from the current project.",
+        "Use --print-config zed, cursor, or claude to print a copyable editor config."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode",
+          "transport",
+          "baseUrl",
+          "config"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
         "paybill"
       ],
       "summary": "Set up paybill payments",
@@ -3930,13 +4152,18 @@
       "path": [
         "providers"
       ],
-      "summary": "Manage provider receiving account pins",
+      "summary": "Check provider settings and manage receiving accounts",
       "group": "Set up",
       "aliases": [],
       "usage": "providers <command> [options]",
       "arguments": [],
       "options": [],
       "commands": [
+        {
+          "name": "status",
+          "summary": "Check local provider settings and required packages",
+          "aliases": []
+        },
         {
           "name": "accept-account",
           "summary": "Accept a changed receiving account for a provider network",
@@ -3946,6 +4173,89 @@
       "examples": [],
       "notes": [],
       "result": null
+    },
+    {
+      "path": [
+        "providers",
+        "status"
+      ],
+      "summary": "Check local provider settings and required packages",
+      "group": null,
+      "aliases": [],
+      "usage": "providers status [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli providers status",
+        "npx @senly/cli providers status --json"
+      ],
+      "notes": [
+        "Checks environment settings and installed packages. Run doctor to check connectivity and stored accounts."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "network": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "provider",
+                "network",
+                "slug",
+                "mode",
+                "state",
+                "issues"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "networks"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "path": [
