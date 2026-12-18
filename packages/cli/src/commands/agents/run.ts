@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, dirname, join, relative, sep } from "node:path";
@@ -6,7 +5,7 @@ import { delimiter, dirname, join, relative, sep } from "node:path";
 import { runSignal } from "../../core/abort";
 import { discoverConfig, type LoadedConfig } from "../../core/config";
 import { canceled, CliError } from "../../core/errors";
-import { run, type RunResult } from "../../core/exec";
+import { run, type RunResult, spawnCommand } from "../../core/exec";
 import type { Output } from "../../core/output";
 import { detectProject, exists, type PackageManager } from "../../core/project";
 import { plain } from "../../core/redact";
@@ -183,11 +182,10 @@ export const ensureInstalled = async (
 export interface AgentLaunch {
 	cmd: string;
 	args: string[];
-	shell: boolean;
 	input?: string;
 }
 
-const STDIN_TASK = `"Do the task described in the input."`;
+const STDIN_TASK = "Do the task described in the input.";
 const STDIN_ARGS: Record<HeadlessAgent, string[] | null> = {
 	claude: ["-p", STDIN_TASK, "--permission-mode", "acceptEdits"],
 	codex: ["exec", "--sandbox", "workspace-write", "-"],
@@ -208,7 +206,6 @@ export const agentLaunch = (
 		return {
 			cmd: path,
 			args: agentCommand(agent, prompt, mcpConfigPath).args,
-			shell: false,
 		};
 	}
 	const baseArgs = STDIN_ARGS[agent];
@@ -228,7 +225,7 @@ export const agentLaunch = (
 		agent === "claude" && mcpConfigPath !== undefined
 			? [...baseArgs, "--mcp-config", mcpConfigPath]
 			: baseArgs;
-	return { cmd: `"${path}"`, args, shell: true, input: prompt };
+	return { cmd: path, args, input: prompt };
 };
 
 export const pickAgent = async (opts: {
@@ -372,13 +369,12 @@ const forwarded = (
 	opts: {
 		cwd: string;
 		env: NodeJS.ProcessEnv;
-		shell?: boolean;
 		input?: string;
 		stdin: boolean;
 	},
 ): Promise<RunResult> => {
 	const { promise, resolve, reject } = Promise.withResolvers<RunResult>();
-	const child = spawn(cmd, args, {
+	const child = spawnCommand(cmd, args, {
 		cwd: opts.cwd,
 		env: opts.env,
 		stdio: [
@@ -386,7 +382,6 @@ const forwarded = (
 			"pipe",
 			"pipe",
 		],
-		shell: opts.shell ?? process.platform === "win32",
 		signal: runSignal(),
 	});
 	if (opts.input !== undefined) {
@@ -560,7 +555,6 @@ export default defineCommand({
 				cwd,
 				env: agentEnv,
 				stdin: mode.stdin.tty,
-				shell: launch.shell,
 				input: launch.input,
 			});
 		} finally {

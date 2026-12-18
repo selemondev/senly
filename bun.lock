@@ -275,12 +275,14 @@
         "@senly/webhooks": "workspace:*",
         "@solana-program/token": "^0.18.0",
         "@solana/kit": "^8.6.0",
+        "cross-spawn": "^7.0.6",
         "jiti": "^2.7.0",
       },
       "devDependencies": {
         "@dotenvx/dotenvx": "^2.38.0",
         "@electric-sql/pglite": "^0.5.15",
         "@types/bun": "^1.4.4",
+        "@types/cross-spawn": "^6.0.6",
         "typescript": "7.0.2",
       },
       "peerDependencies": {
@@ -2205,6 +2207,8 @@
     "@types/connect": ["@types/connect@3.4.38", "", { "dependencies": { "@types/node": "*" } }, "sha512-K6uROf1LD88uDQqJCktA4yzL1YYAK6NgfsI0v/mTgyPKWsX1CnJ0XPSDhViejru1GcRkLWb8RlzFYJRqGUbaug=="],
 
     "@types/cookie": ["@types/cookie@0.6.0", "", {}, "sha512-4Kh9a6B2bQciAhf7FSuMRRkUWecJgJu9nPnx3yzpsfXX/c50REIqpHY4C82bXP90qrLtXtkDxTZosYO3UpOwlA=="],
+
+    "@types/cross-spawn": ["@types/cross-spawn@6.0.6", "", { "dependencies": { "@types/node": "*" } }, "sha512-fXRhhUkG4H3TQk5dBhQ7m/JDdSNHKwR2BBia62lhwEIq9xGiQKLxd6LymNhn47SjXhsUEPmxi+PKw2OkW4LLjA=="],
 
     "@types/d3-array": ["@types/d3-array@3.2.2", "", {}, "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw=="],
 
