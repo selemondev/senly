@@ -256,14 +256,12 @@ export const CLI_ERROR_AGENT = {
 	install_failed: none(
 		"Run the install command in fix; the Senly files are already written.",
 	),
+	project_changed: none(
+		"Review the changed file and run init again to preview the new plan.",
+	),
+	invalid_manifest: none("Correct package.json and run init again."),
 	file_exists: none(
 		"Run the command again with --name set to a folder that doesn't exist yet.",
-	),
-	scaffold_failed: none(
-		"Run the create command named in fix, then run init with --cwd set to the new app's folder.",
-	),
-	scaffold_missing: none(
-		"Run init with --cwd set to the folder the create command made.",
 	),
 	unknown_command: none(
 		"Run the command in fix to list the available commands, then run the command again with a listed one.",

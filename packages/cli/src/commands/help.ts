@@ -7,18 +7,17 @@ import {
 	type HelpDocument,
 	searchCommands,
 } from "../framework/describe";
-import { renderHelp } from "../framework/help";
+import { helpTable, renderHelp } from "../framework/help";
 import { resolveCommand, unknownCommand } from "../framework/parse";
 import { t } from "../framework/schema";
 
-const listing = (document: HelpDocument): string => {
+const listing = (document: HelpDocument, columns: number): string => {
 	const rows = document.commands.map((doc): [string, string] => [
 		doc.path.join(" "),
 		doc.summary,
 	]);
-	const width = Math.max(0, ...rows.map(([name]) => name.length)) + 3;
-	return rows
-		.map(([name, summary]) => `${name.padEnd(width)}${summary}`)
+	return helpTable(rows, columns)
+		.map((row) => row.slice(2))
 		.join("\n");
 };
 
@@ -50,6 +49,9 @@ export default defineCommand({
 	result: t.any("Command document, command list or search results"),
 	run: async ({ args, options, root, output, mode }) => {
 		const [first, ...rest] = args.command;
+		const columns = mode.stdout.tty
+			? mode.stdout.columns
+			: Number.POSITIVE_INFINITY;
 		if (first === "search") {
 			const query = rest.join(" ").trim();
 			if (query === "") {
@@ -68,10 +70,12 @@ export default defineCommand({
 					output.print(`No commands match ${query}.`);
 					return;
 				}
-				const width = Math.max(...results.map((hit) => hit.command.length)) + 3;
 				output.print(
-					results
-						.map((hit) => `${hit.command.padEnd(width)}${hit.summary}`)
+					helpTable(
+						results.map((hit) => [hit.command, hit.summary]),
+						columns,
+					)
+						.map((row) => row.slice(2))
 						.join("\n"),
 				);
 				return;
@@ -81,7 +85,7 @@ export default defineCommand({
 		if (options.all) {
 			const document = await describeAll(root);
 			if (!mode.json) {
-				output.print(listing(document));
+				output.print(listing(document, columns));
 				return;
 			}
 			return { json: { ...document } };

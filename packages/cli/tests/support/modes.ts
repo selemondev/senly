@@ -108,6 +108,10 @@ const recordingPrompts = (
 			mode.interactive
 				? next<(typeof input.options)[number]["value"]>(input.message)
 				: real.select(input),
+		autocomplete: async (input) =>
+			mode.interactive
+				? next<(typeof input.options)[number]["value"]>(input.message)
+				: real.autocomplete(input),
 		multiselect: async (input) =>
 			mode.interactive
 				? next<(typeof input.options)[number]["value"][]>(input.message)

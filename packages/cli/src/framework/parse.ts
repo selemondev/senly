@@ -45,7 +45,8 @@ export const optionsOf = (cmd: Command): OptionsDef => {
 	return defs;
 };
 
-export const helpLine = (path: string[]): string => cli("help", ...path);
+export const helpLine = (path: string[]): string =>
+	path[0] === "help" ? cli("help", "--help") : cli("help", ...path);
 
 const distance = (a: string, b: string): number => {
 	const row = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -100,7 +101,7 @@ export const resolveCommand = async (
 		const children = cmd.commands;
 		if (children === undefined) break;
 		const entry =
-			children[token] ??
+			(Object.hasOwn(children, token) ? children[token] : undefined) ??
 			Object.values(children).find((child) => child.aliases?.includes(token));
 		if (entry === undefined) {
 			if (cmd.run === undefined) unknown = token;
@@ -158,6 +159,7 @@ export const parseCommand = (
 	cmd: Command,
 	path: string[],
 	rest: string[],
+	deferPrompts = false,
 ): Parsed => {
 	const defs = optionsOf(cmd);
 	const spec = Object.fromEntries(
@@ -257,6 +259,7 @@ export const parseCommand = (
 	const missing = [
 		...Object.entries(defsArgs).flatMap(([name, def]) =>
 			def.required === true &&
+			!(deferPrompts && def.prompt && args[name] === undefined) &&
 			(args[name] === undefined || args[name]?.length === 0)
 				? [`<${name}>`]
 				: [],

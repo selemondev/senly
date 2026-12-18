@@ -37,7 +37,11 @@ describe("detectMode interactive", () => {
 		["stdin not a terminal", { stdin: { isTTY: false } }, "no-terminal"],
 		["stderr not a terminal", { stderr: { isTTY: false } }, "no-terminal"],
 	] as const)("is not interactive with %s", (_name, input, reason) => {
-		expect(modeOf(input)).toMatchObject({ interactive: false, reason });
+		expect(modeOf(input)).toMatchObject({
+			interactive: false,
+			reason,
+			stderr: { animate: false },
+		});
 	});
 
 	it("ignores CI=0 and CI=false", () => {
@@ -79,7 +83,10 @@ describe("detectMode presentation", () => {
 
 	it("turns color off for --no-color, NO_COLOR and TERM=dumb, and forces it with FORCE_COLOR", () => {
 		expect(modeOf({ color: false }).stderr.color).toBe(false);
-		expect(modeOf({ env: { NO_COLOR: "1" } }).stderr.color).toBe(false);
+		expect(modeOf({ env: { NO_COLOR: "1" } }).stderr).toMatchObject({
+			color: false,
+			animate: true,
+		});
 		expect(modeOf({ env: { TERM: "dumb" } }).stderr.color).toBe(false);
 		expect(
 			modeOf({ env: { FORCE_COLOR: "1" }, stdout: { isTTY: false } }).stdout

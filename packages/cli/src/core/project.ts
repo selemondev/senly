@@ -101,20 +101,40 @@ const readText = async (path: string): Promise<string | null> => {
 };
 
 interface PackageJson {
+	name?: string;
 	dependencies?: Record<string, string>;
 	devDependencies?: Record<string, string>;
 	packageManager?: string;
 }
 
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isDependencies = (value: unknown): value is Record<string, string> =>
+	value instanceof Object &&
+	!Array.isArray(value) &&
+	Object.values(value).every(isString);
+
+const isPackageJson = (value: unknown): value is PackageJson =>
+	value instanceof Object &&
+	!Array.isArray(value) &&
+	(!("name" in value) || isString(value.name)) &&
+	(!("packageManager" in value) || isString(value.packageManager)) &&
+	(!("dependencies" in value) || isDependencies(value.dependencies)) &&
+	(!("devDependencies" in value) || isDependencies(value.devDependencies));
+
+export const parsePackageJson = (text: string): PackageJson | null => {
+	try {
+		const value: unknown = JSON.parse(text);
+		return isPackageJson(value) ? value : null;
+	} catch {
+		return null;
+	}
+};
+
 const readPackageJson = async (cwd: string): Promise<PackageJson> => {
 	const text = await readText(join(cwd, "package.json"));
-	if (text === null) return {};
-	try {
-		// SAFETY: every field is optional and read defensively (`in`, optional chaining, string split).
-		return JSON.parse(text) as PackageJson;
-	} catch {
-		return {};
-	}
+	return text === null ? {} : (parsePackageJson(text) ?? {});
 };
 
 export const PACKAGE_MANAGERS: readonly PackageManager[] = [

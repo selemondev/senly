@@ -82,6 +82,7 @@ export const runMain = async (
 	try {
 		await runCli(options.root ?? main, argv, {
 			telemetry: options.telemetry ?? silentTelemetry,
+			welcome: async () => undefined,
 			prompts: options.prompts,
 			mode: {
 				env,
@@ -131,6 +132,7 @@ export const fakePrompts = (answers: PromptAnswer[] = []): FakePrompts => {
 	const prompts = {
 		confirm: async (input) => next("confirm", input),
 		select: async (input) => next("select", input),
+		autocomplete: async (input) => next("autocomplete", input),
 		multiselect: async (input) => next("multiselect", input),
 		text: async (input) => next("text", input),
 		password: async (input) => next("password", input),
