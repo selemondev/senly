@@ -200,6 +200,17 @@ const report = (output: Output, event: ApiEvent, delivery: Delivery): void => {
 	}
 	const time = new Date(event.created_at * 1000).toTimeString().slice(0, 8);
 	const head = `${time}  ${event.type.padEnd(TYPE_WIDTH)}  ${shorten(event.id, "evt_")}`;
+	if (output.mode.interactive && output.mode.stdout.tty) {
+		const duration = formatDuration(delivery.latencyMs);
+		if ("status" in delivery) {
+			const result = plain(`${head}  HTTP ${delivery.status}  ${duration}`);
+			if (delivery.status >= 200 && delivery.status < 300)
+				output.success(`Delivered  ${result}`);
+			else output.error(`Rejected   ${result}`);
+		} else
+			output.error(plain(`Failed     ${head}  ${delivery.error}  ${duration}`));
+		return;
+	}
 	output.info(
 		"status" in delivery
 			? `${head}  ${delivery.status}  ${delivery.latencyMs}ms`
@@ -244,7 +255,11 @@ export const forwardEvents = async (input: {
 	let newestAt = cursorAt;
 	const forwarded = new Set<string>();
 	let unsettled: ApiEvent[] = [];
-	output.info(`Forwarding events to ${target}. Press Ctrl+C to stop.`);
+	if (output.mode.interactive && output.mode.stdout.tty) {
+		output.success(`Connected to ${app.origin}`);
+		output.rows([["Forward to", plain(target)]]);
+		output.info("Waiting for new events. Press Ctrl+C to stop.");
+	} else output.info(`Forwarding events to ${target}. Press Ctrl+C to stop.`);
 	if (showSecret) output.note(secret, "Signing secret");
 	if (output.json)
 		output.print(
@@ -285,7 +300,10 @@ export const forwardEvents = async (input: {
 					fix: { text: "Start the dev server, then run:", command: app.rerun },
 				});
 			}
-			await sleep(backoffMs(reconnect, failures - 1), undefined, {
+			const delay = backoffMs(reconnect, failures - 1);
+			if (output.mode.interactive && output.mode.stdout.tty)
+				output.info(`Retry ${failures} in ${formatDuration(delay)}`);
+			await sleep(delay, undefined, {
 				signal,
 			}).catch(() => {});
 			continue;
