@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { useNpxRunner } from "../npx-runner";
-import { runMain } from "../support/cli";
+import { fakePrompts, runMain } from "../support/cli";
 import {
 	CONNECTED,
 	type DevApp,
@@ -143,6 +143,26 @@ const routes = (target: DevApp): string[] =>
 	target.requests.map((request) => `${request.method} ${request.path}`);
 
 describe("trigger", () => {
+	it("selects an event and collects a required phone before requesting a payment", async () => {
+		app = await paymentsApp({});
+		const { prompts, asked } = fakePrompts(["payment.succeeded", "0712345678"]);
+		const result = await runMain(
+			["trigger", "--cwd", project.dir, "--url", app.url, "--no-color"],
+			{ terminal: true, prompts },
+		);
+		expect(result.code).toBe(0);
+		expect(asked.map((item) => item.kind)).toEqual(["autocomplete", "text"]);
+		expect(result.stdout).toBe("pi_019a\n");
+		expect(result.stderr).toMatch(/Payment status\s+processing/);
+		expect(result.stderr).not.toContain("Triggered payment.succeeded");
+	});
+	it("keeps the event required without a terminal", async () => {
+		const result = await run("--json");
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(errorDocument(result.stderr).message).toContain("event");
+	});
+
 	it("rejects an unknown event as a usage error", async () => {
 		const result = await run("payment.refunded");
 

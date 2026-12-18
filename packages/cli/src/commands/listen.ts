@@ -424,6 +424,7 @@ export default defineCommand({
 		),
 	}),
 	run: async ({ options, cwd, output, mode, signal: runSignal }) => {
+		const live = mode.interactive && mode.stdout.tty;
 		const forwardTo = options["forward-to"];
 		const rerunBase =
 			forwardTo === undefined
@@ -434,8 +435,12 @@ export default defineCommand({
 			window === undefined
 				? runSignal
 				: AbortSignal.any([runSignal, AbortSignal.timeout(window)]);
+		if (live)
+			output.intro(forwardTo ? "Forward webhooks" : "Listen for payments");
 		const stopped = (): CommandResult => {
-			output.info(`Stopped listening after ${formatDuration(window ?? 0)}.`);
+			const message = `Stopped listening after ${formatDuration(window ?? 0)}.`;
+			if (live) output.outro(message);
+			else output.info(message);
 			return {
 				json: { event: "stopped", reason: "timeout", timeoutMs: window },
 			};
@@ -571,6 +576,7 @@ export default defineCommand({
 				if (response?.ok && response.body !== null) {
 					if (!listening) {
 						listening = true;
+						if (live) output.success(`Connected to ${app.origin}`);
 						output.info("Listening for payments. Press Ctrl+C to stop.");
 						if (output.json)
 							output.print(JSON.stringify({ event: "listening", callbackUrl }));
@@ -622,7 +628,10 @@ export default defineCommand({
 						},
 					});
 				}
-				await sleep(backoffMs(reconnect, failures), undefined, {
+				const delay = backoffMs(reconnect, failures);
+				if (live)
+					output.info(`Retry ${failures + 1} in ${formatDuration(delay)}`);
+				await sleep(delay, undefined, {
 					signal,
 				}).catch(() => {});
 			}

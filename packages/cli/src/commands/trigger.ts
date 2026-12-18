@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { toKenyanPhoneNumber } from "@senly/shared";
+
 import { requireMatchingCore } from "../core/app-version";
 import { discoverConfig } from "../core/config";
 import {
@@ -10,7 +12,9 @@ import {
 	withSpinner,
 } from "../core/dev-app";
 import { CliError } from "../core/errors";
-import { parsePhone } from "../core/phone";
+import { parsePhone, PHONE_FORMS } from "../core/phone";
+import type { Prompts } from "../core/prompt";
+import { plain } from "../core/redact";
 import { cli } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
@@ -154,6 +158,19 @@ export default defineCommand({
 		event: {
 			summary: "Event to send, such as payment.succeeded",
 			required: true,
+			prompt: (prompts: Prompts) =>
+				prompts.autocomplete({
+					option: "event",
+					message: "Which test event do you want to send?",
+					placeholder: "Search payments, customers, invoices…",
+					options: [...API_EVENTS, ...EVENTS].map((value) => ({
+						value,
+						hint: isTriggerEvent(value)
+							? "Payment through the tunnel"
+							: "Create test records",
+					})),
+					maxItems: 7,
+				}),
 		},
 	},
 	options: {
@@ -215,7 +232,7 @@ export default defineCommand({
 		}),
 		outcome: t.enum(["accepted"], "What the app did with the request"),
 	}),
-	run: async ({ args, options, cwd, output }) => {
+	run: async ({ args, options, cwd, output, mode, prompts }) => {
 		const event = args.event;
 		if (!isApiTriggerEvent(event) && !isTriggerEvent(event)) {
 			throw new CliError({
@@ -228,7 +245,7 @@ export default defineCommand({
 		}
 		const rerun = cli("trigger", event);
 		const currency = normalizeCurrencyOption(options.currency, rerun);
-		const phone =
+		let phone =
 			options.phone === undefined
 				? undefined
 				: parsePhone(options.phone, `${rerun} --phone 07XXXXXXXX`);
@@ -272,7 +289,23 @@ export default defineCommand({
 				network: options.network,
 				rerun: paymentRerun,
 			});
-			if (option.flow === "PUSH_PROMPT") {
+			if (
+				option.flow === "PUSH_PROMPT" &&
+				mode.interactive &&
+				mode.stdout.tty
+			) {
+				const entered = await prompts.text({
+					option: "--phone",
+					message: `Phone number for the ${option.network} test payment prompt`,
+					placeholder: "07XXXXXXXX",
+					validate: (value) =>
+						toKenyanPhoneNumber(value ?? "") === null
+							? `Enter ${PHONE_FORMS}`
+							: undefined,
+				});
+				phone = parsePhone(entered, `${rerun} --phone 07XXXXXXXX`);
+			}
+			if (option.flow === "PUSH_PROMPT" && phone === undefined) {
 				throw new CliError({
 					reason: "missing_phone",
 					message: `Can't trigger ${event}. It needs --phone.`,
@@ -402,7 +435,13 @@ export default defineCommand({
 				);
 			}
 		}
-		output.receipt("Triggered", event);
+		if (mode.interactive && mode.stdout.tty) {
+			output.rows([
+				["Requested event", event],
+				["Network", plain(option.network)],
+				["Payment status", plain(outcome.status)],
+			]);
+		} else output.receipt("Triggered", event);
 		return {
 			json: {
 				event: {
