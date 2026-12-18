@@ -1,8 +1,8 @@
 import { nextStep } from "../../core/errors";
-import { cli } from "../../core/runner";
+import { cli, projectFlags } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
-import { AGENT_IDS, AGENT_LABELS, agentStates } from "./targets";
+import { AGENT_IDS, AGENT_LABELS, agentStates, detectAgents } from "./targets";
 
 export default defineCommand({
 	name: "list",
@@ -22,17 +22,35 @@ export default defineCommand({
 			}),
 		),
 	}),
-	run: async ({ cwd, output }) => {
+	run: async ({ cwd, output, mode, options }) => {
 		const states = await agentStates(cwd);
-		output.table(
-			["id", "name", "status", "files"],
-			states.map((state) => [
-				state.id,
-				AGENT_LABELS[state.id],
-				state.installed ? "added" : "not added",
-				state.files.join(","),
-			]),
-		);
+		if (mode.interactive && mode.stdout.tty) {
+			const detected = new Set(detectAgents(cwd));
+			const installed = states.filter((state) => state.installed);
+			output.step(
+				`${installed.length} of ${states.length} agents have Senly rules`,
+			);
+			output.rows(
+				states.map((state) => {
+					const label = AGENT_LABELS[state.id];
+					const status = state.installed
+						? `Added · ${state.files.join(", ")}`
+						: detected.has(state.id)
+							? "Detected · no rules"
+							: "Not added";
+					return [label, status];
+				}),
+			);
+		} else
+			output.table(
+				["id", "name", "status", "files"],
+				states.map((state) => [
+					state.id,
+					AGENT_LABELS[state.id],
+					state.installed ? "added" : "not added",
+					state.files.join(","),
+				]),
+			);
 		return {
 			json: {
 				agents: states.map((state) => ({
@@ -42,7 +60,12 @@ export default defineCommand({
 			},
 			next: states.some((state) => state.installed)
 				? []
-				: [nextStep("Add the Senly rules", cli("agents", "add"))],
+				: [
+						nextStep(
+							"Add the Senly rules",
+							cli("agents", "add", ...projectFlags(options)),
+						),
+					],
 		};
 	},
 });
