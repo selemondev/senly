@@ -16,7 +16,14 @@ const DATABASE_SETUP: Record<
 	},
 	mysql: {
 		imports: ['import { createPool } from "mysql2/promise";'],
-		value: "createPool({ uri: process.env.DATABASE_URL })",
+		value: [
+			"createPool({",
+			"    uri: process.env.DATABASE_URL,",
+			"    ...(process.env.MYSQL_SERVER_PUBLIC_KEY && {",
+			'      serverPublicKey: process.env.MYSQL_SERVER_PUBLIC_KEY.replaceAll("\\\\n", "\\n"),',
+			"    }),",
+			"  })",
+		].join("\n"),
 		dependencies: ["mysql2"],
 	},
 };

@@ -1,10 +1,17 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
+import { reportCancel } from "../../core/abort";
 import { CANDIDATES } from "../../core/config";
+import { formatDuration } from "../../core/duration";
 import type { Reason } from "../../core/error-agents";
-import { CliError, type NextStep, nextStep, type Row } from "../../core/errors";
-import { run } from "../../core/exec";
+import {
+	canceled,
+	CliError,
+	type NextStep,
+	nextStep,
+	type Row,
+} from "../../core/errors";
 import {
 	detectPackageManager,
 	detectProject,
@@ -13,6 +20,7 @@ import {
 	isPackageManager,
 	PACKAGE_MANAGERS,
 	type PackageManager,
+	type Project,
 	runCommand,
 } from "../../core/project";
 import { plain } from "../../core/redact";
@@ -32,16 +40,29 @@ import { applyPlan, migrationSteps } from "../migrate";
 import { countChanges, summarizePlan, withMigrationPlan } from "../migration";
 import { detectDatabase, detectRedis } from "./detect-stack";
 import { databaseUrlPlaceholder, type EnvAnswers, maskEnv } from "./env";
+import { installDependencies } from "./install";
 import {
+	checkPlannedFiles,
 	type FileStatus,
 	inspectBilling,
+	mergeManifestPackages,
 	planInit,
 	readDependencies,
 	renderTree,
 	RUNTIME_ONLY_PACKAGES,
 } from "./plan";
-import { isValidAppName, needsScaffold, scaffoldApp } from "./scaffold";
-import type { ScaffoldFramework } from "./scaffold-commands";
+import {
+	alternateAppName,
+	buildStarterFiles,
+	initGitRepo,
+	isCurrentDirInput,
+	isFolderAvailable,
+	isInsideGitRepo,
+	isValidAppName,
+	needsScaffold,
+	packageNameFromDir,
+	scaffoldApp,
+} from "./scaffold";
 import {
 	DATABASE_IDS,
 	DATABASE_LABELS,
@@ -52,6 +73,7 @@ import {
 	REDIS_LABELS,
 	type RedisId,
 } from "./stack";
+import type { ScaffoldFramework } from "./starters";
 import { FRAMEWORK_LABELS, TEMPLATES } from "./templates";
 
 const BASE_PATH = "/api/billing";
@@ -68,8 +90,27 @@ const NOT_DETECTED = "not detected";
 const isFramework = (value: string): value is FrameworkId =>
 	Object.hasOwn(TEMPLATES, value);
 
+const FRAMEWORK_HINTS: Record<FrameworkId, string> = {
+	next: "App Router · hosted pages",
+	nuxt: "Vue · hosted pages",
+	sveltekit: "Svelte · hosted pages",
+	astro: "Node SSR",
+	"react-router": "Framework mode · hosted pages",
+	remix: "hosted pages",
+	"solid-start": "Solid · Nitro",
+	"tanstack-start": "React · hosted pages",
+	waku: "React RSC · hosted pages",
+	express: "Node server",
+	hono: "Web standard server",
+	elysia: "Bun or Node server",
+	nitro: "Universal server",
+	node: "Plain HTTP server",
+	bun: "Bun.serve",
+};
+
 const FRAMEWORK_OPTIONS = Object.entries(FRAMEWORK_LABELS).flatMap(
-	([value, label]) => (isFramework(value) ? [{ value, label }] : []),
+	([value, label]) =>
+		isFramework(value) ? [{ value, label, hint: FRAMEWORK_HINTS[value] }] : [],
 );
 
 const DEFAULT_APP_NAME = "my-app";
@@ -91,6 +132,13 @@ const resolvable = async (from: string, name: string): Promise<boolean> => {
 	}
 };
 
+interface PendingScaffold {
+	framework: ScaffoldFramework;
+	name: string;
+	dir: string;
+	starter: { files: Map<string, string>; dirs: Set<string> };
+}
+
 interface Choices {
 	packageManager?: PackageManager;
 	framework?: FrameworkId;
@@ -99,6 +147,7 @@ interface Choices {
 	redis?: RedisId;
 	agents?: AgentId[];
 	tunnel: boolean;
+	git: boolean;
 }
 
 interface MigrateReport {
@@ -111,6 +160,18 @@ interface Migrated {
 	report: MigrateReport | null;
 	next: string[];
 }
+
+interface SessionClose {
+	next: NextStep[];
+	warnings: Warning[];
+}
+
+const args = {
+	dir: {
+		summary: "Folder for a new app, or an existing app to set up",
+		variadic: false,
+	},
+} as const;
 
 const options = {
 	framework: {
@@ -147,6 +208,11 @@ const options = {
 		type: "boolean",
 		summary: "Add the dev tunnel for payment callbacks",
 	},
+	git: {
+		type: "boolean",
+		negatable: true,
+		summary: "Initialize a git repository for a new app",
+	},
 	install: {
 		type: "boolean",
 		default: true,
@@ -180,9 +246,11 @@ export default defineCommand({
 	name: "init",
 	summary: "Set up Senly in an app",
 	group: "Set up",
+	args,
 	options,
 	examples: [
 		"npx @senly/cli init",
+		"npx @senly/cli init my-app",
 		"npx @senly/cli init --framework next --yes",
 		"npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
 		"npx @senly/cli init --agent claude --dry-run",
@@ -191,7 +259,7 @@ export default defineCommand({
 		`Frameworks: ${Object.keys(TEMPLATES).join(", ")}.`,
 		`Databases: ${DATABASE_IDS.join(", ")}. Redis clients: ${REDIS_IDS.join(", ")}.`,
 		`Package managers: ${PACKAGE_MANAGERS.join(", ")}. Coding agents: ${AGENT_IDS.join(", ")}.`,
-		"A folder without package.json gets a new app first; --framework picks which.",
+		"Pass a folder (e.g. init my-app or init .) to create a new app, or run inside an existing app.",
 	],
 	context: ["project"],
 	result: t.object({
@@ -229,24 +297,49 @@ export default defineCommand({
 		),
 		outcome: t.enum(["created", "unchanged", "planned"]),
 	}),
-	run: async ({ options: opts, cwd: base, output, mode, prompts }) => {
+	run: async ({
+		startedAt,
+		args: parsedArgs,
+		options: opts,
+		argv,
+		cwd: base,
+		output,
+		mode,
+		prompts,
+	}) => {
+		const elapsed = () => formatDuration(performance.now() - startedAt);
 		const ask = mode.interactive && !opts.yes;
-		let asked = 0;
-		const track = async <T>(pending: Promise<T>): Promise<T> => {
-			const value = await pending;
-			asked += 1;
-			return value;
-		};
-		output.progress("Reading the project…");
-		const basePm = await detectPackageManager(base);
-		let packageManager: PackageManager = basePm ?? invokingRunner() ?? "npm";
-		const cli = (argv: string[]) =>
-			runCommand(packageManager, "@senly/cli", argv).join(" ");
+		const dirArg = parsedArgs.dir?.trim();
+		const initialDir =
+			dirArg !== undefined && dirArg !== "" ? resolve(base, dirArg) : base;
+		const currentPm = invokingRunner();
+		const basePm = await detectPackageManager(initialDir);
+		let packageManager: PackageManager = basePm ?? currentPm ?? "npm";
+		const cli = (args: string[]) =>
+			runCommand(packageManager, "@senly/cli", args).join(" ");
 
 		const flagged = opts["package-manager"];
 		const flaggedPm =
 			flagged !== undefined && isPackageManager(flagged) ? flagged : undefined;
 		if (flaggedPm !== undefined) packageManager = flaggedPm;
+		const skipTunnel = argv.includes("--no-tunnel") && !opts.tunnel;
+		const gitFlagged = argv.includes("--git") || argv.includes("--no-git");
+		const retryBase = (keepDir = true) => [
+			"init",
+			...(dirArg && keepDir ? [quote(dirArg)] : []),
+			...(opts.cwd ? ["--cwd", quote(opts.cwd)] : []),
+			...(opts["dry-run"] ? ["--dry-run"] : []),
+			...(opts["non-interactive"] ? ["--non-interactive"] : []),
+		];
+		const retryFlags = [
+			...(skipTunnel ? ["--no-tunnel"] : []),
+			...(opts.install ? [] : ["--no-install"]),
+			...(opts.migrate ? [] : ["--no-migrate"]),
+			...(gitFlagged && !opts.git ? ["--no-git"] : []),
+			...(opts.config === undefined ? [] : ["--config", quote(opts.config)]),
+		];
+		const corrected = (flag: string, value: string) =>
+			cli([...retryBase(), flag, value, ...retryFlags]);
 		const invalid: CliError[] = [];
 		const unknown = (
 			reason: Reason,
@@ -264,7 +357,7 @@ export default defineCommand({
 						["Option", `--${option}`],
 						["Accepted", accepted.join(", ")],
 					],
-					fix: { text: "Run:", command: cli(["init", `--${option}`, example]) },
+					fix: { text: "Run:", command: corrected(`--${option}`, example) },
 					data: { option: `--${option}`, value: plain(value) },
 				}),
 			);
@@ -320,7 +413,7 @@ export default defineCommand({
 					],
 					fix: {
 						text: "Run:",
-						command: cli(["init", "--name", DEFAULT_APP_NAME]),
+						command: corrected("--name", DEFAULT_APP_NAME),
 					},
 					data: { option: "--name", value: plain(opts.name) },
 				}),
@@ -331,7 +424,7 @@ export default defineCommand({
 			try {
 				flaggedAgents = parseAgentList(opts.agent, {
 					allowEmpty: true,
-					fix: cli(["init", "--agent", "claude,codex"]),
+					fix: corrected("--agent", "claude,codex"),
 				});
 			} catch (error) {
 				if (!(error instanceof CliError)) throw error;
@@ -368,18 +461,27 @@ export default defineCommand({
 					: undefined,
 			agents: flaggedAgents,
 			tunnel: opts.tunnel,
+			git: opts.git,
 		};
+
 		let scaffolded: Scaffolded | null = null;
-		let enter: string | null = null;
+		const cd = (dir: string) => {
+			const target = relative(process.cwd(), dir);
+			return !target
+				? null
+				: "cd " + quote(/^[-~]/.test(target) ? "./" + target : target);
+		};
+		let enter =
+			dirArg || (mode.interactive && opts.cwd) ? cd(initialDir) : null;
 		const initLine = (
-			over: { framework?: FrameworkId; name?: string | null } = {},
+			over: { framework?: FrameworkId; name?: string } = {},
 		): string => {
 			const framework = over.framework ?? chosen.framework;
-			const name = over.name === undefined ? chosen.name : over.name;
+			const name = over.name ?? chosen.name;
 			return cli([
-				"init",
+				...retryBase(over.name === undefined),
 				...(framework === undefined ? [] : ["--framework", framework]),
-				...(name === undefined || name === null ? [] : ["--name", name]),
+				...(name === undefined ? [] : ["--name", name]),
 				...(chosen.packageManager === undefined
 					? []
 					: ["--package-manager", chosen.packageManager]),
@@ -393,36 +495,50 @@ export default defineCommand({
 					? []
 					: ["--dialect", chosen.database]),
 				...(chosen.redis === undefined ? [] : ["--redis", chosen.redis]),
-				...(opts.install ? [] : ["--no-install"]),
-				...(opts.migrate ? [] : ["--no-migrate"]),
+				...retryFlags,
 				...(chosen.tunnel ? ["--tunnel"] : []),
-				...(opts.config === undefined ? [] : ["--config", quote(opts.config)]),
+				...(chosen.git ? ["--git"] : []),
 			]);
 		};
-		const rerun = (): string =>
-			enter === null ? initLine() : `${enter} && ${initLine({ name: null })}`;
-		const askPackageManager = async (): Promise<PackageManager> =>
-			track(
-				prompts.select<PackageManager>({
-					option: "--package-manager",
-					message: "Package manager",
-					options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
-					initialValue: packageManager,
-				}),
-			);
 
-		if (await needsScaffold(base)) {
-			if (opts["dry-run"]) {
-				throw new CliError({
-					reason: "invalid_arguments",
-					message:
-						"Can't plan a new app with --dry-run. The folder has no package.json.",
-					rows: [["Folder", base]],
-					fix: { text: "Run init without --dry-run to create the app first." },
-					data: { option: "--dry-run" },
-				});
-			}
-			let framework: ScaffoldFramework;
+		const chooseFramework = (initialValue?: ScaffoldFramework) =>
+			prompts.autocomplete<ScaffoldFramework>({
+				option: "--framework",
+				message: "Framework for the new app",
+				placeholder: "Type to filter…",
+				options: FRAMEWORK_OPTIONS.flatMap((option) =>
+					option.value === "remix"
+						? []
+						: [
+								{
+									value: option.value,
+									label: option.label,
+									hint: option.hint,
+								},
+							],
+				),
+				initialValue,
+				maxItems: 7,
+			});
+		const askPackageManager = async (
+			initialValue = currentPm ?? basePm ?? packageManager,
+		): Promise<PackageManager> =>
+			prompts.select<PackageManager>({
+				option: "--package-manager",
+				message: "Which package manager would you like to use?",
+				options: PACKAGE_MANAGERS.map((value) => ({
+					value,
+					label: value,
+					hint: currentPm === value ? "current" : undefined,
+				})),
+				initialValue,
+			});
+
+		output.intro("Set up Senly");
+		if (!mode.interactive) output.progress("Reading the project…");
+
+		let pendingScaffold: PendingScaffold | null = null;
+		if (await needsScaffold(initialDir)) {
 			if (chosen.framework === "remix") {
 				throw new CliError({
 					reason: "framework_not_scaffolded",
@@ -439,28 +555,92 @@ export default defineCommand({
 					data: { option: "--framework", value: "remix" },
 				});
 			}
+			const baseEmpty = await isFolderAvailable(base);
+			const validateProjectTarget = (
+				raw: string | undefined,
+				fallback: string,
+			): string | undefined => {
+				const value = (raw ?? "").trim() || fallback;
+				if (isCurrentDirInput(value)) {
+					return baseEmpty
+						? undefined
+						: "This folder isn't empty. Enter a new folder name.";
+				}
+				const targetName = basename(resolve(base, value));
+				return isValidAppName(targetName)
+					? undefined
+					: "Use a valid npm package name, like my-app.";
+			};
+			let dir: string;
+			let name: string;
+			if (dirArg !== undefined && dirArg !== "") {
+				dir = initialDir;
+				name = chosen.name ?? packageNameFromDir(dir, DEFAULT_APP_NAME);
+			} else if (chosen.name !== undefined) {
+				name = chosen.name;
+				dir = resolve(base, name);
+			} else if (ask) {
+				const defaultTarget = baseEmpty ? "." : DEFAULT_APP_NAME;
+				const entered = await prompts.text({
+					option: "--name",
+					message: "Where would you like to create your project?",
+					placeholder: defaultTarget,
+					defaultValue: defaultTarget,
+					validate: (value) => validateProjectTarget(value, defaultTarget),
+				});
+				const trimmed = entered.trim() || defaultTarget;
+				if (isCurrentDirInput(trimmed)) {
+					dir = base;
+					name = packageNameFromDir(base, DEFAULT_APP_NAME);
+				} else {
+					dir = resolve(base, trimmed);
+					name = packageNameFromDir(dir, DEFAULT_APP_NAME);
+				}
+			} else {
+				name = DEFAULT_APP_NAME;
+				dir = resolve(base, name);
+			}
+			while (ask && !(await isFolderAvailable(dir))) {
+				const display = relative(base, dir) || ".";
+				const action = await prompts.select<"different" | "cancel">({
+					option: "--name",
+					message: `The folder ${display} isn't empty. What would you like to do?`,
+					options: [
+						{ value: "different", label: "Choose a different folder" },
+						{ value: "cancel", label: "Cancel" },
+					],
+				});
+				if (action === "cancel") throw canceled("Nothing was created.");
+				const suggested = alternateAppName(name);
+				const nextTarget = await prompts.text({
+					option: "--name",
+					message: "Where would you like to create your project?",
+					placeholder: suggested,
+					defaultValue: suggested,
+					validate: (value) => validateProjectTarget(value, suggested),
+				});
+				const trimmed = nextTarget.trim() || suggested;
+				if (isCurrentDirInput(trimmed)) {
+					dir = base;
+					name = packageNameFromDir(base, DEFAULT_APP_NAME);
+				} else {
+					dir = resolve(base, trimmed);
+					name = packageNameFromDir(dir, DEFAULT_APP_NAME);
+				}
+			}
+			chosen.name = name;
+			let framework: ScaffoldFramework;
 			if (chosen.framework !== undefined) {
 				framework = chosen.framework;
 			} else if (mode.interactive) {
-				framework = await track(
-					prompts.select<ScaffoldFramework>({
-						option: "--framework",
-						message: "Framework for the new app",
-						options: FRAMEWORK_OPTIONS.flatMap((option) =>
-							option.value === "remix"
-								? []
-								: [{ value: option.value, label: option.label }],
-						),
-						maxItems: 7,
-					}),
-				);
+				framework = await chooseFramework();
 			} else {
 				throw new CliError({
 					reason: "missing_framework",
 					message:
 						"Can't create a new app without --framework in non-interactive mode.",
 					rows: [
-						["Folder", base],
+						["Folder", initialDir],
 						[
 							"Cause",
 							"The folder has no package.json, so init creates an app first.",
@@ -468,132 +648,191 @@ export default defineCommand({
 					],
 					fix: {
 						text: "Pass --framework, then run:",
-						command: `${initLine({ framework: "hono", name: chosen.name ?? DEFAULT_APP_NAME })} --yes`,
+						command: initLine({ framework: "hono" }),
 					},
 					data: { option: "--framework" },
 				});
 			}
 			chosen.framework = framework;
-			const name =
-				chosen.name ??
-				(ask
-					? await track(
-							prompts.text({
-								option: "--name",
-								message: "Project name",
-								placeholder: DEFAULT_APP_NAME,
-								defaultValue: DEFAULT_APP_NAME,
-								validate: (value) =>
-									isValidAppName(value || DEFAULT_APP_NAME)
-										? undefined
-										: "Use a valid npm package name, like my-app.",
-							}),
-						)
-					: DEFAULT_APP_NAME);
-			chosen.name = name;
-			if (flaggedPm === undefined && basePm === null && ask) {
+			if (flaggedPm === undefined && ask) {
 				packageManager = await askPackageManager();
 			}
 			chosen.packageManager = packageManager;
-			if (!opts.yes && !mode.interactive) {
+			if (!opts.yes && !mode.interactive && !opts["dry-run"]) {
 				throw new CliError({
 					reason: "confirmation_required",
 					message: "Can't create an app without --yes in non-interactive mode.",
 					rows: [
-						["Folder", join(base, name)],
+						["Folder", dir],
 						["Framework", FRAMEWORK_LABELS[framework]],
 					],
-					fix: { text: "Pass --yes, then run:", command: `${rerun()} --yes` },
+					fix: {
+						text: "Pass --yes, then run:",
+						command: `${initLine()} --yes`,
+					},
 					data: {
 						option: "--yes",
-						effects: { create: { framework, name, dir: join(base, name) } },
+						effects: { create: { framework, name, dir } },
 					},
 				});
 			}
-			const dir = await scaffoldApp({
-				cwd: base,
-				name,
-				framework,
-				packageManager,
-				output,
-				skipInstall: !opts.install,
-				fixes: {
-					retry: (retryName) => initLine({ name: retryName }),
-					inside: initLine({ name: null }),
-				},
-			});
-			output.receipt("Created", name);
-			scaffolded = { framework, name, dir };
-			enter = `cd ${quote(relative(process.cwd(), dir) || ".")}`;
+			if (!(await isFolderAvailable(dir))) {
+				throw new CliError({
+					reason: "file_exists",
+					message: `Can't create ${name}. The folder isn't empty.`,
+					rows: [["Folder", dir]],
+					fix: {
+						text: "Pick another name, then run:",
+						command: initLine({ name: alternateAppName(name) }),
+					},
+					data: { path: dir },
+				});
+			}
+			const starter = buildStarterFiles(framework, name, packageManager);
+			pendingScaffold = { framework, name, dir, starter };
+			enter = resolve(dir) === resolve(base) ? null : cd(dir);
 		}
 
-		const cwd = scaffolded?.dir ?? base;
-		const project = await detectProject(cwd);
-		const detectedPm =
-			scaffolded === null ? basePm : await detectPackageManager(cwd);
+		const cwd = pendingScaffold?.dir ?? initialDir;
+		const manifestBefore =
+			pendingScaffold === null
+				? await readFile(join(cwd, "package.json"), "utf8")
+				: null;
+		const project: Project =
+			pendingScaffold !== null
+				? {
+						cwd,
+						packageManager,
+						framework: pendingScaffold.framework,
+						typescript: true,
+						srcDir: pendingScaffold.starter.dirs.has("src"),
+						env: {},
+						encryptedEnv: [],
+					}
+				: await detectProject(cwd);
+		const detectedPm = pendingScaffold === null ? basePm : packageManager;
 		if (flaggedPm === undefined) packageManager = detectedPm ?? packageManager;
 
-		const dependencies = await readDependencies(cwd);
+		const dependencies =
+			manifestBefore !== null
+				? await readDependencies(cwd, manifestBefore)
+				: {};
+		if (
+			ask &&
+			opts.install &&
+			!opts["dry-run"] &&
+			dependencies["@senly/core"] &&
+			!(await resolvable(cwd, "@senly/core"))
+		) {
+			if (!flaggedPm && !detectedPm) packageManager = await askPackageManager();
+			const action = await prompts.select({
+				option: "--install",
+				message:
+					"Senly is listed in package.json but is missing from node_modules",
+				options: [
+					{
+						value: "resume",
+						label: "Resume installation",
+						hint: `${packageManager} install · keep project files`,
+					},
+					{ value: "setup", label: "Review setup from the start" },
+					{ value: "cancel", label: "Cancel" },
+				],
+			});
+			if (action === "cancel") throw canceled();
+			if (action === "resume") {
+				const result = await installDependencies({
+					cwd,
+					folder: cd(cwd),
+					commands: [[packageManager, "install"]],
+					manager: packageManager,
+					interactive: true,
+					packageCount: 0,
+					starter: true,
+					prompts,
+					output,
+				});
+				packageManager = result.manager;
+				noteRun({ packageManager });
+				output.nextSteps([
+					...(enter ? [nextStep("Go to the app", enter)] : []),
+					...result.remaining.map((args) =>
+						nextStep("Install dependencies", args.join(" ")),
+					),
+					nextStep("Check the setup", cli(["doctor"])),
+				]);
+				output.outro(`Finished in ${elapsed()}`);
+				return;
+			}
+		}
 		const detected = {
-			database: detectDatabase({
-				dependencies,
-				databaseUrl: project.env.DATABASE_URL,
-			}),
-			redis: detectRedis(dependencies),
-			agents: detectAgents(cwd),
+			database:
+				pendingScaffold === null
+					? detectDatabase({
+							dependencies,
+							databaseUrl: project.env.DATABASE_URL,
+						})
+					: null,
+			redis: pendingScaffold === null ? detectRedis(dependencies) : null,
+			agents: pendingScaffold === null ? detectAgents(cwd) : [],
 		};
 		const fromFlag = (value: string, flag: string): string =>
 			`${value} (from --${flag})`;
-		const found: Row[] = [
-			[
-				"Framework",
-				opts.framework !== undefined && isFramework(opts.framework)
-					? fromFlag(FRAMEWORK_LABELS[opts.framework], "framework")
-					: project.framework === null
-						? NOT_DETECTED
-						: FRAMEWORK_LABELS[project.framework],
-			],
-			[
-				"Package manager",
-				flaggedPm === undefined
-					? (detectedPm ?? NOT_DETECTED)
-					: fromFlag(flaggedPm, "package-manager"),
-			],
-			["Language", project.typescript ? "TypeScript" : "JavaScript"],
-			[
-				"Database",
-				chosen.database !== undefined
-					? fromFlag(DATABASE_LABELS[chosen.database], "dialect")
-					: detected.database === null
-						? NOT_DETECTED
-						: DATABASE_LABELS[detected.database],
-			],
-			[
-				"Redis client",
-				chosen.redis !== undefined
-					? fromFlag(REDIS_LABELS[chosen.redis], "redis")
-					: detected.redis === null
-						? NOT_DETECTED
-						: REDIS_LABELS[detected.redis],
-			],
-			[
-				"Agent files",
-				flaggedAgents !== undefined
-					? fromFlag(
-							flaggedAgents.length === 0
-								? "none"
-								: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
-							"agent",
-						)
-					: detected.agents.length === 0
-						? NOT_DETECTED
-						: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
-			],
-		];
-		output.rows(found);
+		if (pendingScaffold === null) {
+			const found: Row[] = [
+				[
+					"Framework",
+					opts.framework !== undefined && isFramework(opts.framework)
+						? fromFlag(FRAMEWORK_LABELS[opts.framework], "framework")
+						: project.framework === null
+							? NOT_DETECTED
+							: FRAMEWORK_LABELS[project.framework],
+				],
+				[
+					"Package manager",
+					flaggedPm === undefined
+						? (detectedPm ?? NOT_DETECTED)
+						: fromFlag(flaggedPm, "package-manager"),
+				],
+				["Language", project.typescript ? "TypeScript" : "JavaScript"],
+				[
+					"Database",
+					chosen.database !== undefined
+						? fromFlag(DATABASE_LABELS[chosen.database], "dialect")
+						: detected.database === null
+							? NOT_DETECTED
+							: DATABASE_LABELS[detected.database],
+				],
+				[
+					"Redis client",
+					chosen.redis !== undefined
+						? fromFlag(REDIS_LABELS[chosen.redis], "redis")
+						: detected.redis === null
+							? NOT_DETECTED
+							: REDIS_LABELS[detected.redis],
+				],
+				[
+					"Agent files",
+					flaggedAgents !== undefined
+						? fromFlag(
+								flaggedAgents.length === 0
+									? "none"
+									: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
+								"agent",
+							)
+						: detected.agents.length === 0
+							? NOT_DETECTED
+							: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
+				],
+			];
+			const shown = mode.interactive
+				? found.filter(([, value]) => value !== NOT_DETECTED)
+				: found;
+			output.rows(shown);
+		}
 
 		if (
-			scaffolded === null &&
+			pendingScaffold === null &&
 			flaggedPm === undefined &&
 			detectedPm === null &&
 			ask
@@ -604,22 +843,21 @@ export default defineCommand({
 		chosen.packageManager = packageManager;
 
 		let framework: FrameworkId;
-		if (scaffolded !== null) {
-			framework = project.framework ?? scaffolded.framework;
+		if (pendingScaffold !== null) {
+			framework = pendingScaffold.framework;
 		} else if (chosen.framework !== undefined) {
 			framework = chosen.framework;
 		} else if (project.framework !== null) {
 			framework = project.framework;
 		} else if (mode.interactive) {
-			framework = await track(
-				prompts.select<FrameworkId>({
-					option: "--framework",
-					message: "Which framework does this app use?",
-					options: FRAMEWORK_OPTIONS,
-					initialValue: packageManager === "bun" ? "bun" : "node",
-					maxItems: 7,
-				}),
-			);
+			framework = await prompts.autocomplete<FrameworkId>({
+				option: "--framework",
+				message: "Which framework does this app use?",
+				placeholder: "Type to filter…",
+				options: FRAMEWORK_OPTIONS,
+				initialValue: packageManager === "bun" ? "bun" : "node",
+				maxItems: 7,
+			});
 		} else {
 			throw new CliError({
 				reason: "missing_framework",
@@ -631,7 +869,7 @@ export default defineCommand({
 				],
 				fix: {
 					text: "Pass --framework, then run:",
-					command: cli(["init", "--framework", "hono", "--yes"]),
+					command: initLine({ framework: "hono" }),
 				},
 				data: { option: "--framework" },
 			});
@@ -640,23 +878,55 @@ export default defineCommand({
 		noteRun({ framework, packageManager });
 		const answers: EnvAnswers = {};
 
+		const chooseDatabase = (initialValue: DatabaseId = "postgres") =>
+			prompts.select<DatabaseId>({
+				option: "--dialect",
+				message: "Database",
+				options: DATABASE_IDS.map((value) => ({
+					value,
+					label: DATABASE_LABELS[value],
+					hint: value === "postgres" ? "recommended" : undefined,
+				})),
+				initialValue,
+			});
+		const chooseRedis = (initialValue: RedisId = "ioredis") =>
+			prompts.select<RedisId>({
+				option: "--redis",
+				message: "Redis client",
+				options: REDIS_IDS.map((value) => ({
+					value,
+					label: REDIS_LABELS[value],
+					hint: value === "ioredis" ? "recommended" : "REST + TCP queue",
+				})),
+				initialValue,
+			});
+		const enterUrl = () =>
+			prompts.password({
+				option: "DATABASE_URL",
+				validate: (value) =>
+					value && /[\r\n]/.test(value)
+						? "Enter a single-line database URL."
+						: undefined,
+				message: `Database URL (e.g. ${databaseUrlPlaceholder(database)}; leave empty to set later)`,
+			});
+		const chooseAgents = (initialValues: AgentId[]) =>
+			prompts.multiselect<AgentId>({
+				option: "--agent",
+				message: "Coding agents",
+				options: AGENT_IDS.map((value) => ({
+					value,
+					label: AGENT_LABELS[value],
+				})),
+				initialValues,
+				required: false,
+			});
 		let database: DatabaseId;
 		if (opts.dialect !== undefined && isDatabaseId(opts.dialect)) {
 			database = opts.dialect;
 		} else if (detected.database !== null) {
 			database = detected.database;
 		} else if (ask) {
-			database = await track(
-				prompts.select<DatabaseId>({
-					option: "--dialect",
-					message: "Which database does this app use?",
-					options: DATABASE_IDS.map((value) => ({
-						value,
-						label: DATABASE_LABELS[value],
-					})),
-					initialValue: "postgres",
-				}),
-			);
+			database = await chooseDatabase();
 		} else {
 			database = "postgres";
 		}
@@ -664,15 +934,12 @@ export default defineCommand({
 		noteRun({ database });
 		if (
 			ask &&
-			!("DATABASE_URL" in project.env) &&
+			!opts["dry-run"] &&
+			!project.env.DATABASE_URL &&
+			!process.env.DATABASE_URL &&
 			!project.encryptedEnv.includes("DATABASE_URL")
 		) {
-			answers.databaseUrl = await track(
-				prompts.password({
-					option: "DATABASE_URL",
-					message: `Database URL (e.g. ${databaseUrlPlaceholder(database)}; leave empty to set it later)`,
-				}),
-			);
+			answers.databaseUrl = await enterUrl();
 		}
 
 		let redis: RedisId;
@@ -681,17 +948,7 @@ export default defineCommand({
 		} else if (detected.redis !== null) {
 			redis = detected.redis;
 		} else if (ask) {
-			redis = await track(
-				prompts.select<RedisId>({
-					option: "--redis",
-					message: "Which Redis client should billing use?",
-					options: REDIS_IDS.map((value) => ({
-						value,
-						label: REDIS_LABELS[value],
-					})),
-					initialValue: "ioredis",
-				}),
-			);
+			redis = await chooseRedis();
 		} else {
 			redis = "ioredis";
 		}
@@ -710,39 +967,31 @@ export default defineCommand({
 			database,
 			redis,
 			config,
+			virtualFiles: pendingScaffold?.starter.files,
+			virtualDirs: pendingScaffold?.starter.dirs,
 		});
 		let tunnel =
 			opts.tunnel || (existing?.source.includes("cloudflare(") ?? false);
-		if (ask && !tunnel) {
-			tunnel = await track(
-				prompts.confirm({
-					option: "--tunnel",
-					message:
-						"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
-					initialValue: false,
-				}),
-			);
+		if (ask && !tunnel && !skipTunnel) {
+			tunnel = await prompts.confirm({
+				option: "--tunnel",
+				message:
+					"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				initialValue: false,
+			});
 		}
 		chosen.tunnel = tunnel;
 
 		let agents: AgentId[];
+		let askedAgents = false;
 		if (flaggedAgents !== undefined) {
 			agents = flaggedAgents;
 		} else {
-			const defaults = await defaultAgentSelection(cwd);
+			const defaults =
+				pendingScaffold !== null ? [] : await defaultAgentSelection(cwd);
 			if (ask) {
-				const picked = await track(
-					prompts.multiselect<AgentId>({
-						option: "--agent",
-						message: "Coding agents",
-						options: AGENT_IDS.map((value) => ({
-							value,
-							label: AGENT_LABELS[value],
-						})),
-						initialValues: defaults,
-						required: false,
-					}),
-				);
+				askedAgents = true;
+				const picked = await chooseAgents(defaults);
 				agents = [
 					...defaults.filter((id) => picked.includes(id)),
 					...picked.filter((id) => !defaults.includes(id)),
@@ -754,6 +1003,152 @@ export default defineCommand({
 		chosen.agents = agents;
 		noteRun({ agents });
 
+		const askGit =
+			pendingScaffold !== null &&
+			!gitFlagged &&
+			ask &&
+			!(await isInsideGitRepo(pendingScaffold.dir));
+		if (askGit) {
+			chosen.git = await prompts.confirm({
+				option: "--git",
+				message: "Initialize a git repository?",
+				initialValue: true,
+			});
+		}
+
+		if (ask && !opts["dry-run"]) {
+			const fields = new Map<string, () => Promise<void>>();
+			const starter = pendingScaffold;
+			if (starter && !opts.framework)
+				fields.set("Framework", async () => {
+					starter.framework = await chooseFramework(starter.framework);
+					framework = starter.framework;
+				});
+			if (!starter && !opts.framework && !project.framework && !existing)
+				fields.set("Framework", async () => {
+					framework = await prompts.autocomplete<FrameworkId>({
+						option: "--framework",
+						message: "Which framework does this app use?",
+						options: FRAMEWORK_OPTIONS,
+						initialValue: framework,
+						maxItems: 7,
+					});
+				});
+			if (!flaggedPm && (starter || !detectedPm))
+				fields.set("Package manager", async () => {
+					packageManager = await askPackageManager(packageManager);
+				});
+			if (!opts.dialect && !detected.database)
+				fields.set("Database", async () => {
+					const before = database;
+					database = await chooseDatabase(database);
+					if (before !== database && answers.databaseUrl !== undefined)
+						answers.databaseUrl = await enterUrl();
+				});
+			if (answers.databaseUrl !== undefined)
+				fields.set("Database URL", async () => {
+					answers.databaseUrl = await enterUrl();
+				});
+			if (!opts.redis && !detected.redis)
+				fields.set("Redis client", async () => {
+					redis = await chooseRedis(redis);
+				});
+			if (
+				!skipTunnel &&
+				!opts.tunnel &&
+				!existing?.source.includes("cloudflare(")
+			)
+				fields.set("Dev tunnel", async () => {
+					tunnel = !tunnel;
+				});
+			if (!flaggedAgents)
+				fields.set("Coding agents", async () => {
+					agents = await chooseAgents(agents);
+				});
+			if (askGit)
+				fields.set("Git", async () => {
+					chosen.git = !chosen.git;
+				});
+			for (;;) {
+				const summary: Row[] = [
+					["Project", plain(relative(process.cwd(), cwd) || ".")],
+					["Framework", FRAMEWORK_LABELS[framework]],
+					["Package manager", packageManager],
+					["Database", DATABASE_LABELS[database]],
+					[
+						"Database URL",
+						answers.databaseUrl ||
+						project.env.DATABASE_URL ||
+						project.encryptedEnv.includes("DATABASE_URL")
+							? "Configured"
+							: "Set later",
+					],
+					["Redis client", REDIS_LABELS[redis]],
+					["Dev tunnel", tunnel ? "On" : "Off"],
+					[
+						"Coding agents",
+						agents.map((id) => AGENT_LABELS[id]).join(", ") || "None",
+					],
+				];
+				if (starter) summary.push(["Git", chosen.git ? "Initialize" : "Skip"]);
+				output.rows(summary);
+				const review = await prompts.select({
+					option: "--yes",
+					message: "Review setup",
+					options: [
+						{
+							value: "continue",
+							label: starter
+								? opts.install
+									? "Create app and install dependencies"
+									: "Create app"
+								: "Preview file changes",
+						},
+						...(fields.size
+							? [{ value: "edit", label: "Change a selection" }]
+							: []),
+						{ value: "cancel", label: "Cancel" },
+					],
+				});
+				if (review === "continue") break;
+				if (review === "cancel") throw canceled("Nothing was written.");
+				const field = await prompts.select({
+					option: "--yes",
+					message: "Change a selection",
+					options: [
+						...summary.flatMap(([value, hint]) =>
+							fields.has(value) ? [{ value, label: value, hint }] : [],
+						),
+						{ value: "back", label: "Back to review" },
+					],
+				});
+				await fields.get(field)?.();
+			}
+			if (
+				starter &&
+				(starter.framework !== project.framework ||
+					packageManager !== project.packageManager)
+			) {
+				starter.starter = buildStarterFiles(
+					starter.framework,
+					starter.name,
+					packageManager,
+				);
+				project.srcDir = starter.starter.dirs.has("src");
+				project.framework = starter.framework;
+			}
+			project.packageManager = packageManager;
+			Object.assign(chosen, {
+				framework,
+				packageManager,
+				database,
+				redis,
+				tunnel,
+				agents,
+			});
+			noteRun({ framework, packageManager, database, redis, agents });
+		}
+
 		const plan = await planInit({
 			project,
 			framework,
@@ -764,6 +1159,8 @@ export default defineCommand({
 			answers,
 			agents,
 			config,
+			virtualFiles: pendingScaffold?.starter.files,
+			virtualDirs: pendingScaffold?.starter.dirs,
 		});
 		const writes = plan.files.filter(
 			(file) => file.status === "create" || file.status === "update",
@@ -779,27 +1176,55 @@ export default defineCommand({
 			...plan.files.map(({ path, status }) => ({ path, status })),
 			{ path: plan.env.path, status: envStatus },
 		];
+		const starterEntries =
+			pendingScaffold === null
+				? []
+				: [...pendingScaffold.starter.files.keys()].flatMap((path) =>
+						changes.some((change) => change.path === path)
+							? []
+							: [{ path, label: STATUS_LABELS.create }],
+					);
+		const treeEntries = [
+			...starterEntries,
+			...changes.map(({ path, status }) => ({
+				path,
+				label:
+					path === plan.env.path && plan.env.added.length > 0
+						? `${pendingScaffold !== null ? STATUS_LABELS.create : STATUS_LABELS[status]}: ${plan.env.added.length} keys`
+						: pendingScaffold !== null && status !== "manual"
+							? STATUS_LABELS.create
+							: STATUS_LABELS[status],
+			})),
+		];
 		const showPlan = (): void => {
-			output.note(
-				renderTree(
-					changes.map(({ path, status }) => ({
-						path,
-						label:
-							path === plan.env.path && plan.env.added.length > 0
-								? `${STATUS_LABELS[status]}: ${plan.env.added.length} keys`
-								: STATUS_LABELS[status],
-					})),
-				),
-				"Plan",
-			);
+			if (pendingScaffold)
+				output.rows([["Target", plain(pendingScaffold.dir)]]);
+			output.note(renderTree(treeEntries), "Plan");
 		};
+		if (pendingScaffold !== null) {
+			const rawManifest = pendingScaffold.starter.files.get("package.json");
+			if (rawManifest !== undefined) {
+				pendingScaffold.starter.files.set(
+					"package.json",
+					mergeManifestPackages(
+						rawManifest,
+						plan.install.packages,
+						plan.install.devPackages,
+					),
+				);
+			}
+		}
+		const installCommands =
+			pendingScaffold !== null
+				? [[packageManager, "install"]]
+				: plan.install.commands;
 		const install = opts.install
 			? [...plan.install.packages, ...plan.install.devPackages]
 			: [];
-		const commandLines = plan.install.commands.map((argv) => argv.join(" "));
+		const willInstall = opts.install && installCommands.length > 0;
+		const commandLines = installCommands.map((argv) => argv.join(" "));
 		const command = commandLines.join(" && ");
-		const installReport =
-			command === "" ? null : { command, ran: install.length > 0 };
+		const installReport = command === "" ? null : { command, ran: false };
 		const skippedInstall = opts.install ? [] : commandLines;
 		let discovered: string | undefined;
 		for (const candidate of CANDIDATES) {
@@ -812,14 +1237,18 @@ export default defineCommand({
 			}
 		}
 		const migrateConfig = config === discovered ? undefined : config;
-		const migrateStep = cli([
-			"migrate",
-			...(migrateConfig === undefined
-				? []
-				: ["--config", quote(migrateConfig)]),
-		]);
-		const agentsStep = cli(["agents"]);
-		const databaseUrl = project.env.DATABASE_URL || answers.databaseUrl || "";
+		const migrateStep = () =>
+			cli([
+				"migrate",
+				...(migrateConfig === undefined
+					? []
+					: ["--config", quote(migrateConfig)]),
+			]);
+
+		const databaseUrl =
+			project.env.DATABASE_URL ||
+			(!plan.env.empty.includes("DATABASE_URL") && answers.databaseUrl) ||
+			"";
 
 		const warnings: Warning[] = [];
 		const showManual = (): void => {
@@ -840,9 +1269,8 @@ export default defineCommand({
 			}
 		};
 
-		const migrate = async (): Promise<Migrated> => {
-			const skipped: Migrated = { report: null, next: [] };
-			if (!opts.migrate || databaseUrl === "") return skipped;
+		const shouldMigrate = async (): Promise<boolean> => {
+			if (!opts.migrate || databaseUrl === "") return false;
 			if (!opts.install) {
 				const from =
 					plan.billing === "" ? cwd : dirname(resolve(cwd, plan.billing));
@@ -855,20 +1283,29 @@ export default defineCommand({
 					output.info(
 						`Skipped the migration until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} installed.`,
 					);
-					return skipped;
+					return false;
 				}
 			}
 			if (!opts.yes) {
-				if (!mode.interactive) return skipped;
-				const ok = await track(
-					prompts.confirm({
+				if (!mode.interactive) return false;
+				const enteredNow =
+					pendingScaffold !== null &&
+					answers.databaseUrl !== undefined &&
+					answers.databaseUrl !== "";
+				if (!enteredNow) {
+					const ok = await prompts.confirm({
 						option: "--yes",
-						message: "Run the database migration now?",
+						message: willInstall
+							? "Run the database migration after installation?"
+							: "Run the database migration now?",
 						initialValue: true,
-					}),
-				);
-				if (!ok) return skipped;
+					});
+					if (!ok) return false;
+				}
 			}
+			return true;
+		};
+		const migrate = async (): Promise<Migrated> => {
 			const steps = migrationSteps();
 			try {
 				return await withMigrationPlan(
@@ -911,7 +1348,7 @@ export default defineCommand({
 						}
 						summarizePlan(output, migration);
 						const changes = count(countChanges(migration), "change");
-						const applying = output.spinner();
+						const applying = output.spinner({ indicator: "timer" });
 						applying.start(`Applying ${changes}…`);
 						try {
 							await applyPlan(
@@ -945,28 +1382,39 @@ export default defineCommand({
 						error.reason === "invalid_config")
 				) {
 					output.info(`The migration didn't run. ${plain(error.message)}`);
-					return skipped;
+					return notMigrated;
 				}
 				throw error;
 			}
 		};
 		const nextSteps = (migrated: Migrated): NextStep[] => [
-			...(enter === null ? [] : [nextStep("Go to the new app", enter)]),
+			...(enter === null
+				? []
+				: [
+						nextStep(scaffolded ? "Go to the new app" : "Go to the app", enter),
+					]),
 			...skippedInstall.map((line) =>
-				nextStep("Install the Senly packages", line),
+				nextStep(
+					scaffolded !== null
+						? "Install dependencies"
+						: line.includes(" -D ")
+							? "Install TypeScript types"
+							: "Install the Senly packages",
+					line,
+				),
 			),
 			...(migrated.report === null
-				? [nextStep("Create the billing tables", migrateStep)]
+				? [nextStep("Create the billing tables", migrateStep())]
 				: []),
-			...(agents.length === 0
-				? [nextStep("Teach coding agents to use Senly", agentsStep)]
+			...(scaffolded !== null
+				? [nextStep("Start the app", `${packageManager} run dev`)]
+				: []),
+			...(agents.length === 0 && !askedAgents
+				? [nextStep("Teach coding agents to use Senly", cli(["agents"]))]
 				: []),
 			...migrated.next.map((step) =>
 				nextStep("Create Better Auth's tables", step),
 			),
-			...(asked >= 3
-				? [nextStep("Run this again without prompts", `${initLine()} --yes`)]
-				: []),
 		];
 		const document = (
 			outcome: "created" | "unchanged" | "planned",
@@ -980,7 +1428,14 @@ export default defineCommand({
 			billing: plan.billing,
 			scaffolded,
 			files: written,
-			changes,
+			changes: [
+				...starterEntries.map(({ path }) => ({ path, status: "create" })),
+				...changes.map((change) =>
+					pendingScaffold && change.status !== "manual"
+						? { path: change.path, status: "create" }
+						: change,
+				),
+			],
 			manual: manual.map((file) => file.path),
 			env: { added: envAdded, empty: plan.env.empty },
 			install: installReport,
@@ -988,46 +1443,82 @@ export default defineCommand({
 			migration: migrated.report,
 			outcome,
 		});
+		const billingPath =
+			plan.billing && !(mode.interactive && mode.stdout.tty)
+				? plan.billing
+				: undefined;
 		const notMigrated: Migrated = { report: null, next: [] };
+
+		const finishSession = (
+			headline: string,
+			steps: NextStep[],
+		): SessionClose => {
+			if (mode.interactive && !mode.json) {
+				for (const warning of warnings) output.warn(warning.message);
+				output.success(headline);
+				if (plan.billing) output.rows([["Billing file", plan.billing]]);
+				output.nextSteps(steps);
+				output.outro(`Finished in ${elapsed()}`);
+				return { next: [], warnings: [] };
+			}
+			output.outro(`${headline} · ${elapsed()}`);
+			return { next: steps, warnings };
+		};
 
 		if (writes.length === 0 && !envChanged && install.length === 0) {
 			showPlan();
 			showManual();
 			remind();
-			const migrated = opts["dry-run"] ? notMigrated : await migrate();
-			output.success(
+			const migrated =
+				!opts["dry-run"] && (await shouldMigrate())
+					? await migrate()
+					: notMigrated;
+			const done = finishSession(
 				manual.length === 0 ? "Already set up" : "Nothing else to change",
+				nextSteps(migrated),
 			);
 			return {
 				json: document("unchanged", [], migrated, []),
-				text: plan.billing === "" ? undefined : plan.billing,
-				next: nextSteps(migrated),
-				warnings,
+				text: billingPath,
+				next: done.next,
+				warnings: done.warnings,
 			};
 		}
 
-		showPlan();
-		for (const file of writes) output.diff(file.path, file.before, file.after);
-		if (envChanged) {
-			output.diff(
-				plan.env.path,
-				plan.env.before === null ? null : maskEnv(plan.env.before),
-				maskEnv(plan.env.after),
-			);
+		if (pendingScaffold === null || !mode.interactive || opts["dry-run"]) {
+			showPlan();
+		}
+		if (
+			pendingScaffold === null &&
+			(!mode.interactive || opts["dry-run"] || mode.debug)
+		) {
+			for (const file of writes)
+				output.diff(file.path, file.before, file.after);
+			if (envChanged) {
+				output.diff(
+					plan.env.path,
+					plan.env.before === null ? null : maskEnv(plan.env.before),
+					maskEnv(plan.env.after),
+				);
+			}
 		}
 
 		if (opts["dry-run"]) {
 			showManual();
-			output.info("Dry run. Nothing was written.");
+			if (willInstall) output.info(`Planned install: ${command}`);
+			output.outro(`Dry run. Nothing was written. ${elapsed()}`);
 			return {
 				json: document("planned", [], notMigrated, plan.env.added),
-				text: plan.billing === "" ? undefined : plan.billing,
+				text: billingPath,
 				warnings,
 			};
 		}
 
-		if (!opts.yes) {
-			const fileCount = writes.length + (envChanged ? 1 : 0);
+		if (!opts.yes && (pendingScaffold === null || !mode.interactive)) {
+			const fileCount =
+				pendingScaffold !== null
+					? treeEntries.length
+					: writes.length + (envChanged ? 1 : 0);
 			const question = `Write ${count(fileCount, "file")}${install.length > 0 ? ` and install ${count(install.length, "package")}` : ""}?`;
 			if (!mode.interactive) {
 				throw new CliError({
@@ -1037,7 +1528,10 @@ export default defineCommand({
 						["Files", String(fileCount)],
 						["Install", install.length > 0 ? command : "none"],
 					],
-					fix: { text: "Pass --yes, then run:", command: `${rerun()} --yes` },
+					fix: {
+						text: "Pass --yes, then run:",
+						command: `${initLine()} --yes`,
+					},
 					data: {
 						option: "--yes",
 						effects: {
@@ -1060,12 +1554,13 @@ export default defineCommand({
 					},
 				});
 			}
-			const confirmed = await track(
-				prompts.confirm({ option: "--yes", message: question }),
-			);
+			const confirmed = await prompts.confirm({
+				option: "--yes",
+				message: question,
+			});
 			if (!confirmed) {
 				noteRun({ outcome: "cancelled" });
-				output.info("Nothing was written.");
+				output.cancel("Nothing was written.");
 				return {
 					json: document("unchanged", [], { report: null, next: [] }, []),
 				};
@@ -1073,70 +1568,121 @@ export default defineCommand({
 		}
 
 		const written: string[] = [];
+		const quietReceipts = mode.interactive && pendingScaffold !== null;
+		const runMigration = await shouldMigrate();
+		if (pendingScaffold === null) {
+			await checkPlannedFiles(cwd, [
+				{ path: "package.json", before: manifestBefore },
+				...writes,
+				...(envChanged ? [plan.env] : []),
+			]);
+		} else {
+			const dir = await scaffoldApp({
+				cwd: base,
+				dir: pendingScaffold.dir,
+				name: pendingScaffold.name,
+				framework: pendingScaffold.framework,
+				packageManager,
+				files: pendingScaffold.starter.files,
+				dirs: pendingScaffold.starter.dirs,
+				fixes: {
+					retry: (retryName) => initLine({ name: retryName }),
+				},
+			});
+			scaffolded = {
+				framework: pendingScaffold.framework,
+				name: pendingScaffold.name,
+				dir,
+			};
+			if (!mode.interactive) output.receipt("Created", pendingScaffold.name);
+		}
+
 		for (const file of writes) {
 			const path = join(cwd, file.path);
 			await mkdir(dirname(path), { recursive: true });
-			await writeFile(path, file.after);
+			await writeFile(path, file.after, {
+				flag: file.before === null ? "wx" : "w",
+			});
 			written.push(file.path);
-			output.receipt(
-				file.status === "create" ? "Created" : "Updated",
-				file.path,
-			);
+			if (!quietReceipts) {
+				output.receipt(
+					file.status === "create" ? "Created" : "Updated",
+					file.path,
+				);
+			}
 		}
 		if (envChanged) {
-			await writeFile(join(cwd, plan.env.path), plan.env.after);
+			await writeFile(join(cwd, plan.env.path), plan.env.after, {
+				flag: plan.env.before === null ? "wx" : "w",
+			});
 			written.push(plan.env.path);
-			output.receipt(
-				plan.env.before === null ? "Created" : "Updated",
-				plan.env.added.length === 0
-					? plan.env.path
-					: `${plan.env.path} (${plan.env.added.join(", ")})`,
+			if (!quietReceipts) {
+				output.receipt(
+					plan.env.before === null ? "Created" : "Updated",
+					plan.env.added.length === 0
+						? plan.env.path
+						: `${plan.env.path} (${plan.env.added.join(", ")})`,
+				);
+			}
+		}
+		if (quietReceipts && scaffolded !== null) {
+			output.step(
+				`Created ${scaffolded.name} (${FRAMEWORK_LABELS[scaffolded.framework]}, ${count(treeEntries.length, "file")})`,
 			);
 		}
+		reportCancel({ state: "The project files were written." });
 		showManual();
 
-		if (install.length > 0) {
-			const spin = output.spinner();
-			for (const argv of plan.install.commands) {
-				const [bin = "npm", ...rest] = argv;
-				const line = argv.join(" ");
-				spin.start(`Running ${line}…`);
-				const result = await run(bin, rest, { cwd });
-				if (result.code !== 0) {
-					spin.clear();
-					const detail = plain(
-						(result.stderr || result.stdout)
-							.trim()
-							.split("\n")
-							.slice(-5)
-							.join("\n"),
-					);
-					throw new CliError({
-						reason: "install_failed",
-						message: `Failed to install the Senly packages. ${bin} exited with code ${result.code}.`,
-						rows: [
-							["Command", line],
-							["Files", "The Senly files are written."],
-							["Detail", detail === "" ? "No output" : detail],
-						],
-						fix: { text: "Run:", command: line },
-						data: { command: line, exitCode: result.code },
-					});
-				}
+		if (scaffolded !== null && chosen.git) {
+			const git = await initGitRepo(cwd);
+			if (git.ok) {
+				output.step("Initialized Git repository");
+			} else {
+				const detail = plain(git.stderr);
+				warnings.push({
+					reason: "git_init_failed",
+					message:
+						detail === ""
+							? "Couldn't initialize a git repository."
+							: `Couldn't initialize a git repository: ${detail}`,
+				});
 			}
-			spin.stop(
-				`Installed ${count(install.length, "package")} with ${plan.install.commands[0]?.[0] ?? "npm"}`,
-			);
 		}
 
-		const migrated = await migrate();
+		if (willInstall) {
+			const target = relative(process.cwd(), cwd);
+			if (mode.interactive && target)
+				output.rows([["Working folder", plain(target)]]);
+			const result = await installDependencies({
+				cwd,
+				folder: cd(cwd),
+				commands: installCommands,
+				manager: packageManager,
+				interactive: ask,
+				packageCount: install.length,
+				starter: scaffolded !== null,
+				prompts,
+				output,
+			});
+			packageManager = result.manager;
+			noteRun({ packageManager });
+			if (installReport) installReport.ran = result.remaining.length === 0;
+			for (const args of result.remaining) skippedInstall.push(args.join(" "));
+		}
+		const deferred = willInstall && skippedInstall.length > 0;
+		const migrated = runMigration && !deferred ? await migrate() : notMigrated;
 		remind();
-		output.success(`Billing is mounted at ${BASE_PATH}`);
+		const done = finishSession(
+			deferred
+				? "Files ready. Installation deferred."
+				: `Billing is mounted at ${BASE_PATH}`,
+			nextSteps(migrated),
+		);
 		return {
 			json: document("created", written, migrated, plan.env.added),
-			text: plan.billing === "" ? undefined : plan.billing,
-			next: nextSteps(migrated),
-			warnings,
+			text: billingPath,
+			next: done.next,
+			warnings: done.warnings,
 		};
 	},
 });

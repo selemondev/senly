@@ -34,7 +34,6 @@
     "packages/cli/tests/commands/init.test.ts": 8322,
     "packages/cli/tests/commands/listen.test.ts": 1186,
     "packages/cli/tests/commands/migrate.test.ts": 46320,
-    "packages/cli/tests/commands/scaffold-commands.test.ts": 8,
     "packages/cli/tests/commands/scaffold.test.ts": 39,
     "packages/cli/tests/commands/telemetry.test.ts": 46,
     "packages/cli/tests/commands/trigger.test.ts": 537,

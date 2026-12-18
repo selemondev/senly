@@ -4,11 +4,14 @@ import { join } from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
 import { CANDIDATES } from "../../core/config";
 import { URL_ENV } from "../../core/dev-app";
+import { CliError } from "../../core/errors";
 import {
 	exists,
 	type FrameworkId,
 	type PackageManager,
+	parsePackageJson,
 	type Project,
+	readEnvEntries,
 } from "../../core/project";
 import {
 	type AgentId,
@@ -17,6 +20,7 @@ import {
 } from "../agents/targets";
 import {
 	appendEnv,
+	fillDatabaseUrl,
 	type EnvAnswers,
 	envKeys,
 	namesOnly,
@@ -35,6 +39,7 @@ import {
 	upsertSecretsSection,
 } from "./secrets";
 import type { DatabaseId, RedisId } from "./stack";
+import { type JsonValue } from "./starters/shared";
 import { DEV_PORTS, TEMPLATES } from "./templates";
 import { addTunnelPlugin } from "./templates/shared";
 import type { TemplateContext, TemplateFile } from "./templates/types";
@@ -72,11 +77,35 @@ const CORE_PACKAGES = [
 	...RUNTIME_ONLY_PACKAGES,
 ];
 
+const projectChanged = (path: string) =>
+	new CliError({
+		reason: "project_changed",
+		message:
+			"Setup stopped because a project file changed or could not be read.",
+		rows: [["File", path]],
+		fix: {
+			text: "Check the file and run init again to review the updated plan.",
+		},
+		data: { path },
+	});
+
 const readText = async (path: string): Promise<string | null> => {
 	try {
 		return await readFile(path, "utf8");
-	} catch {
-		return null;
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT")
+			return null;
+		throw projectChanged(path);
+	}
+};
+
+export const checkPlannedFiles = async (
+	cwd: string,
+	files: readonly Pick<PlannedFile, "path" | "before">[],
+) => {
+	for (const file of files) {
+		const path = join(cwd, file.path);
+		if ((await readText(path)) !== file.before) throw projectChanged(path);
 	}
 };
 
@@ -86,21 +115,44 @@ interface Manifest {
 	devDependencies?: Record<string, string>;
 }
 
-const readManifest = async (path: string): Promise<Manifest> => {
-	const text = await readText(path);
+const readManifest = async (
+	path: string,
+	virtualText?: string | null,
+): Promise<Manifest> => {
+	const text = virtualText === undefined ? await readText(path) : virtualText;
 	if (text === null) return {};
-	try {
-		// SAFETY: every field is optional and only read through `?.`, `??` and Object.keys of a fallback object.
-		return JSON.parse(text) as Manifest;
-	} catch {
-		return {};
+	const manifest = parsePackageJson(text);
+	if (!manifest)
+		throw new CliError({
+			reason: "invalid_manifest",
+			message: "Cannot read project settings from package.json.",
+			rows: [["File", path]],
+			fix: {
+				text: "Check the JSON, name, packageManager and dependency versions, then run init again.",
+			},
+			data: { path },
+		});
+	return manifest;
+};
+
+const hasVirtualDir = (
+	files: ReadonlyMap<string, string>,
+	dirs: ReadonlySet<string> | undefined,
+	dir: string,
+): boolean => {
+	const prefix = `${dir}/`;
+	if (dirs?.has(dir) === true) return true;
+	for (const path of files.keys()) {
+		if (path.startsWith(prefix)) return true;
 	}
+	return false;
 };
 
 export const readDependencies = async (
 	cwd: string,
+	manifest?: string,
 ): Promise<Record<string, string>> => {
-	const pkg = await readManifest(join(cwd, "package.json"));
+	const pkg = await readManifest(join(cwd, "package.json"), manifest);
 	return { ...pkg.devDependencies, ...pkg.dependencies };
 };
 
@@ -122,19 +174,34 @@ export const inspectBilling = async (input: {
 	database: DatabaseId;
 	redis: RedisId;
 	config?: string;
+	virtualFiles?: ReadonlyMap<string, string>;
+	virtualDirs?: ReadonlySet<string>;
 }): Promise<{
 	ctx: TemplateContext;
 	existing: { path: string; source: string } | null;
 }> => {
-	const { project, framework } = input;
+	const { project, framework, virtualFiles, virtualDirs } = input;
 	const { cwd } = project;
-	const pkg = await readManifest(join(cwd, "package.json"));
+	const readProjectFile = (rel: string): Promise<string | null> =>
+		virtualFiles !== undefined
+			? Promise.resolve(virtualFiles.get(rel) ?? null)
+			: readText(join(cwd, rel));
+	const hasProjectDir = (rel: string): Promise<boolean> =>
+		virtualFiles !== undefined
+			? Promise.resolve(hasVirtualDir(virtualFiles, virtualDirs, rel))
+			: exists(join(cwd, rel), "dir");
+	const pkg = await readManifest(
+		join(cwd, "package.json"),
+		virtualFiles !== undefined
+			? (virtualFiles.get("package.json") ?? null)
+			: undefined,
+	);
 	const srcDir =
 		framework === "next"
-			? (await exists(join(cwd, "src/app"), "dir")) ||
-				(project.srcDir && !(await exists(join(cwd, "app"), "dir")))
+			? (await hasProjectDir("src/app")) ||
+				(project.srcDir && !(await hasProjectDir("app")))
 			: framework === "nuxt"
-				? await exists(join(cwd, "app"), "dir")
+				? await hasProjectDir("app")
 				: project.srcDir;
 	const ctx: TemplateContext = {
 		srcDir,
@@ -147,7 +214,7 @@ export const inspectBilling = async (input: {
 		dependencies: { ...pkg.devDependencies, ...pkg.dependencies },
 	};
 	if (input.config !== undefined) {
-		const source = await readText(join(cwd, input.config));
+		const source = await readProjectFile(input.config);
 		return {
 			ctx: { ...ctx, billing: input.config },
 			existing:
@@ -160,12 +227,61 @@ export const inspectBilling = async (input: {
 		(file) => file.role === "billing",
 	)?.path;
 	for (const path of [...(own === undefined ? [] : [own]), ...CANDIDATES]) {
-		const source = await readText(join(cwd, path));
+		const source = await readProjectFile(path);
 		if (source?.includes("createSenly")) {
 			return { ctx: { ...ctx, billing: path }, existing: { path, source } };
 		}
 	}
 	return { ctx, existing: null };
+};
+
+const SENLY_PACKAGE_VERSIONS = new Map<string, string>([
+	["bullmq", "^6.7.6"],
+	["pg", "^8.23.1"],
+	["@types/pg", "^8.23.1"],
+	["mysql2", "^3.27.0"],
+	["ioredis", "^6.0.0"],
+	["@upstash/redis", "^1.41.1"],
+	["@hono/node-server", "^2.1.11"],
+]);
+
+const packageVersion = (name: string): string => {
+	if (name.startsWith("@senly/")) {
+		if (pkg.version.includes("-")) return pkg.version;
+		return pkg.version === "0.0.0" ? "latest" : `^${pkg.version}`;
+	}
+	return SENLY_PACKAGE_VERSIONS.get(name) ?? "latest";
+};
+
+const sortRecord = (entries: Record<string, string>): Record<string, string> =>
+	Object.fromEntries(
+		Object.entries(entries).toSorted(([a], [b]) => a.localeCompare(b)),
+	);
+
+interface StarterManifest extends Manifest {
+	[key: string]: JsonValue | undefined;
+}
+
+export const mergeManifestPackages = (
+	manifestText: string,
+	packages: readonly string[],
+	devPackages: readonly string[],
+): string => {
+	// SAFETY: starter package.json files are produced by json() from JsonValue objects; optional dependency maps are merged into new string records.
+	const parsed = JSON.parse(manifestText) as StarterManifest;
+	const deps = { ...parsed.dependencies };
+	for (const name of packages) {
+		if (!(name in deps)) deps[name] = packageVersion(name);
+	}
+	const devDeps = { ...parsed.devDependencies };
+	for (const name of devPackages) {
+		if (!(name in devDeps)) devDeps[name] = packageVersion(name);
+	}
+	const next: StarterManifest = { ...parsed };
+	if (Object.keys(deps).length > 0) next.dependencies = sortRecord(deps);
+	if (Object.keys(devDeps).length > 0)
+		next.devDependencies = sortRecord(devDeps);
+	return `${JSON.stringify(next, null, 2)}\n`;
 };
 
 export const installCommand = (
@@ -296,9 +412,19 @@ export const planInit = async (input: {
 	answers: EnvAnswers;
 	agents: readonly AgentId[];
 	config?: string;
+	virtualFiles?: ReadonlyMap<string, string>;
+	virtualDirs?: ReadonlySet<string>;
 }): Promise<InitPlan> => {
-	const { project, framework } = input;
+	const { project, framework, virtualFiles } = input;
 	const { cwd } = project;
+	const readProjectFile = (rel: string): Promise<string | null> =>
+		virtualFiles !== undefined
+			? Promise.resolve(virtualFiles.get(rel) ?? null)
+			: readText(join(cwd, rel));
+	const hasProjectFile = (rel: string): Promise<boolean> =>
+		virtualFiles !== undefined
+			? Promise.resolve(virtualFiles.has(rel))
+			: exists(join(cwd, rel), "file");
 	const { ctx } = await inspectBilling(input);
 	const template = TEMPLATES[framework](ctx);
 
@@ -307,7 +433,7 @@ export const planInit = async (input: {
 	for (const file of template.files) {
 		const planned = planFile(
 			file,
-			await readText(join(cwd, file.path)),
+			await readProjectFile(file.path),
 			input.tunnel,
 		);
 		files.push(planned);
@@ -321,10 +447,10 @@ export const planInit = async (input: {
 	}
 	const billing =
 		template.files.find((file) => file.role === "billing")?.path ?? "";
-	const hasEnv = await exists(join(cwd, ".env"), "file");
-	const hasEnvLocal = await exists(join(cwd, ".env.local"), "file");
+	const hasEnv = await hasProjectFile(".env");
+	const hasEnvLocal = await hasProjectFile(".env.local");
 	const envPath = !hasEnv && hasEnvLocal ? ".env.local" : ".env";
-	files.push(planGitignore(await readText(join(cwd, ".gitignore"))));
+	files.push(planGitignore(await readProjectFile(".gitignore")));
 
 	const agentFiles =
 		input.agents.length === 0
@@ -339,13 +465,13 @@ export const planInit = async (input: {
 				).map(planChange);
 	files.push(
 		...agentFiles.filter((file) => file.path !== AGENTS_FILE),
-		planAgentsSecrets(agentFiles, await readText(join(cwd, AGENTS_FILE))),
+		planAgentsSecrets(agentFiles, await readProjectFile(AGENTS_FILE)),
 	);
 	if (input.agents.includes("claude")) {
-		files.push(planClaudeSettings(await readText(join(cwd, CLAUDE_SETTINGS))));
+		files.push(planClaudeSettings(await readProjectFile(CLAUDE_SETTINGS)));
 	}
 	if (input.agents.includes("cursor")) {
-		const before = await readText(join(cwd, CURSORIGNORE));
+		const before = await readProjectFile(CURSORIGNORE);
 		files.push(
 			planChange({
 				path: CURSORIGNORE,
@@ -371,9 +497,27 @@ export const planInit = async (input: {
 			: `http://localhost:${DEV_PORTS[framework]}`,
 	});
 	const blocks = providerBlocks();
-	const envBefore = await readText(join(cwd, envPath));
-	const env = appendEnv(envBefore, keys, present, blocks);
-	const exampleBefore = await readText(join(cwd, ENV_EXAMPLE));
+	if (input.database === "mysql") {
+		blocks.unshift({
+			title:
+				"MySQL without TLS (optional). Paste the trusted public PEM with \\n between lines.",
+			keys: [{ key: "MYSQL_SERVER_PUBLIC_KEY", value: "" }],
+		});
+	}
+	const envBefore = await readProjectFile(envPath);
+	let initial = envBefore;
+	const url = input.answers.databaseUrl;
+	if (
+		url &&
+		envBefore &&
+		present.DATABASE_URL === "" &&
+		(await readEnvEntries(project.cwd)).DATABASE_URL?.file === envPath
+	) {
+		initial = fillDatabaseUrl(envBefore, url);
+		if (initial !== envBefore) present.DATABASE_URL = url;
+	}
+	const env = appendEnv(initial, keys, present, blocks);
+	const exampleBefore = await readProjectFile(ENV_EXAMPLE);
 	files.push(
 		planChange({
 			path: ENV_EXAMPLE,
@@ -387,7 +531,12 @@ export const planInit = async (input: {
 		}),
 	);
 
-	const pkg = await readManifest(join(cwd, "package.json"));
+	const pkg = await readManifest(
+		join(cwd, "package.json"),
+		virtualFiles !== undefined
+			? (virtualFiles.get("package.json") ?? null)
+			: undefined,
+	);
 	const installed = new Set([
 		...Object.keys(pkg.dependencies ?? {}),
 		...Object.keys(pkg.devDependencies ?? {}),
