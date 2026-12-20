@@ -2433,7 +2433,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		due_drafts: InvoiceResponse[];
 		open_charges: InvoiceResponse[];
 	}>;
-	findSubscriptionsDueForDunning(limit: number): Promise<
+	findSubscriptionsDueForDunning(
+		limit: number,
+		config?: ResolvedDunningConfig,
+	): Promise<
 		{
 			subscription_id: string;
 			invoice_id: string;

@@ -1603,8 +1603,10 @@ export const enqueueDueSubscriptionDunning = async (
 	limit: number,
 	config: ResolvedDunningConfig = DEFAULT_DUNNING_CONFIG,
 ) => {
-	const candidates =
-		await internalAdapter.findSubscriptionsDueForDunning(limit);
+	const candidates = await internalAdapter.findSubscriptionsDueForDunning(
+		limit,
+		config,
+	);
 	const nowMs = now().getTime();
 	for (const candidate of candidates) {
 		const maxAttempts = maxDunningAttempts(

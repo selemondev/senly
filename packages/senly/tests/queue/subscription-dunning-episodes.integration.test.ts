@@ -241,6 +241,53 @@ describe.skipIf(skip !== null)(
 			expect(scheduled).toContain(`${second}:2`);
 		});
 
+		test("a finished retry policy and a future retry leave the last recovery slot for an invoice due now", async () => {
+			const seeded = [
+				await seedActiveSubscription("one"),
+				await seedActiveSubscription("two", "+254700000124"),
+				await seedActiveSubscription("three", "+254700000125"),
+			].sort((a, b) => a.subscriptionId.localeCompare(b.subscriptionId));
+			const ids = seeded.map((row) => row.subscriptionId);
+			const invoices = [];
+			for (const row of seeded) {
+				invoices.push(await openInvoice(row.customer.id, row.subscriptionId));
+			}
+			await kit.pool.query(
+				"update subscriptions set status = 'PAST_DUE' where id = any($1)",
+				[ids],
+			);
+			await kit.pool.query(
+				"update subscriptions set dunning = $2 where id = $1",
+				[ids[0], { retryDelaysDays: [1], endAction: "PAST_DUE" }],
+			);
+			await kit.pool.query(
+				"update invoices set attempt_count = 1 where id = $1",
+				[invoices[0]],
+			);
+			await kit.pool.query(
+				"update invoices set next_payment_attempt = now() + interval '1 day' where id = $1",
+				[invoices[1]],
+			);
+
+			const due = await enqueueDueSubscriptionDunning(
+				kit.internalAdapter,
+				queues,
+				1,
+			);
+			expect(due.due).toBe(1);
+			const jobs = await queues.subscription.getJobs(["waiting", "delayed"]);
+			const retries = jobs.flatMap(({ data }) =>
+				data.type === "dunning" ? [stripPrefix(data.data.invoice_id)] : [],
+			);
+			expect(retries).toEqual([invoices[2]]);
+
+			const all = await kit.internalAdapter.findSubscriptionsDueForDunning(3);
+			expect(all.map((row) => stripPrefix(row.invoice_id))).toEqual([
+				invoices[2],
+				invoices[1],
+			]);
+		});
+
 		test("the recovery scan reaches a PAST_DUE subscription behind a hundred with nothing left to collect", async () => {
 			const template = await seedActiveSubscription("template");
 			await kit.pool.query(
