@@ -668,57 +668,66 @@ describe.skipIf(unavailable !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 240_000);
 
-		it("applies unpaid downgrade credit to the original unpaid invoice instead of funding the next renewal for free", async () => {
-			const seat = await createSeatPrice();
-			const { clock, customer } = await createCustomer("2030-04-01T00:00:00Z");
-			const sub = await post<Subscription>("/subscriptions", {
-				customer_id: customer.id,
-				items: [{ price_id: seat.id, quantity: 10 }],
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 30,
-			});
-			const [aprilInv] = await invoicesForSubscription(sub.id);
-			const aprilOpen =
-				aprilInv!.status === "DRAFT"
-					? await post<Invoice>(`/invoices/${aprilInv!.id}/finalize`, {})
-					: aprilInv!;
-			expect(aprilOpen).toMatchObject({
-				status: "OPEN",
-				total: 1_500_000,
-				amount_due: 1_500_000,
-			});
+		it.each([
+			{ at: "2030-04-04T00:00:00Z", credited: 1_215_000, due: 285_000 },
+			{ at: "2030-04-04T00:01:00Z", credited: 1_214_900, due: 285_100 },
+		])(
+			"applies the collectible part of the unpaid downgrade at $at to the original invoice and charges the next renewal",
+			async ({ at, credited, due }) => {
+				const seat = await createSeatPrice();
+				const { clock, customer } = await createCustomer(
+					"2030-04-01T00:00:00Z",
+				);
+				const sub = await post<Subscription>("/subscriptions", {
+					customer_id: customer.id,
+					items: [{ price_id: seat.id, quantity: 10 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 30,
+				});
+				const [aprilInv] = await invoicesForSubscription(sub.id);
+				const aprilOpen =
+					aprilInv!.status === "DRAFT"
+						? await post<Invoice>(`/invoices/${aprilInv!.id}/finalize`, {})
+						: aprilInv!;
+				expect(aprilOpen).toMatchObject({
+					status: "OPEN",
+					total: 1_500_000,
+					amount_due: 1_500_000,
+				});
 
-			await app.advance(clock.id, new Date("2030-04-04T00:00:00Z"));
-			await updateSeats(
-				sub.id,
-				seat.id,
-				1,
-				ProrationBehavior.CREATE_PRORATIONS,
-			);
+				await app.advance(clock.id, new Date(at));
+				await updateSeats(
+					sub.id,
+					seat.id,
+					1,
+					ProrationBehavior.CREATE_PRORATIONS,
+				);
 
-			await app.advance(clock.id, new Date("2030-05-01T02:00:00Z"));
-			const invoices = await app.waitFor(
-				() => invoicesForSubscription(sub.id),
-				(list) => list.length === 2,
-			);
-			const mayInv =
-				invoices[1]!.status === "DRAFT"
-					? await post<Invoice>(`/invoices/${invoices[1]!.id}/finalize`, {})
-					: invoices[1]!;
+				await app.advance(clock.id, new Date("2030-05-01T02:00:00Z"));
+				const invoices = await app.waitFor(
+					() => invoicesForSubscription(sub.id),
+					(list) => list.length === 2,
+				);
+				const mayInv =
+					invoices[1]!.status === "DRAFT"
+						? await post<Invoice>(`/invoices/${invoices[1]!.id}/finalize`, {})
+						: invoices[1]!;
 
-			expect(await getInvoice(aprilOpen.id)).toMatchObject({
-				status: "OPEN",
-				amount_credited: 1_215_000,
-				amount_due: 285_000,
-			});
-			expect(mayInv).toMatchObject({
-				status: "OPEN",
-				total: SEAT_PRICE,
-				amount_due: SEAT_PRICE,
-			});
-			expect(await pendingOf(sub.id)).toEqual({ net: 0, tax: 0 });
-			expect(await balanceOf(customer.id)).toBe(0);
-			expect(await app.ledgerViolations()).toEqual([]);
-		}, 240_000);
+				expect(await getInvoice(aprilOpen.id)).toMatchObject({
+					status: "OPEN",
+					amount_credited: credited,
+					amount_due: due,
+				});
+				expect(mayInv).toMatchObject({
+					status: "OPEN",
+					total: SEAT_PRICE,
+					amount_due: SEAT_PRICE,
+				});
+				expect(await pendingOf(sub.id)).toEqual({ net: 0, tax: 0 });
+				expect(await balanceOf(customer.id)).toBe(0);
+				expect(await app.ledgerViolations()).toEqual([]);
+			},
+			240_000,
+		);
 	},
 );

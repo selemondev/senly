@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
@@ -17,7 +19,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";

@@ -244,6 +244,8 @@ describe.skipIf(skip !== null)(
 				dueDate: null,
 			});
 			expect(page.data[3]?.createdAt).toMatch(ISO);
+			expect(page.data[0]?.draftLineCount).toBe(0);
+			expect(page.data[3]?.draftLineCount).toBe(2);
 
 			const snapshot = await kit.pool.query<{ customer_name: string | null }>(
 				`select customer_name from invoices where id = $1`,

@@ -233,11 +233,8 @@ describe.skipIf(skip !== null)(
 				},
 				provider: "DARAJA",
 			});
-			const collection =
-				Math.floor(seed / 2) % 2 === 0
-					? CollectionMethod.SEND_INVOICE
-					: CollectionMethod.SEND_INVOICE;
-			const wholeShillings = collection === CollectionMethod.SEND_INVOICE;
+			const dueOnReceipt = Math.floor(seed / 2) % 2 === 0;
+			const wholeShillings = dueOnReceipt;
 			const prices: PlanPrice[] = [];
 			for (const listed of [9_999, 25_000, 49_950]) {
 				const unit = wholeShillings ? Math.round(listed / 100) * 100 : listed;
@@ -311,19 +308,15 @@ describe.skipIf(skip !== null)(
 			const trialDays = pick([0, 0, 0, 7, 14]);
 			let plan = { price: pick(prices), quantity: 1 + Math.floor(rand() * 3) };
 			trace.push(
-				`seed=${seed} start=${now.toISOString()} ${collection} trial=${trialDays} discount=${JSON.stringify(discount)} plan=${plan.price.unit}x${plan.quantity}`,
+				`seed=${seed} start=${now.toISOString()} dueOnReceipt=${dueOnReceipt} trial=${trialDays} discount=${JSON.stringify(discount)} plan=${plan.price.unit}x${plan.quantity}`,
 			);
 
 			const created = await kit.internalAdapter.createSubscription({
 				customer_id: stripPrefix(customer.id),
-				payment_method_id:
-					collection === CollectionMethod.SEND_INVOICE
-						? stripPrefix(method.id)
-						: undefined,
+				payment_method_id: dueOnReceipt ? stripPrefix(method.id) : undefined,
 				items: [{ price_id: plan.price.id, quantity: plan.quantity }],
-				collection_method: collection,
-				days_until_due:
-					collection === CollectionMethod.SEND_INVOICE ? 7 : undefined,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: dueOnReceipt ? undefined : 7,
 				cancel_at_period_end: false,
 				discount_id: discount?.id,
 				trial_period_days: trialDays > 0 ? trialDays : undefined,
@@ -459,9 +452,7 @@ describe.skipIf(skip !== null)(
 				}
 				for (const invoice of await invoices()) {
 					if (invoice.status !== InvoiceStatus.OPEN) continue;
-					const fails =
-						collection === CollectionMethod.SEND_INVOICE &&
-						rand() < failureRate;
+					const fails = dueOnReceipt && rand() < failureRate;
 					await pay(invoice.id, fails ? 1032 : 0);
 				}
 				await recordStatus();
@@ -710,6 +701,7 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
+			let billedPlan = plan;
 			const changePlan = async (
 				next: { price: PlanPrice; quantity: number },
 				behavior: ProrationBehavior,
@@ -718,7 +710,14 @@ describe.skipIf(skip !== null)(
 				const prorates =
 					sub.status === SubscriptionStatus.ACTIVE &&
 					behavior !== ProrationBehavior.NONE;
-				const expected = prorates ? await expectedProration(plan, next) : 0;
+				const delta = prorates ? await expectedProration(plan, next) : 0;
+				const expected =
+					delta < 0 && plan !== billedPlan
+						? Math.max(
+								delta,
+								Math.min(0, await expectedProration(billedPlan, next)),
+							)
+						: delta;
 				if (next.price.id === plan.price.id && rand() < 0.5) {
 					const [item] =
 						await kit.internalAdapter.findSubscriptionItemsBySubscription(
@@ -741,6 +740,7 @@ describe.skipIf(skip !== null)(
 				trace.push(
 					`${now.toISOString()} change ${plan.price.unit}x${plan.quantity} -> ${next.price.unit}x${next.quantity} ${behavior} expected=${expected}`,
 				);
+				if (prorates) billedPlan = next;
 				plan = next;
 			};
 
@@ -752,7 +752,7 @@ describe.skipIf(skip !== null)(
 				trace.push(`${now.toISOString()} cancel now`);
 			};
 
-			if (collection === CollectionMethod.SEND_INVOICE && trialDays === 0) {
+			if (trialDays === 0) {
 				await settle(0);
 			}
 			await audit("created");
@@ -771,6 +771,7 @@ describe.skipIf(skip !== null)(
 				const endMs = sub.current_period_end.getTime();
 
 				if (sub.status === SubscriptionStatus.ACTIVE && endMs > startMs) {
+					billedPlan = plan;
 					const actions = Math.floor(rand() * 3);
 					let fraction = 0.05;
 					for (let index = 0; index < actions; index += 1) {

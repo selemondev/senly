@@ -225,6 +225,27 @@ describe("CustomerPortal client features", () => {
 			(candidate) => candidate.textContent === text,
 		);
 
+	it("shows remaining credits and omits the pay action for uncollectible invoices", () => {
+		const { client } = ready({
+			...portalData,
+			invoices: [{ ...portalData.invoices[0]!, status: "uncollectible" }],
+			usage: [
+				{
+					id: "mtr_1",
+					name: "API calls",
+					used: 100,
+					unit: "",
+					availableCredits: 40,
+					billableUsage: 0,
+				},
+			],
+		});
+		const host = renderPortal(<CustomerPortal client={client} />);
+		expect(host.textContent).toContain("40 credits left · 0 billable");
+		expect(host.textContent).toContain("Uncollectible");
+		expect(host.textContent).not.toMatch(/Pay now|Limit reached|No limit/);
+	});
+
 	it("titles the portal with the merchant name unless the host passes one", () => {
 		const { client } = ready({ ...portalData, merchantName: "Duka Coffee" });
 		const host = renderPortal(<CustomerPortal client={client} />);

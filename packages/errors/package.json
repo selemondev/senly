@@ -88,6 +88,7 @@
     "build:js": "bun build ./src/index.ts ./src/types/index.ts ./src/shared/index.ts ./src/utils.ts ./src/base-error-codes.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/errors/tests",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -102,7 +103,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "typescript": "7.0.2"
   }
 }

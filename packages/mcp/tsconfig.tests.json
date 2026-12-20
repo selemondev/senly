@@ -1,4 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tests.tsbuildinfo"
+  },
   "include": ["./src", "./tests/**/*.test.ts"]
 }

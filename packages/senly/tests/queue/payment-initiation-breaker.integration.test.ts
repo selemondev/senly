@@ -1,16 +1,9 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	vi,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {

@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -13,7 +14,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 } from "vitest";
 import * as z from "zod";

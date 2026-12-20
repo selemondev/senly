@@ -4,7 +4,15 @@ import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-const QUEUES = ["Webhook", "Payment", "Invoice", "Subscription", "Email"];
+const QUEUES = [
+	"Webhook",
+	"Payment",
+	"Invoice",
+	"Subscription",
+	"Callback intake",
+	"Email",
+	"Test clock",
+];
 
 const bodyRows = (screen: Screen, table: string): Locator =>
 	screen
@@ -79,7 +87,7 @@ describe("jobs", { tags: ["jobs"] }, () => {
 				async () => {
 					const states = await Promise.all(
 						(await rows.all()).map((row) =>
-							row.getByRole("cell").nth(3).textContent(),
+							row.getByRole("cell").nth(4).textContent(),
 						),
 					);
 					return [...new Set(states)];
@@ -88,7 +96,7 @@ describe("jobs", { tags: ["jobs"] }, () => {
 			)
 			.toEqual(["Failed"]);
 
-		await rows.first().getByRole("link").tap();
+		await rows.first().getByRole("cell").nth(2).getByRole("link").tap();
 		await expect(browser).toHaveURL(/\/jobs\/runs\/[^/]+\/[^/?]+$/);
 		const sections = screen.getByRole("tablist", "Job sections");
 		await expect(sections.getByRole("tab", "Error")).toBeSelected({
@@ -118,9 +126,9 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		await screen.getByRole("option", "Invoice").tap();
 		await expect(sheet.getByRole("combobox", "Queue")).toHaveText("Invoice");
 		await sheet.getByRole("combobox", "Job type").tap();
-		await screen.getByRole("option", /^Charge invoice/).tap();
+		await screen.getByRole("option", /^Process invoice collection/).tap();
 		await expect(sheet.getByRole("combobox", "Job type")).toHaveText(
-			/Charge invoice/,
+			/Process invoice collection/,
 		);
 		await expect(sheet.getByRole("textbox", "Payload")).toHaveValue(
 			/"invoice_id"/,
@@ -145,7 +153,7 @@ describe("jobs", { tags: ["jobs"] }, () => {
 
 		await screen.getByRole("button", "More job actions").tap();
 		await screen.getByRole("menuitem", "Remove job…").tap();
-		const confirm = screen.getByRole("alertdialog", "Remove this job?");
+		const confirm = screen.getByRole("alertdialog", "Remove job?");
 		await expect(confirm).toContainText(name);
 		await confirm.getByRole("button", "Remove job").tap();
 
@@ -159,14 +167,14 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		});
 	});
 
-	test("Schedulers lists the 12 repeatable schedulers", async ({
+	test("Schedulers lists the 13 repeatable schedulers", async ({
 		app,
 		screen,
 	}) => {
 		await app.open(`/jobs/schedulers${pairingFragment()}`);
 		await expect(
-			screen.getByRole("tab", "Repeatable 12", { selected: true }),
+			screen.getByRole("tab", "Repeatable", { selected: true }),
 		).toBeVisible({ timeout: 15_000 });
-		await expect(bodyRows(screen, "Repeatable schedulers")).toHaveCount(12);
+		await expect(bodyRows(screen, "Repeatable schedulers")).toHaveCount(13);
 	});
 });

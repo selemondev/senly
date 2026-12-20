@@ -413,7 +413,14 @@ const onceOperations = (context: CaseContext): OnceOperation[] => {
 			effect: "collect",
 			run: (calls, reference, signal) =>
 				calls.send(
-					{ ...base, reference, idempotencyKey: reference, payer, now: NOW },
+					{
+						...base,
+						paymentIntentId: `pi_${reference}`,
+						reference,
+						idempotencyKey: reference,
+						payer,
+						now: NOW,
+					},
 					signal,
 				),
 		});

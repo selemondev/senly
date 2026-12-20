@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { WebHookStatus } from "@senly/shared";
@@ -10,7 +11,6 @@ import {
 	expect,
 	it,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";

@@ -46,6 +46,10 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { partialFake } from "@/test-support/partial-fake";
@@ -147,6 +151,7 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let handler: (request: Request) => Promise<Response>;
+		const rechecks = new Map<string, string>();
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -163,6 +168,21 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				paymentRegistry: createTestPaymentRegistry().register(createEvmTwin()),
+				internalQueues: partialFake<InternalQueues>({
+					payment: partialFake({
+						getJobState: async (id: string) =>
+							rechecks.has(id) ? "delayed" : "unknown",
+						add: async (
+							_name: string,
+							job: PaymentJobData,
+							opts?: { jobId?: string },
+						) => {
+							if (job.type === "receipt_recheck" && opts?.jobId)
+								rechecks.set(opts.jobId, job.data.receipt_id);
+							return partialFake({});
+						},
+					}),
+				}),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -177,6 +197,7 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(async () => {
 			await kit.reset();
+			rechecks.clear();
 		});
 
 		let seq = 0;
@@ -1133,6 +1154,69 @@ describe.skipIf(skip !== null)(
 			};
 			expect(rows).toEqual([paidAsset, paidAsset]);
 		});
+
+		test.each([false, true])(
+			"queues both receipt rechecks once when an operator settles a split transfer (buyer claim %s)",
+			async (buyerClaim) => {
+				const customer = await createCustomer("split-rechecks");
+				const at = new Date();
+				const first = await insertReceipt({ amount: 400, occurredAt: at });
+				const second = await insertReceipt({ amount: 600, occurredAt: at });
+				const { attempt } = await insertTransferAttempt({
+					customerId: customer.id,
+					amount: 1000,
+					assetAmount: 10_000_000n,
+					assetOffset: 0n,
+					createdAt: new Date(at.getTime() - 60_000),
+					expiresAt: new Date(at.getTime() + 600_000),
+					hintReference: buyerClaim ? second.provider_transaction_id : null,
+					claimedPayer: buyerClaim ? SENDER_ADDRESS : null,
+				});
+				const apply = (id: string) =>
+					apiRequest(
+						"POST",
+						`/payment_receipts/${addPrefix("payment_receipts", id)}/resolve`,
+						{
+							idempotencyKey: `split-${id}`,
+							body: {
+								actor: "ops-otieno",
+								action: "apply_to_attempt",
+								payment_attempt: attempt.id,
+								note: "Apply the verified transfer",
+							},
+						},
+					);
+				const settle = async (id: string) => {
+					const result = await apply(id);
+					expect(result.status, JSON.stringify(result.json)).toBe(
+						buyerClaim ? 202 : 200,
+					);
+					if (!buyerClaim) return;
+					const pending = operatorApprovalResponseSchema.parse(result.json);
+					expect(rechecks.size).toBe(0);
+					const approved = await apiRequest(
+						"POST",
+						`/operator_approvals/${pending.id}/approve`,
+						{ body: { actor: "ops-wanjiku" } },
+					);
+					expect(approved.status, JSON.stringify(approved.json)).toBe(200);
+				};
+				await settle(first.id);
+				expect(
+					(await kit.internalAdapter.findPaymentReceiptById(first.id))?.status,
+				).toBe("HELD");
+				expect(rechecks.size).toBe(0);
+				await settle(second.id);
+				expect(
+					(await kit.internalAdapter.findPaymentAttempt(attempt.id))?.status,
+				).toBe("SUCCEEDED");
+				expect([...rechecks.values()].sort()).toEqual(
+					[first.id, second.id].sort(),
+				);
+				await apply(second.id);
+				expect(rechecks.size).toBe(2);
+			},
+		);
 
 		test("applying a USD 7.70 transfer to a live USD 7.754213 attempt makes the receipt HELD and reserves the remainder", async () => {
 			const customer = await createCustomer("short-transfer");

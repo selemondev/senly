@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
@@ -10,7 +12,6 @@ import {
 	expect,
 	it,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createSenly } from "@/core/init";

@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { subscriptionScheduleLifecycle } from "@senly/machines/subscription_schedule/subscription_schedule.transition.machine";
 import { SeatStatus, SubscriptionScheduleStatus } from "@senly/shared";
 
@@ -25,11 +26,13 @@ import type {
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbPrice,
+	DbSubscription,
 	DbSubscriptionItem,
 	DbSubscriptionSchedule,
 } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
+import { createBillingThresholds } from "./billing-thresholds";
 import type { KeysetPager } from "./pagination";
 
 const PHASE_APPLICABLE_SCHEDULE_STATUSES =
@@ -161,6 +164,7 @@ export const createSubscriptionScheduleMethods = (
 		endOrRemoveSubscriptionItem,
 	} = deps;
 	const { create, findOne, findMany, update, count } = deps.ops;
+	const billingThresholds = createBillingThresholds(deps.ops);
 
 	const settle = async (
 		row: DbSubscriptionSchedule,
@@ -202,22 +206,34 @@ export const createSubscriptionScheduleMethods = (
 	});
 
 	const planPhases = async (
-		subscriptionId: string,
+		subscription: DbSubscription,
 		firstStart: Date,
 		anchor: Date,
-		zone: string,
 		plans: SubscriptionSchedulePhasePlan[],
 	): Promise<StoredSchedulePhase[]> => {
 		const [firstItem] = await findMany(
 			"subscription_items",
-			[{ field: "subscription_id", value: subscriptionId }],
+			[{ field: "subscription_id", value: subscription.id }],
 			{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
 		);
 		const cadence = firstItem
 			? await findOne("prices", [{ field: "id", value: firstItem.price_id }])
 			: null;
 		if (!cadence) {
-			throw new Error(`Subscription ${subscriptionId} has no priced items`);
+			throw new Error(`Subscription ${subscription.id} has no priced items`);
+		}
+		const prices = await billingThresholds.meteredPrices(
+			plans.flatMap((plan) =>
+				plan.items.map((item) => stripPrefix(item.price_id)),
+			),
+		);
+		for (const plan of plans) {
+			const ids = new Set(plan.items.map((item) => stripPrefix(item.price_id)));
+			await billingThresholds.refuseUnsupportedBilledPrices(
+				subscription.currency,
+				subscription.billing_threshold_amount_gte,
+				prices.filter((price) => ids.has(price.id)),
+			);
 		}
 		const starts = schedulePhaseStarts(
 			firstStart,
@@ -227,7 +243,7 @@ export const createSubscriptionScheduleMethods = (
 				billing_interval_count: cadence.billing_interval_count,
 			},
 			plans.map((plan) => plan.iterations),
-			zone,
+			subscription.billing_time_zone,
 		);
 		return plans.map((plan, index) => ({
 			start_at: Math.floor(starts[index]!.getTime() / 1000),
@@ -254,13 +270,10 @@ export const createSubscriptionScheduleMethods = (
 				subscription.billing_cycle_anchor ?? subscription.current_period_end;
 			const phases = schedule.current
 				? (
-						await planPhases(
-							schedule.subscription_id,
-							anchor,
-							anchor,
-							subscription.billing_time_zone,
-							[schedule.current, ...schedule.phases],
-						)
+						await planPhases(subscription, anchor, anchor, [
+							schedule.current,
+							...schedule.phases,
+						])
 					).map((phase, index) => {
 						if (index > 0) return phase;
 						const startedAt = Math.floor(
@@ -269,10 +282,9 @@ export const createSubscriptionScheduleMethods = (
 						return { ...phase, start_at: startedAt, applied_at: startedAt };
 					})
 				: await planPhases(
-						schedule.subscription_id,
+						subscription,
 						subscription.current_period_end,
 						anchor,
-						subscription.billing_time_zone,
 						schedule.phases,
 					);
 			const appliedPhases = schedule.current ? 1 : 0;
@@ -377,10 +389,9 @@ export const createSubscriptionScheduleMethods = (
 				throw new Error(`Subscription ${row.subscription_id} not found`);
 			}
 			const replaced = await planPhases(
-				row.subscription_id,
+				subscription,
 				row.next_phase_at,
 				subscription.billing_cycle_anchor ?? subscription.current_period_end,
-				subscription.billing_time_zone,
 				plans,
 			);
 			const edited = await update(
@@ -475,6 +486,28 @@ export const createSubscriptionScheduleMethods = (
 				return fail(row, { code: problem.code, message: problem.message });
 			}
 
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) {
+				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+			try {
+				await billingThresholds.refuseUnsupportedBilledPrices(
+					subscription.currency,
+					subscription.billing_threshold_amount_gte,
+					phase.items.map((item) => prices.get(item.price_id)!),
+				);
+			} catch (error) {
+				if (
+					error instanceof ApiError &&
+					error.errorCode === "BILLING_THRESHOLDS_NOT_SUPPORTED"
+				) {
+					return fail(row, { code: error.errorCode, message: error.message });
+				}
+				throw error;
+			}
+
 			const plan = planItemChanges(existing, phase, prices);
 			const seatChecks = [
 				...plan.reuse.map(({ item, quantity }) => ({ item, quantity })),
@@ -534,12 +567,6 @@ export const createSubscriptionScheduleMethods = (
 				await endOrRemoveSubscriptionItem(item, usageEndsAt);
 			}
 
-			const subscription = await findOne("subscriptions", [
-				{ field: "id", value: subscriptionId },
-			]);
-			if (!subscription) {
-				throw new Error(`Subscription ${subscriptionId} not found`);
-			}
 			const endingDiscountIds =
 				phases[row.applied_phases - 1]?.discount_ids ?? [];
 			if (endingDiscountIds.length > 0 || phase.discount_ids.length > 0) {

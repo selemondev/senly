@@ -693,23 +693,29 @@ export const createTestClocksMethods = (
 						const customer = subscription
 							? undefined
 							: reminderCustomers.get(row.customer_id);
-						const zone = resolveBillingTimeZone({
-							customerTimeZone:
-								subscription?.billing_time_zone ?? customer?.time_zone,
-							defaultTimeZone: defaultBillingTimeZone,
-						});
 						const config = applyDunningOverride(
 							dunning,
 							subscription
 								? (reminderDunning.get(subscription.id) ?? null)
 								: null,
 						);
-						const at = nextReminderCheckAt({
+						const schedule = {
 							dueDate: Math.floor(dueDate.getTime() / 1000),
 							attemptCount: 0,
 							offsetsDays: config.invoiceReminders.offsetsDays,
 							uncollectibleAfterDays:
 								config.invoiceReminders.uncollectibleAfterDays,
+						};
+						// Snapping to a retry window can only delay the first reminder.
+						if (nextReminderCheckAt(schedule) * 1000 > notAfter.getTime())
+							return null;
+						const zone = resolveBillingTimeZone({
+							customerTimeZone:
+								subscription?.billing_time_zone ?? customer?.time_zone,
+							defaultTimeZone: defaultBillingTimeZone,
+						});
+						const at = nextReminderCheckAt({
+							...schedule,
 							snapStage: (stageAt) =>
 								Math.floor(
 									snapToWindow(new Date(stageAt * 1000), {

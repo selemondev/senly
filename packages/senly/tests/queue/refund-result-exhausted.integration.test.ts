@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
@@ -10,7 +11,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";

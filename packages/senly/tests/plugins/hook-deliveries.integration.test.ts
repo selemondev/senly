@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { EventsEnum } from "@senly/shared";
@@ -7,7 +8,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 } from "vitest";
 

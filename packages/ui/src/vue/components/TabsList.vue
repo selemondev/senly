@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { injectTabsRootContext, TabsList } from "reka-ui";
+import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
 
+import { trackTabIndicator } from "../../lib/tabs-indicator";
 import { provideTabsListContext } from "./tabs-context";
 
 export interface TabsListProps {
@@ -14,6 +16,12 @@ const props = withDefaults(defineProps<TabsListProps>(), {
 	loopFocus: true,
 });
 const root = injectTabsRootContext();
+const indicator = useTemplateRef<HTMLSpanElement>("indicator");
+let stopTracking: (() => void) | undefined;
+onMounted(() => {
+	if (indicator.value) stopTracking = trackTabIndicator(indicator.value);
+});
+onBeforeUnmount(() => stopTracking?.());
 
 provideTabsListContext({ activateOnFocus: () => props.activateOnFocus });
 </script>
@@ -30,6 +38,13 @@ provideTabsListContext({ activateOnFocus: () => props.activateOnFocus });
 			data-slot="tabs-list"
 			class="senly-tabs__list"
 		>
+			<span
+				ref="indicator"
+				role="presentation"
+				data-slot="tabs-indicator"
+				:data-orientation="root.orientation.value"
+				class="senly-tabs__indicator"
+			/>
 			<slot />
 		</div>
 	</TabsList>

@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { ApiError, EndpointError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
@@ -12,7 +14,6 @@ import {
 	expect,
 	it,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";

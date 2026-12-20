@@ -23,8 +23,8 @@
     "docs:build": "bun --filter @senly/docs build",
     "docs:serve": "bun --filter @senly/docs start",
     "clean": "turbo clean --filter=./packages/* --filter=@senly/docs && rm -rf node_modules",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "fmt": "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
     "lint": "oxlint && bun run lint:metadata",
     "lint:metadata": "node tools/unread-metadata/check-unread-metadata.ts",
     "lint:dependencies": "knip && knip --production",
@@ -40,10 +40,11 @@
     "test:packed": "bun run build && bun test --config=tools/test/bunfig.packed.toml --timeout=300000 ./packages/senly/tests/packaging/packed-packages.test.ts",
     "test:template-builds": "bun test --config=tools/test/bunfig.packed.toml --timeout=900000 ./packages/cli/tests/template-builds.test.ts",
     "test:module-load": "bun test --config=tools/test/bunfig.packed.toml ./tools/test/module-load-order.test.ts",
-    "test:watch": "bun test --isolate --watch",
+    "test:watch": "bun test --isolate=modules --watch",
     "test:lint-rules": "node --test \"tools/oxlint/**/*.test.ts\" \"tools/unread-metadata/*.test.ts\"",
     "test:e2e": "turbo run test:e2e",
     "check": "turbo run check-types",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.test.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --project tsconfig.test.json",
     "check:dist": "tsc --project tsconfig.dist-check.json",
     "prepare": "husky",
@@ -55,19 +56,17 @@
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@e2e-dev/web": "^0.16.0",
-    "@happy-dom/global-registrator": "^21.0.4",
     "@oxlint/plugins": "1.93.0",
     "@shadcn/lint": "^0.2.5",
-    "@sinonjs/fake-timers": "^15.4.0",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.6",
     "ai": "^7.0.163",
     "changelogen": "^0.6.2",
     "e2e": "^0.23.0",
+    "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "knip": "^6.44.1",
     "oxc-parser": "0.158.0",
-    "oxfmt": "0.78.0",
     "oxlint": "1.93.0",
     "turbo": "^2.11.10",
     "typescript": "7.0.2"
@@ -75,5 +74,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "bun@1.4.3"
+  "packageManager": "bun@1.5.0"
 }

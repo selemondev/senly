@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -16,7 +17,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";

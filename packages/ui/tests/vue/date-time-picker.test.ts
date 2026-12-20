@@ -6,7 +6,13 @@ import { h } from "vue";
 
 import type { DateTimePickerProps } from "../../src/vue/date-time-picker";
 import { DateTimePicker } from "../../src/vue/date-time-picker";
-import { cleanup, renderReact, renderVue, snapshot } from "./data-dom";
+import {
+	cleanup,
+	renderReact,
+	renderVue,
+	snapshot,
+	waitForCalendarDay,
+} from "./data-dom";
 
 afterEach(cleanup);
 
@@ -66,9 +72,8 @@ describe("DateTimePicker DOM parity", () => {
 describe("DateTimePicker behavior", () => {
 	it("keeps the stored time when another day is picked", async () => {
 		const wrapper = await open("2026-09-07T14:05");
-		document
-			.querySelector<HTMLButtonElement>('[data-day="2026-09-12"] button')
-			?.click();
+		const day = await waitForCalendarDay("2026-09-12");
+		day.click();
 		await flushPromises();
 		expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([
 			"2026-09-12T14:05",

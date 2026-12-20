@@ -110,6 +110,7 @@
     "build:assets": "bun scripts/build.ts",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/billing-core/tests"
   },
@@ -122,7 +123,7 @@
     "@solana-program/token": "0.18.0",
     "@solana/kit": "8.6.0",
     "@solana/wallet-standard-features": "1.5.0",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@wallet-standard/app": "1.1.1",
     "@walletconnect/universal-provider": "2.26.1",
     "jsqr": "1.4.0",

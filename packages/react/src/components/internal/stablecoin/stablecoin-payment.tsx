@@ -97,7 +97,7 @@ export type StablecoinPaymentProps = {
 	customer: CheckoutPayInput["customer"];
 	validateContact: () => CheckoutPayInput["customer"] | null;
 	onLockChange: (locked: boolean) => void;
-	onPaid: (receipt: StablecoinReceipt) => void;
+	onPaid: (receipt: StablecoinReceipt | null) => void;
 };
 
 function shortId(value: string): string {
@@ -293,7 +293,12 @@ export function StablecoinPayment({
 		}, 0);
 	};
 
-	useEffect(() => client.pollAttempt(), [client]);
+	const step = walletFlowStep(snapshot);
+	const succeeded = step === "succeeded";
+	useEffect(
+		() => (succeeded ? undefined : client.pollAttempt()),
+		[client, succeeded],
+	);
 	useEffect(
 		() => () => {
 			disconnectWalletFlow(snapshotRef.current).catch(() => undefined);
@@ -320,7 +325,6 @@ export function StablecoinPayment({
 		send({ type: "ATTEMPT_VIEW", view: polledAttempt });
 	}, [polledAttempt, send]);
 
-	const step = walletFlowStep(snapshot);
 	const context = snapshot.context;
 	const { attempt, network, wallet, pairing, handheld } = context;
 	const asset = context.asset?.symbol ?? attempt?.asset ?? "";
@@ -372,7 +376,7 @@ export function StablecoinPayment({
 		showing_instructions: fill(C.sendTitle, { amount, asset }),
 		detected: C.transferSeenTitle,
 		confirming: C.confirmingTitle,
-		succeeded: C.paidTitle,
+		succeeded: attempt ? C.paidTitle : CHECKOUT_DEFAULTS.noPaymentRequiredTitle,
 		failed: C.failedTitle,
 		expired: C.expiredTitle,
 		under_review: C.underReviewTitle,
@@ -487,7 +491,7 @@ export function StablecoinPayment({
 	const paidTxId = attempt?.txId ?? context.txId ?? null;
 	const paidRef = useRef<StablecoinReceipt | null>(null);
 	paidRef.current =
-		step === "succeeded"
+		succeeded && attempt
 			? {
 					paidWith: networkName
 						? fill(C.paidWithTemplate, { asset, network: networkName })
@@ -506,9 +510,8 @@ export function StablecoinPayment({
 	const onPaidRef = useRef(onPaid);
 	onPaidRef.current = onPaid;
 	useEffect(() => {
-		if (step === "succeeded" && paidRef.current)
-			onPaidRef.current(paidRef.current);
-	}, [step]);
+		if (succeeded) onPaidRef.current(paidRef.current);
+	}, [succeeded]);
 
 	const noteText = (note: WalletFlowNote): string | null => {
 		switch (note) {

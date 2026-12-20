@@ -2,6 +2,7 @@ import {
 	type CheckoutAttemptView,
 	type CheckoutFetch,
 	type CheckoutPaymentOption,
+	CheckoutSessionCompleteError,
 	type CheckoutSessionTotals,
 	type CheckoutTokenKind,
 	type CheckoutTransport,
@@ -16,6 +17,7 @@ export type CheckoutOptionsStatus = "loading" | "ready" | "error";
 export type CheckoutClientSnapshot = {
 	options: {
 		status: CheckoutOptionsStatus;
+		reason?: "complete";
 		value: readonly CheckoutPaymentOption[];
 	};
 	currency: string | null;
@@ -242,7 +244,12 @@ export function createCheckoutClient(
 			},
 			(error) => {
 				if (destroyed || isAbortError(error)) return;
-				update({ options: { status: "error", value: [] } });
+				update({
+					options:
+						error instanceof CheckoutSessionCompleteError
+							? { status: "error", value: [], reason: "complete" }
+							: { status: "error", value: [] },
+				});
 			},
 		);
 

@@ -405,5 +405,113 @@ describe.skipIf(writeSkip !== null)(
 			expect(refused.code).toBe("invalid_input");
 			expect(await sessionCount()).toBe(1);
 		});
+
+		it("keeps the fixed fee when metered tiers supply the checkout currency and charges zero for the meter alone", async () => {
+			const meter = await createdId(
+				senly.$api.meters.create({
+					body: {
+						name: "API calls",
+						slug: "api_calls",
+						event_name: "api.call",
+						aggregation: "COUNT",
+					},
+				}),
+			);
+			const product = await createdId(
+				senly.$api.products.create({ body: { name: "API calls" } }),
+			);
+			const price = await createdId(
+				senly.$api.prices.create({
+					body: {
+						product_id: product,
+						type: "METERED",
+						meter_id: meter,
+						pricing_model: "TIERED",
+						usage_aggregation: "COUNT",
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+						currency: "USD",
+						currency_options: { KES: { unit_amount: null } },
+					},
+				}),
+			);
+			await senly.$api.prices.tiers.create({
+				params: { price_id: price },
+				body: {
+					tiers: [
+						{
+							up_to: 10,
+							unit_amount: 2,
+							currency_options: { KES: { unit_amount: 300 } },
+						},
+						{
+							up_to: null,
+							unit_amount: 1,
+							currency_options: { KES: { unit_amount: 250 } },
+						},
+					],
+				},
+			});
+			const metered = { price_id: price, quantity: 1 };
+			const base = {
+				mode: "SUBSCRIPTION",
+				currency: "KES",
+				customer_id: ada,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+			};
+			const mixed = await createdId(
+				senly.$api.checkout.sessions.create({
+					headers: { "idempotency-key": "mixed-metered" },
+					body: {
+						...base,
+						line_items: [{ price_id: recurringPriceId, quantity: 1 }, metered],
+					},
+				}),
+			);
+			const detail = await readCheckoutSessionDetail(ctx, mixed, new Date());
+			expect(detail.session).toMatchObject({ amount: 2_500, currency: "KES" });
+			expect(detail.totals).toMatchObject({ total: 2_500, currency: "KES" });
+			expect(detail.lineItems).toMatchObject([
+				{ priceId: recurringPriceId, amount: 2_500, currency: "KES" },
+				{ priceId: price, unitAmount: null, amount: 0, currency: "KES" },
+			]);
+
+			const discount = await createdId(
+				senly.$api.discounts.create({
+					body: {
+						code: "CALLS10",
+						type: "PERCENTAGE",
+						percent_off: 10,
+						minimum_amount: 0,
+						maximum_discount_amount: 0,
+						applies_to_all_products: true,
+						applies_to_all_prices: true,
+					},
+				}),
+			);
+			const meterOnly = await createdId(
+				senly.$api.checkout.sessions.create({
+					headers: { "idempotency-key": "meter-only" },
+					body: {
+						...base,
+						line_items: [metered],
+						discounts: [{ discount_id: discount }],
+					},
+				}),
+			);
+			const discounted = await readCheckoutSessionDetail(
+				ctx,
+				meterOnly,
+				new Date(),
+			);
+			expect(discounted.discount?.id).toBe(discount);
+			expect(discounted.invoice).toBeNull();
+			expect(discounted.totals).toMatchObject({
+				subtotal: 0,
+				total: 0,
+				currency: "KES",
+			});
+		}, 30_000);
 	},
 );

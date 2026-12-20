@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 // @vitest-environment node
+import { describe, expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 

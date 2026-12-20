@@ -94,13 +94,13 @@ test("invoice collection keeps the due date optional", async ({
 }) => {
 	await app.open(`/invoices${pairingFragment()}`);
 	await screen.getByRole("button", "Create invoice").tap();
-	const method = screen.getByRole("combobox", "Collection method");
-	await expect(method).toHaveText("Email invoice without a due date");
-	await method.tap();
-	await screen
-		.getByRole("option", "Email invoice with a due date", { exact: true })
-		.tap();
+	const days = screen.getByRole("textbox", "Days until due");
+	await expect(days).toHaveValue("");
 	await expect(
-		screen.getByText("Days until due", { exact: false }).first(),
+		screen.getByText("Leave blank for due on receipt"),
 	).toBeVisible();
+	await days.fill("14");
+	await expect(days).toHaveValue("14");
+	await days.fill("");
+	await expect(days).toHaveValue("");
 });

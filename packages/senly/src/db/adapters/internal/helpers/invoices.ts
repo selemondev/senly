@@ -55,7 +55,10 @@ import {
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import { countDiscountTrialHolders } from "@/core/discounts/trial-holds";
 import { inclusiveLineTax } from "@/core/ledger/tax-allocation";
-import { defaultAmountStep } from "@/core/payments/money-scale";
+import {
+	defaultAmountStep,
+	quantizeToAmountStep,
+} from "@/core/payments/money-scale";
 import { holdsRefundableAmount } from "@/core/payments/refund-reversal-claim";
 import type {
 	EventResponse,
@@ -217,7 +220,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
-		customerId: string,
+		invoice: DbInvoice,
 	): Promise<{ tax: number; net?: number }> => {
 		if (!priceId) return { tax: 0 };
 		const price = await findOne("prices", [{ field: "id", value: priceId }]);
@@ -232,14 +235,14 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = productTaxPercent(product);
-		const lineTax = invoiceLineTax(customerId);
+		const lineTax = invoiceLineTax(invoice.customer_id);
 		const taxable = Math.max(taxableAmount, 0);
 		const taxed =
 			product && lineTax
 				? pluginInvoiceLineTax(
 						taxable,
 						{ taxRate: rate, taxBehavior: price.tax_behavior },
-						invoiceLineTaxSubject(price),
+						{ ...invoiceLineTaxSubject(price), currency: invoice.currency },
 						lineTax,
 					)
 				: price.tax_behavior === TaxBehavior.INCLUSIVE
@@ -1192,7 +1195,12 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				exactInteger(fresh.amount_due),
 				Math.max(0, exactInteger(fresh.total) - priorAmount),
 			);
-			const applyAmount = Math.min(remainingGross, room);
+			const due = exactInteger(fresh.amount_due);
+			const remainingDue = quantizeToAmountStep(
+				due - Math.min(remainingGross, room),
+				amountRules(fresh.currency).step,
+			);
+			const applyAmount = due - remainingDue;
 			if (applyAmount <= 0) continue;
 			const created = await createCreditNote(
 				internalAdapter,
@@ -1207,6 +1215,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				{
 					apiVersion: effectiveWriter.apiVersion,
 					requestId: effectiveWriter.requestId ?? undefined,
+					paymentRegistry: options.paymentRegistry?.(),
 					audit: {
 						actor_type: AuditActor.SYSTEM,
 						...(effectiveWriter.requestId && {

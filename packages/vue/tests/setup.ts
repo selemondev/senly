@@ -6,9 +6,7 @@ import {
 	registerTS,
 } from "vue/compiler-sfc";
 
-import { useHappyDom } from "../../../tools/test/vitest-compat";
-
-const ssr = !useHappyDom(true);
+const ssr = !("document" in globalThis);
 const renderName = ssr ? "ssrRender" : "render";
 // Trade-off: the package pins TypeScript 6 while compiler-sfc's types name the hoisted TypeScript 7, so the loader hands over the untyped module.
 registerTS(() => require("typescript"));

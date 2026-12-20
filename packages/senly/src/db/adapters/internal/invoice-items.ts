@@ -1,8 +1,16 @@
 import { ApiError } from "@senly/errors";
-import { type Currency, TaxBehavior } from "@senly/shared";
+import {
+	type Currency,
+	InvoiceBillingReason,
+	TaxBehavior,
+} from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import {
+	editedLineMetadata,
+	storedLineMetadata,
+} from "@/core/db/adapters/internal/billing-thresholds";
 import { bodyValidationError } from "@/core/db/adapters/internal/invoice-pricing";
 import {
 	findAllInvoiceLines,
@@ -105,7 +113,7 @@ export const createInvoiceItemsMethods = (
 		const taxed = await lineTaxAmount(
 			item.price_id,
 			amount - discountAmount,
-			invoice.customer_id,
+			invoice,
 		);
 		return create("invoice_line_items", {
 			invoice_id: item.invoice_id,
@@ -120,7 +128,7 @@ export const createInvoiceItemsMethods = (
 			price_id: item.price_id,
 			period_start: item.invoice_period_start,
 			period_end: item.invoice_period_end,
-			metadata: item.metadata ?? {},
+			metadata: storedLineMetadata(item.metadata ?? {}),
 		});
 	};
 
@@ -310,11 +318,7 @@ export const createInvoiceItemsMethods = (
 						: existing.discount_amount;
 					const retaxLine = retax || rediscount;
 					const taxed = retaxLine
-						? await lineTaxAmount(
-								priceId,
-								taxBase - discountAmount,
-								invoice.customer_id,
-							)
+						? await lineTaxAmount(priceId, taxBase - discountAmount, invoice)
 						: undefined;
 
 					const result = await update(
@@ -332,7 +336,12 @@ export const createInvoiceItemsMethods = (
 							period_end: keepsUsagePeriod
 								? undefined
 								: data.invoice_period_end,
-							metadata: data.metadata,
+							metadata: editedLineMetadata(
+								existing,
+								data.metadata,
+								rediscount ? discounted : undefined,
+								invoice.billing_reason === InvoiceBillingReason.THRESHOLD,
+							),
 							...(rediscount && {
 								discount_id: discounted?.id ?? null,
 								discount_amount: discountAmount,

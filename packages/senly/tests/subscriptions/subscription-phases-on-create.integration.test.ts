@@ -13,6 +13,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -135,10 +136,12 @@ describe.skipIf(skip !== null)(
 		const renewThrough = async (
 			clockId: string,
 			subscriptionId: string,
+			methodId: string,
 			boundaries: string[],
 		) => {
 			for (const [index, boundary] of boundaries.entries()) {
 				await app.advance(clockId, new Date(boundary));
+				await payOpenSubscriptionInvoice(app, subscriptionId, methodId);
 				await app.waitFor(
 					() => invoiceTotals(subscriptionId),
 					(rows) =>
@@ -196,7 +199,7 @@ describe.skipIf(skip !== null)(
 				{ price: regularId, applied: false, iterations: null },
 			]);
 
-			await renewThrough(clock.id, created.json.id, [
+			await renewThrough(clock.id, created.json.id, methodId, [
 				"2030-01-15T00:01:00Z",
 				"2030-02-15T00:01:00Z",
 				"2030-03-15T00:01:00Z",
@@ -256,7 +259,7 @@ describe.skipIf(skip !== null)(
 				created.json.schedule?.phases.map((phase) => phase.discounts),
 			).toEqual([[{ discount_id: tenOff }], [{ discount_id: quarterOff }], []]);
 
-			await renewThrough(clock.id, created.json.id, [
+			await renewThrough(clock.id, created.json.id, methodId, [
 				"2030-01-15T00:01:00Z",
 				"2030-02-15T00:01:00Z",
 				"2030-03-15T00:01:00Z",

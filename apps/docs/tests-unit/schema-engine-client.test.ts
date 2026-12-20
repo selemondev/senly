@@ -100,7 +100,7 @@ describe("createSchemaEngine", () => {
 			ok: false,
 			error: {
 				kind: "runtime",
-				message: "The schema took longer than 5 seconds to run.",
+				message: "The schema took longer than 5 seconds to evaluate.",
 			},
 		});
 		expect(workers[0]!.terminated).toBe(true);
@@ -125,7 +125,7 @@ describe("createSchemaEngine", () => {
 		await vi.advanceTimersByTimeAsync(1);
 		expect(pending.response).toMatchObject({
 			ok: false,
-			error: { message: "The schema took longer than 5 seconds to run." },
+			error: { message: "The schema took longer than 5 seconds to evaluate." },
 		});
 	});
 
@@ -199,7 +199,7 @@ describe("createSchemaEngine", () => {
 			ok: false,
 			error: {
 				kind: "runtime",
-				message: "The schema took longer than 5 seconds to run.",
+				message: "The schema took longer than 5 seconds to evaluate.",
 			},
 		});
 		expect(workers[1]!.requests).toEqual([

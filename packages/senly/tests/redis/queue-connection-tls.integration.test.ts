@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 import tls from "node:tls";
 
@@ -11,7 +12,6 @@ import {
 	test,
 	type MockInstance,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { enqueueInvoiceFinalize } from "@/core/queue/queues/jobs";

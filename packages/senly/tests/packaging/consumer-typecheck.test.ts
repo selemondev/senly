@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -15,7 +15,18 @@ let consumer = "";
 
 beforeAll(async () => {
 	consumer = await mkdtemp(join(tmpdir(), "senly-consumer-"));
-	await symlink(join(repoRoot, "node_modules"), join(consumer, "node_modules"));
+	const modules = join(consumer, "node_modules");
+	await mkdir(join(modules, "@senly"), { recursive: true });
+	await symlink(
+		join(repoRoot, "packages/senly"),
+		join(modules, "@senly/core"),
+		"junction",
+	);
+	await symlink(
+		join(repoRoot, "node_modules/@types"),
+		join(modules, "@types"),
+		"junction",
+	);
 	await writeFile(
 		join(consumer, "package.json"),
 		JSON.stringify({ name: "consumer", private: true, type: "module" }),
@@ -89,6 +100,9 @@ describe("@senly/core as installed by a TypeScript consumer", () => {
 			skipLibCheck: false,
 		});
 
+		expect(errors.filter((line) => line.includes("strict-probe.ts"))).toEqual(
+			[],
+		);
 		const fromCoreDist = [
 			...new Set(
 				errors

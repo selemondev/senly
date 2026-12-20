@@ -2854,6 +2854,8 @@ describe("buyer token routes and checkout client end-to-end", () => {
 										},
 									]
 								: store.priceCheckoutSessionLineItems(),
+						findSubscriptionById: async (id: string) =>
+							id === subId ? { id, payment_method_id: "pm_saved_sub" } : null,
 						findPendingSubscriptionInvoices: async (id: string) =>
 							id === subId || id === subId.replace(/^sub_/, "")
 								? [subInvoice]

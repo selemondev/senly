@@ -1,6 +1,6 @@
 import * as React from "@senly/ui/react/hover-card";
 import { createElement as r } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, ref } from "vue";
 
 import {
@@ -43,7 +43,7 @@ describe("HoverCard parity", () => {
 				h(HoverCardContent, null, () => "Preview"),
 			]),
 		);
-		expect(snapshot()).toEqual(react);
+		await vi.waitFor(() => expect(snapshot()).toEqual(react));
 	});
 });
 

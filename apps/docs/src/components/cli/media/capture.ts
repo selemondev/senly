@@ -607,8 +607,11 @@ async function capture(): Promise<CliCaptures> {
 				join(repo, "packages/cli/src/cli.ts"),
 				"--target",
 				"node",
+				"--define",
+				"process.env.NODE_ENV=process.env.NODE_ENV",
 				"--format",
 				"esm",
+				"--splitting",
 				"--packages",
 				"external",
 				"--outdir",
@@ -676,7 +679,7 @@ async function capture(): Promise<CliCaptures> {
 				cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
 				cli(scratch, ["agents", "add", "--agent", "claude,codex", "--yes"]),
 				cli(scratch, ["trigger", TEST_EVENT], {
-					env: { SENLY_URL: server.url },
+					env: { NODE_ENV: "development", SENLY_URL: server.url },
 				}),
 				listen(scratch, server.url),
 				cli(scratch, ["listen", "--json"], {

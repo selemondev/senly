@@ -257,6 +257,27 @@ describe("CustomerPortal parity", () => {
 });
 
 describe("CustomerPortal behaviour", () => {
+	it("shows billable usage and omits the pay action for uncollectible invoices", () => {
+		const { container } = render(CustomerPortal, {
+			customer,
+			invoices: [{ ...invoices[0]!, status: "uncollectible" }],
+			onPayInvoice: vi.fn(),
+			usage: [
+				{
+					id: "mtr_1",
+					name: "API calls",
+					used: 100,
+					unit: "",
+					availableCredits: 0,
+					billableUsage: 60,
+				},
+			],
+		});
+		expect(container.textContent).toContain("0 credits left · 60 billable");
+		expect(container.textContent).toContain("Uncollectible");
+		expect(container.textContent).not.toMatch(/Pay now|Limit reached|No limit/);
+	});
+
 	it("switches sections uncontrolled and reports each change", async () => {
 		const onSectionChange = vi.fn();
 		render(CustomerPortal, { ...fullProps, onSectionChange });

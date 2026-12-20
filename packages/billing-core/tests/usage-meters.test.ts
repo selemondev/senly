@@ -64,6 +64,29 @@ describe("meterView", () => {
 		);
 	});
 
+	it.each([
+		[40, 0, "40 credits left · 0 billable"],
+		[1, 0, "1 credit left · 0 billable"],
+		[0, 60, "0 credits left · 60 billable"],
+	] as const)(
+		"shows %i remaining credits without assuming a usage limit",
+		(availableCredits, billableUsage, status) => {
+			const usage = meter({
+				used: 100,
+				limit: undefined,
+				availableCredits,
+				billableUsage,
+			});
+			expect(meterView(usage, String)).toMatchObject({
+				tone: "default",
+				ratio: null,
+				status,
+				valueText: `100 calls used, ${status}`,
+			});
+			expect(metersNearLimit([usage])).toBe(false);
+		},
+	);
+
 	it("describes an unlimited meter", () => {
 		const view = meterView(meter({ limit: undefined }), String);
 		expect(view).toMatchObject({

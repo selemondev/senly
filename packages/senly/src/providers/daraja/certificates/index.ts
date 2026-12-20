@@ -79,7 +79,9 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 0ah6M/q/KA==
 -----END CERTIFICATE-----`;
 
-export const getDarajaCertificate = (environment?: DarajaEnvironment): string =>
+export const getDarajaCertificate = (
+	environment?: DarajaEnvironment,
+): string =>
 	(environment ?? resolveDarajaEnvironment()) === "sandbox"
 		? SANDBOX_CERTIFICATE
 		: PRODUCTION_CERTIFICATE;

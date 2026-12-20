@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
@@ -11,7 +12,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";

@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { LedgerAccount } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import {
@@ -7,7 +9,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 import * as z from "zod";
 

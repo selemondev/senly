@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
@@ -11,7 +12,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -329,6 +329,45 @@ describe.skipIf(skip !== null)(
 				(await database.internalAdapter.findRefundById(refundId))?.status,
 			).toBe(RefundStatus.PROCESSING);
 		});
+
+		test.each(["sent", "outcome_unknown", "answered", "exhausted"])(
+			"recovers a %s reversal missing its request marker using the original send time",
+			async (status) => {
+				const refundId = await staleProcessingRefund({ processing_attempt: 2 });
+				const sentAt = new Date(Date.now() - 25 * 60 * 60_000);
+				await database.pool.query(
+					"update refunds set send_status = $2, sent_at = $3 where id = $1",
+					[stripPrefix(refundId), status, sentAt],
+				);
+
+				expect(await runSweep()).toMatchObject({
+					reenqueued: 0,
+					unconfirmed: 1,
+				});
+				expect(
+					await database.internalAdapter.findRefundById(refundId),
+				).toMatchObject({
+					status: RefundStatus.PROCESSING,
+					last_error: { code: "reversal_unconfirmed" },
+					provider_metadata: {
+						processing_attempt: 2,
+						reversal_requested_at_ms: sentAt.getTime(),
+						initiation_outcome: "unknown",
+					},
+				});
+				expect(
+					await queues.payment.getJob(`refund-send-${refundId}`),
+				).toBeFalsy();
+				await database.pool.query(
+					"update refunds set updated_at = now() - interval '2 hours' where id = $1",
+					[stripPrefix(refundId)],
+				);
+				expect(await runSweep()).toMatchObject({
+					reenqueued: 0,
+					unconfirmed: 0,
+				});
+			},
+		);
 
 		test("flags a sent reversal with no reference after 24 hours, once", async () => {
 			const refundId = await staleProcessingRefund({

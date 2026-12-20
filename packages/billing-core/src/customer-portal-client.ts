@@ -183,6 +183,7 @@ type WireMeterUsage = {
 	period_end?: number;
 	measured_usage?: number;
 	available_credits?: number;
+	billable_usage?: number;
 };
 
 type WireList<Item> = { data?: Item[] } | null;
@@ -278,7 +279,7 @@ function invoiceStatus(
 		case "VOID":
 			return "void";
 		case "UNCOLLECTIBLE":
-			return "overdue";
+			return "uncollectible";
 		case "OPEN":
 			return raw.due_date != null && raw.due_date < nowSeconds
 				? "overdue"
@@ -388,7 +389,10 @@ function mapUsage(
 			used: entry.measured_usage,
 			unit: "",
 		};
-		if (entry.available_credits) meter.limit = entry.available_credits;
+		if (entry.available_credits !== undefined)
+			meter.availableCredits = entry.available_credits;
+		if (entry.billable_usage !== undefined)
+			meter.billableUsage = entry.billable_usage;
 		if (entry.period_end !== undefined) {
 			meter.resetsOn = format.date(entry.period_end);
 		}

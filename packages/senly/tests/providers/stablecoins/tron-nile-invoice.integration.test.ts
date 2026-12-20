@@ -449,7 +449,7 @@ describe.skipIf(skip !== null)(
 				id: attempt.id,
 				stage: "succeeded",
 				remaining: "0",
-				txId: `${txId}:0`,
+				txId,
 			});
 			const receipts = await app.database.pool.query<{
 				id: string;
@@ -460,8 +460,8 @@ describe.skipIf(skip !== null)(
 			}>(
 				`select id, status, amount::int as amount, currency, asset_amount::text as asset_amount
 				   from payment_receipts
-				  where provider = $1 and provider_transaction_id like $2`,
-				[TRON_PROVIDER_ID, `${txId}%`],
+				  where provider = $1 and provider_transaction_id = $2`,
+				[TRON_PROVIDER_ID, `${txId}:0`],
 			);
 			expect(receipts.rows).toEqual([
 				{

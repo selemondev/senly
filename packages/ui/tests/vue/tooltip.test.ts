@@ -1,6 +1,6 @@
 import * as React from "@senly/ui/react/tooltip";
 import { createElement as r } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, ref } from "vue";
 
 import {
@@ -50,7 +50,7 @@ describe("Tooltip parity", () => {
 				]),
 			),
 		);
-		expect(snapshot()).toEqual(react);
+		await vi.waitFor(() => expect(snapshot()).toEqual(react));
 	});
 });
 

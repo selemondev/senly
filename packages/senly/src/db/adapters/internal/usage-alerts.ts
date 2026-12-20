@@ -565,9 +565,10 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 	} | null> => {
 		const source = await sourceOf(alert, reads);
 		if (!source) return null;
+		const period = usagePeriod(source, reads.at);
 		return {
-			usage: await usageIn(alert, source, source.period, measured),
-			period: source.period,
+			usage: await usageIn(alert, source, period, measured),
+			period,
 			source,
 			at: reads.at,
 		};

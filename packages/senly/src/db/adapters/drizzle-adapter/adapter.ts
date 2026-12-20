@@ -192,6 +192,8 @@ export const drizzleAdapter = (
 	config: DrizzleAdapterConfig = {},
 ) => {
 	let lazyOptions: SenlyOptions | null = null;
+	// Generated schemas export tables under aliases. Cache the key, never the table.
+	const tableKeys = new Map<string, string>();
 
 	const createQueryAdapter =
 		(runtime: DatabaseRuntime): AdapterFactoryCreator =>
@@ -205,20 +207,34 @@ export const drizzleAdapter = (
 					);
 				}
 
-				const entries = Object.entries(schemaSource);
-				const direct = entries.find(([key]) => key === model)?.[1];
+				const lookup = (key: string) => {
+					if (!Object.prototype.propertyIsEnumerable.call(schemaSource, key))
+						return undefined;
+					// SAFETY: Only read an enumerable own export from this runtime's schema.
+					return (
+						schemaSource as Record<string, DrizzleNamedTable & SchemaModel>
+					)[key];
+				};
+				const direct = lookup(model);
 				if (direct) {
 					// SAFETY: Drizzle schema entries keyed by model name are SchemaModel table objects.
-					return direct as SchemaModel;
+					return direct;
+				}
+				const key = tableKeys.get(model);
+				const cached = key === undefined ? undefined : lookup(key);
+				if (cached?.[DRIZZLE_NAME_SYMBOL] === model) {
+					// SAFETY: The current export still identifies the requested Drizzle table.
+					return cached;
 				}
 
-				for (const [, value] of entries) {
+				for (const [exportName, value] of Object.entries(schemaSource)) {
 					if (!(value instanceof Object) || !(DRIZZLE_NAME_SYMBOL in value)) {
 						continue;
 					}
 					// SAFETY: DRIZZLE_NAME_SYMBOL is present on value, identifying a Drizzle table whose symbol holds its SQL table name.
 					const named = value as DrizzleNamedTable;
 					if (named[DRIZZLE_NAME_SYMBOL] === model) {
+						tableKeys.set(model, exportName);
 						// SAFETY: Drizzle table objects matched by drizzle:Name map column property names to Column instances.
 						return value as SchemaModel;
 					}

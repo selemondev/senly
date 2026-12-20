@@ -15,6 +15,7 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type CustomerResponse,
 	type TestClockApp,
@@ -221,9 +222,20 @@ describe.skipIf(skip !== null)(
 
 		const failAFromFirstFebruary = async (name: string) => {
 			const scene = await twoSubscriptionsRenewingApart(name);
-			await queueOutcomes(
-				scene.clock.id,
-				Array.from({ length: 4 }, () => "insufficient_funds"),
+			await queueOutcomes(scene.clock.id, ["insufficient_funds"]);
+			await app.advance(scene.clock.id, FEB_1);
+			expect(await queuedOutcomes(scene.clock.id)).toHaveLength(1);
+			const renewal = await invoiceFor(scene.a.id, FEB_1);
+			expect(renewal.status).toBe(InvoiceStatus.OPEN);
+			const pay = await app.request(
+				"POST",
+				`/invoices/${addPrefix("invoices", renewal.id)}/pay`,
+				{ payment_method_id: scene.methodId },
+			);
+			expect(pay.status, JSON.stringify(pay.json)).toBe(200);
+			await app.waitFor(
+				() => invoiceFor(scene.a.id, FEB_1),
+				(row) => row.last_failure_code === "insufficient_funds",
 			);
 			await app.advance(scene.clock.id, new Date("2030-02-14T23:00:00Z"));
 			expect(await queuedOutcomes(scene.clock.id)).toEqual([]);
@@ -245,8 +257,9 @@ describe.skipIf(skip !== null)(
 			return { clock, customer, methodId, a, b };
 		};
 
-		it("a failure on A makes only A PAST_DUE and B is charged KES 1,500 on 15 Feb", async () => {
-			const { clock, a, b } = await failAFromFirstFebruary("fail A only");
+		it("a failure on A makes only A PAST_DUE and B can pay KES 1,500 on 15 Feb", async () => {
+			const { clock, methodId, a, b } =
+				await failAFromFirstFebruary("fail A only");
 
 			expect((await getSubscription(a.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
@@ -258,6 +271,7 @@ describe.skipIf(skip !== null)(
 			expect(await invoicesOf(b.id)).toHaveLength(1);
 
 			await app.advance(clock.id, new Date("2030-02-15T00:00:30Z"));
+			await payOpenSubscriptionInvoice(app, b.id, methodId);
 
 			expect((await getSubscription(a.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
@@ -292,19 +306,7 @@ describe.skipIf(skip !== null)(
 				),
 			};
 
-			const paid = await app.request(
-				"POST",
-				`/invoices/${addPrefix("invoices", overdue.id)}/pay`,
-				{
-					payment_method_id: methodId,
-				},
-			);
-			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
-			await app.waitFor(
-				async () => (await intentsOf(overdue.id)).at(-1)?.status,
-				(status) => status === PaymentIntentStatus.PROCESSING,
-			);
-			await app.advance(clock.id, new Date("2030-02-14T23:05:00Z"));
+			await payOpenSubscriptionInvoice(app, a.id, methodId);
 			await app.waitFor(
 				() => getSubscription(a.id),
 				(sub) => sub.status === SubscriptionStatus.ACTIVE,
@@ -321,16 +323,14 @@ describe.skipIf(skip !== null)(
 		}, 240_000);
 
 		it("two subscriptions renewing in the same minute for one phone both end PAID with one KES 1,500 capture each", async () => {
-			const { clock, customer, a, b } =
+			const { clock, customer, methodId, a, b } =
 				await twoSubscriptionsRenewingTogether("same minute");
 
 			await app.advance(clock.id, new Date("2030-02-01T00:00:30Z"));
-			await app.waitFor(
-				async () => [
-					(await invoiceFor(a.id, FEB_1)).status,
-					(await invoiceFor(b.id, FEB_1)).status,
-				],
-				(statuses) => statuses.every((s) => s === InvoiceStatus.PAID),
+			await Promise.all(
+				[a, b].map((subscription) =>
+					payOpenSubscriptionInvoice(app, subscription.id, methodId),
+				),
 			);
 
 			const captures: Intent[] = [];
@@ -363,7 +363,7 @@ describe.skipIf(skip !== null)(
 		}, 240_000);
 
 		it("a busy answer for the second of those prompts does not count as a dunning attempt", async () => {
-			const { clock, a, b } =
+			const { clock, methodId, a, b } =
 				await twoSubscriptionsRenewingTogether("busy second prompt");
 			const internalAdapter = app.context.internalAdapter;
 			const takeOutcome =
@@ -384,6 +384,15 @@ describe.skipIf(skip !== null)(
 			let renewals: { subscription: Subscription; invoice: Invoice }[];
 			try {
 				await app.advance(clock.id, new Date("2030-02-01T00:00:30Z"));
+				expect(pushes).toBe(0);
+				await payOpenSubscriptionInvoice(app, a.id, methodId);
+				const invoice = await invoiceFor(b.id, FEB_1);
+				const pay = await app.request(
+					"POST",
+					`/invoices/${addPrefix("invoices", invoice.id)}/pay`,
+					{ payment_method_id: methodId },
+				);
+				expect(pay.status, JSON.stringify(pay.json)).toBe(200);
 				renewals = await app.waitFor(
 					async () =>
 						Promise.all(

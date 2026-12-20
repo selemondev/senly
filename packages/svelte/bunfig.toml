@@ -1,2 +1,4 @@
 [test]
+environment = "happy-dom"
+globals = "vitest"
 preload = ["../../tools/test/vitest-compat.ts", "./tests/setup.ts"]

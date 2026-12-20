@@ -1,6 +1,6 @@
 [test]
+globals = "vitest"
 preload = [
-	"./tools/test/test-names.ts",
 	"./tools/test/vitest-compat.ts",
 	"./packages/senly/tests/support/load-bullmq.ts",
 ]

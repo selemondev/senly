@@ -310,6 +310,14 @@ describe.skipIf(skipRedis !== null)(
 			// SAFETY: minimal transaction wrapper for neutral worker test.
 			const dbAdapter = partialDb as DBAdapter;
 
+			const findReceipt: InternalAdapter["findPaymentReceiptByProviderTransactionId"] =
+				async (provider, network, txId) =>
+					[...receipts.values()].find(
+						(row) =>
+							row.provider === provider &&
+							row.network === network &&
+							row.provider_transaction_id === txId,
+					) ?? null;
 			const partialInternal: Partial<InternalAdapter> = {
 				findPaymentAttempt: async (id) => attempts.get(id) ?? null,
 				listPaymentAttemptsForIntent: async (intentId) =>
@@ -346,11 +354,8 @@ describe.skipIf(skipRedis !== null)(
 					>;
 				},
 				findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
-				findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
-					[...receipts.values()].find(
-						(row) =>
-							row.provider === provider && row.provider_transaction_id === txId,
-					) ?? null,
+				findPaymentReceiptByProviderTransactionId: findReceipt,
+				lockPaymentReceiptByProviderTransactionId: findReceipt,
 				createPaymentReceipt: async (data) => {
 					const id = `rcpt_${receipts.size + 1}`;
 					const next: Partial<PaymentReceiptRecord> = {

@@ -19,7 +19,10 @@ import {
 } from "@/core/payments/provider-errors";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
+import {
+	isInitiationOutcomeUnknown,
+	outcomeUnknownMetadata,
+} from "@/core/providers/daraja/initiation-outcome";
 import {
 	currentReversalRequest,
 	REVERSAL_REQUESTED_AT,
@@ -610,6 +613,70 @@ export const previousAttemptMetadata = (
 	processing_attempt: attempt,
 });
 
+export const reversalRequestMetadata = (refund: RefundResponse, at: Date) => ({
+	...readProviderMetadataObject(refund.provider_metadata),
+	awaiting_receipt: undefined,
+	[AWAITING_RECEIPT_SINCE]: undefined,
+	[REVERSAL_REQUESTED_AT]: at.getTime(),
+	reversal_attempts: (sendState(refund).reversal_attempts ?? 0) + 1,
+});
+
+export const releaseReversalMetadata = (refund: RefundResponse) => ({
+	...readProviderMetadataObject(refund.provider_metadata),
+	[REVERSAL_REQUESTED_AT]: undefined,
+});
+
+export const recordUnknownReversal = (
+	registry: PaymentErrorRegistry,
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	refundId: string,
+	mode: "sent" | "recover",
+) =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refundId);
+			if (
+				!current ||
+				current.status !== RefundStatus.PROCESSING ||
+				current.provider_reference
+			)
+				return null;
+			const state = reversalSendState(current);
+			const missing = state === "unsent" || state === "awaiting_receipt";
+			if (!missing && (mode === "recover" || state !== "requested"))
+				return null;
+			const sent = await internalAdapter.findRefundSendState(refundId);
+			if (
+				!sent?.sent_at ||
+				sent.send_status === ProviderRequestStatus.NOT_SENT ||
+				(mode === "sent" && sent.send_status !== ProviderRequestStatus.SENT)
+			)
+				return null;
+			return internalAdapter.updateRefund(refundId, {
+				...(sent.send_status === ProviderRequestStatus.SENT && {
+					send_status: transitionProviderRequest(sent.send_status, {
+						type: "OUTCOME_UNKNOWN",
+					}),
+				}),
+				last_error: paymentErrorForOwner(
+					registry,
+					{ provider: current.provider },
+					"reversal_outcome_unknown",
+					realClock.now(),
+				),
+				provider_metadata: {
+					...(missing
+						? reversalRequestMetadata(current, sent.sent_at)
+						: readProviderMetadataObject(current.provider_metadata)),
+					...outcomeUnknownMetadata,
+				},
+			});
+		},
+		{ requireTransaction: true },
+	);
+
 export const claimReversalRequest = (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
@@ -621,12 +688,7 @@ export const claimReversalRequest = (
 		refundId,
 		{ type: "REQUEST" },
 		(current) => ({
-			provider_metadata: {
-				...readProviderMetadataObject(current.provider_metadata),
-				awaiting_receipt: undefined,
-				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
-				reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
-			},
+			provider_metadata: reversalRequestMetadata(current, realClock.now()),
 		}),
 	);
 

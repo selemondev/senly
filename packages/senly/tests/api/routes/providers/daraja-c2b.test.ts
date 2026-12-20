@@ -352,6 +352,8 @@ class FakeInternalAdapter {
 		return this.events.get(key) ?? null;
 	}
 
+	async createAuditLog() {}
+
 	async createEvent(input: FakeRecord) {
 		const key = String(input.idempotency_key);
 		if (this.events.has(key)) {

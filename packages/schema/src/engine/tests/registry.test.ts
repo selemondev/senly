@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { PGlite } from "@electric-sql/pglite";
 import {
 	afterAll,
@@ -7,7 +9,6 @@ import {
 	describe,
 	expect,
 	it,
-	setDefaultTimeout,
 } from "vitest";
 
 import { column } from "@/builder/column";

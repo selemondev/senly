@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
@@ -8,7 +9,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -250,6 +250,7 @@ describe.skipIf(skip !== null)(
 			balanceApplied: number;
 		}) => {
 			const customer = await seedCustomer();
+			const total = input.intentAmount + input.balanceApplied;
 			seq += 1;
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -260,7 +261,7 @@ describe.skipIf(skip !== null)(
 			const price = await kit.internalAdapter.createPrice(
 				priceCreateSchema.parse({
 					product_id: product.id,
-					unit_amount: 30_000,
+					unit_amount: total,
 					currency: Currency.KES,
 					type: Price.RECURRING,
 					billing_interval: "MONTH",
@@ -298,10 +299,17 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices set status = 'PAID', period_start = $2, period_end = $3, finalized_at = now(),
 				   number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)),
-				   total = 30000, subtotal = 30000, amount_paid = 30000, amount_due = 0,
+				   total = $6, subtotal = $6, amount_paid = $6, amount_due = 0,
 				   balance_applied = $5, payment_intent_id = $4
 				 where id = $1`,
-				[invoiceId, periodStart, periodEnd, intentId, input.balanceApplied],
+				[
+					invoiceId,
+					periodStart,
+					periodEnd,
+					intentId,
+					input.balanceApplied,
+					total,
+				],
 			);
 			await seedRefunds({
 				customerId: customer.id,
