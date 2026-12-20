@@ -42,6 +42,7 @@ import {
 } from "@/core/payments/operator-controls";
 import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import { reassignPaymentReceiptCredit as reassignReceiptCredit } from "@/core/payments/reassign-credit";
+import { runResolvedReceiptRechecks } from "@/core/payments/receipt-rechecks";
 import {
 	asReceiptReviewSource,
 	isReceiptReviewableStatus,
@@ -949,6 +950,9 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
+					if (body.action === "apply_to_attempt") {
+						await runResolvedReceiptRechecks(ctx.context, id);
+					}
 					// SAFETY: idempotency records for payment_receipt.resolve store a serialized PaymentReceiptResponse (200) or OperatorApprovalResponse (202).
 					return ctx.json(idempotency.response as PaymentReceiptResponse, {
 						status: idempotency.responseStatus ?? 200,
@@ -1117,6 +1121,9 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 						);
 						claim = null;
 
+						if (body.action === "apply_to_attempt") {
+							await runResolvedReceiptRechecks(ctx.context, id);
+						}
 						await runPostCommitEffects(ctx, {
 							event: null,
 							scope: "payment_receipt.resolve",
