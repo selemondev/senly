@@ -49,6 +49,7 @@
     "build:js": "bun build ./src/index.ts ./src/*/*.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/machines/tests",
     "pack:dry-run": "bun pm pack --dry-run",
@@ -60,7 +61,7 @@
     "xstate": "^5.33.3"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "typescript": "7.0.2"
   }
 }

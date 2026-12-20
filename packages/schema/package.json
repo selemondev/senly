@@ -75,6 +75,7 @@
     "profile:build": "bun build ./bench/profile-1600.ts --outdir ./benchmark-results --target node --format esm --sourcemap=linked --packages external",
     "profile:core": "bun run profile:build && node --expose-gc ./benchmark-results/profile-1600.js",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.bench.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --emitDeclarationOnly false --project tsconfig.bench.json",
     "test": "bun --cwd=../.. test --parallel ./packages/schema/src",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -85,7 +86,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.15",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/pg": "^8.23.1",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",

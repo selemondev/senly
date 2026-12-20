@@ -116,7 +116,9 @@ const SUPPORTED =
 const isRow = (value: unknown): value is QueryRow =>
 	value instanceof Object && !(value instanceof Function);
 
-const toRows = (result: QueryRows | MysqlResultHeader | undefined): QueryRows =>
+const toRows = (
+	result: QueryRows | MysqlResultHeader | undefined,
+): QueryRows =>
 	Array.isArray(result) ? result.filter(isRow).map((row) => ({ ...row })) : [];
 
 const EXAMPLE =

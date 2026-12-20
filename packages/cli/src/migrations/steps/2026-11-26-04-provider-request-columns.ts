@@ -66,7 +66,11 @@ const indexExists = (
 			: `select count(*) as total from information_schema.statistics where table_schema = database() and table_name = '${table}' and index_name = '${name}'`,
 	);
 
-const timeCheck = (dialect: SqlDialect, name: string, column: string): string =>
+const timeCheck = (
+	dialect: SqlDialect,
+	name: string,
+	column: string,
+): string =>
 	dialect === "postgres"
 		? `add constraint "${name}" check ("${column}" is null or (isfinite("${column}") and "${column}" >= '1000-01-01 00:00:00.000000+00' and "${column}" <= '9999-12-31 23:59:59.499999+00'))`
 		: `add constraint \`${name}\` check (\`${column}\` is null or (\`${column}\` >= '1000-01-01 00:00:00.000000' and \`${column}\` <= '9999-12-31 23:59:59.499999'))`;

@@ -181,8 +181,9 @@ export const sortColumnIndex = (
 ): number =>
 	sort === null ? -1 : columns.findIndex((column) => column.id === sort.column);
 
-export const resultUnit = (statement: StatementResult): "rows" | "plan lines" =>
-	isPlanText(statement) ? "plan lines" : "rows";
+export const resultUnit = (
+	statement: StatementResult,
+): "rows" | "plan lines" => (isPlanText(statement) ? "plan lines" : "rows");
 
 export const rowCountLabel = (statement: StatementResult): string => {
 	if (statement.truncated) {

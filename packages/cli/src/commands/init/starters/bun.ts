@@ -16,7 +16,7 @@ export const bunStarter: FrameworkStarter = ({ name }) => ({
 					build: "tsc --noEmit",
 				},
 				devDependencies: {
-					"@types/bun": "^1.4.0",
+					"@types/bun": "^1.5.0",
 					typescript: "^5.9.0",
 				},
 			}),
