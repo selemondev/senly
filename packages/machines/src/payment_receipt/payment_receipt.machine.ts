@@ -62,7 +62,7 @@ export const paymentReceiptMachine = setup({
 				},
 			},
 		},
-		[PaymentReceiptStatus.FINAL]: {},
+		[PaymentReceiptStatus.FINAL]: { type: "final" },
 		[PaymentReceiptStatus.HELD]: {
 			on: {
 				SETTLE: {
@@ -115,7 +115,7 @@ export const paymentReceiptMachine = setup({
 				},
 			},
 		},
-		[PaymentReceiptStatus.IGNORED]: {},
-		[PaymentReceiptStatus.DROPPED]: {},
+		[PaymentReceiptStatus.IGNORED]: { type: "final" },
+		[PaymentReceiptStatus.DROPPED]: { type: "final" },
 	},
 });

@@ -5,6 +5,7 @@ import { benefitFulfillmentLifecycle } from "./benefit_fulfillment/benefit_fulfi
 import { benefitGrantLifecycle } from "./benefit_grant/benefit_grant.transition.machine";
 import { checkoutSessionLifecycle } from "./checkout_session/checkout_session.transition.machine";
 import { creditNoteLifecycle } from "./credit_note/credit_note.transition.machine";
+import { idempotencyRecordLifecycle } from "./idempotency_record/idempotency_record.transition.machine";
 import { invoiceLifecycle } from "./invoice/invoice.transition.machine";
 import { licenseKeyLifecycle } from "./license_key/license_key.transition.machine";
 import { migrationStepLifecycle } from "./migration_step/migration_step.transition.machine";
@@ -15,6 +16,7 @@ import { paymentMatchKeyLifecycle } from "./payment_match_key/payment_match_key.
 import { paymentReceiptLifecycle } from "./payment_receipt/payment_receipt.transition.machine";
 import { payoutLifecycle } from "./payout/payout.transition.machine";
 import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
+import { providerEventRecordLifecycle } from "./provider_event_record/provider_event_record.transition.machine";
 import { providerRequestLifecycle } from "./provider_request/provider_request.transition.machine";
 import { providerWatchCursorLifecycle } from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
@@ -52,11 +54,13 @@ export const lifecycles = {
 
 /** Every lifecycle of an internal record that the API does not serve, keyed by record. */
 export const internalLifecycles = {
+	idempotency_record: idempotencyRecordLifecycle,
 	payment_attempt: paymentAttemptLifecycle,
 	payment_receipt: paymentReceiptLifecycle,
 	payment_match_key: paymentMatchKeyLifecycle,
 	migration_step: migrationStepLifecycle,
 	payment_instance_mode: paymentInstanceModeLifecycle,
+	provider_event_record: providerEventRecordLifecycle,
 	provider_request: providerRequestLifecycle,
 	provider_watch_cursor: providerWatchCursorLifecycle,
 	refund_transfer: refundTransferLifecycle,

@@ -19,13 +19,21 @@ const providerEventRecordMachineTypes: ProviderEventRecordMachineTypes = {};
 export const providerEventRecordMachine = setup({
 	types: providerEventRecordMachineTypes,
 }).createMachine({
-	id: "providerEventRecord",
+	id: "provider_event_record",
 	initial: ProviderEventRecordStatus.PROCESSING,
 	states: {
 		[ProviderEventRecordStatus.PROCESSING]: {
 			on: {
-				PROCESS: ProviderEventRecordStatus.PROCESSED,
-				IGNORE: ProviderEventRecordStatus.IGNORED,
+				PROCESS: {
+					target: ProviderEventRecordStatus.PROCESSED,
+					description:
+						"the provider event is handled and its effect is recorded",
+				},
+				IGNORE: {
+					target: ProviderEventRecordStatus.IGNORED,
+					description:
+						"the provider event is recorded as ignored without applying side effects",
+				},
 			},
 		},
 		[ProviderEventRecordStatus.PROCESSED]: { type: "final" },
