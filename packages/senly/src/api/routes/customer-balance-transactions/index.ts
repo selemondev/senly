@@ -181,9 +181,7 @@ const customerBalanceTransactionOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		metadata: {
 			type: "object",
-			additionalProperties: {
-				type: "string",
-			},
+			additionalProperties: true,
 		},
 		invoice_id: {
 			type: "string",

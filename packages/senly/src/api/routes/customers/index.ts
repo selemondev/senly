@@ -120,9 +120,7 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 		},
 		metadata: {
 			type: "object",
-			additionalProperties: {
-				type: "string",
-			},
+			additionalProperties: true,
 		},
 		created_at: {
 			type: "integer",

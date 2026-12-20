@@ -105,7 +105,7 @@ const webhookEndpointOpenApiProperties = {
 	api_version: { type: "string" },
 	metadata: {
 		type: "object",
-		additionalProperties: { type: "string" },
+		additionalProperties: true,
 	},
 	previous_secret_expires_at: {
 		type: "integer",

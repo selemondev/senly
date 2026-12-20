@@ -156,9 +156,7 @@ const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		metadata: {
 			type: "object",
-			additionalProperties: {
-				oneOf: [{ type: "string" }, { type: "number" }],
-			},
+			additionalProperties: true,
 		},
 		created_at: { type: "integer", description: "Unix timestamp" },
 		updated_at: {

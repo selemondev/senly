@@ -161,9 +161,7 @@ const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		idempotency_key: { type: "string", format: "uuid" },
 		metadata: {
 			type: "object",
-			additionalProperties: {
-				oneOf: [{ type: "string" }, { type: "number" }],
-			},
+			additionalProperties: true,
 		},
 		created_at: {
 			type: "integer",

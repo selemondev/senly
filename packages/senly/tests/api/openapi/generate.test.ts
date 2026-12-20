@@ -131,6 +131,50 @@ const collectPatterns = (node: unknown, out: string[]) => {
 	}
 };
 
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to find metadata objects with narrowed additionalProperties.
+const collectNarrowedMetadata = (
+	node: unknown,
+	path: string,
+	out: string[],
+) => {
+	if (Array.isArray(node)) {
+		node.forEach((item, index) =>
+			collectNarrowedMetadata(item, `${path}[${index}]`, out),
+		);
+		return;
+	}
+	if (!(node instanceof Object)) return;
+	for (const [key, value] of Object.entries(node)) {
+		if (
+			key === "metadata" &&
+			value instanceof Object &&
+			!Array.isArray(value) &&
+			"type" in value &&
+			value.type === "object" &&
+			"additionalProperties" in value &&
+			value.additionalProperties !== true
+		) {
+			const ap = value.additionalProperties;
+			const allowsJson =
+				ap instanceof Object &&
+				!Array.isArray(ap) &&
+				(("anyOf" in ap &&
+					Array.isArray(ap.anyOf) &&
+					ap.anyOf.some(
+						(entry) =>
+							entry instanceof Object &&
+							"type" in entry &&
+							entry.type === "boolean",
+					)) ||
+					("$ref" in ap && isString(ap.$ref)));
+			if (!allowsJson) {
+				out.push(`${path}.${key}`);
+			}
+		}
+		collectNarrowedMetadata(value, `${path}.${key}`, out);
+	}
+};
+
 const documentedLastError = z.object({
 	properties: z.object({ type: z.object({ enum: z.unknown() }) }),
 });
@@ -1185,6 +1229,13 @@ describe("buildOpenApiDocument", () => {
 				"IDEMPOTENCY_KEY_TOO_LONG",
 			]),
 		);
+	});
+
+	test("allows arbitrary JSON values in every documented response metadata object", () => {
+		const narrowed: string[] = [];
+		collectNarrowedMetadata(document.paths, "paths", narrowed);
+
+		expect(narrowed).toEqual([]);
 	});
 
 	test("emits portable JSON Schema patterns without lookarounds or Unicode property escapes", () => {

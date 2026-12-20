@@ -350,7 +350,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 		metadata: {
 			type: "object",
-			additionalProperties: { type: "string" },
+			additionalProperties: true,
 		},
 		created_at: { type: "integer", description: "Unix timestamp" },
 		updated_at: { type: "integer", nullable: true },
