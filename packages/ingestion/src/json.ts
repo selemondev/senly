@@ -12,7 +12,11 @@ export const parseJson = (text: string): JsonValue | undefined => {
 export const valueAt = (json: JsonValue | undefined, path: string) => {
 	let current = json;
 	for (const key of path.split(".")) {
-		if (!(current instanceof Object) || Array.isArray(current)) {
+		if (
+			!(current instanceof Object) ||
+			Array.isArray(current) ||
+			!Object.hasOwn(current, key)
+		) {
 			return undefined;
 		}
 		current = current[key];
