@@ -159,12 +159,22 @@ const importHmacKey = (secret: string, usages: KeyUsage[]) =>
 		usages,
 	);
 
+const assertValidWebhookId = (msgId: string) => {
+	if (!msgId || msgId.includes(".")) {
+		throw new WebhookVerificationError(
+			"Invalid webhook identifier",
+			"VERIFICATION_FAILED",
+		);
+	}
+};
+
 export const sign = async (
 	msgId: string,
 	timestamp: number,
 	body: string,
 	secret: string,
 ): Promise<string> => {
+	assertValidWebhookId(msgId);
 	const key = await importHmacKey(secret, ["sign"]);
 	const content = textEncoder.encode(`${msgId}.${timestamp}.${body}`);
 	const signature = await subtle.sign("HMAC", key, content);
@@ -348,6 +358,7 @@ export const verifyWithOptions = async (
 			"MISSING_HEADERS",
 		);
 	}
+	assertValidWebhookId(msgId);
 
 	const ts = Number(msgTimestamp);
 	const now = Math.floor(Date.now() / 1000);

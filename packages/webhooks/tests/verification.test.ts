@@ -81,6 +81,16 @@ describe("verify", () => {
 		);
 	});
 
+	it("rejects dotted webhook-id headers", async () => {
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.ID]: "a.1725000000",
+		});
+		await expectVerificationError(
+			() => verify(body, headers, secret),
+			"VERIFICATION_FAILED",
+		);
+	});
+
 	it("rejects malformed timestamps", async () => {
 		const headers = await signedHeaders({
 			[STANDARD_HEADERS.TIMESTAMP]: "not-a-number",
