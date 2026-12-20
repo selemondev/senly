@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
@@ -935,19 +937,21 @@ const keepUnverifiedStkReceipt = async (
 					])
 				).get(callback.payment_intent_id),
 			);
+			if (stkReceiptNumber({ provider_metadata: lockedMetadata })) return null;
+			const receipt = Object.fromEntries(
+				Object.entries(callback).filter(([, value]) => value !== undefined),
+			);
+			if (isDeepStrictEqual(lockedMetadata?.unverified_stk_receipt, receipt)) {
+				return null;
+			}
 			return internalAdapter.updatePaymentIntentUnderLock(
 				callback.payment_intent_id,
-				() =>
-					stkReceiptNumber({ provider_metadata: lockedMetadata })
-						? null
-						: {
-								provider_metadata: {
-									...providerMetadataRecord({
-										provider_metadata: lockedMetadata,
-									}),
-									unverified_stk_receipt: callback,
-								},
-							},
+				() => ({
+					provider_metadata: {
+						...lockedMetadata,
+						unverified_stk_receipt: receipt,
+					},
+				}),
 			);
 		},
 		event: () => null,
