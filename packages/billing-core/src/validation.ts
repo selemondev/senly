@@ -77,7 +77,7 @@ export function isSafeHref(href: string): boolean {
 		return false;
 	}
 	if (href.startsWith("/")) return !href.startsWith("//");
-	if (!/^https?:/i.test(href)) return false;
+	if (!/^https?:\/\/[^/]/i.test(href)) return false;
 	return URL.canParse(href);
 }
 
@@ -98,6 +98,8 @@ export function isOpenableHref(href: string): boolean {
 	const match = /^([a-z][a-z0-9+.-]*):/i.exec(href);
 	if (match === null) return false;
 	const scheme = (match[1] ?? "").toLowerCase();
-	if (scheme === "https") return URL.canParse(href);
+	if (scheme === "https") {
+		return /^https:\/\/[^/]/i.test(href) && URL.canParse(href);
+	}
 	return !BLOCKED_SCHEMES.has(scheme);
 }
