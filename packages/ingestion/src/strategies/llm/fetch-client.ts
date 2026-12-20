@@ -31,16 +31,22 @@ const postedPath = (
 const eventData = (read: (data: string) => void) => {
 	const decoder = new TextDecoder();
 	let buffer = "";
+	const emitLine = (line: string) => {
+		if (line.startsWith("data:")) read(line.slice(5).trim());
+	};
 	return new TransformStream<Uint8Array, Uint8Array>({
 		transform: (chunk, controller) => {
 			const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
 				"\n",
 			);
 			buffer = lines.pop() ?? "";
-			for (const line of lines) {
-				if (line.startsWith("data:")) read(line.slice(5).trim());
-			}
+			for (const line of lines) emitLine(line);
 			controller.enqueue(chunk);
+		},
+		flush: () => {
+			const trailing = buffer + decoder.decode();
+			buffer = "";
+			for (const line of trailing.split("\n")) emitLine(line);
 		},
 	});
 };
