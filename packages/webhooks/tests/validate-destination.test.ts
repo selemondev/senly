@@ -19,8 +19,14 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 		["https://user:pass@example.com", "must not contain embedded credentials"],
 		["https://localhost", "hostname is blocked"],
 		["https://localhost.", "hostname is blocked"],
+		["https://localhost..", "hostname is blocked"],
+		["https://sub.localhost..", "hostname is blocked"],
+		["https:localhost..", "hostname is blocked"],
 		["https://api.local", "hostname is blocked"],
 		["https://api.local.", "hostname is blocked"],
+		["https://api.local..", "hostname is blocked"],
+		["https://example..com", "Invalid webhook destination URL"],
+		["https://example.com..", "Invalid webhook destination URL"],
 	])("rejects %s", async (url, message) => {
 		await expect(validateWebhookDestinationUrl(url)).rejects.toMatchObject({
 			name: "WebhookDeliveryError",
@@ -246,6 +252,19 @@ describe("findWebhookUrlProblem", () => {
 			"https://localhost/x",
 			"URL host localhost is a local address. Use a public HTTPS host.",
 		],
+		[
+			"https://localhost../x",
+			"URL host localhost is a local address. Use a public HTTPS host.",
+		],
+		[
+			"https://sub.localhost../x",
+			"URL host sub.localhost is a local address. Use a public HTTPS host.",
+		],
+		[
+			"https:localhost..",
+			"URL host localhost is a local address. Use a public HTTPS host.",
+		],
+		["https://example.com../x", "URL is not a valid URL."],
 		[
 			"https://hooks.local./x",
 			"URL host hooks.local is a local address. Use a public HTTPS host.",
