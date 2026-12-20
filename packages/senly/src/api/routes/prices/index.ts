@@ -160,9 +160,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		archived_at: { type: "integer", nullable: true },
 		metadata: {
 			type: "object",
-			additionalProperties: {
-				oneOf: [{ type: "string" }, { type: "number" }],
-			},
+			additionalProperties: true,
 		},
 		created_at: { type: "integer" },
 		updated_at: { type: "integer", nullable: true },

@@ -71,7 +71,7 @@ const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		metadata: {
 			type: "object",
 			nullable: true,
-			additionalProperties: { type: "string" },
+			additionalProperties: true,
 		},
 		created_at: { type: "integer", description: "Unix timestamp" },
 		updated_at: {

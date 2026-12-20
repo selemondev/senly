@@ -188,7 +188,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											times_redeemed: { type: "integer" },
 											metadata: {
 												type: "object",
-												additionalProperties: { type: "string" },
+												additionalProperties: true,
 											},
 											created_at: {
 												type: "integer",
@@ -557,7 +557,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											},
 											metadata: {
 												type: "object",
-												additionalProperties: { type: "string" },
+												additionalProperties: true,
 											},
 											created_at: {
 												type: "integer",
@@ -736,7 +736,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 											times_redeemed: { type: "integer" },
 											metadata: {
 												type: "object",
-												additionalProperties: { type: "string" },
+												additionalProperties: true,
 											},
 											created_at: {
 												type: "integer",
@@ -1160,7 +1160,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 														times_redeemed: { type: "integer" },
 														metadata: {
 															type: "object",
-															additionalProperties: { type: "string" },
+															additionalProperties: true,
 														},
 														created_at: {
 															type: "integer",
