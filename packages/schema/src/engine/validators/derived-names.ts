@@ -87,13 +87,12 @@ export interface DerivedName {
 	rule?: string;
 }
 
-/** Longest table name a guard allows: 42 when it emits the PostgreSQL `_truncate` trigger, 44 for `freezeWhen()`. */
+/** Longest table name a guard allows: 42 when it emits the PostgreSQL `_truncate` trigger, 44 when it guards only `UPDATE`. */
 export const guardedTableNameLimit = (guard: {
 	operations: readonly string[];
 	predicate: { kind: string };
 }): number => {
-	const emitsTruncate =
-		guard.predicate.kind === "all_rows" && guard.operations.includes("delete");
+	const emitsTruncate = guard.operations.includes("delete");
 	return IDENTIFIER_MAX_LENGTH - (emitsTruncate ? 21 : 19);
 };
 
