@@ -80,6 +80,19 @@ describe.skipIf(skip !== null)(
 			expect(paid.json.status).toBe("not_required");
 
 			expect(view.amount_total).toBe(0);
+
+			const reopened = await app.request(
+				"GET",
+				`/checkout/sessions/public/${session.public_token}/payment_options`,
+			);
+			expect(reopened.status).toBe(410);
+			expect(reopened.json).toMatchObject({
+				error: {
+					code: "CHECKOUT_SESSION_NOT_PAYABLE",
+					message: "This checkout session is complete.",
+					context: { reason: "complete" },
+				},
+			});
 		}, 120_000);
 	},
 );

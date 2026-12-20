@@ -13,6 +13,7 @@ import {
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
+	isRequestNotSent,
 } from "@/core/providers/daraja/initiation-outcome";
 import {
 	findIssuedRequest,
@@ -68,16 +69,22 @@ const sentBody = (): SentB2CBody => {
 	return JSON.parse(String(init?.body));
 };
 
-const rejection = async <T>(call: () => Promise<T>): Promise<ApiError> => {
+const rejection = async <T>(call: () => Promise<T>): Promise<Error> => {
 	try {
 		await call();
 	} catch (error) {
-		if (!(error instanceof ApiError)) {
+		if (!(error instanceof Error)) {
 			throw error;
 		}
 		return error;
 	}
 	throw new Error("expected the call to reject");
+};
+
+const unsentRejection = async <T>(call: () => Promise<T>) => {
+	const error = await rejection(call);
+	expect(isRequestNotSent(error)).toBe(true);
+	return error;
 };
 
 const documentedResult = (overrides?: {
@@ -229,7 +236,7 @@ describe("B2C v3 payment request", () => {
 		["a one-character Remarks", { remarks: "x" }],
 		["a phone number that is not an M-PESA mobile", { phone_number: "12345" }],
 	])("refuses %s before anything is sent", async (_, patch) => {
-		const error = await rejection(() =>
+		const error = await unsentRejection(() =>
 			client().b2cPayment(
 				Object.assign<B2CPaymentRequest, object>({ ...request }, patch),
 				NO_CANCEL,
@@ -245,7 +252,7 @@ describe("B2C v3 payment request", () => {
 	test("refuses a request without an initiator before anything is sent", async () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 
-		const error = await rejection(() =>
+		const error = await unsentRejection(() =>
 			client().b2cPayment(request, NO_CANCEL),
 		);
 
@@ -288,7 +295,7 @@ describe("the second Daraja app for B2C", () => {
 	test("does not take the primary credential when the B2C initiator is set without its own", async () => {
 		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
 
-		const error = await rejection(() =>
+		const error = await unsentRejection(() =>
 			client().b2cPayment(request, NO_CANCEL),
 		);
 
@@ -297,6 +304,12 @@ describe("the second Daraja app for B2C", () => {
 	});
 });
 
+const providerRejection = async <T>(call: () => Promise<T>) => {
+	const error = await rejection(call);
+	if (!(error instanceof ApiError)) throw error;
+	return error;
+};
+
 describe("B2C rejections", () => {
 	test("a non-zero ResponseCode maps through the B2C error map", async () => {
 		fetchMock.mockResolvedValue({
@@ -304,7 +317,7 @@ describe("B2C rejections", () => {
 			error: null,
 		});
 
-		const error = await rejection(() =>
+		const error = await providerRejection(() =>
 			client().b2cPayment(request, NO_CANCEL),
 		);
 
@@ -325,7 +338,7 @@ describe("B2C rejections", () => {
 			},
 		});
 
-		const error = await rejection(() =>
+		const error = await providerRejection(() =>
 			client().b2cPayment(request, NO_CANCEL),
 		);
 
@@ -345,7 +358,7 @@ describe("B2C rejections", () => {
 				error: { status: 500, errorCode, errorMessage: "Internal error" },
 			});
 
-			const error = await rejection(() =>
+			const error = await providerRejection(() =>
 				client().b2cPayment(request, NO_CANCEL),
 			);
 
@@ -361,7 +374,7 @@ describe("B2C rejections", () => {
 			error: null,
 		});
 
-		const error = await rejection(() =>
+		const error = await providerRejection(() =>
 			client().b2cPayment(request, NO_CANCEL),
 		);
 

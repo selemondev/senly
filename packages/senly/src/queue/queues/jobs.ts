@@ -874,7 +874,13 @@ export const scheduleReceiptRecheckJob = async (
 ) => {
 	if (onTestClock()) return null;
 	const jobId = receiptRecheckJobId(data.receipt_id);
-	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	if (data.checks) {
+		await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	} else {
+		const state = await queues.payment.getJobState?.(jobId);
+		if (state === "failed") await queues.payment.remove(jobId);
+		else if (state && state !== "unknown") return null;
+	}
 	const jobData: PaymentJobData = { type: "receipt_recheck", data };
 	return queues.payment.add("payment:receipt_recheck", jobData, {
 		jobId,

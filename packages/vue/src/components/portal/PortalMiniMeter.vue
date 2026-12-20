@@ -16,10 +16,13 @@ const view = computed(() => meterView(props.meter, formatNumber));
 				(view.limit === undefined ? ` ${meter.unit}` : ` / ${view.limit}`)
 			}}</span>
 		</span>
-		<span class="senly-customer-portal__mini-track" aria-hidden="true">
+		<span v-if="view.ratio === null" class="senly-customer-portal__muted">
+			{{ view.status }}
+		</span>
+		<span v-else class="senly-customer-portal__mini-track" aria-hidden="true">
 			<span
 				class="senly-customer-portal__mini-fill"
-				:style="{ transform: `scaleX(${Math.min(view.ratio ?? 0, 1)})` }"
+				:style="{ transform: `scaleX(${Math.min(view.ratio, 1)})` }"
 			/>
 		</span>
 	</li>

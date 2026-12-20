@@ -105,7 +105,7 @@
 		customer: CheckoutPayInput["customer"];
 		validateContact: () => CheckoutPayInput["customer"] | null;
 		onLockChange: (locked: boolean) => void;
-		onPaid: (receipt: StablecoinReceipt) => void;
+		onPaid: (receipt: StablecoinReceipt | null) => void;
 	};
 
 	let { client, wallets, customer, validateContact, onLockChange, onPaid }: Props = $props();
@@ -155,10 +155,11 @@
 		}, 0);
 	}
 
+	let stopPoll: (() => void) | undefined;
 	onMount(() => {
-		const stop = client.pollAttempt();
+		stopPoll = client.pollAttempt();
 		return () => {
-			stop();
+			stopPoll?.();
 			disconnectWalletFlow(flow.snapshot).catch(() => undefined);
 		};
 	});
@@ -300,7 +301,7 @@
 			case "confirming":
 				return C.confirmingTitle;
 			case "succeeded":
-				return C.paidTitle;
+				return attempt ? C.paidTitle : CHECKOUT_DEFAULTS.noPaymentRequiredTitle;
 			case "failed":
 				return C.failedTitle;
 			case "expired":
@@ -426,8 +427,9 @@
 		network ? stablecoinNetworkColor(network.id) : asset ? stablecoinAssetColor(asset) : null,
 	);
 
-	function receipt(): StablecoinReceipt {
-		const paidTxId = attempt?.txId ?? context.txId ?? null;
+	function receipt(): StablecoinReceipt | null {
+		if (!attempt) return null;
+		const paidTxId = attempt.txId ?? context.txId ?? null;
 		return {
 			paidWith: networkName ? fill(C.paidWithTemplate, { asset, network: networkName }) : asset,
 			reference: paidTxId ? shortId(paidTxId) : null,
@@ -439,7 +441,11 @@
 	}
 	$effect(() => {
 		if (step !== "succeeded") return;
-		untrack(() => onPaid(receipt()));
+		untrack(() => {
+			stopPoll?.();
+			stopPoll = undefined;
+			onPaid(receipt());
+		});
 	});
 
 	function noteText(note: WalletFlowNote): string | null {

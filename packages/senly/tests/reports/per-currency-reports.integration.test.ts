@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	CollectionMethod,
 	Currency,
@@ -7,15 +9,7 @@ import {
 	SubscriptionStatus,
 	UsageAggregation,
 } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {

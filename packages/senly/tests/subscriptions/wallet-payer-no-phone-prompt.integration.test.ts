@@ -197,8 +197,8 @@ describe.skipIf(skip !== null)(
 			expect(renewals).toHaveLength(1);
 			expect(renewals[0]).toMatchObject({
 				status: InvoiceStatus.OPEN,
-				auto_advance: false,
-				last_failure_code: "NO_PAYMENT_METHOD",
+				auto_advance: true,
+				last_failure_code: null,
 				payment_intent_id: null,
 			});
 
@@ -258,7 +258,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(created.json.id), new Date("2030-02-01T00:00:00Z")],
 			);
 			expect(renewals).toEqual([
-				{ last_failure_code: "NO_PAYMENT_METHOD", payment_intent_id: null },
+				{ last_failure_code: null, payment_intent_id: null },
 			]);
 			expect(app.safaricomCalls().length).toBe(callsBefore);
 		}, 180_000);
@@ -299,9 +299,10 @@ describe.skipIf(skip !== null)(
 				id: string;
 				status: string;
 				amount_due: number;
+				last_failure_code: string | null;
 				payment_intent_id: string | null;
 			}>(
-				`select id, status, amount_due::int, payment_intent_id
+				`select id, status, amount_due::int, last_failure_code, payment_intent_id
 				   from invoices
 				  where subscription_id = $1
 				    and proration_purpose = 'update'`,
@@ -310,22 +311,10 @@ describe.skipIf(skip !== null)(
 			expect(prorationInvoices).toHaveLength(1);
 			expect(prorationInvoices[0]).toMatchObject({
 				status: InvoiceStatus.OPEN,
+				last_failure_code: null,
 				payment_intent_id: null,
 			});
 			expect(prorationInvoices[0]!.amount_due).toBeGreaterThan(0);
-
-			await app.waitFor(
-				async () =>
-					(
-						await app.database.pool.query<{
-							last_failure_code: string | null;
-						}>("select last_failure_code from invoices where id = $1", [
-							prorationInvoices[0]!.id,
-						])
-					).rows[0]?.last_failure_code ?? null,
-				(code) => code === "NO_PAYMENT_METHOD",
-				10_000,
-			);
 
 			const prorationIntents = await app.database.pool.query(
 				"select id from payment_intents where subscription_id = $1",
@@ -386,9 +375,10 @@ describe.skipIf(skip !== null)(
 				id: string;
 				status: string;
 				amount_due: number;
+				last_failure_code: string | null;
 				payment_intent_id: string | null;
 			}>(
-				`select id, status, amount_due::int, payment_intent_id
+				`select id, status, amount_due::int, last_failure_code, payment_intent_id
 				   from invoices
 				  where subscription_id = $1
 				    and proration_purpose = 'resume'`,
@@ -397,22 +387,10 @@ describe.skipIf(skip !== null)(
 			expect(resumeInvoices).toHaveLength(1);
 			expect(resumeInvoices[0]).toMatchObject({
 				status: InvoiceStatus.OPEN,
+				last_failure_code: null,
 				payment_intent_id: null,
 			});
 			expect(resumeInvoices[0]!.amount_due).toBeGreaterThan(0);
-
-			await app.waitFor(
-				async () =>
-					(
-						await app.database.pool.query<{
-							last_failure_code: string | null;
-						}>("select last_failure_code from invoices where id = $1", [
-							resumeInvoices[0]!.id,
-						])
-					).rows[0]?.last_failure_code ?? null,
-				(code) => code === "NO_PAYMENT_METHOD",
-				10_000,
-			);
 
 			const resumeIntents = await app.database.pool.query(
 				"select id from payment_intents where subscription_id = $1",

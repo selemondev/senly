@@ -31,7 +31,12 @@ export function portalBillingInterval(
 	}
 }
 
-export type CustomerPortalInvoiceStatus = "paid" | "open" | "overdue" | "void";
+export type CustomerPortalInvoiceStatus =
+	| "paid"
+	| "open"
+	| "overdue"
+	| "uncollectible"
+	| "void";
 
 export type CustomerPortalSection =
 	| "overview"
@@ -479,6 +484,7 @@ export const CUSTOMER_PORTAL_LIMITS = {
 
 export type CustomerPortalTone =
 	| "success"
+	| "info"
 	| "warning"
 	| "destructive"
 	| "neutral"
@@ -501,8 +507,9 @@ export const portalInvoiceStatus: Record<
 	CustomerPortalStatus
 > = {
 	paid: { label: "Paid", tone: "success" },
-	open: { label: "Open", tone: "neutral" },
+	open: { label: "Open", tone: "info" },
 	overdue: { label: "Overdue", tone: "destructive" },
+	uncollectible: { label: "Uncollectible", tone: "muted" },
 	void: { label: "Void", tone: "muted" },
 };
 

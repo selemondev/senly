@@ -47,7 +47,7 @@ export const honoStarter: FrameworkStarter = ({ name, packageManager }) => {
 						? { hono: "^5.0.3" }
 						: { "@hono/node-server": "^2.1.13", hono: "^5.0.3" },
 					devDependencies: bun
-						? { "@types/bun": "^1.4.0", typescript: "^5.9.0" }
+						? { "@types/bun": "^1.5.0", typescript: "^5.9.0" }
 						: NODE_DEV_DEPENDENCIES,
 				}),
 			},

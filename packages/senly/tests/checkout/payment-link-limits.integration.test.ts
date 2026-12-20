@@ -143,6 +143,48 @@ describe.skipIf(unavailable !== null)(
 			expect(await sessionsOf(link)).toBe(2);
 		}, 120_000);
 
+		it("reclaims abandoned slots left by older sessions but keeps a slot during payment", async () => {
+			const link = await openLink({ purchase_limit: 2 });
+			const pastDeadline = (id: string) =>
+				app.database.pool.query(
+					"update checkout_sessions set expires_at = now() - interval '1 minute' where id = $1",
+					[stripPrefix(id)],
+				);
+			for (let slot = 0; slot < 2; slot++) {
+				const abandoned = await visit(link.token);
+				expect(abandoned.status, JSON.stringify(abandoned.json)).toBe(201);
+				await pastDeadline(abandoned.json.id);
+			}
+			await app.database.pool.query(
+				"update payment_links set purchase_limit = 1 where id = $1",
+				[stripPrefix(link.id)],
+			);
+			const active = await visit(link.token);
+			expect(active.status, JSON.stringify(active.json)).toBe(201);
+			const payment = await app.request(
+				"POST",
+				`/checkout/sessions/public/${active.json.public_token}/pay`,
+				{ phone_number: "254708000003" },
+			);
+			expect(payment.status, JSON.stringify(payment.json)).toBe(202);
+			await pastDeadline(active.json.id);
+			const next = await visit(link.token);
+
+			expect([next.status, next.json.error?.code]).toEqual([
+				409,
+				"PAYMENT_LINK_SOLD_OUT",
+			]);
+			const sessions = await app.database.pool.query<{ status: string }>(
+				"select status from checkout_sessions where payment_link_id = $1 order by created_at",
+				[stripPrefix(link.id)],
+			);
+			expect(sessions.rows.map((session) => session.status)).toEqual([
+				"EXPIRED",
+				"EXPIRED",
+				"OPEN",
+			]);
+		}, 120_000);
+
 		it("creates two customers for two purchases with the same email, and the second cannot use the first customer's balance or payment method", async () => {
 			const link = await openLink({});
 			const email = `same-${crypto.randomUUID().slice(0, 8)}@example.co.ke`;

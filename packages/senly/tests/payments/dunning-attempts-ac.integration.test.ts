@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
@@ -19,7 +20,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 } from "vitest";
 
@@ -975,7 +975,7 @@ describe.skipIf(skip !== null)(
 			const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000);
 			await kit.pool.query(
 				`update invoices
-				   set status = 'OPEN', collection_method = 'SEND_INVOICE', due_date = null,
+				   set status = 'OPEN', collection_method = 'SEND_INVOICE',
 				       auto_advance = true, subtotal = $2, total = $2, amount_due = $2,
 				       due_date = $3, finalized_at = $3, updated_at = $3,
 				       number = 'INV-AC7-' || right(replace(id::text, '-', ''), 10)

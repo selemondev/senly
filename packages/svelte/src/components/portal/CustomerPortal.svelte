@@ -809,12 +809,16 @@
 				>{view.used}{view.limit === undefined ? ` ${meter.unit}` : ` / ${view.limit}`}</span
 			>
 		</span>
-		<span class="senly-customer-portal__mini-track" aria-hidden="true">
-			<span
-				class="senly-customer-portal__mini-fill"
-				style:transform={`scaleX(${Math.min(view.ratio ?? 0, 1)})`}
-			></span>
-		</span>
+		{#if view.ratio === null}
+			<span class="senly-customer-portal__muted">{view.status}</span>
+		{:else}
+			<span class="senly-customer-portal__mini-track" aria-hidden="true">
+				<span
+					class="senly-customer-portal__mini-fill"
+					style:transform={`scaleX(${Math.min(view.ratio, 1)})`}
+				></span>
+			</span>
+		{/if}
 	</li>
 {/snippet}
 

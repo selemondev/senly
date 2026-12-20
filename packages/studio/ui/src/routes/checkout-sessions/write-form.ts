@@ -55,7 +55,9 @@ export const emptyCheckoutForm = (): CheckoutFormValues => ({
 	linkBaseUrl: "",
 });
 
-export const withLineAdded = (values: CheckoutFormValues): CheckoutFormValues =>
+export const withLineAdded = (
+	values: CheckoutFormValues,
+): CheckoutFormValues =>
 	values.lines.length >= MAX_CHECKOUT_SESSION_LINE_ITEMS
 		? values
 		: {

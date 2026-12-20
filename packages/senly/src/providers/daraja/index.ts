@@ -43,6 +43,7 @@ import {
 import type { RedisClient } from "@/core/types/redis";
 
 import { darajaConsumerCredentials } from "./apps";
+import { getCallbackTokenSecret, signCallbackToken } from "./callback-token";
 import { createDarajaClient } from "./client";
 import {
 	buildC2BValidationResponse,
@@ -704,6 +705,8 @@ export const createDarajaAdapter = (
 		},
 		send: (send, signal) => {
 			const amount = toSafeMinorUnits(send.amount, KES);
+			const callbackSecret =
+				settings.callbackTokenSecret ?? getCallbackTokenSecret();
 			return startResultFrom(
 				() =>
 					client.stkPush(
@@ -711,6 +714,13 @@ export const createDarajaAdapter = (
 							phone_number: send.payer,
 							amount,
 							account_reference: send.reference,
+							callback_token: callbackSecret
+								? signCallbackToken(
+										send.paymentIntentId,
+										callbackSecret,
+										send.now,
+									)
+								: undefined,
 						},
 						{ signal },
 					),

@@ -1076,10 +1076,12 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			),
 		);
 		const invoice = await internal.findInvoiceById(draft.id);
+		const dunning = await internal.findInvoiceDunningState(draft.id);
 		return {
 			rejected: outcomes.flatMap((outcome) =>
 				outcome.status === "rejected" ? [failureCode(outcome.reason)] : [],
 			),
+			dunningAttempts: dunning?.attempt_count,
 			intent: (await internal.findPaymentIntentById(intent.id))?.status,
 			subscription: (await internal.findSubscriptionById(subscriptionId))
 				?.status,
@@ -1100,7 +1102,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			rejected: [],
 			intent: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			subscription: SubscriptionStatus.PAST_DUE,
-			invoice: { status: InvoiceStatus.OPEN, attempt_count: 1 },
+			dunningAttempts: 1,
+			invoice: { status: InvoiceStatus.OPEN, attempt_count: 0 },
 		});
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);

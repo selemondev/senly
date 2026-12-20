@@ -1093,9 +1093,17 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			partCents: 1030,
 			solRef: solanaReference(new Uint8Array(16).fill(42)),
 		},
+		{
+			label:
+				"a USD 4.00 transfer toward USD 10.00 when the second recheck fails to queue",
+			cents: 1000,
+			partCents: 400,
+			solRef: "solref_restored",
+			interrupted: true,
+		},
 	])(
 		"holds $label, reserves remainder via attempt-remainder, and settles both receipts in one capture",
-		async ({ cents, partCents, solRef }) => {
+		async ({ cents, partCents, solRef, interrupted }) => {
 			const recipient = "MerchantSolAddr1111111111111111111111111111";
 			const assetId = "solana:mainnet/spl:usdc";
 			const assetAmount = BigInt(cents) * 10_000n;
@@ -1182,8 +1190,13 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 					deduplication?: { id: string; keepLastIfActive?: boolean };
 				};
 			}[] = [];
+			let interrupt = interrupted;
 			const mockQueues = partialFake<InternalQueues>({
 				payment: partialFake({
+					getJobState: async (id: string) =>
+						queuedJobs.some((job) => job.opts?.jobId === id)
+							? "delayed"
+							: "unknown",
 					add: vi.fn(
 						async (
 							name: string,
@@ -1193,6 +1206,14 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 								deduplication?: { id: string; keepLastIfActive?: boolean };
 							},
 						) => {
+							if (
+								interrupt &&
+								data.type === "receipt_recheck" &&
+								queuedJobs.some((job) => job.data.type === "receipt_recheck")
+							) {
+								interrupt = false;
+								throw new Error("second recheck unavailable");
+							}
 							queuedJobs.push({ name, data, opts });
 							return partialFake({});
 						},
@@ -1338,6 +1359,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				}),
 				listPaymentAttemptsForIntent: async () => [attemptRecord],
 				lockPaymentAttemptsForIntent: async () => [attemptRecord],
+				lockCustomer: async () => {},
 				lockPaymentIntent: async () => {},
 				lockX402PaymentByIntent: async () => null,
 				findX402PaymentByAttempt: async () => null,
@@ -1372,6 +1394,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				createPaymentReceipt: async (data) => {
 					const rec = partialFake<PaymentReceiptRecord>({
 						id: `rcpt_sol_${receipts.size + 1}`,
+						payer_identifier: data.payer_identifier,
 						provider: data.provider,
 						network: data.network,
 						asset_id: data.asset_id,
@@ -1501,10 +1524,9 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				},
 			];
 
-			await runWithClock(
-				fixedClock(new Date(T0.getTime() + 60_000)),
-				async () => {
-					const topupObserved = await handleObserve(
+			const observeTopup = (lag = 0) =>
+				runWithClock(fixedClock(new Date(T0.getTime() + 60_000 + lag)), () =>
+					handleObserve(
 						{ provider: "SOLANA", stream: "solana", network: "solana" },
 						{
 							context,
@@ -1513,19 +1535,45 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 							queues: mockQueues,
 							apiVersion: "2026-11-26",
 						},
-					);
-					expect(topupObserved).toMatchObject({
-						status: "advanced",
-						summary: { recovered: 1, errors: 0 },
-					});
-				},
-			);
+					),
+				);
+			if (interrupted) {
+				expect(await observeTopup()).toMatchObject({
+					status: "failed",
+					stage: "store",
+				});
+				expect(intentRecord.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			}
+			expect(await observeTopup(interrupted ? 7_200_000 : 0)).toMatchObject({
+				status: "advanced",
+				summary: { recovered: interrupted ? 0 : 1, errors: 0 },
+			});
 
 			expect(intentRecord.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(attemptRecord.status).toBe("SUCCEEDED");
 			const allReceipts = [...receipts.values()];
 			expect(allReceipts).toHaveLength(2);
 			expect(allReceipts.every((r) => r.status === "SETTLED")).toBe(true);
+			const rechecks = queuedJobs.filter(
+				(job) => job.data.type === "receipt_recheck",
+			);
+			expect(rechecks).toHaveLength(2);
+			for (const receipt of allReceipts) {
+				expect(rechecks).toContainEqual(
+					expect.objectContaining({
+						data: {
+							type: "receipt_recheck",
+							data: { receipt_id: receipt.id, network: "solana" },
+						},
+						opts: expect.objectContaining({
+							delay:
+								interrupted && receipt === allReceipts[1]
+									? 79_200_000
+									: 86_400_000,
+						}),
+					}),
+				);
+			}
 
 			const captureDebits = ledgerEntries.filter(
 				(e) =>

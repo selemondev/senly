@@ -1,6 +1,7 @@
 import {
 	CollectionMethod,
 	Currency,
+	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	RefundStatus,
@@ -18,8 +19,12 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { payInvoice } from "@/core/api/routes/invoices/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
@@ -39,6 +44,16 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import {
+	ASSET,
+	NETWORK,
+	PAYER,
+	PROVIDER,
+	RECEIVING,
+	START,
+	lateTransferAdapter,
+	randomHash,
+} from "@/test-support/x402-late-transfer";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -111,16 +126,20 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const seedOpenInvoice = async (customerId: string, total: number) => {
+		const seedOpenInvoice = async (
+			customerId: string,
+			total: number,
+			currency: Currency = Currency.KES,
+		) => {
 			const invoice = await kit.internalAdapter.createInvoice({
-				currency: "KES",
+				currency,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now(),
+				        vat_basis = 'cash', finalized_at = now(), updated_at = now(),
 				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
 				 where id = $2`,
 				[total, stripPrefix(invoice.id)],
@@ -133,13 +152,14 @@ describe.skipIf(skip !== null)(
 			invoiceId: string,
 			amount: number,
 			status: PaymentIntentStatus,
+			currency: Currency = Currency.KES,
 		) => {
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount,
-				currency: Currency.KES,
+				currency,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: currency === Currency.USD ? PROVIDER : "DARAJA",
 				invoice_id: invoiceId,
 			});
 			await kit.pool.query(
@@ -476,6 +496,157 @@ describe.skipIf(skip !== null)(
 				amount_paid: 3000,
 			});
 		});
+
+		test.each(["PUSH_PROMPT", "PAYER_TRANSFER"] as const)(
+			"%s rolls back a failed capture and settles exactly once on retry",
+			async (flow) => {
+				const transfer = flow === "PAYER_TRANSFER";
+				const amount = 100;
+				const currency = transfer ? Currency.USD : Currency.KES;
+				const network = transfer ? NETWORK : "mpesa";
+				const provider = transfer ? PROVIDER : "DARAJA";
+				const account = transfer ? RECEIVING : "600000";
+				const transaction = transfer ? randomHash() : "RCPT_RETRY";
+				const matchKey = "settlement-retry";
+				const assetAmount = BigInt(amount) * (transfer ? 10_000n : 1n);
+				const customer = await seedCustomer();
+				const invoiceId = await seedOpenInvoice(customer.id, amount, currency);
+				const intentId = await seedIntent(
+					customer,
+					invoiceId,
+					amount,
+					PaymentIntentStatus.PROCESSING,
+					currency,
+				);
+				const attempt = await kit.internalAdapter.createPaymentAttempt({
+					payment_intent_id: intentId,
+					provider,
+					network,
+					account,
+					flow,
+					status: "PENDING",
+					amount,
+					currency,
+					asset_id: transfer ? ASSET : currency,
+					asset_symbol: transfer ? "USDC" : currency,
+					asset_decimals: transfer ? 6 : 2,
+					asset_unit: currency,
+					asset_amount: assetAmount,
+					provider_reference: transfer ? null : matchKey,
+				});
+				const daraja = context.paymentRegistry.adapter("DARAJA");
+				if (!daraja.collect) throw new Error("missing prompt adapter");
+				const paymentRegistry = new ProviderRegistry().register(
+					transfer
+						? lateTransferAdapter({
+								transaction,
+								amount: assetAmount,
+								matchKey,
+							})
+						: {
+								...daraja,
+								collect: {
+									...daraja.collect,
+									query: async () => ({
+										status: "succeeded",
+										receipt: transaction,
+										amount: assetAmount,
+										payer: customer.phone_number ?? null,
+										raw: {},
+									}),
+								},
+							},
+				);
+				const deps = (internalAdapter: InternalAdapter) => ({
+					context: { ...context, internalAdapter, paymentRegistry },
+					internalAdapter,
+					adapter: kit.adapter,
+					queues,
+					apiVersion: DEFAULT_VERSION,
+				});
+				let receiptId: string | undefined;
+				if (transfer) {
+					await kit.internalAdapter.createPaymentAttemptMatchKey({
+						attempt_id: attempt.id,
+						provider,
+						network,
+						match_key: matchKey,
+					});
+					const receipt = await kit.internalAdapter.createPaymentReceipt({
+						provider,
+						network,
+						asset_id: ASSET,
+						asset_amount: assetAmount.toString(),
+						provider_transaction_id: transaction,
+						payment_reference: transaction,
+						amount,
+						currency,
+						provider_transaction_time: "20300101000000",
+						occurred_at: Math.floor(START.getTime() / 1000),
+						account,
+						payer_phone_number: "",
+						payer_type: "address",
+						payer_identifier: PAYER,
+						payer_is_masked: false,
+						raw: { transaction, match_keys: [matchKey] },
+					});
+					receiptId = receipt.id;
+				}
+				const verify = (internalAdapter: InternalAdapter) =>
+					receiptId
+						? handleReceiptVerify(
+								{ receipt_id: receiptId, network },
+								deps(internalAdapter),
+							)
+						: handleAttemptCheck(
+								{ attempt_id: attempt.id, network },
+								deps(internalAdapter),
+							);
+				const allocations = async () =>
+					(
+						await kit.pool.query(
+							"select amount::int, currency from payment_receipt_allocations where payment_intent_id = $1",
+							[intentId],
+						)
+					).rows;
+				await expect(
+					verify({
+						...kit.internalAdapter,
+						createEvent: async (event) => {
+							if (event.type === EventsEnum.INVOICE_PAID)
+								throw new Error("invoice event unavailable");
+							return kit.internalAdapter.createEvent(event);
+						},
+					}),
+				).rejects.toThrow("invoice event unavailable");
+				expect(await intentStatus(intentId)).toBe(
+					PaymentIntentStatus.PROCESSING,
+				);
+				expect(
+					(await kit.internalAdapter.findPaymentAttempt(attempt.id))?.status,
+				).toBe("PENDING");
+				expect((await invoiceRow(invoiceId))?.status).toBe(InvoiceStatus.OPEN);
+				expect(await eventCount("payment_intent.succeeded", intentId)).toBe(0);
+				expect(await ledgerRows(intentId)).toBe(0);
+				expect(await allocations()).toEqual([]);
+
+				await verify(kit.internalAdapter);
+				await verify(kit.internalAdapter);
+				expect(await intentStatus(intentId)).toBe(
+					PaymentIntentStatus.SUCCEEDED,
+				);
+				expect(await invoiceRow(invoiceId)).toMatchObject({
+					status: InvoiceStatus.PAID,
+					amount_paid: amount,
+					amount_due: 0,
+				});
+				expect(await eventCount("invoice.paid", invoiceId)).toBe(1);
+				expect(await eventCount("payment_intent.succeeded", intentId)).toBe(1);
+				expect(await ledgerRows(intentId)).toBe(2);
+				expect(await allocations()).toEqual([{ amount, currency }]);
+				expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			},
+		);
 
 		test("amount_paid records the captured amount, not the invoice total", async () => {
 			const customer = await seedCustomer();

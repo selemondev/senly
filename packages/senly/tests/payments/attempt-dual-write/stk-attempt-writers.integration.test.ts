@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { AuditActor, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -6,7 +8,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";
@@ -21,6 +22,7 @@ import {
 } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { unverifiedStkReceipt } from "@/core/providers/daraja/reversal-requests";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
@@ -216,6 +218,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await h.deliverStkCallback(
 				stkCallbackBody("ws_CO_REPEAT_1", 0, PHONE, "TKREPEAT01"),
 			);
+			expect(await h.attemptsOf(id)).toEqual(settled);
 			h.queryResults.set("ws_CO_REPEAT_1", "1032");
 			await h.deliverStkCallback(
 				stkCallbackBody("ws_CO_REPEAT_1", 1032, PHONE),
@@ -227,6 +230,31 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			}).toEqual({
 				settled: [prompt("SUCCEEDED", "ws_CO_REPEAT_1")],
 				after: settled,
+			});
+		});
+
+		test("a repeated success can supply a missing transaction date for receipt verification", async () => {
+			const reference = "ws_CO_RECEIPT_DATE";
+			const id = await promptedIntent(reference);
+			const first = stkCallbackBody(reference, 0, PHONE, "TKDATE0001");
+			const metadata = first.Body.stkCallback.CallbackMetadata!;
+			metadata.Item = metadata.Item.filter(
+				(item) => item.Name !== "TransactionDate",
+			);
+			await h.deliverStkCallback(first);
+			const [settled] = await h.attemptsOf(id);
+			const candidate = unverifiedStkReceipt(settled?.raw);
+			expect(candidate?.provider_receipt_number).toBe("TKDATE0001");
+			expect(candidate?.transaction_date).toBeUndefined();
+
+			await h.deliverStkCallback(
+				stkCallbackBody(reference, 0, PHONE, "TKDATE0001"),
+			);
+			const attempts = await h.attemptsOf(id);
+			expect(attempts.map(rowOf)).toEqual([prompt("SUCCEEDED", reference)]);
+			expect(unverifiedStkReceipt(attempts[0]?.raw)).toMatchObject({
+				provider_receipt_number: "TKDATE0001",
+				transaction_date: "20261120090000",
 			});
 		});
 

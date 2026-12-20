@@ -19,6 +19,7 @@ import type {
 	InvoicePricingLine,
 	SubscriptionResponse,
 } from "@/core/db/adapters/internal/adapter-types";
+import { storedLineMetadata } from "@/core/db/adapters/internal/billing-thresholds";
 import {
 	checkedInvoiceTotals,
 	invoiceLineTaxSubject,
@@ -247,6 +248,7 @@ export const createSubscriptionsMethods = (
 				];
 				await refuseIncompleteTierSets([...priceMap.values()]);
 				await billingThresholds.refuseUnsupportedBilledPrices(
+					subscriptionCurrency!,
 					subscription.billing_thresholds?.amount_gte ?? null,
 					priceMap.values(),
 				);
@@ -494,6 +496,7 @@ export const createSubscriptionsMethods = (
 					for (const [index, item] of subscription.items.entries()) {
 						const price = priceMap.get(item.price_id)!;
 						const product = productMap.get(price.product_id);
+						const discounts = resolvedDiscount?.lineDiscounts[index] ?? [];
 
 						await create("invoice_line_items", {
 							invoice_id: invoice.id,
@@ -502,7 +505,7 @@ export const createSubscriptionsMethods = (
 								(i) => i.price_id === stripPrefix(item.price_id),
 							)?.id,
 							price_id: item.price_id,
-							discount_id: resolvedDiscount?.lineDiscountIds[index] ?? null,
+							discount_id: discounts[0]?.discount_id ?? null,
 							description: product?.name
 								? `${product.name} (${billingInterval!.toLowerCase()}ly)`
 								: `Subscription item`,
@@ -513,7 +516,10 @@ export const createSubscriptionsMethods = (
 							tax_amount: pricing.lines[index]!.tax_amount,
 							period_start: now,
 							period_end: periodEnd,
-							metadata: {},
+							metadata: storedLineMetadata(
+								{},
+								discounts.length > 1 ? discounts : [],
+							),
 						});
 					}
 
@@ -1036,6 +1042,7 @@ export const createSubscriptionsMethods = (
 
 				if (data.items !== undefined || data.billing_thresholds !== undefined) {
 					await billingThresholds.refuseUnsupportedBilledPrices(
+						current.currency,
 						data.billing_thresholds === undefined
 							? current.billing_threshold_amount_gte
 							: (data.billing_thresholds?.amount_gte ?? null),

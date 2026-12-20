@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	CollectionMethod,
 	Currency,
@@ -16,7 +18,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 	vi,
 } from "vitest";
 
@@ -538,7 +539,7 @@ describe.skipIf(skip !== null)(
 				10,
 				pastDue.dunning,
 			);
-			await runQueuedDunning(seeded.invoiceId, MAX_ATTEMPTS + 1, pastDue);
+			expect(await dunningJobsOf(seeded.invoiceId)).toEqual([]);
 
 			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 				SubscriptionStatus.PAST_DUE,

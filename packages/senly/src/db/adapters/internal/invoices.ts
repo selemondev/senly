@@ -24,6 +24,7 @@ import {
 	FINALIZED_SETTLEABLE_INVOICE_STATUSES,
 	VOIDABLE_INVOICE_STATUSES,
 } from "@/core/db/adapters/internal/adapter-statuses";
+import { lineDiscountAmounts } from "@/core/db/adapters/internal/billing-thresholds";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
 	buildInvoiceResponsesWithLines,
@@ -286,11 +287,7 @@ export const createInvoicesMethods = (
 			const ops = getAdapterOperations(adapter);
 			const payable: Where[] = [
 				{ field: "customer_id", value: customerId },
-				{
-					field: "status",
-					value: [InvoiceStatus.OPEN, InvoiceStatus.UNCOLLECTIBLE],
-					operator: "in",
-				},
+				{ field: "status", value: InvoiceStatus.OPEN },
 				{ field: "amount_due", value: 0, operator: "gt" },
 			];
 			const counts = await ops.countBy("invoices", "currency", payable);
@@ -615,6 +612,11 @@ export const createInvoicesMethods = (
 							row.discount_id ? [row.discount_id] : [],
 						),
 					);
+					for (const line of voidedLines) {
+						for (const entry of lineDiscountAmounts(line)) {
+							discountIds.add(entry.discount_id);
+						}
+					}
 					for (const discountId of discountIds) {
 						if (!result.subscription_id) {
 							await removeMany("discount_redemptions", [

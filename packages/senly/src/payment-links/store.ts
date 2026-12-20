@@ -6,7 +6,7 @@ import {
 } from "@senly/shared";
 
 import { createCheckoutSessionForVisitor } from "@/core/checkout/visitor-session";
-import { nowUnix, realClock } from "@/core/context/clock";
+import { realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type {
@@ -168,21 +168,14 @@ export const refuseWhenSoldOut = async (
 		limit: 1,
 		lock: "update",
 	});
-	const owned = [{ field: "payment_link_id", value: link.id }];
-	const held =
-		(await count("checkout_sessions", [
-			...owned,
-			{ field: "status", value: CheckoutSessionStatus.COMPLETE },
-		])) +
-		(await count("checkout_sessions", [
-			...owned,
-			{ field: "status", value: CheckoutSessionStatus.OPEN },
-			{
-				field: "expires_at",
-				value: new Date(nowUnix() * 1000),
-				operator: "gt",
-			},
-		]));
+	const held = await count("checkout_sessions", [
+		{ field: "payment_link_id", value: link.id },
+		{
+			field: "status",
+			value: [CheckoutSessionStatus.OPEN, CheckoutSessionStatus.COMPLETE],
+			operator: "in",
+		},
+	]);
 	if (held >= link.purchase_limit) {
 		throw new ApiError(
 			"This payment link reached its purchase limit and opens no new checkout sessions.",

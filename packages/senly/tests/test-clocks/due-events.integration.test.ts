@@ -73,6 +73,32 @@ describe.skipIf(skip !== null)(
 				stripPrefix(id),
 			]);
 
+		it("includes the first invoice reminder exactly at the clock cutoff", async () => {
+			const { clock, customer } = await seedClockedCustomer();
+			await set("customers", customer.id, "time_zone = 'UTC'");
+			const invoice = await kit.internalAdapter.createInvoice({
+				customer_id: customer.id,
+				currency: Currency.KES,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			await set(
+				"invoices",
+				invoice.id,
+				"status = 'OPEN', due_date = '2030-01-08T12:00:00Z'",
+			);
+			const at = new Date("2030-01-05T12:00:00Z");
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(
+					clock.id,
+					new Date(at.getTime() - 1),
+				),
+			).toBeNull();
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, at),
+			).toMatchObject({ type: "invoice_reminder", at, invoice_id: invoice.id });
+		});
+
 		it("returns due events in time order and nothing past notAfter", async () => {
 			const { clock, customer, price } = await seedClockedCustomer();
 			const subscribe = () =>

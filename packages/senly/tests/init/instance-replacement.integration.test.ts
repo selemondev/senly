@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { EmailAdapter } from "@senly/email";
@@ -15,7 +16,6 @@ import {
 	expect,
 	it,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import type { createSenly as CreateSenlyFn } from "@/core/init";

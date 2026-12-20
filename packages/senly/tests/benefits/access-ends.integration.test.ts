@@ -12,7 +12,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { grantBenefitManually } from "@/core/benefits/grant-service";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createTestClockApp,
@@ -242,16 +241,6 @@ describe.skipIf(skip !== null)(
 			return { clock, customer, methodId, subscription };
 		};
 
-		const queueFailures = (clockId: string, count: number) =>
-			app.context.internalAdapter.pushTestClockOutcomes(
-				clockId,
-				Array.from({ length: count }, () => ({
-					kind: "payment" as const,
-					network: "mpesa",
-					outcome: "insufficient_funds" satisfies TestClockOutcomeName,
-				})),
-			);
-
 		const renewalInvoiceId = async (subscriptionId: string, at: Date) => {
 			const { rows } = await app.database.pool.query<{ id: string }>(
 				"select id from invoices where subscription_id = $1 and period_start = $2",
@@ -455,7 +444,6 @@ describe.skipIf(skip !== null)(
 				license_key: { usage: 3 },
 			});
 
-			await queueFailures(clock.id, 4);
 			await app.advance(clock.id, new Date("2030-02-17T00:00:30Z"));
 			await app.waitFor(
 				() => getSubscription(subscription.id),

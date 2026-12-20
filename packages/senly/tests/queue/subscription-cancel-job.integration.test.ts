@@ -109,7 +109,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		const seedSubscription = async (
-			collectionMethod: CollectionMethod,
+			terms: "on receipt" | "net 7",
 		): Promise<{ id: string; status: string }> => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `cancel-job-${Date.now()}@example.com`,
@@ -132,7 +132,7 @@ describe.skipIf(skip !== null)(
 					billing_interval_count: 1,
 				}),
 			);
-			if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+			if (terms === "net 7") {
 				return kit.internalAdapter.createSubscription({
 					customer_id: customer.id,
 					items: [{ price_id: price.id, quantity: 1 }],
@@ -176,9 +176,7 @@ describe.skipIf(skip !== null)(
 			);
 
 		test("fails a refused period-end cancel without retries or writes", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("net 7");
 			await kit.pool.query(
 				"update subscriptions set status = 'UNPAID' where id = $1",
 				[stripPrefix(subscription.id)],
@@ -224,9 +222,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("cancel now of an incomplete subscription voids its invoice and payment intent", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("on receipt");
 			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
 
 			await runCancel(subscription.id, false);
@@ -283,9 +279,7 @@ describe.skipIf(skip !== null)(
 			);
 
 		test("a period-end cancel emails the end date and sends no canceled email", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("net 7");
 			expect(subscription.status).toBe(SubscriptionStatus.ACTIVE);
 			await kit.pool.query(
 				"update subscriptions set current_period_end = $2 where id = $1",
@@ -316,9 +310,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a cancel now sends the canceled email", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("net 7");
 
 			await runCancel(subscription.id, false);
 
@@ -328,9 +320,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("the period end of a scheduled cancel sends one canceled email, also when the renewal job runs again", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("net 7");
 			const periodEnd = new Date(
 				Math.floor((Date.now() - 24 * 60 * 60 * 1000) / 1000) * 1000,
 			);
@@ -374,9 +364,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("an UNPAID subscription with a scheduled cancel ends CANCELED at the period end with no new invoice", async () => {
-			const subscription = await seedSubscription(
-				CollectionMethod.SEND_INVOICE,
-			);
+			const subscription = await seedSubscription("net 7");
 			const periodEnd = new Date(
 				Math.floor((Date.now() - 24 * 60 * 60 * 1000) / 1000) * 1000,
 			);

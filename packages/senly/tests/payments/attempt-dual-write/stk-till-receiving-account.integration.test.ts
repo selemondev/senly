@@ -1,10 +1,11 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	afterAll,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";

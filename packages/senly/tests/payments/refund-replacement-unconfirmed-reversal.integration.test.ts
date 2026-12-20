@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -11,7 +12,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 import * as z from "zod";
 
@@ -23,6 +23,9 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import { bullmq, loadBullmq } from "@/core/queue/bullmq";
+import { refundCheckJobId } from "@/core/queue/queues/jobs";
+import { handleRefundCheck } from "@/core/queue/workers/neutral-refunds";
 import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
 import {
 	handleRefundInitiation,
@@ -33,7 +36,9 @@ import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
 import {
+	createDarajaRegistry,
 	createPassThroughBreakers,
+	createTestDarajaAdapter,
 	stubDarajaReversal,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
@@ -302,6 +307,31 @@ describe.skipIf(skip !== null)(
 			const refund = await kit.internalAdapter.findRefundById(refundId);
 			const originator = refund!.provider_reference!;
 			const query = `oc_query_${randomUUID()}`;
+			const job = jobs.find(({ data }) => data.type === "refund_check")?.data;
+			if (job?.type !== "refund_check") throw new Error("missing refund check");
+			const requests: string[] = [];
+			const registry = createDarajaRegistry(
+				createTestDarajaAdapter({
+					transactionStatusQuery: async (request) => {
+						requests.push(request.original_conversation_id ?? "");
+						return {
+							OriginatorConversationID: query,
+							ConversationID: `AG_${query}`,
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+						};
+					},
+				}),
+			);
+			const check = () =>
+				handleRefundCheck(job.data, {
+					context: { ...context, paymentRegistry: registry },
+					internalAdapter: kit.internalAdapter,
+					adapter: kit.adapter,
+					apiVersion: VERSION,
+				});
+			await check();
+			expect(requests).toEqual([originator]);
 			await processDarajaCallback(
 				{
 					...context,
@@ -344,6 +374,8 @@ describe.skipIf(skip !== null)(
 					VERSION,
 				);
 			}
+			expect((await check()).status).toBe("closed");
+			expect(requests).toEqual([originator]);
 		};
 
 		test("a new refund is refused while an earlier refund's failed reversal is unconfirmed by M-PESA", async () => {
@@ -431,6 +463,54 @@ describe.skipIf(skip !== null)(
 				afterRetry: ["refund_check"],
 				status: RefundStatus.FAILED,
 			});
+		});
+
+		test("an active check that discovers an unconfirmed failure schedules its own follow-up", async () => {
+			await loadBullmq();
+			acceptReversals();
+			const intent = await seedSucceededIntent(1_000);
+			const first = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			const id = first.body!.id;
+			await process(id);
+			await initiate(id);
+			const refund = await kit.internalAdapter.findRefundById(id);
+			await kit.pool.query(
+				`insert into provider_callbacks (id, provider, route, kind, headers, provider_code, provider_reference, refund_id, currency)
+				 values ($1, 'DARAJA', '/reversal', 'reversal', '{}', '1', $2, $3, 'KES')`,
+				[randomUUID(), refund!.provider_reference, stripPrefix(id)],
+			);
+			const delayed: PaymentJobData[] = [];
+			const run = handleRefundCheck(
+				{ refund_id: id, attempt: 23 },
+				{
+					context,
+					internalAdapter: kit.internalAdapter,
+					adapter: kit.adapter,
+					apiVersion: VERSION,
+					job: {
+						id: refundCheckJobId(id),
+						queueName: "payment",
+						name: "payment:refund_check",
+						updateData: async (data) => {
+							delayed.push(data);
+						},
+						moveToDelayed: async () => {},
+					},
+				},
+			);
+			await expect(run).rejects.toBeInstanceOf(bullmq().DelayedError);
+			expect((await kit.internalAdapter.findRefundById(id))?.status).toBe(
+				RefundStatus.FAILED,
+			);
+			expect(delayed).toEqual([
+				{
+					type: "refund_check",
+					data: { refund_id: id, attempt: 0, network: "mpesa" },
+				},
+			]);
 		});
 
 		test("the refundable amount is free again once M-PESA confirms the earlier reversal failed", async () => {

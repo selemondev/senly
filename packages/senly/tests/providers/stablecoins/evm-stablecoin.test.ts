@@ -403,7 +403,13 @@ describe("EVM provider activation and configuration validation", () => {
 });
 
 describe("confirm amount limits and prepare purity", () => {
-	const createBaseRegistry = (prepareSpy?: ReturnType<typeof vi.fn>) => {
+	const createBaseRegistry = (
+		prepareSpy?: (
+			input: Parameters<
+				NonNullable<PaymentProviderAdapter["collect"]>["prepare"]
+			>[0],
+		) => void,
+	) => {
 		const twin = createEvmTwin();
 		const wrapped: PaymentProviderAdapter = prepareSpy
 			? {
@@ -457,7 +463,14 @@ describe("confirm amount limits and prepare purity", () => {
 	};
 
 	it("prepares a USD 10,000.00 intent and refuses USD 10,000.01 before calling prepare with PAYMENT_AMOUNT_EXCEEDS_LIMIT", async () => {
-		const prepareSpy = vi.fn();
+		const prepareSpy =
+			vi.fn<
+				(
+					input: Parameters<
+						NonNullable<PaymentProviderAdapter["collect"]>["prepare"]
+					>[0],
+				) => void
+			>();
 		const registry = createBaseRegistry(prepareSpy);
 
 		const prepared = await resolveConfirm(

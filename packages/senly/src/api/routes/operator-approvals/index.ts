@@ -20,6 +20,7 @@ import {
 	operatorWriterOf,
 	toOperatorApprovalResponse,
 } from "@/core/payments/operator-controls";
+import { runResolvedReceiptRechecks } from "@/core/payments/receipt-rechecks";
 import type {
 	OperatorApprovalDecisionRequest,
 	OperatorApprovalListRequest,
@@ -349,6 +350,15 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 				{ approvalId: ctx.params.id, actor: ctx.body.actor },
 				operatorWriterOf(ctx),
 			);
+			if (
+				approved.approval.action === "payment_receipt.resolve" &&
+				approved.approval.payload.action === "apply_to_attempt"
+			) {
+				await runResolvedReceiptRechecks(
+					ctx.context,
+					approved.approval.object_id,
+				);
+			}
 			for (const event of approved.events) {
 				await runPostCommitEffects(ctx, {
 					event,

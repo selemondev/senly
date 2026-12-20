@@ -3239,6 +3239,7 @@ export const invoiceSummarySchema = z.object({
 export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
 
 export const invoiceListRowSchema = invoiceSummarySchema.extend({
+	draftLineCount: z.number().int().nonnegative(),
 	subscriptionId: z.string().nullable(),
 	billingReason: z.string().nullable(),
 	attemptCount: z.number().int(),
@@ -4164,7 +4165,7 @@ export const checkoutSessionLineItemSchema = z.object({
 	priceId: z.string(),
 	productId: z.string(),
 	productName: z.string(),
-	unitAmount: z.number().int(),
+	unitAmount: z.number().int().nullable(),
 	currency: z.string(),
 	quantity: z.number().int(),
 	amount: z.number().int(),

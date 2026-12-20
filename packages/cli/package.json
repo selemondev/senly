@@ -35,10 +35,12 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "bun run clean && bun build ./src/cli.ts --outdir ./dist --target node --format esm --splitting --packages external",
+    "build": "bun run clean && bun build ./src/cli.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --packages external",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.tests.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
     "test": "bun --cwd=../.. test --parallel ./packages/cli/tests",
+    "test:native": "bun test --config=bunfig.cli.toml --parallel=4 ./tests",
     "generate:skill": "bun scripts/generate-skill.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "prepack": "bun run build"
@@ -59,7 +61,7 @@
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.0",
     "@electric-sql/pglite": "^0.5.15",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/cross-spawn": "^6.0.6",
     "typescript": "7.0.2"
   },

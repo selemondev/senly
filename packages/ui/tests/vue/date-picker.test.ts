@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { h } from "vue";
 
 import { DatePicker } from "../../src/vue/date-picker";
-import { cleanup, renderReact, renderVue, snapshot } from "./data-dom";
+import {
+	cleanup,
+	renderReact,
+	renderVue,
+	snapshot,
+	waitForCalendarDay,
+} from "./data-dom";
 
 afterEach(cleanup);
 
@@ -36,12 +42,8 @@ describe("DatePicker", () => {
 			attachTo: document.body,
 		});
 		await wrapper.get('[data-slot="date-picker"]').trigger("click");
-		await flushPromises();
-		const day = document.querySelector<HTMLButtonElement>(
-			'[data-day="2026-09-12"] button',
-		);
-		expect(day).not.toBeNull();
-		day?.click();
+		const day = await waitForCalendarDay("2026-09-12");
+		day.click();
 		await flushPromises();
 		expect(wrapper.emitted("update:modelValue")?.[0]?.[0]).toEqual(
 			new Date(2026, 8, 12),

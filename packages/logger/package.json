@@ -121,9 +121,10 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun -e 'const transpiler = new Bun.Transpiler({ loader: \"ts\", target: \"node\" }); const source = await Bun.file(\"./src/index.ts\").text(); await Bun.write(\"./dist/index.js\", transpiler.transformSync(source));'",
+    "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --sourcemap=linked --packages external && bun -e 'const transpiler = new Bun.Transpiler({ loader: \"ts\", target: \"node\" }); const source = await Bun.file(\"./src/index.ts\").text(); await Bun.write(\"./dist/index.js\", transpiler.transformSync(source));'",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/logger/tests",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -137,7 +138,7 @@
     "evlog": "^2.35.1"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "typescript": "7.0.2"
   },
   "engines": {

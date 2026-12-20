@@ -1,14 +1,26 @@
 import { test } from "@e2e-dev/web";
-import { expect } from "e2e";
+import { expect, type Screen } from "e2e";
 
-const TITLE = "Add ready-made billing screens";
+const TITLE = "Prebuilt billing components for React, Vue, and Svelte";
 
-const ROWS = [
-	{ row: "Pricing table", role: "heading", name: "Scale" },
-	{ row: "Customer portal", role: "navigation", name: "Billing sections" },
-	{ row: "Invoices", role: "heading", name: "Invoice ACME-0042" },
-	{ row: "Usage", role: "heading", name: "Usage" },
-	{ row: "Checkout", role: "textbox", name: "Email" },
+async function showComponents(screen: Screen) {
+	const chapter = screen.getByRole("region", TITLE);
+	await chapter.scrollIntoView();
+	await expect(chapter.getByRole("tablist", "Billing screens")).toBeVisible();
+	return chapter;
+}
+
+const SCREENS = [
+	{ tab: "Pricing table", compact: "Pricing", role: "heading", name: "Scale" },
+	{
+		tab: "Customer portal",
+		compact: "Portal",
+		role: "navigation",
+		name: "Billing sections",
+	},
+	{ tab: "Invoices", role: "heading", name: "Invoice ACME-0041" },
+	{ tab: "Usage", role: "heading", name: "Usage" },
+	{ tab: "Checkout", role: "textbox", name: "Email" },
 ] as const;
 
 test("the Components chapter shows the component a visitor clicks", async ({
@@ -16,42 +28,45 @@ test("the Components chapter shows the component a visitor clicks", async ({
 	screen,
 }) => {
 	await app.open("/");
-	const chapter = screen.getByRole("region", TITLE);
+	const chapter = await showComponents(screen);
 	await expect(chapter.getByRole("heading", TITLE)).toBeVisible();
-	for (const { row, role, name } of ROWS) {
-		await chapter.getByRole("button", row, { exact: true }).first().tap();
-		await expect(
-			chapter.getByRole("button", row, { exact: true }).first(),
-		).toHaveAttribute("aria-expanded", "true");
+	for (const { tab, role, name } of SCREENS) {
+		await chapter.getByRole("tab", tab).tap();
+		await expect(chapter.getByRole("tab", tab)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
 		await expect(
 			chapter.getByRole(role, name, { exact: true }).first(),
 		).toBeVisible();
 	}
 });
 
-test("the Components rows open from the keyboard", async ({
+test("the Components tabs open from the keyboard", async ({
 	app,
 	screen,
 	browser,
 }) => {
 	await app.open("/");
-	const chapter = screen.getByRole("region", TITLE);
-	await chapter.getByRole("button", "Checkout", { exact: true }).focus();
-	for (const { row, role, name } of ROWS.slice(0, 4)) {
-		await browser.keyboard.press("ArrowDown");
+	const chapter = await showComponents(screen);
+	await chapter.getByRole("tab", "Checkout").tap();
+	for (const { tab, role, name } of SCREENS.slice(0, 4)) {
+		await browser.keyboard.press("ArrowRight");
 		await browser.keyboard.press("Enter");
-		await expect(
-			chapter.getByRole("button", row, { exact: true }).first(),
-		).toHaveAttribute("aria-expanded", "true");
+		await expect(chapter.getByRole("tab", tab)).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
 		await expect(
 			chapter.getByRole(role, name, { exact: true }).first(),
 		).toBeVisible();
 	}
 	await browser.keyboard.press("Home");
 	await browser.keyboard.press(" ");
-	await expect(
-		chapter.getByRole("button", "Checkout", { exact: true }),
-	).toHaveAttribute("aria-expanded", "true");
+	await expect(chapter.getByRole("tab", "Checkout")).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
 	await expect(
 		chapter.getByRole("textbox", "Email", { exact: true }).first(),
 	).toBeVisible();
@@ -65,9 +80,10 @@ for (const width of [360, 1440]) {
 	}) => {
 		await browser.setViewport({ width, height: 900 });
 		await app.open("/");
-		const chapter = screen.getByRole("region", TITLE);
-		for (const { row } of ROWS) {
-			await chapter.getByRole("button", row, { exact: true }).first().tap();
+		const chapter = await showComponents(screen);
+		for (const item of SCREENS) {
+			const tab = width === 360 && "compact" in item ? item.compact : item.tab;
+			await chapter.getByRole("tab", tab).tap();
 			const overflow = await browser.evaluate(
 				() =>
 					document.documentElement.scrollWidth -
@@ -100,8 +116,8 @@ for (const theme of ["light"] as const) {
 		browser,
 	}) => {
 		await app.open("/");
-		const chapter = screen.getByRole("region", TITLE);
-		await chapter.getByRole("button", "Customer portal", { exact: true }).tap();
+		const chapter = await showComponents(screen);
+		await chapter.getByRole("tab", "Customer portal").tap();
 		await expect(
 			chapter.getByRole("navigation", "Billing sections", { exact: true }),
 		).toBeVisible();
@@ -123,7 +139,7 @@ for (const theme of ["light"] as const) {
 			return null;
 		});
 		await agent.assert(
-			`To the right of the "${TITLE}" list, the frontmost card is an account portal in ${theme} colours and is crisp: a left sidebar titled "Billing" with Overview, Subscriptions, Invoices, Payment methods, Usage and Access links and "Powered by Senly" with "ada@acme.dev" at its bottom, and a main pane titled "Overview". The card's outer border, top edge and bottom edge are all on screen. The main pane shows a current plan priced in Kenyan shillings (KES) and an upcoming invoice; further sections may continue below inside the pane's own scroll area, which is intended. The dimmed cards partly hidden behind or beside it are intended decoration, not defects.`,
+			`Below the Billing screens tabs in "${TITLE}", the frontmost card is an account portal in ${theme} colours and is crisp: a left sidebar titled "Billing" with Overview, Subscriptions, Invoices, Payment methods, Usage and Access links and "Powered by Senly" with "ada@acme.dev" at its bottom, and a main pane titled "Overview". The card's outer border, top edge and bottom edge are all on screen. The main pane shows a current plan priced in Kenyan shillings (KES) and an upcoming invoice; further sections may continue below inside the pane's own scroll area, which is intended. The dimmed cards partly hidden behind or beside it are intended decoration, not defects.`,
 			{ vision: true },
 		);
 	});

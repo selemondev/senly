@@ -212,7 +212,7 @@ describe.skipIf(unavailable !== null).each([
 			}
 		};
 
-		const checkAttemptTwice = async (intent: IntentRow) => {
+		const retryInterruptedAttempt = async (intent: IntentRow) => {
 			const daraja = app.context.paymentRegistry.adapter("DARAJA");
 			if (!daraja.collect) throw new Error("M-PESA has no collect port");
 			const lateSuccess: PaymentProviderAdapter = {
@@ -232,18 +232,27 @@ describe.skipIf(unavailable !== null).each([
 				...app.context,
 				paymentRegistry: new ProviderRegistry().register(lateSuccess),
 			};
-			for (let check = 0; check < 2; check += 1) {
-				await handleAttemptCheck(
+			const check = (internalAdapter = app.context.internalAdapter) =>
+				handleAttemptCheck(
 					{ attempt_id: intent.attempt_id, network: "mpesa" },
 					{
-						context,
+						context: { ...context, internalAdapter },
 						adapter: app.context.adapter,
-						internalAdapter: app.context.internalAdapter,
+						internalAdapter,
 						queues: app.context.internalQueues,
 						apiVersion: DEFAULT_VERSION,
 					},
 				);
-			}
+			await expect(
+				check({
+					...app.context.internalAdapter,
+					findCheckoutSessionByPaymentIntentId: async () => {
+						throw new Error("payment committed before checkout");
+					},
+				}),
+			).rejects.toThrow("payment committed before checkout");
+			await check();
+			await check();
 		};
 
 		const returnedFor = async (
@@ -405,7 +414,7 @@ describe.skipIf(unavailable !== null).each([
 			const { session, declined } = await declinedFirstAttempt();
 			await expire(session.id);
 
-			await checkAttemptTwice(declined);
+			await retryInterruptedAttempt(declined);
 
 			expect(await returnedFor(declined.id, session.customer_id)).toEqual(
 				expected("expired_checkout", declined.id, VAT),

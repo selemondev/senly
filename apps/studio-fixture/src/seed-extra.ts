@@ -3289,7 +3289,7 @@ const seedPaymentReceipts = async (core: Core) => {
 			JSON.stringify({ callback, payload }),
 			iso(createdAt),
 			iso(createdAt + 400),
-			"SETTLED",
+			receipt.invoice === null ? "UNMATCHED" : "SETTLED",
 			"[]",
 			"mpesa",
 			"KES",

@@ -1,9 +1,4 @@
-import {
-	type CliCommandProperties,
-	createTelemetry,
-	markNoticeShown,
-	shouldShowNotice,
-} from "@senly/telemetry";
+import type { CliCommandProperties } from "@senly/telemetry";
 
 import pkg from "../../package.json" with { type: "json" };
 import { DOCS } from "./links";
@@ -41,13 +36,16 @@ export const takeRunNote = (): RunNote => {
 };
 
 export const defaultTelemetry: CliTelemetry = {
-	shouldShowNotice: () => shouldShowNotice().catch(() => false),
-	markNoticeShown: () =>
-		markNoticeShown().then(
-			() => {},
-			() => {},
-		),
+	shouldShowNotice: async () => {
+		const { shouldShowNotice } = await import("@senly/telemetry");
+		return shouldShowNotice().catch(() => false);
+	},
+	markNoticeShown: async () => {
+		const { markNoticeShown } = await import("@senly/telemetry");
+		await markNoticeShown().catch(() => {});
+	},
 	send: async (properties, cwd) => {
+		const { createTelemetry } = await import("@senly/telemetry");
 		const client = await createTelemetry({
 			packageName: "@senly/cli",
 			senlyVersion: pkg.version,

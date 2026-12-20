@@ -247,8 +247,8 @@ describe("PolicyGate & CredentialProxy", () => {
 	it("injects bearer auth + idempotency key, rejects caller auth headers, and redacts response leaks", async () => {
 		const token = "senly_agent_token_super_secret_987654";
 		const redactor = new SecretRedactor();
-		let capturedAuthHeader: string | null = null;
-		let capturedIdempotencyKey: string | null = null;
+		const capturedAuthHeaders: (string | null)[] = [];
+		const capturedIdempotencyKeys: (string | null)[] = [];
 
 		const proxy = new CredentialProxy({
 			baseUrl: "https://billing.acme.test/api",
@@ -259,8 +259,8 @@ describe("PolicyGate & CredentialProxy", () => {
 				init?: RequestInit,
 			) => {
 				const headers = new Headers(init?.headers);
-				capturedAuthHeader = headers.get("authorization");
-				capturedIdempotencyKey = headers.get("idempotency-key");
+				capturedAuthHeaders.push(headers.get("authorization"));
+				capturedIdempotencyKeys.push(headers.get("idempotency-key"));
 				return new Response(
 					JSON.stringify({
 						id: "ref_123",
@@ -292,8 +292,8 @@ describe("PolicyGate & CredentialProxy", () => {
 			body: { amount: 5000, currency: "USD" },
 		});
 
-		expect(capturedAuthHeader).toBe(`Bearer ${token}`);
-		expect(capturedIdempotencyKey).toMatch(/^mcp_[a-f0-9]{32}$/);
+		expect(capturedAuthHeaders.at(-1)).toBe(`Bearer ${token}`);
+		expect(capturedIdempotencyKeys.at(-1)).toMatch(/^mcp_[a-f0-9]{32}$/);
 		expect(response.headers["set-cookie"]).toBeUndefined();
 		const serialized = JSON.stringify(response.body);
 		expect(serialized).not.toContain(token);

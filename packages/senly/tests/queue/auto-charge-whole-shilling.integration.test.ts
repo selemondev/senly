@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import type { LogFieldInput } from "@senly/logger";
@@ -11,14 +12,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { isUnrecoverableError } from "@/core/queue/bullmq";

@@ -568,6 +568,43 @@ describe("wallet flow transitions", () => {
 });
 
 describe("wallet flow", () => {
+	it.each([true, false])(
+		"finishes without a transfer when no payment is required (wallet enabled: %s)",
+		async (withClient) => {
+			const flow = startFlow({ withClient }, (sim) =>
+				sim.transport.gates.pay.hold(),
+			);
+			await choose(flow);
+			flow.transport.gates.pay.resolve({ nextAction: { type: "complete" } });
+			await flush();
+			expect(flow.step()).toBe("succeeded");
+			expect(flow.context().attempt).toBeNull();
+			expect(flow.context().note).toBeNull();
+			expect(
+				flow.can({ type: "CHOOSE_ASSET", network: "base", asset: "USDC" }),
+			).toBe(false);
+			expect(flow.can({ type: "CONFIRM_PAY" })).toBe(false);
+			expect(flow.can({ type: "RESUME" })).toBe(false);
+			expect(flow.transport.gates.pay.calls).toHaveLength(1);
+			expect(flow.transport.gates.attempt.calls).toHaveLength(0);
+			expect(flow.transport.gates.reportTransaction.calls).toHaveLength(0);
+			expect(flow.connector.discoveries).toBe(0);
+			expect(flow.connector.gates.connect.calls).toHaveLength(0);
+			expect(flow.connector.gates.send.calls).toHaveLength(0);
+		},
+	);
+
+	it("keeps a mismatched payment action retryable", async () => {
+		const flow = startFlow({}, (sim) => sim.transport.gates.pay.hold());
+		await choose(flow);
+		flow.transport.gates.pay.resolve({
+			nextAction: { type: "approve_on_phone" },
+		});
+		await flush();
+		expect(flow.state()).toBe("choosing_asset");
+		expect(flow.context().note).toBe("reserve_failed");
+	});
+
 	it("reserves with the wallet channel when the family has a client and the manual channel otherwise", async () => {
 		const flow = startFlow({ networks: NETWORKS_WITH_TRON });
 		await choose(flow);

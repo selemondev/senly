@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	BenefitGrantStatus,
 	BenefitType,
@@ -14,7 +16,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
@@ -244,7 +245,7 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
-		test("a replay after a crash between completing the session and granting grants the purchased benefits", async () => {
+		test("a replay recovers the purchased benefits after the first grant fails", async () => {
 			const { productId, benefitIds, sessionId, intentId } = await seedPurchase(
 				["first", "second"],
 			);
@@ -254,9 +255,7 @@ describe.skipIf(skip !== null)(
 					Promise.reject(new Error("process died before the grant")),
 			};
 
-			await expect(callback(success(intentId), crashing)).rejects.toThrow(
-				"process died before the grant",
-			);
+			await callback(success(intentId), crashing);
 			expect(
 				(await kit.internalAdapter.findCheckoutSessionById(sessionId))?.status,
 			).toBe(CheckoutSessionStatus.COMPLETE);

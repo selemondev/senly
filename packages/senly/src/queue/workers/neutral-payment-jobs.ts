@@ -41,6 +41,7 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { runInvoicePaymentEffects } from "@/core/invoices/settle-invoice";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import {
 	isLivePaymentAttempt,
@@ -79,7 +80,6 @@ import {
 import {
 	CURSOR_EXPIRY_LAG_MS,
 	NETWORK_CHECK_UNHEALTHY_EVERY_MS,
-	RECEIPT_RECHECK_AFTER_MS,
 } from "@/core/payments/observe/thresholds";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
@@ -88,6 +88,7 @@ import {
 	providerResultError,
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
+import { restoreReceiptRechecks } from "@/core/payments/receipt-rechecks";
 import {
 	findOutstandingRelocatedTransferConflict,
 	lockReceiptWithTransactionSiblings,
@@ -97,7 +98,10 @@ import {
 	foldSettleChecks,
 	UNAVAILABLE_CHECK_RETRY_MS,
 } from "@/core/payments/settle-check";
-import { settleReceipt } from "@/core/payments/settle-receipt";
+import {
+	lockReceiptPaymentOwners,
+	settleReceipt,
+} from "@/core/payments/settle-receipt";
 import { X402_CHECK_TIMEOUT_MS } from "@/core/payments/x402/network-health";
 import { isRemovedX402Payer } from "@/core/payments/x402/payment-keys";
 import {
@@ -1038,11 +1042,48 @@ export const receiptPayerFields = (
 	};
 };
 
+export const finishSettledPayment = async (
+	deps: NeutralJobDependencies,
+	owner: NetworkOwner,
+	intent: PaymentIntentResponse,
+	account: string,
+	requestId: string,
+	receiptIds?: readonly string[],
+) => {
+	const { context, internalAdapter, adapter, apiVersion } = deps;
+	await settleCheckoutForCheckoutIntent(
+		context,
+		internalAdapter,
+		adapter,
+		intent,
+		{
+			apiVersion,
+			requestId,
+			providerAccountId: account,
+			provider: owner.adapter.id,
+			refundMode: owner.adapter.describe().refunds,
+		},
+	);
+	const queues = deps.queues ?? context.internalQueues;
+	if (owner.network.flow !== "PAYER_TRANSFER" || !queues) return;
+	if (!receiptIds?.length) {
+		await restoreReceiptRechecks(adapter, queues, intent.id, owner.network.id);
+		return;
+	}
+	for (const id of receiptIds) {
+		await scheduleReceiptRecheckJob(queues, {
+			receipt_id: id,
+			network: owner.network.id,
+		});
+	}
+};
+
 const settleAttemptSuccess = async (
 	deps: NeutralJobDependencies,
 	attempt: PaymentAttemptRecord,
 	owner: NetworkOwner,
 	input: {
+		intent: PaymentIntentResponse | null;
 		receiptCode: string | null;
 		transaction?: string | null;
 		amountBaseUnits: bigint;
@@ -1064,6 +1105,23 @@ const settleAttemptSuccess = async (
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
+			receiptId = attempt.receipt_id;
+			duplicateReceipt = null;
+			retrySucceededIntent = null;
+			const existingReceipt = input.receiptCode
+				? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+						attempt.provider,
+						attempt.network,
+						input.receiptCode,
+					)
+				: null;
+			if (
+				existingReceipt?.payment_intent_id &&
+				stripPrefix(existingReceipt.payment_intent_id) !==
+					stripPrefix(attempt.payment_intent_id)
+			)
+				return null;
+			await lockReceiptPaymentOwners(internalAdapter, input.intent);
 			await internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
 			const attempts = await internalAdapter.lockPaymentAttemptsForIntent(
 				attempt.payment_intent_id,
@@ -1084,12 +1142,6 @@ const settleAttemptSuccess = async (
 
 			if (existingIntent?.status === PaymentIntentStatus.SUCCEEDED) {
 				if (input.receiptCode) {
-					const existingReceipt =
-						await internalAdapter.findPaymentReceiptByProviderTransactionId(
-							attempt.provider,
-							attempt.network,
-							input.receiptCode,
-						);
 					if (existingReceipt) {
 						receiptId = existingReceipt.id;
 						if (
@@ -1166,12 +1218,6 @@ const settleAttemptSuccess = async (
 			}
 
 			if (input.receiptCode) {
-				const existingReceipt =
-					await internalAdapter.findPaymentReceiptByProviderTransactionId(
-						attempt.provider,
-						attempt.network,
-						input.receiptCode,
-					);
 				if (existingReceipt) {
 					receiptId = existingReceipt.id;
 					if (existingReceipt.payment_intent_id === null) {
@@ -1258,6 +1304,21 @@ const settleAttemptSuccess = async (
 						),
 					}
 				: null,
+		afterEvent: async ({ result }) => {
+			if (!result || !context.version || !context.options) return null;
+			const check = foldSettleChecks([
+				{ source: "query", outcome: "confirmed" },
+			]);
+			assertConfirmedSettleCheck(check);
+			return settleReceipt(context, {
+				check,
+				paymentIntent: result,
+				captured: true,
+				requestId: input.requestId,
+				receiptId,
+				attemptId: attempt.id,
+			});
+		},
 	});
 
 	if (duplicateReceipt) {
@@ -1283,55 +1344,20 @@ const settleAttemptSuccess = async (
 		return { settled: booking !== null, receiptId };
 	}
 
-	if (change.result && context.version && context.options) {
-		const check = foldSettleChecks([{ source: "query", outcome: "confirmed" }]);
-		assertConfirmedSettleCheck(check);
-		await settleReceipt(context, {
-			check,
-			paymentIntent: change.result,
-			captured: true,
-			requestId: input.requestId,
-			receiptId,
-			attemptId: attempt.id,
-		});
-		await settleCheckoutForCheckoutIntent(
+	const settled = change.result ?? retrySucceededIntent;
+	if (settled && context.version && context.options) {
+		await runInvoicePaymentEffects(
 			context,
-			internalAdapter,
-			adapter,
-			change.result,
-			{
-				apiVersion,
-				requestId: input.requestId,
-				providerAccountId: attempt.account,
-				provider: attempt.provider,
-				refundMode: owner.adapter.describe().refunds,
-			},
+			change.afterEvent ?? null,
+			attempt.account,
 		);
-		const queues = deps.queues ?? context.internalQueues;
-		if (
-			owner.network.flow === "PAYER_TRANSFER" &&
-			receiptId !== null &&
-			queues
-		) {
-			await scheduleReceiptRecheckJob(
-				queues,
-				{ receipt_id: receiptId, network: attempt.network },
-				RECEIPT_RECHECK_AFTER_MS,
-			);
-		}
-	} else if (retrySucceededIntent && context.version && context.options) {
-		await settleCheckoutForCheckoutIntent(
-			context,
-			internalAdapter,
-			adapter,
-			retrySucceededIntent,
-			{
-				apiVersion,
-				requestId: input.requestId,
-				providerAccountId: attempt.account,
-				provider: attempt.provider,
-				refundMode: owner.adapter.describe().refunds,
-			},
+		await finishSettledPayment(
+			deps,
+			owner,
+			settled,
+			attempt.account,
+			input.requestId,
+			change.result && receiptId ? [receiptId] : undefined,
 		);
 	}
 
@@ -1459,13 +1485,14 @@ export const handleAttemptSend = async (
 			(signal) =>
 				sendFn(
 					{
+						paymentIntentId: claimed.payment_intent_id,
 						reference: attemptReference,
 						idempotencyKey: attemptReference,
 						network: claimed.network,
 						assetId: claimed.asset_id,
 						payer: claimed.payer_identifier ?? "",
 						amount: claimed.asset_amount,
-						now: sendTime,
+						now: realClock.now(),
 					},
 					signal,
 				),
@@ -1628,7 +1655,12 @@ export const handleAttemptCheck = async (
 		!isLivePaymentAttempt(attempt) &&
 		isLateSettleableAttempt(attempt) &&
 		attempt.provider_reference !== null;
-	if (!attempt || (!isLivePaymentAttempt(attempt) && !isLateCheck)) {
+	const alreadyPaid =
+		attempt?.status === "SUCCEEDED" || attempt?.status === "SUCCEEDED_LATE";
+	if (
+		!attempt ||
+		(!isLivePaymentAttempt(attempt) && !isLateCheck && !alreadyPaid)
+	) {
 		return {
 			status: "closed" as const,
 			attemptStatus: attempt?.status ?? null,
@@ -1639,6 +1671,29 @@ export const handleAttemptCheck = async (
 		: null;
 	const testClockId = intent?.test_clock_id ?? null;
 	return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+		if (alreadyPaid) {
+			if (
+				intent?.status === PaymentIntentStatus.SUCCEEDED &&
+				(intent.metadata?.checkout_session_id ||
+					(attempt.flow === "PAYER_TRANSFER" &&
+						(deps.queues ?? context.internalQueues)))
+			) {
+				const owner = await resolveNetworkOrDelay(
+					deps,
+					attempt.network,
+					attempt.provider,
+					testClockId,
+				);
+				await finishSettledPayment(
+					deps,
+					owner,
+					intent,
+					attempt.account,
+					`attempt-check:${attempt.id}`,
+				);
+			}
+			return { status: "closed" as const, attemptStatus: attempt.status };
+		}
 		const owner = await resolveNetworkOrDelay(
 			deps,
 			data.network ?? attempt.network,
@@ -1782,6 +1837,7 @@ export const handleAttemptCheck = async (
 
 		if (result.ok && result.value.status === "succeeded") {
 			const settled = await settleAttemptSuccess(deps, attempt, owner, {
+				intent,
 				receiptCode: result.value.receipt,
 				transaction: extractTransactionId(result.value.raw),
 				amountBaseUnits: result.value.amount,

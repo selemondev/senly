@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -12,7 +13,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";

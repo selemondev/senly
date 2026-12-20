@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -109,6 +110,7 @@ describe.skipIf(unavailable !== null)(
 				idempotency_key: uuidv7(),
 			});
 			await app.advance(clock.id, new Date("2030-01-15T01:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			await app.advance(clock.id, new Date("2030-01-25T09:00:00Z"));
 			await created("/usage_records", {
 				subscription_item_id: usageItem.id,
@@ -116,6 +118,7 @@ describe.skipIf(unavailable !== null)(
 				idempotency_key: uuidv7(),
 			});
 			await app.advance(clock.id, new Date("2030-02-15T03:00:00Z"));
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 
 			const invoices = await app.waitFor(
 				async () =>

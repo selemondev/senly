@@ -662,12 +662,16 @@ function MiniMeter({ meter }: { meter: UsageMeter }) {
 					{view.limit === undefined ? ` ${meter.unit}` : ` / ${view.limit}`}
 				</span>
 			</span>
-			<span className="senly-customer-portal__mini-track" aria-hidden="true">
-				<span
-					className="senly-customer-portal__mini-fill"
-					style={{ transform: `scaleX(${Math.min(view.ratio ?? 0, 1)})` }}
-				/>
-			</span>
+			{view.ratio === null ? (
+				<span className="senly-customer-portal__muted">{view.status}</span>
+			) : (
+				<span className="senly-customer-portal__mini-track" aria-hidden="true">
+					<span
+						className="senly-customer-portal__mini-fill"
+						style={{ transform: `scaleX(${Math.min(view.ratio, 1)})` }}
+					/>
+				</span>
+			)}
 		</li>
 	);
 }

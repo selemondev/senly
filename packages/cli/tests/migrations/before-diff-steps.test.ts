@@ -1,13 +1,8 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { PGlite } from "@electric-sql/pglite";
 import type { QueryFn } from "@senly/schema/engine";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	setDefaultTimeout,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
 	recordCreatedSteps,

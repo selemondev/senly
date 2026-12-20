@@ -68,6 +68,7 @@ const description: ProviderDescription = {
 };
 
 const sendInput: SendInput = {
+	paymentIntentId: "pi_1",
 	reference: "pat_1",
 	idempotencyKey: "pat_1",
 	network: "mpesa",

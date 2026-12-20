@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { ReportRangeTooLargeError } from "@senly/errors";
 import {
 	CollectionMethod,
@@ -6,15 +8,7 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {

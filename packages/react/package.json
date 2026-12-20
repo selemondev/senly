@@ -94,6 +94,7 @@
     "build:assets": "NODE_ENV=production bun scripts/build.ts",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json"
   },
   "dependencies": {
@@ -106,7 +107,7 @@
   },
   "devDependencies": {
     "@testing-library/user-event": "^14.6.10",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "axe-core": "^4.14.0",

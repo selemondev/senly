@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 
 import type { LogFieldInput } from "@senly/logger";
@@ -12,7 +13,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";

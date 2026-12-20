@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { QueueEvents } from "bullmq";
 import {
 	afterAll,
@@ -6,7 +8,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";

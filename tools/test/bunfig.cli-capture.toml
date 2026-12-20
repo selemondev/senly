@@ -1,2 +1,3 @@
 [test]
-preload = ["./tools/test/test-names.ts", "./tools/test/vitest-compat.ts"]
+globals = "vitest"
+preload = ["./tools/test/vitest-compat.ts"]

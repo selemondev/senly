@@ -6,7 +6,19 @@ import { partialFake } from "@/test-support/partial-fake";
 const PERIOD_START = new Date("2030-01-01T00:00:00Z");
 const PERIOD_END = new Date("2030-02-01T00:00:00Z");
 
-type Line = { discount_id: string; discount_amount: number };
+type Line = {
+	discount_id: string;
+	discount_amount: number;
+	period_start?: Date;
+};
+type Redemption = {
+	discount_id: string;
+	discount_amount: number;
+	invoice_id?: string;
+	subscription_id?: string;
+	customer_id?: string;
+	currency?: string;
+};
 type LineRowValue = string | number | Date | undefined;
 type Filter = { field: string; value: unknown; operator?: string };
 
@@ -25,25 +37,44 @@ const matches = (
 			: actual === value;
 	});
 
-const thresholdsWithLines = (lines: Line[], invoices = 1) => {
+const thresholdsWithLines = (
+	lines: Line[],
+	invoices = 1,
+	redemptions: Redemption[] = [],
+) => {
 	const invoiceRows = Array.from({ length: invoices }, (_, index) => ({
 		id: `inv_${index}`,
 		subscription_id: "sub_1",
+		customer_id: "cus_1",
 		billing_reason: "THRESHOLD",
 		status: "OPEN",
 		period_start: PERIOD_START,
 		period_end: PERIOD_END,
+		discount: 300,
+		currency: "KES",
 	}));
 	const lineRows = lines.map((line, index) => ({
 		id: index,
 		invoice_id: invoiceRows[index % invoices]?.id,
 		period_start: PERIOD_START,
+		meter_id: "meter_1",
+		currency: "KES",
 		...line,
+	}));
+	const redemptionRows = redemptions.map((entry) => ({
+		subscription_id: "sub_1",
+		customer_id: "cus_1",
+		invoice_id: "inv_0",
+		currency: "KES",
+		...entry,
 	}));
 	const findMany = async (model: string, where: Filter[] = []) => {
 		if (model === "invoices") return invoiceRows;
 		if (model === "invoice_line_items") {
 			return lineRows.filter((row) => matches(row, where));
+		}
+		if (model === "discount_redemptions") {
+			return redemptionRows.filter((row) => matches(row, where));
 		}
 		return [];
 	};
@@ -82,6 +113,54 @@ const periodDiscount = (
 	);
 
 describe("periodDiscountAmount", () => {
+	const legacyLine = { discount_id: "di_1", discount_amount: 300 };
+	const first = { discount_id: "di_1", discount_amount: 100 };
+	const second = { discount_id: "di_2", discount_amount: 200 };
+	const secondAvailable = (
+		redemptions: Redemption[],
+		lines: Line[] = [legacyLine],
+	) =>
+		thresholdsWithLines(lines, 1, redemptions).periodDiscountAmount(
+			"sub_1",
+			PERIOD_START,
+			{ ...fixed(200, null), id: "di_2" },
+			200,
+		);
+
+	test("uses a complete matching redemption split on a single legacy line", async () => {
+		expect(await secondAvailable([first, second])).toBe(0);
+	});
+
+	test("leaves uncertain legacy splits attributed to the recorded discount", async () => {
+		for (const rows of [
+			[first],
+			[first, { ...second, discount_amount: 100 }],
+			[first, { ...second, currency: "USD" }],
+			[first, { ...second, invoice_id: "inv_2" }],
+			[first, { ...second, subscription_id: "sub_2" }],
+			[first, { ...second, customer_id: "cus_2" }],
+			[{ ...first, discount_id: "di_3" }, second],
+			[
+				first,
+				{ ...second, discount_amount: 100 },
+				{ ...second, discount_amount: 100 },
+			],
+		]) {
+			expect(await secondAvailable(rows)).toBe(200);
+		}
+	});
+
+	test("never assigns one redemption split to competing lines, even in different periods", async () => {
+		for (const period_start of [PERIOD_START, PERIOD_END]) {
+			expect(
+				await secondAvailable(
+					[first, second],
+					[legacyLine, { ...legacyLine, period_start }],
+				),
+			).toBe(200);
+		}
+	});
+
 	test("a percentage discount with no maximum has no allowance and passes the amount through, even after earlier threshold discounts", async () => {
 		const lines = [{ discount_id: "di_1", discount_amount: 9_000 }];
 

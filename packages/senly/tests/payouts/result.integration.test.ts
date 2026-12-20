@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { Currency, PayoutStatus } from "@senly/shared";
@@ -8,7 +9,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { addPrefix } from "@/core/db/utils";

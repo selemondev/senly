@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { generateTriggers } from "@senly/schema/engine";
 import {
 	CollectionMethod,
@@ -13,7 +15,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";

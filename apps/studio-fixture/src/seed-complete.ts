@@ -828,7 +828,9 @@ export const seedComplete = async ({
 				   from prices p
 				   join products pr on pr.id = p.product_id
 				  where p.type = 'RECURRING' and p.active and p.unit_amount is not null
-				  order by p.unit_amount asc
+				    and p.currency = 'KES' and p.billing_interval = 'MONTH' and p.billing_interval_count = 1
+				    and p.model::text not in ('TIERED', 'VOLUME')
+				  order by p.unit_amount asc, p.id
 				  limit 4`,
 			),
 			pool.query<{ max_id: string }>(
@@ -879,6 +881,7 @@ export const seedComplete = async ({
 				spec.status === "CANCELED" ? iso(EPOCH - 30 * DAY_MS) : null,
 				"SEND_INVOICE",
 				price.currency,
+				JSON.stringify({ seats: 1 }),
 				iso(createdAt),
 				iso(EPOCH - 2 * DAY_MS),
 				"UTC",
@@ -927,7 +930,7 @@ export const seedComplete = async ({
 			const num = `INV-${1120 + invIdx}`;
 			invIdx += 1;
 			const paid = spec.status === "PAID" ? spec.amount : 0;
-			const due = spec.status === "OPEN" ? spec.amount : 0;
+			const due = spec.amount - paid;
 			invRows.push([
 				invId,
 				num,
@@ -1069,6 +1072,7 @@ export const seedComplete = async ({
 				"canceled_at",
 				"collection_method",
 				"currency",
+				"metadata",
 				"created_at",
 				"updated_at",
 				"billing_time_zone",

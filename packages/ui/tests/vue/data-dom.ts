@@ -2,9 +2,20 @@ import { flushPromises, mount } from "@vue/test-utils";
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { vi } from "vitest";
 import type { VNode } from "vue";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+export function waitForCalendarDay(day: string) {
+	return vi.waitFor(() => {
+		const button = document.querySelector<HTMLButtonElement>(
+			`[data-day="${day}"] button`,
+		);
+		if (!button) throw new Error(`Missing calendar day ${day}`);
+		return button;
+	});
+}
 
 const CONTRACT = [
 	"class",

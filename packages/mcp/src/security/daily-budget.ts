@@ -89,8 +89,11 @@ export class DailyBudget {
 				db.exec("COMMIT");
 				return null;
 			} finally {
-				// Closing rolls back any partial reservation, including a refused currency.
-				db.close();
+				try {
+					if (db.isTransaction) db.exec("ROLLBACK");
+				} finally {
+					db.close();
+				}
 			}
 		} catch {
 			return "Daily budget storage is unavailable. No request was sent.";
