@@ -223,6 +223,67 @@ describe("createCheckoutClient switchCurrency", () => {
 		);
 		expect(client.getSnapshot()).toBe(before);
 	});
+
+	it("ignores an older switchCurrency response that resolves after a newer switch", async () => {
+		const usd = Promise.withResolvers<CheckoutSessionTotals>();
+		const eur = Promise.withResolvers<CheckoutSessionTotals>();
+		const client = createCheckoutClient({
+			transport: transport({
+				switchCurrency: vi.fn((currency: string) =>
+					currency === "USD" ? usd.promise : eur.promise,
+				),
+			}),
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+
+		const first = client.switchCurrency("USD");
+		const second = client.switchCurrency("EUR");
+		eur.resolve({
+			currency: "EUR",
+			subtotal: 1000,
+			discount: 0,
+			tax: 0,
+			total: 1000,
+		});
+		await second;
+		usd.resolve({
+			currency: "USD",
+			subtotal: 1200,
+			discount: 0,
+			tax: 0,
+			total: 1200,
+		});
+		await first;
+
+		expect(client.getSnapshot()).toMatchObject({
+			currency: "EUR",
+			totals: { currency: "EUR", total: 1000 },
+		});
+		client.destroy();
+	});
+
+	it("discards an in-flight attempt poll started before switchCurrency", async () => {
+		const pendingPoll = Promise.withResolvers<StablecoinAttemptView | null>();
+		const fake = transport({
+			attempt: vi.fn(() => pendingPoll.promise),
+		});
+		const client = createCheckoutClient({
+			transport: fake,
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+
+		const stop = client.pollAttempt();
+		await client.switchCurrency("USD");
+		pendingPoll.resolve(ATTEMPT);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(client.getSnapshot()).toMatchObject({
+			currency: "USD",
+			attempt: null,
+		});
+		stop();
+		client.destroy();
+	});
 });
 
 describe("createCheckoutClient pollAttempt", () => {
