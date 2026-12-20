@@ -22,8 +22,17 @@ import {
 import { hydrateReportingMap } from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
+import {
+	applyDunningOverride,
+	DEFAULT_DUNNING_CONFIG,
+	maxDunningAttempts,
+} from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter } from "@/core/types/context";
-import type { DbPrice, DbSubscription } from "@/core/types/db/schema/db";
+import type {
+	DbInvoice,
+	DbPrice,
+	DbSubscription,
+} from "@/core/types/db/schema/db";
 
 type SubscriptionBillingMethodKeys =
 	| "createRenewalInvoice"
@@ -68,6 +77,7 @@ export const createSubscriptionBillingMethods = (
 		resolveInvoiceDiscounts,
 		subscriptionDunning,
 		subscriptionsBillingUsage,
+		subscriptionsDunning,
 		sweepPageSize,
 		update,
 	} = ctx;
@@ -455,44 +465,81 @@ export const createSubscriptionBillingMethods = (
 			});
 		},
 
-		findSubscriptionsDueForDunning: async (limit) => {
+		findSubscriptionsDueForDunning: async (
+			limit,
+			config = DEFAULT_DUNNING_CONFIG,
+		) => {
+			if (limit <= 0) return [];
 			const candidates = [];
+			const upcoming = [];
+			const at = now();
+			const pageSize = sweepPageSize(undefined);
 			const overridden = await anyDunningOverride();
-			for (let offset = 0; candidates.length < limit; offset += limit) {
+			let after: string | undefined;
+			while (candidates.length < limit) {
 				const subscriptions = await findMany(
 					"subscriptions",
 					[
 						{ field: "status", value: SubscriptionStatus.PAST_DUE },
 						{ field: "test_clock_id", value: null },
+						...afterSweepCursor(after),
 					],
-					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
+					{ limit: pageSize, sortBy: { field: "id", direction: "asc" } },
 				);
+				if (subscriptions.length === 0) break;
+				const invoices = await findAll("invoices", [
+					{
+						field: "subscription_id",
+						value: subscriptions.map((row) => row.id),
+						operator: "in",
+					},
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "due_date", value: null },
+					{ field: "amount_due", value: 0, operator: "gt" },
+				]);
+				const oldest = new Map<string, DbInvoice>();
+				for (const invoice of invoices) {
+					if (!invoice.subscription_id) continue;
+					const previous = oldest.get(invoice.subscription_id);
+					if (!previous || invoice.created_at < previous.created_at) {
+						oldest.set(invoice.subscription_id, invoice);
+					}
+				}
+				const overrides = overridden
+					? await subscriptionsDunning(subscriptions)
+					: null;
 				for (const subscription of subscriptions) {
 					if (candidates.length >= limit) break;
-					const [invoice] = await findMany(
-						"invoices",
-						[
-							{ field: "subscription_id", value: subscription.id },
-							{ field: "status", value: InvoiceStatus.OPEN },
-							{ field: "due_date", value: null },
-							{ field: "amount_due", value: 0, operator: "gt" },
-						],
-						{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
-					);
+					const invoice = oldest.get(subscription.id);
 					if (!invoice) continue;
-					candidates.push({
+					const dunning = overrides?.get(subscription.id) ?? null;
+					const policy = applyDunningOverride(config, dunning);
+					if (
+						policy.endAction === "PAST_DUE" &&
+						invoice.next_payment_attempt === null &&
+						invoice.attempt_count >= maxDunningAttempts(policy)
+					)
+						continue;
+					const candidate = {
 						subscription_id: addPrefix("subscriptions", subscription.id),
 						invoice_id: addPrefix("invoices", invoice.id),
 						attempt_count: invoice.attempt_count,
 						next_payment_attempt: invoice.next_payment_attempt,
-						dunning: overridden
-							? await subscriptionDunning(subscription.id, subscription.dunning)
-							: null,
-					});
+						dunning,
+					};
+					if (
+						invoice.next_payment_attempt &&
+						invoice.next_payment_attempt > at
+					) {
+						if (upcoming.length < limit) upcoming.push(candidate);
+					} else {
+						candidates.push(candidate);
+					}
 				}
-				if (subscriptions.length < limit) break;
+				if (subscriptions.length < pageSize) break;
+				after = subscriptions.at(-1)?.id;
 			}
-			return candidates;
+			return candidates.concat(upcoming.slice(0, limit - candidates.length));
 		},
 
 		findPausedSubscriptionsToResume: async (before) => {
