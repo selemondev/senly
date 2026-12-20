@@ -18,6 +18,8 @@ describe("a value too large or too long for its column", () => {
 	test.each([
 		["PostgreSQL numeric out of range", { code: "22003" }],
 		["PostgreSQL value too long", { code: "22001" }],
+		["PostgreSQL invalid character encoding", { code: "22021" }],
+		["PostgreSQL unsupported Unicode escape sequence", { code: "22P05" }],
 		["MySQL data too long", { code: "ER_DATA_TOO_LONG", errno: 1406 }],
 		["MySQL out of range", { code: "ER_WARN_DATA_OUT_OF_RANGE", errno: 1264 }],
 		["MySQL data out of range", { errno: 1690 }],
