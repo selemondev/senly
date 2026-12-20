@@ -106,6 +106,35 @@ describe("createCheckoutClient options", () => {
 		});
 	});
 
+	it("recognizes only the server's specific checkout completion response", async () => {
+		const complete = {
+			code: "CHECKOUT_SESSION_NOT_PAYABLE",
+			context: { reason: "complete" },
+		};
+		for (const [status, error, expected] of [
+			[410, complete, "complete"],
+			[410, { ...complete, context: { reason: "expired" } }, undefined],
+			[410, { ...complete, code: "INVOICE_NOT_PAYABLE" }, undefined],
+			[410, { message: "Checkout complete" }, undefined],
+			[410, null, undefined],
+			[403, complete, undefined],
+			[500, complete, undefined],
+		] as const) {
+			const client = createCheckoutClient({
+				apiURL: "https://shop.test/api/billing",
+				token: "cs_pub_trial",
+				fetch: async () => Response.json({ error }, { status }),
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			const snapshot = client.getSnapshot();
+			expect(snapshot.options.status).toBe("error");
+			expect(snapshot.options.reason).toBe(expected);
+			expect(snapshot.attempt).toBeNull();
+			expect(snapshot.totals).toBeNull();
+			client.destroy();
+		}
+	});
+
 	it("keeps an empty option list ready", async () => {
 		const client = createCheckoutClient({
 			transport: transport({
@@ -731,12 +760,17 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 						},
 					});
 				}
-				if (payCall === 2) {
+				if (payCall === 2 || payCall === 3) {
 					return Response.json({
 						status: "not_required",
 						checkout_session_status: "COMPLETE",
 					});
 				}
+				if (payCall === 4)
+					return Response.json({
+						status: "not_required",
+						checkout_session_status: "OPEN",
+					});
 				return Response.json({ status: "pending" });
 			}
 			if (url.pathname.endsWith("/attempt")) {
@@ -783,7 +817,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			await client.transport.attempt(new AbortController().signal),
 		).toBeNull();
 
-		await expect(
+		const reserve = (idempotencyKey: string) =>
 			client.transport.pay(
 				{
 					selection: {
@@ -792,11 +826,18 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 						asset: "USDC",
 						channel: "manual",
 					},
-					idempotencyKey: "idem_sc_bad",
+					idempotencyKey,
 				},
 				new AbortController().signal,
-			),
-		).rejects.toThrow("Checkout pay did not return a stablecoin attempt.");
+			);
+		expect(await reserve("idem_sc_zero")).toEqual({
+			nextAction: { type: "complete" },
+		});
+		for (const key of ["idem_sc_open", "idem_sc_bad"]) {
+			await expect(reserve(key)).rejects.toThrow(
+				"Checkout pay did not return a stablecoin attempt.",
+			);
+		}
 
 		client.destroy();
 	});
@@ -829,6 +870,8 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			lastNameRequiredMessage: "Enter your last name.",
 			mobileMoneyLabel: "Mobile money",
 			networkLabel: "Network",
+			noPaymentRequiredTitle: "No payment required",
+			checkoutCompleteTitle: "Checkout complete",
 			orderTitle: "Order summary",
 			paidLabel: "Paid",
 			paidWithLabel: "Paid with",

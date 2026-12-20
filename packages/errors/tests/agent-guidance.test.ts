@@ -142,6 +142,16 @@ describe("error guidance", () => {
 		expectCompleteGuidance(PAY_LINK_PROMPT_PENDING_GUIDANCE, "pay link");
 	});
 
+	it("treats completion as final without claiming that the buyer paid", () => {
+		const { action, agent } = checkoutSessionNotPayableGuidance({
+			reason: "complete",
+		});
+		expect(action).toContain("complete");
+		expect(action).not.toContain("paid");
+		expect(agent.instruction).not.toContain("paid");
+		expect(agent).toMatchObject({ retry: "none", needs_customer: false });
+	});
+
 	it("names the time an expired checkout session closed", () => {
 		expect(
 			checkoutSessionNotPayableGuidance({

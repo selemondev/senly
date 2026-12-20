@@ -297,6 +297,7 @@ type WireErrorEnvelope = {
 	error?: {
 		message?: string;
 		code?: string;
+		context?: { reason?: string };
 	};
 };
 
@@ -480,15 +481,23 @@ function parseAttemptView(
 	return null;
 }
 
-async function readErrorMessage(response: Response): Promise<string> {
+export class CheckoutSessionCompleteError extends Error {}
+
+async function readCheckoutError(response: Response): Promise<Error> {
 	try {
 		// SAFETY: error responses from Senly follow the standard error envelope; optional chaining guards malformed bodies.
 		const data = (await response.json()) as WireErrorEnvelope | null;
-		return (
-			data?.error?.message ?? data?.error?.code ?? `HTTP ${response.status}`
-		);
+		const error = data?.error;
+		const message = error?.message ?? error?.code ?? `HTTP ${response.status}`;
+		if (
+			response.status === 410 &&
+			error?.code === "CHECKOUT_SESSION_NOT_PAYABLE" &&
+			error.context?.reason === "complete"
+		)
+			return new CheckoutSessionCompleteError(message);
+		return new Error(message);
 	} catch {
-		return `HTTP ${response.status}`;
+		return new Error(`HTTP ${response.status}`);
 	}
 }
 
@@ -518,7 +527,7 @@ export function createHttpCheckoutTransport({
 				signal,
 			});
 			if (!response.ok) {
-				throw new Error(await readErrorMessage(response));
+				throw await readCheckoutError(response);
 			}
 			// SAFETY: payment_options responds with WirePaymentOptionsBody; parsePaymentOption and parseTotals validate every field.
 			const body = (await response.json()) as WirePaymentOptionsBody | null;
@@ -550,7 +559,7 @@ export function createHttpCheckoutTransport({
 				signal,
 			});
 			if (!response.ok) {
-				throw new Error(await readErrorMessage(response));
+				throw await readCheckoutError(response);
 			}
 			lastEtag = null;
 			lastAttempt = null;
@@ -598,7 +607,7 @@ export function createHttpCheckoutTransport({
 				signal,
 			});
 			if (!response.ok) {
-				throw new Error(await readErrorMessage(response));
+				throw await readCheckoutError(response);
 			}
 			lastEtag = null;
 			// SAFETY: pay responds with WireAttemptEnvelope; parseAttemptView validates required attempt fields.
@@ -643,7 +652,7 @@ export function createHttpCheckoutTransport({
 				return lastAttempt;
 			}
 			if (!response.ok) {
-				throw new Error(await readErrorMessage(response));
+				throw await readCheckoutError(response);
 			}
 			const etag = response.headers.get("etag");
 			if (etag) lastEtag = etag;
@@ -668,7 +677,7 @@ export function createHttpCheckoutTransport({
 				signal,
 			});
 			if (!response.ok) {
-				throw new Error(await readErrorMessage(response));
+				throw await readCheckoutError(response);
 			}
 		},
 	};

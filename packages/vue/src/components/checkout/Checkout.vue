@@ -4,6 +4,7 @@ import {
 	type CheckoutFieldErrors,
 	type CheckoutPayInput,
 	createCheckoutSubmission,
+	type CheckoutSubmissionSuccess,
 	type CheckoutSubmissionUpdate,
 	type CheckoutPaymentOption,
 	checkoutMethodLabel,
@@ -295,6 +296,9 @@ watch(
 	{ immediate: true },
 );
 const clientOptions = computed(() => clientSnapshot.value?.options);
+const alreadyComplete = computed(
+	() => clientOptions.value?.reason === "complete",
+);
 const clientMethods = computed(() =>
 	clientOptions.value?.status === "ready"
 		? clientPaymentMethods(clientOptions.value.value)
@@ -391,7 +395,14 @@ const selectedNetwork = computed(() =>
 const promptEnded = ref(false);
 const business = ref(false);
 const paidWith = shallowRef<VNodeChild>(null);
-const stablecoinReceipt = shallowRef<StablecoinReceipt | null>(null);
+const stablecoinReceipt = shallowRef<StablecoinReceipt | null>();
+const clientSuccess = shallowRef<CheckoutSubmissionSuccess>();
+const clientReference = computed(() => clientSuccess.value?.reference);
+const noPaymentRequired = computed(
+	() =>
+		stablecoinReceipt.value === null ||
+		clientSuccess.value?.noPaymentRequired === true,
+);
 const errors = ref<CheckoutFieldErrors>(NO_CHECKOUT_FIELD_ERRORS);
 const discountOpenValue = useControllable(
 	() => props.discountOpen,
@@ -413,7 +424,6 @@ const discountCodeValue = useControllable(
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
 const submission = createCheckoutSubmission();
-const clientReference = ref<string | null>(null);
 onBeforeUnmount(submission.reset);
 watch(() => props.client, submission.reset);
 watch(
@@ -430,8 +440,7 @@ watch(
 );
 function updateSubmission(update: CheckoutSubmissionUpdate) {
 	promptEnded.value = update.type === "HOST_FAILED" && update.promptEnded;
-	if (update.type === "HOST_SUCCEEDED")
-		clientReference.value = update.reference;
+	if (update.type === "HOST_SUCCEEDED") clientSuccess.value = update;
 	flowActor.send({ type: update.type });
 }
 const flowActor = useMachineActor(
@@ -581,8 +590,8 @@ function onPointer(event: PointerEvent) {
 const processing = computed(() => flow.value.status === "processing");
 const succeeded = computed(() => flow.value.status === "succeeded");
 const phase = computed(() => flow.value.phase);
-const locked = computed(() => flow.value.locked);
-const receipt = computed(() => flow.value.receipt);
+const locked = computed(() => alreadyComplete.value || flow.value.locked);
+const receipt = computed(() => alreadyComplete.value || flow.value.receipt);
 const receiptMounted = computed(() => flow.value.receiptMounted);
 watch(
 	receipt,
@@ -680,12 +689,15 @@ const promptTimeText = computed(() =>
 const termsText = computed(
 	() => props.terms ?? checkoutTermsText(props.mode, props.merchant?.name),
 );
-const successText = computed(
-	() =>
-		props.successTitle ??
-		(subscription.value
-			? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
-			: CHECKOUT_DEFAULTS.paymentSuccessTitle),
+const successText = computed(() =>
+	alreadyComplete.value
+		? CHECKOUT_DEFAULTS.checkoutCompleteTitle
+		: (props.successTitle ??
+			(noPaymentRequired.value
+				? CHECKOUT_DEFAULTS.noPaymentRequiredTitle
+				: subscription.value
+					? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
+					: CHECKOUT_DEFAULTS.paymentSuccessTitle)),
 );
 
 function submitCurrentForm() {
@@ -779,7 +791,7 @@ function onStablecoinLock(lockedNow: boolean) {
 	stablecoinLocked.value = lockedNow;
 }
 
-function onStablecoinPaid(paid: StablecoinReceipt) {
+function onStablecoinPaid(paid: StablecoinReceipt | null) {
 	stablecoinReceipt.value = paid;
 	flowActor.send({ type: "HOST_SUCCEEDED" });
 }
@@ -952,8 +964,9 @@ const orderTitle = computed(
 		serverDisplay.value?.title ??
 		CHECKOUT_DEFAULTS.orderTitle,
 );
-const hasDiscount = computed(() =>
-	Boolean(props.onApplyDiscount || props.discount),
+const hasDiscount = computed(
+	() =>
+		!alreadyComplete.value && Boolean(props.onApplyDiscount || props.discount),
 );
 const discountAt = computed(() =>
 	checkoutDiscountRowIndex(displaySummary.value),
@@ -970,7 +983,7 @@ const hasThumbs = computed(() =>
 <template>
 	<section
 		class="senly-checkout"
-		:data-status="flow.status"
+		:data-status="alreadyComplete ? 'complete' : flow.status"
 		:aria-labelledby="titleId"
 	>
 		<div class="senly-checkout__layout">
@@ -1013,7 +1026,7 @@ const hasThumbs = computed(() =>
 									class="senly-checkout__skeleton senly-checkout__skeleton--title"
 									aria-hidden="true"
 							/></template>
-							<template v-else-if="subscription"
+							<template v-else-if="subscription && !alreadyComplete"
 								>Subscribe to <RenderNode :node="orderTitle"
 							/></template>
 							<RenderNode v-else :node="orderTitle" />
@@ -1028,13 +1041,13 @@ const hasThumbs = computed(() =>
 							/>
 						</template>
 						<p
-							v-else-if="orderView.status === 'failed'"
+							v-else-if="!alreadyComplete && orderView.status === 'failed'"
 							class="senly-checkout__description"
 							role="status"
 						>
 							{{ CHECKOUT_DEFAULTS.totalsUnavailableMessage }}
 						</p>
-						<p v-else class="senly-checkout__price">
+						<p v-else-if="!alreadyComplete" class="senly-checkout__price">
 							<span class="senly-checkout__price-value">
 								<Money :value="displayPrice" />
 							</span>
@@ -1645,7 +1658,13 @@ const hasThumbs = computed(() =>
 									class="senly-checkout__sr-only"
 									:aria-hidden="phase !== 'paid'"
 								>
-									<RenderNode :node="paidLabel" />
+									<RenderNode
+										:node="
+											noPaymentRequired
+												? CHECKOUT_DEFAULTS.checkoutCompleteTitle
+												: paidLabel
+										"
+									/>
 								</span>
 								<span class="senly-checkout__pay-icon" aria-hidden="true">
 									<span class="senly-checkout__pay-icon-scale">
@@ -1744,13 +1763,16 @@ const hasThumbs = computed(() =>
 								<RenderNode :node="successText" />
 							</h3>
 							<p
-								v-if="successDescription"
+								v-if="!alreadyComplete && successDescription"
 								class="senly-checkout__success-description"
 							>
 								<RenderNode :node="successDescription" />
 							</p>
 						</div>
-						<dl class="senly-checkout__details">
+						<dl
+							v-if="!alreadyComplete && !noPaymentRequired"
+							class="senly-checkout__details"
+						>
 							<div class="senly-checkout__detail">
 								<dt><RenderNode :node="amountPaidLabel" /></dt>
 								<dd><Money :value="displayTotal" /></dd>

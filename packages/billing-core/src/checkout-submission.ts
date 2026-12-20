@@ -2,9 +2,15 @@ import type { CheckoutPayment } from "./checkout";
 import type { CheckoutPayInput } from "./checkout-client";
 import type { CheckoutClient } from "./checkout-client-store";
 
+export type CheckoutSubmissionSuccess = {
+	type: "HOST_SUCCEEDED";
+	reference: string | null;
+	noPaymentRequired?: true;
+};
+
 export type CheckoutSubmissionUpdate =
 	| { type: "HOST_PROCESSING" }
-	| { type: "HOST_SUCCEEDED"; reference: string | null }
+	| CheckoutSubmissionSuccess
 	| { type: "HOST_FAILED"; promptEnded: boolean };
 
 type Notify = (update: CheckoutSubmissionUpdate) => void;
@@ -58,7 +64,11 @@ export function createCheckoutSubmission() {
 			if (result.nextAction.type === "complete") {
 				active = null;
 				retryable = null;
-				notify({ type: "HOST_SUCCEEDED", reference: null });
+				notify({
+					type: "HOST_SUCCEEDED",
+					reference: null,
+					noPaymentRequired: true,
+				});
 				return;
 			}
 			const previous = client.getSnapshot().attempt;

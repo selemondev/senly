@@ -173,7 +173,7 @@ export default defineComponent({
 		},
 		onPaid: {
 			// SAFETY: Vue checks the runtime Function type; callers pass a typed receipt callback.
-			type: Function as PropType<(receipt: StablecoinReceipt) => void>,
+			type: Function as PropType<(receipt: StablecoinReceipt | null) => void>,
 			required: true,
 		},
 	},
@@ -333,7 +333,9 @@ export default defineComponent({
 				showing_instructions: fill(C.sendTitle, { amount, asset }),
 				detected: C.transferSeenTitle,
 				confirming: C.confirmingTitle,
-				succeeded: C.paidTitle,
+				succeeded: current
+					? C.paidTitle
+					: CHECKOUT_DEFAULTS.noPaymentRequiredTitle,
 				failed: C.failedTitle,
 				expired: C.expiredTitle,
 				under_review: C.underReviewTitle,
@@ -457,9 +459,12 @@ export default defineComponent({
 
 		watch(step, (current) => {
 			if (current !== "succeeded") return;
+			stopPoll?.();
+			stopPoll = undefined;
 			const { context, asset, networkName, tint } = view.value;
+			if (!context.attempt) return props.onPaid(null);
 			const network = context.network;
-			const paidTxId = context.attempt?.txId ?? context.txId ?? null;
+			const paidTxId = context.attempt.txId ?? context.txId ?? null;
 			props.onPaid({
 				paidWith: networkName
 					? fill(C.paidWithTemplate, { asset, network: networkName })

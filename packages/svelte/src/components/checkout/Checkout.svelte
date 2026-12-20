@@ -3,6 +3,7 @@
 		CHECKOUT_DEFAULTS,
 		type CheckoutPayInput,
 		createCheckoutSubmission,
+		type CheckoutSubmissionSuccess,
 		type CheckoutSubmissionUpdate,
 		type CheckoutPaymentOption,
 		checkoutMethodLabel,
@@ -276,6 +277,7 @@
 
 	const clientSnapshot = useClientSnapshot(() => client);
 	const clientOptions = $derived(clientSnapshot.current?.options);
+	const alreadyComplete = $derived(clientOptions?.reason === "complete");
 	const clientMethods = $derived(
 		clientOptions?.status === "ready" ? clientPaymentMethods(clientOptions.value) : null,
 	);
@@ -330,13 +332,15 @@
 
 	let business = $state(false);
 	let paidWith = $state<RenderableNode | null>(null);
-	let stablecoinReceipt = $state<StablecoinReceipt | null>(null);
+	let stablecoinReceipt = $state<StablecoinReceipt | null>();
+	let clientSuccess = $state<CheckoutSubmissionSuccess>();
+	const clientReference = $derived(clientSuccess?.reference);
+	const noPaymentRequired = $derived(stablecoinReceipt === null || clientSuccess?.noPaymentRequired === true);
 	let errors = $state<CheckoutFieldErrors>(NO_CHECKOUT_FIELD_ERRORS);
 
 	let shownDiscount = $state(untrack(() => discount));
 	let shownError = $state(untrack(() => discountError));
 	const submission = createCheckoutSubmission();
-	let clientReference = $state<string | null>(null);
 	$effect(() => {
 		void client;
 		return submission.reset;
@@ -353,7 +357,7 @@
 	});
 	function updateSubmission(update: CheckoutSubmissionUpdate) {
 		promptEnded = update.type === "HOST_FAILED" && update.promptEnded;
-		if (update.type === "HOST_SUCCEEDED") clientReference = update.reference;
+		if (update.type === "HOST_SUCCEEDED") clientSuccess = update;
 		flowActor.send({ type: update.type });
 	}
 	const flowActor = useMachineActor(
@@ -479,7 +483,9 @@
 
 	const processing = $derived(flow.status === "processing");
 	const succeeded = $derived(flow.status === "succeeded");
-	const { phase, locked, receipt, receiptMounted } = $derived(flow);
+	const { phase, receiptMounted } = $derived(flow);
+	const locked = $derived(alreadyComplete || flow.locked);
+	const receipt = $derived(alreadyComplete || flow.receipt);
 	$effect(() => {
 		if (receipt && untrack(() => checkoutFocusLost(formElement ?? null)))
 			untrack(() => successTitleElement)?.focus();
@@ -536,10 +542,12 @@
 	);
 	const termsText = $derived(terms ?? checkoutTermsText(mode, merchant?.name));
 	const successText = $derived(
-		successTitle ??
-			(subscription
-				? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
-				: CHECKOUT_DEFAULTS.paymentSuccessTitle),
+		alreadyComplete ? CHECKOUT_DEFAULTS.checkoutCompleteTitle : successTitle ??
+			(noPaymentRequired
+				? CHECKOUT_DEFAULTS.noPaymentRequiredTitle
+				: subscription
+					? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
+					: CHECKOUT_DEFAULTS.paymentSuccessTitle),
 	);
 
 	function submitCurrentForm() {
@@ -681,7 +689,7 @@
 	const displayItems = $derived(fromProps ? items : (serverDisplay?.items ?? []));
 	const displaySummary = $derived(fromProps ? summary : (serverDisplay?.summary ?? []));
 	const orderTitle = $derived(product?.name ?? serverDisplay?.title ?? CHECKOUT_DEFAULTS.orderTitle);
-	const hasDiscount = $derived(Boolean(onApplyDiscount || discount));
+	const hasDiscount = $derived(!alreadyComplete && Boolean(onApplyDiscount || discount));
 	const discountAt = $derived(checkoutDiscountRowIndex(displaySummary));
 	const rowsBefore = $derived(displaySummary.slice(0, discountAt));
 	const rowsAfter = $derived(displaySummary.slice(discountAt));
@@ -847,7 +855,7 @@
 		>{/each}
 {/snippet}
 
-<section class={cn("senly-checkout", className)} data-status={flow.status} aria-labelledby={titleId}>
+<section class={cn("senly-checkout", className)} data-status={alreadyComplete ? "complete" : flow.status} aria-labelledby={titleId}>
 	<div class="senly-checkout__layout">
 		<div class="senly-checkout__order"
 			>{#if onBack || merchant}<header class="senly-checkout__merchant"
@@ -869,15 +877,15 @@
 						>{#if orderView.status === "loading" && !product}<span class="senly-checkout__sr-only"
 								>{CHECKOUT_DEFAULTS.orderTitle}</span
 							><span class="senly-checkout__skeleton senly-checkout__skeleton--title" aria-hidden="true"
-							></span>{:else if subscription}Subscribe to <RenderNode node={orderTitle} />{:else}<RenderNode
+							></span>{:else if subscription && !alreadyComplete}Subscribe to <RenderNode node={orderTitle} />{:else}<RenderNode
 								node={orderTitle}
 							/>{/if}</h2
 					>{#if orderView.status === "loading"}<p class="senly-checkout__sr-only" role="status"
 							>{CHECKOUT_DEFAULTS.totalsLoadingMessage}</p
 						><span class="senly-checkout__skeleton senly-checkout__skeleton--price" aria-hidden="true"
-						></span>{:else if orderView.status === "failed"}<p class="senly-checkout__description" role="status"
+						></span>{:else if !alreadyComplete && orderView.status === "failed"}<p class="senly-checkout__description" role="status"
 							>{CHECKOUT_DEFAULTS.totalsUnavailableMessage}</p
-						>{:else}<p class="senly-checkout__price"
+						>{:else if !alreadyComplete}<p class="senly-checkout__price"
 							><span class="senly-checkout__price-value"
 								><Money value={displayPrice} format={displayFormat} {locales} {nonce} /></span
 							>{#if priceNote}<span class="senly-checkout__price-note"
@@ -1261,7 +1269,7 @@
 								data-pay-label="pending"
 								aria-hidden={phase !== "pending"}><RenderNode node={pendingLabel} /></span
 							><span class="senly-checkout__sr-only" aria-hidden={phase !== "paid"}
-								><RenderNode node={paidLabel} /></span
+								><RenderNode node={noPaymentRequired ? CHECKOUT_DEFAULTS.checkoutCompleteTitle : paidLabel} /></span
 							><span class="senly-checkout__pay-icon" aria-hidden="true"
 								><span class="senly-checkout__pay-icon-scale">{@render payIcon()}</span></span
 							></button
@@ -1312,34 +1320,34 @@
 								bind:this={successTitleElement}
 								class="senly-checkout__success-title"
 								tabindex="-1"><RenderNode node={successText} /></h3
-							>{#if successDescription}<p class="senly-checkout__success-description"
+							>{#if !alreadyComplete && successDescription}<p class="senly-checkout__success-description"
 									><RenderNode node={successDescription} /></p
 								>{/if}</div
-						><dl class="senly-checkout__details"
-							><div class="senly-checkout__detail"
-								><dt><RenderNode node={amountPaidLabel} /></dt><dd
-									><Money value={displayTotal} format={displayFormat} {locales} {nonce} /></dd
-								></div
-							><div class="senly-checkout__detail"
-								><dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt><dd
-									><RenderNode
-										node={paymentMethodLabel ??
-											stablecoinReceipt?.paidWith ??
-											paidWith ??
-											selectedMethod.label}
-									/></dd
-								></div
-							>{#if reference || clientReference || stablecoinReceipt?.reference}<div
-									class="senly-checkout__detail"
-									><dt>{CHECKOUT_DEFAULTS.referenceLabel}</dt><dd
-										class="senly-checkout__mono"
-										translate="no"
+						>{#if !alreadyComplete && !noPaymentRequired}<dl class="senly-checkout__details"
+								><div class="senly-checkout__detail"
+									><dt><RenderNode node={amountPaidLabel} /></dt><dd
+										><Money value={displayTotal} format={displayFormat} {locales} {nonce} /></dd
+									></div
+								><div class="senly-checkout__detail"
+									><dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt><dd
 										><RenderNode
-											node={reference ?? clientReference ?? stablecoinReceipt?.reference ?? undefined}
+											node={paymentMethodLabel ??
+												stablecoinReceipt?.paidWith ??
+												paidWith ??
+												selectedMethod.label}
 										/></dd
 									></div
-								>{/if}</dl
-						>{#if stablecoinReceipt?.explorerHref}<a
+								>{#if reference || clientReference || stablecoinReceipt?.reference}<div
+										class="senly-checkout__detail"
+										><dt>{CHECKOUT_DEFAULTS.referenceLabel}</dt><dd
+											class="senly-checkout__mono"
+											translate="no"
+											><RenderNode
+												node={reference ?? clientReference ?? stablecoinReceipt?.reference ?? undefined}
+											/></dd
+										></div
+									>{/if}</dl
+							>{/if}{#if stablecoinReceipt?.explorerHref}<a
 								class="senly-checkout__success-link"
 								href={stablecoinReceipt.explorerHref}
 								target="_blank"

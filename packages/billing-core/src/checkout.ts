@@ -151,6 +151,8 @@ export const CHECKOUT_DEFAULTS = {
 	payLabel: "Pay",
 	subscribeLabel: "Subscribe",
 	paymentSuccessTitle: "Payment successful",
+	noPaymentRequiredTitle: "No payment required",
+	checkoutCompleteTitle: "Checkout complete",
 	subscriptionSuccessTitle: "Subscription started",
 	removeDiscountLabel: "Remove discount {code}",
 	quantityLabel: "Qty {quantity}",

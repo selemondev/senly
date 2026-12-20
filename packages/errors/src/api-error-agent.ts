@@ -125,8 +125,8 @@ const CHECKOUT_SESSION_NOT_PAYABLE_GUIDANCE: Record<
 	ErrorGuidance
 > = {
 	complete: refusal(
-		"Show the checkout session as paid; no further payment is needed.",
-		"Do not pay again; this checkout session is already paid, and GET /checkout/sessions/:id shows its payment.",
+		"Show the checkout session as complete. No further payment is needed.",
+		"Do not pay again. Use GET /checkout/sessions/:id to check the completed session.",
 	),
 	not_open: refusal(
 		NEW_CHECKOUT_SESSION_ACTION,
