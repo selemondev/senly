@@ -22,6 +22,8 @@ import type {
 import {
 	type MeteredCoverage,
 	NO_METERED_COVERAGE,
+	storedLineMetadata,
+	thresholdPricingError,
 } from "@/core/db/adapters/internal/billing-thresholds";
 import type { BaseHelpers } from "@/core/db/adapters/internal/helpers/base";
 import type { DiscountsHelpers } from "@/core/db/adapters/internal/helpers/discounts";
@@ -848,9 +850,15 @@ export const createProrationHelpers = (
 					[...new Set([...liveMeterIds, ...endedMeterItems.keys()])],
 					meterPeriod,
 				);
-				const covered = billsUsage
-					? await billingThresholds.coverage(subscriptionId, meterPeriod.start)
-					: () => ({ coveredUsage: 0, own: NO_METERED_COVERAGE });
+				const period =
+					billsUsage || subscription.discount_id
+						? await billingThresholds.periodThresholdLines(
+								subscriptionId,
+								meterPeriod.start,
+								subscription.currency,
+							)
+						: undefined;
+				const covered = billingThresholds.coverage(period?.lines ?? []);
 				const livePriceIds = new Set(
 					usageItems.flatMap((item) => (item.ended_at ? [] : [item.price_id])),
 				);
@@ -969,6 +977,15 @@ export const createProrationHelpers = (
 					);
 					const meter = meterMap.get(meterId);
 					if (!meter) throw new Error(`Meter ${meterId} not found`);
+					if (threshold) {
+						const error = thresholdPricingError(
+							price.model,
+							`price ${addPrefix("prices", price.id)}`,
+							{ id: meter.id, aggregation: meter.aggregation },
+						);
+						if (error && item.ended_at) continue;
+						if (error) throw error;
+					}
 					const measuredUsage = await measuredMeterUsage(
 						meter,
 						subscription.customer_id,
@@ -1294,7 +1311,10 @@ export const createProrationHelpers = (
 						discountable: true,
 						...(price && {
 							taxBehavior: price.tax_behavior,
-							taxSubject: invoiceLineTaxSubject(price),
+							taxSubject: {
+								...invoiceLineTaxSubject(price),
+								currency: invoice.currency,
+							},
 						}),
 					};
 				});
@@ -1318,6 +1338,7 @@ export const createProrationHelpers = (
 								maximum_discount_amount: discount.maximum_discount_amount,
 							},
 							Number.MAX_SAFE_INTEGER,
+							period,
 						),
 				);
 				const chargeLines = resolvedDiscount?.lines ?? pricingLines;
@@ -1368,7 +1389,6 @@ export const createProrationHelpers = (
 					0,
 					chargeLineTax,
 				);
-				const lineDiscountIds = resolvedDiscount?.lineDiscountIds ?? [];
 
 				const updatedInvoice = await update(
 					"invoices",
@@ -1385,6 +1405,7 @@ export const createProrationHelpers = (
 				invoice = updatedInvoice;
 
 				for (const [index, line] of lineItemsData.entries()) {
+					const discounts = resolvedDiscount?.lineDiscounts[index] ?? [];
 					await create("invoice_line_items", {
 						invoice_id: invoice.id,
 						currency: invoice.currency,
@@ -1393,7 +1414,7 @@ export const createProrationHelpers = (
 							closing || usagePeriod || usageOnly || threshold
 								? (line.meter_id ?? null)
 								: null,
-						discount_id: lineDiscountIds[index] ?? null,
+						discount_id: discounts[0]?.discount_id ?? null,
 						description: line.description,
 						quantity: line.quantity,
 						unit_amount: line.price_id
@@ -1404,7 +1425,10 @@ export const createProrationHelpers = (
 						tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 						period_start: line.period_start,
 						period_end: line.period_end,
-						metadata: line.metadata ?? {},
+						metadata: storedLineMetadata(
+							line.metadata ?? {},
+							discounts.length > 1 ? discounts : [],
+						),
 					});
 				}
 

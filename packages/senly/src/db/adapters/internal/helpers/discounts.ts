@@ -5,6 +5,10 @@ import type {
 	DiscountFirstApplied,
 	InvoicePricingLine,
 } from "@/core/db/adapters/internal/adapter-types";
+import {
+	type LineDiscount,
+	lineDiscountAmounts,
+} from "@/core/db/adapters/internal/billing-thresholds";
 import type { BaseHelpers } from "@/core/db/adapters/internal/helpers/base";
 import {
 	discountableSubtotal,
@@ -96,21 +100,26 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 		) {
 			return true;
 		}
-		const invoices = await findMany("invoices", [
+		const invoices = await findAll("invoices", [
 			{ field: "subscription_id", value: subscriptionId },
 			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
 			{ field: "discount", value: 0, operator: "gt" },
 		]);
 		if (invoices.length === 0) return false;
-		return (
-			(await count("invoice_line_items", [
-				{
-					field: "invoice_id",
-					value: invoices.map((invoice) => invoice.id),
-					operator: "in",
-				},
-				{ field: "discount_id", value: discountId },
-			])) > 0
+		const lines = await findAll("invoice_line_items", [
+			{
+				field: "invoice_id",
+				value: invoices.map((invoice) => invoice.id),
+				operator: "in",
+			},
+			{ field: "discount_amount", value: 0, operator: "gt" },
+		]);
+		return lines.some(
+			(line) =>
+				line.discount_id === discountId ||
+				lineDiscountAmounts(line).some(
+					(entry) => entry.discount_id === discountId,
+				),
 		);
 	};
 
@@ -203,7 +212,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 			amount: number;
 		}>;
 		lines: InvoicePricingLine[];
-		lineDiscountIds: (string | null)[];
+		lineDiscounts: LineDiscount[][];
 		amount: number;
 	} | null> => {
 		const stacking = discountStacking;
@@ -277,8 +286,11 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 				...line,
 				lineDiscount: stack.lineDiscounts[index] ?? 0,
 			})),
-			lineDiscountIds: stack.lineDiscountedBy.map(
-				(discount) => discount?.id ?? null,
+			lineDiscounts: lines.map((_, index) =>
+				stack.applied.flatMap(({ discount, lineAmounts }) => {
+					const amount = lineAmounts[index] ?? 0;
+					return amount > 0 ? [{ discount_id: discount.id, amount }] : [];
+				}),
 			),
 			amount: stack.total,
 		};

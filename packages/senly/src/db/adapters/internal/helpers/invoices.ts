@@ -217,7 +217,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
-		customerId: string,
+		invoice: DbInvoice,
 	): Promise<{ tax: number; net?: number }> => {
 		if (!priceId) return { tax: 0 };
 		const price = await findOne("prices", [{ field: "id", value: priceId }]);
@@ -232,14 +232,14 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = productTaxPercent(product);
-		const lineTax = invoiceLineTax(customerId);
+		const lineTax = invoiceLineTax(invoice.customer_id);
 		const taxable = Math.max(taxableAmount, 0);
 		const taxed =
 			product && lineTax
 				? pluginInvoiceLineTax(
 						taxable,
 						{ taxRate: rate, taxBehavior: price.tax_behavior },
-						invoiceLineTaxSubject(price),
+						{ ...invoiceLineTaxSubject(price), currency: invoice.currency },
 						lineTax,
 					)
 				: price.tax_behavior === TaxBehavior.INCLUSIVE
