@@ -59,6 +59,7 @@ export const checkoutRefusal = (
 export const closedSessionRefusal = (
 	session: {
 		status: string;
+		payment_intent_id: string | null;
 		expires_at: number;
 		updated_at: number | null;
 	} | null,
@@ -66,7 +67,9 @@ export const closedSessionRefusal = (
 	if (session?.status === CheckoutSessionStatus.COMPLETE) {
 		return checkoutRefusal(
 			{ reason: "complete" },
-			"This checkout session is already paid.",
+			session.payment_intent_id
+				? "This checkout session is already paid."
+				: "This checkout session is complete.",
 			410,
 		);
 	}

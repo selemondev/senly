@@ -5,6 +5,7 @@ import {
 	type CheckoutPaymentOption,
 	type CheckoutTransport,
 	createCheckoutClient,
+	createHttpCheckoutTransport,
 	fill,
 	HANDHELD_MEDIA_QUERY,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
@@ -176,6 +177,38 @@ function rowNames(host: HTMLElement) {
 }
 
 describe("Checkout method rows from a client", () => {
+	it("shows a completed checkout on reload without claiming a charge or asking for payment", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json(
+				{
+					error: {
+						code: "CHECKOUT_SESSION_NOT_PAYABLE",
+						context: { reason: "complete" },
+					},
+				},
+				{ status: 410 },
+			),
+		);
+		const host = await renderCheckout(
+			createHttpCheckoutTransport({
+				apiURL: "https://shop.test/api/billing",
+				token: "cs_pub_trial",
+				fetch,
+			}),
+		);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const receipt = host.querySelector(".senly-checkout__success");
+		expect(receipt?.textContent).toContain("Checkout complete");
+		expect(receipt?.textContent).not.toContain("Amount paid");
+		expect(receipt?.textContent).not.toContain("Paid with");
+		expect(host.textContent).not.toContain(
+			CHECKOUT_DEFAULTS.totalsUnavailableMessage,
+		);
+		expect(host.querySelector("form")?.getAttribute("aria-hidden")).toBe(
+			"true",
+		);
+	});
+
 	it("labels each row with its currency when the options span two currencies", async () => {
 		const host = await renderCheckout(
 			inCurrency(simulatedTransport({ options: TWO_CURRENCIES }), "KES"),
@@ -463,6 +496,30 @@ describe("Checkout stablecoin wallet path", () => {
 		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
 	}
+
+	it("continues without payment details, a transfer or more polling when nothing is due", async () => {
+		const { transport, connector, family } = walletSetup();
+		transport.gates.pay.hold();
+		const props = { wallets: [family], onContinue: vi.fn() };
+		const host = await renderCheckout(transport, props);
+		await press(host, C.continueLabel);
+		transport.gates.pay.resolve({ nextAction: { type: "complete" } });
+		await flush();
+		const polls = transport.gates.attempt.calls.length;
+		await flush(10_000);
+		const success = host.querySelector(".senly-checkout__success");
+		expect(success?.textContent).toContain("No payment required");
+		expect(success?.textContent).not.toMatch(
+			/Amount paid|Paid with|Reference|USDC/,
+		);
+		expect(success?.querySelector("a")).toBeNull();
+		expect(connector.gates.send.calls).toHaveLength(0);
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(transport.gates.attempt.calls).toHaveLength(polls);
+		expect(props.onContinue).not.toHaveBeenCalled();
+		await press(host, "Continue");
+		expect(props.onContinue).toHaveBeenCalledTimes(1);
+	});
 
 	it("walks from the token choice to the receipt", async () => {
 		const { transport, connector, family } = walletSetup();
@@ -1125,7 +1182,10 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 		await clickPay(host);
 		await flush(1500);
 		expect(attempt).not.toHaveBeenCalled();
-		expect(host.textContent).toContain(CHECKOUT_DEFAULTS.paymentSuccessTitle);
+		const receipt = host.querySelector(".senly-checkout__success");
+		expect(receipt?.textContent).toContain("No payment required");
+		expect(receipt?.textContent).not.toContain("Amount paid");
+		expect(receipt?.textContent).not.toContain("Paid with");
 	});
 
 	it("aborts in-flight pay on unmount and does not start polling", async () => {

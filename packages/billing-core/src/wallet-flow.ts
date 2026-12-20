@@ -346,13 +346,17 @@ export const walletFlowMachine = setup({
 			{ transport: CheckoutTransport }
 		>(({ input, signal }) => loadStablecoinNetworks(input.transport, signal)),
 		reserve: fromPromise<
-			StablecoinAttemptView,
+			StablecoinAttemptView | null,
 			{ transport: CheckoutTransport; pay: CheckoutPayInput }
 		>(async ({ input, signal }) => {
-			const result = await input.transport.pay(input.pay, signal);
-			if (result.nextAction.type !== "send_transfer")
+			const { nextAction } = await input.transport.pay(input.pay, signal);
+			if (nextAction.type === "complete") return null;
+			if (
+				nextAction.type !== "send_transfer" ||
+				nextAction.attempt?.type !== "stablecoin"
+			)
 				throw new Error("wallet flow: pay did not return a transfer");
-			return result.nextAction.attempt;
+			return nextAction.attempt;
 		}),
 		resume: fromPromise<
 			ResumeResult,
@@ -736,6 +740,11 @@ export const walletFlowMachine = setup({
 				},
 				onDone: [
 					{
+						guard: ({ event }) => event.output === null,
+						target: "succeeded",
+						actions: "resetSelection",
+					},
+					{
 						guard: "walletPath",
 						target: "discovery",
 						actions: assign({
@@ -1035,7 +1044,7 @@ export const walletFlowMachine = setup({
 			always: [...settledRoutes, ...payAgainRoutes("stage")],
 			on: { ATTEMPT_VIEW: ownView },
 		},
-		succeeded: { entry: "disconnect" },
+		succeeded: { type: "final", entry: "disconnect" },
 		failed: {
 			entry: "disconnect",
 			on: { CHANGE_ASSET: changeAsset },

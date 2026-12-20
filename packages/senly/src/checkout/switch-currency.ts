@@ -186,6 +186,7 @@ export const switchCheckoutSessionCurrency = async (
 
 			const sessionStatusSnapshot = {
 				status: lockedRow.status,
+				payment_intent_id: lockedRow.payment_intent_id,
 				expires_at: Math.floor(lockedRow.expires_at.getTime() / 1000),
 				updated_at: lockedRow.updated_at
 					? Math.floor(lockedRow.updated_at.getTime() / 1000)
