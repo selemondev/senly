@@ -18,6 +18,7 @@ import {
 	runAbandonedCheckoutSubscriptionEffects,
 } from "@/core/checkout/subscription-checkout";
 import { nowUnix } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	CANCELABLE_PAYMENT_INTENT_STATUSES,
@@ -314,6 +315,74 @@ export const expireOpenCheckoutSession = async (
 	return result.session;
 };
 
+const tryExpireSession = async (context: PaymentContext, id: string) => {
+	try {
+		await expireOpenCheckoutSession(
+			context,
+			stripPrefix(id),
+			AuditActor.SYSTEM,
+		);
+		return true;
+	} catch (error) {
+		if (
+			error instanceof ApiError &&
+			(error.errorCode === "PAYMENT_IN_PROGRESS" ||
+				error.errorCode === "SESSION_NOT_OPEN")
+		)
+			return false;
+		throw error;
+	}
+};
+
+export const releaseExpiredPaymentLinkSession = async (
+	context: PaymentContext,
+	linkId: string,
+): Promise<boolean> => {
+	const { findMany } = getAdapterOperations(context.adapter);
+	const before = new Date(nowUnix() * 1000);
+	const limit = 100;
+	let after: string | undefined;
+	for (;;) {
+		const sessions = await findMany(
+			"checkout_sessions",
+			[
+				{ field: "payment_link_id", value: stripPrefix(linkId) },
+				{ field: "status", value: CheckoutSessionStatus.OPEN },
+				{ field: "expires_at", value: before, operator: "lte" },
+				{ field: "payment_intent_id", value: null, connector: "OR" },
+				{
+					field: "payment_intent_id",
+					operator: "in",
+					connector: "OR",
+					value: {
+						model: "payment_intents",
+						field: "id",
+						where: [
+							{
+								field: "status",
+								operator: "in",
+								value: [
+									...CANCELABLE_PAYMENT_INTENT_STATUSES,
+									PaymentIntentStatus.CANCELED,
+								],
+							},
+						],
+					},
+				},
+				...(after
+					? [{ field: "id", value: after, operator: "gt" as const }]
+					: []),
+			],
+			{ limit, select: ["id"], sortBy: { field: "id", direction: "asc" } },
+		);
+		for (const session of sessions) {
+			if (await tryExpireSession(context, session.id)) return true;
+		}
+		if (sessions.length < limit) return false;
+		after = sessions.at(-1)?.id;
+	}
+};
+
 export const sweepExpiredCheckoutSessions = async (
 	context: PaymentContext,
 	now: Date,
@@ -326,23 +395,10 @@ export const sweepExpiredCheckoutSessions = async (
 	let expired = 0;
 	let deferred = 0;
 	for (const session of due) {
-		try {
-			await expireOpenCheckoutSession(
-				context,
-				stripPrefix(session.id),
-				AuditActor.SYSTEM,
-			);
+		if (await tryExpireSession(context, session.id)) {
 			expired += 1;
-		} catch (error) {
-			if (
-				error instanceof ApiError &&
-				(error.errorCode === "PAYMENT_IN_PROGRESS" ||
-					error.errorCode === "SESSION_NOT_OPEN")
-			) {
-				deferred += 1;
-				continue;
-			}
-			throw error;
+		} else {
+			deferred += 1;
 		}
 	}
 	return { due: due.length, expired, deferred };
