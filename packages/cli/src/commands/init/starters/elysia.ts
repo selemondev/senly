@@ -41,7 +41,7 @@ export const elysiaStarter: FrameworkStarter = ({ name, packageManager }) => {
 						? { elysia: "^1.4.32" }
 						: { "@elysiajs/node": "^1.4.5", elysia: "^1.4.32" },
 					devDependencies: bun
-						? { "@types/bun": "^1.4.0", typescript: "^5.9.0" }
+						? { "@types/bun": "^1.5.0", typescript: "^5.9.0" }
 						: NODE_DEV_DEPENDENCIES,
 				}),
 			},

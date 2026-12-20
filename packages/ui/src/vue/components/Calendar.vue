@@ -401,7 +401,9 @@ defineExpose({ goToMonth });
 								calendarMonth.date.toLocaleDateString(undefined, {
 									month: "long",
 								})
-							}}</span> <span class="senly-calendar__caption-year">{{
+							}}</span
+							>{{ " "
+							}}<span class="senly-calendar__caption-year">{{
 								calendarMonth.date.getFullYear()
 							}}</span></span
 						>

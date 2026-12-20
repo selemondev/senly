@@ -1615,6 +1615,7 @@
     "build:assets": "NODE_ENV=production bun scripts/build.ts",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json && vue-tsc --noEmit --project tsconfig.vue.json && svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && vue-tsc --noEmit --project tsconfig.vue.json && svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
     "test": "bun run test:react && bun run test:vue && bun run test:svelte",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -1626,8 +1627,8 @@
     "build:vue-types": "vue-tsc --project tsconfig.vue.build.json",
     "build:svelte": "svelte-package --input src/svelte --output dist/svelte --tsconfig tsconfig.svelte.json",
     "test:react": "bun --cwd=../.. test --parallel ./packages/ui/tests/react",
-    "test:vue": "bun test --parallel --timeout=30000 --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/vue/setup.ts ./tests/vue",
-    "test:svelte": "bun test --parallel --timeout=30000 --conditions=browser --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts --path-ignore-patterns='**/*-ssr.test.ts' ./tests/svelte && bun test --parallel --timeout=30000 --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts ./tests/svelte/*-ssr.test.ts"
+    "test:vue": "bun test --parallel --timeout=30000 --environment=happy-dom --globals=vitest --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/vue/setup.ts ./tests/vue",
+    "test:svelte": "bun test --parallel --timeout=30000 --environment=happy-dom --globals=vitest --conditions=browser --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts --path-ignore-patterns='**/*-ssr.test.ts' ./tests/svelte && bun test --parallel --timeout=30000 --globals=vitest --conditions=svelte --conditions=dev-source --preload ../../tools/test/vitest-compat.ts --preload ./tests/svelte/setup.ts ./tests/svelte/*-ssr.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -1642,7 +1643,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@testing-library/svelte": "^5.4.2",
     "@testing-library/user-event": "^14.6.10",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-vue": "^6.0.11",

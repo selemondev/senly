@@ -10,6 +10,7 @@
     "seed": "bun src/seed.ts",
     "seed:jobs": "bun src/seed-jobs.ts",
     "demo": "bun src/demo-checkout.ts",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
     "check-types": "tsc --noEmit --project tsconfig.json",
     "lint": "oxlint ."
   },
