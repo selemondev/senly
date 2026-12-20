@@ -106,4 +106,13 @@ describe("webhook signing", () => {
 			}),
 		).rejects.toThrow("at least one signing secret");
 	});
+
+	it("rejects empty or dotted message ids to prevent signing-input collisions", async () => {
+		for (const badId of ["", "a.1725000000", "whd.123"]) {
+			await expect(sign(badId, timestamp, body, secret)).rejects.toMatchObject({
+				name: "WebhookVerificationError",
+				code: "VERIFICATION_FAILED",
+			});
+		}
+	});
 });
