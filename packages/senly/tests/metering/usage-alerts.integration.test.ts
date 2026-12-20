@@ -600,6 +600,15 @@ describe.skipIf(unavailable !== null)(
 				const inEndedPeriod = await sendEvent(customer, meter, 1, {
 					timestamp: new Date(periodEnd.getTime() - 60 * 1000).toISOString(),
 				});
+				const nextStart = Math.floor(periodEnd.getTime() / 1000);
+				expect((await stateOf(customer.id)).usage_limits).toMatchObject([
+					{
+						usage_alert_id: alert.id,
+						period_start: nextStart,
+						usage: 0,
+						blocked: false,
+					},
+				]);
 				const inNextPeriod = await sendEvent(customer, meter, 1, {
 					timestamp: new Date(periodEnd.getTime() + 60 * 1000).toISOString(),
 				});
@@ -614,6 +623,14 @@ describe.skipIf(unavailable !== null)(
 				expect(inNextPeriod.status, JSON.stringify(inNextPeriod.json)).toBe(
 					201,
 				);
+				expect((await stateOf(customer.id)).usage_limits).toMatchObject([
+					{
+						usage_alert_id: alert.id,
+						period_start: nextStart,
+						usage: 1,
+						blocked: false,
+					},
+				]);
 			}, 180_000);
 		});
 
