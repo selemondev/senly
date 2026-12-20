@@ -99,6 +99,9 @@ async function untilReady(url: string) {
 	throw new Error("anvil did not start within 60 seconds");
 }
 
+const build = spawnSync("bun", ["run", "build"], { stdio: "inherit" });
+if (build.status !== 0) process.exit(build.status ?? 1);
+
 const anvil = startAnvil(await freePort());
 let vite: ChildProcess | null = null;
 const stop = () => {
@@ -122,7 +125,7 @@ try {
 
 vite = spawn(
 	"bunx",
-	["vite", "--host", "127.0.0.1", "--port", "4310", "--strictPort"],
+	["vite", "preview", "--host", "127.0.0.1", "--port", "4310", "--strictPort"],
 	{
 		stdio: "inherit",
 		env: { ...process.env, CHECKOUT_FIXTURE_ANVIL_URL: anvil.url },
