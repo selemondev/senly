@@ -13,7 +13,7 @@ import {
 describe("serialized domain values", () => {
 	it("preserves product and currency wire values", () => {
 		expect(Object.values(Product)).toEqual(["good", "service"]);
-		expect(Object.values(Currency)).toEqual(["KES"]);
+		expect(Object.values(Currency)).toEqual(["KES", "USD"]);
 	});
 
 	it("preserves webhook status, trigger, and event-shape values", () => {

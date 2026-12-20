@@ -691,7 +691,7 @@ describe.skipIf(skip !== null)(
 			}, 60_000);
 		});
 
-		test("a retried ALWAYS_INVOICE add-on with the same key adds one item, one invoice and one STK prompt", async () => {
+		test("a retried ALWAYS_INVOICE add-on with the same key adds one item and one invoice without a phone prompt", async () => {
 			await queues.payment.obliterate({ force: true });
 			const customer = await seedCustomer();
 			const [plan, addOn] = await seedPrices([10_000, 4_000]);
@@ -765,7 +765,7 @@ describe.skipIf(skip !== null)(
 				retry: first,
 				items: 2,
 				openProrationInvoices: 1,
-				stkPrompts: 1,
+				stkPrompts: 0,
 			});
 			expect(first.ok).toBe(true);
 		}, 60_000);

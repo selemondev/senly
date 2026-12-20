@@ -1173,6 +1173,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const reminders = await internal.findInvoicesDueForDunningReminder(
 					resolveDunningConfig({
 						retryDelaysDays: [1, 2, 3, 4],
+						retryHours: { start: 0, end: 24 },
 						emails: { retryUpcoming: { leadHours: 3 } },
 					}),
 					100,
@@ -1188,6 +1189,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					await internal.findInvoicesDueForDunningReminder(
 						resolveDunningConfig({
 							retryDelaysDays: [1, 2, 3, 4],
+							retryHours: { start: 0, end: 24 },
 							emails: { retryUpcoming: { leadHours: 1 } },
 						}),
 						100,

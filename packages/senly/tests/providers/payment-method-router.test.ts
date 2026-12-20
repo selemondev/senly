@@ -447,7 +447,6 @@ describe("payment-method router", () => {
 				currency: "KES",
 				payer: "phone",
 				flow: "PUSH_PROMPT",
-				payWithReference: true,
 			},
 		]);
 		expect(

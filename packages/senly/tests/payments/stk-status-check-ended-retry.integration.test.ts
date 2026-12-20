@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import type { PaymentError } from "@senly/errors/types";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
@@ -16,7 +18,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
@@ -327,7 +328,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				providerTransactionId: null,
 				storedPrompt: false,
 			},
-		])(
+		] as const)(
 			"$name keeps its prompt in flight although its error is over an hour old",
 			async ({ errorCode, providerTransactionId, storedPrompt }) => {
 				const { invoiceId, intentId } = await seedInvoiceWithStuckPrompt({

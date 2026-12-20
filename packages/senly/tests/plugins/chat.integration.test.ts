@@ -1,4 +1,5 @@
 import { buildSchema, generateSQL } from "@senly/schema/engine";
+import { BenefitGrantStatus } from "@senly/shared";
 import { beforeAll, afterAll, test, expect, describe } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -151,11 +152,47 @@ describe.skipIf(testClockUnavailable() !== null)(
 			customerId = "cus_01923f3a-7c2e-7000-8000-000000000001";
 		const grantInput = {
 			customerId,
-			chatId: "123",
-			benefitGrantId: "grant",
 			benefitId: "benefit",
 			telegramUserId: "2",
-			status: "pending_link" as const,
+		};
+		const createChannelGrant = async (
+			chatId: string,
+			telegramUserId: string | null,
+		) => {
+			const billing = app.context.internalAdapter;
+			const customer = await billing.createCustomer({
+				first_name: "Amina",
+				email: `chat-${chatId}@example.test`,
+				phone_number: `+254700000${chatId}`,
+			});
+			const benefit = await billing.createBenefit({
+				type: "CUSTOM",
+				name: "Telegram channel",
+				slug: `telegram-${chatId}`,
+				properties: {},
+			});
+			const grant = await billing.createBenefitGrant({
+				customer_id: customer.id,
+				benefit_id: benefit.id,
+				properties: {},
+			});
+			await billing.updateBenefitGrantStatusIfCurrent(
+				grant.id,
+				[BenefitGrantStatus.PENDING],
+				{ status: BenefitGrantStatus.GRANTED, granted_at: new Date() },
+			);
+			return ts.upsertChannelGrant(
+				adapter,
+				{
+					customerId: customer.id,
+					benefitId: benefit.id,
+					benefitGrantId: grant.id,
+					chatId,
+					telegramUserId,
+					status: "pending_link",
+				},
+				new Date(),
+			);
 		};
 		test("fresh WhatsApp worker can pay an existing invoice and process a catalog order", async () => {
 			const to = "254712345699";
@@ -374,18 +411,8 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			).toBeNull();
 		});
 		test("a failed Telegram enqueue rolls back token consumption and the retry delivers the grant", async () => {
-			const pendingCustomer = "cus_pending";
-			const grant = await ts.upsertChannelGrant(
-				adapter,
-				{
-					...grantInput,
-					customerId: pendingCustomer,
-					chatId: "222",
-					telegramUserId: null,
-					benefitGrantId: "pending",
-				},
-				new Date(),
-			);
+			const grant = await createChannelGrant("222", null);
+			const pendingCustomer = grant.customerId;
 			const { deepLink } = await sdk.telegram.links.createLinkToken({
 				customerId: pendingCustomer,
 			});
@@ -549,13 +576,18 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			);
 		});
 		test("second worker revokes while first worker creates invite", async () => {
-			const g = await ts.upsertChannelGrant(adapter, grantInput, new Date());
+			const g = await createChannelGrant("123", "2");
 			const first = await tg.jobQueue!.add("grantChannelAccess", {
 				grantId: g.id,
 			});
 			await app.waitFor(async () => started, Boolean, 5000);
 			const second = tg.startJobWorker!();
 			try {
+				await app.context.internalAdapter.updateBenefitGrantStatusIfCurrent(
+					g.benefitGrantId,
+					[BenefitGrantStatus.GRANTED],
+					{ status: BenefitGrantStatus.REVOKED, revoked_at: new Date() },
+				);
 				const revoke = await tg.jobQueue!.add("revokeChannelAccess", {
 					grantId: g.id,
 					removeMember: true,
@@ -747,16 +779,7 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			).toBe(new Date((now - 30) * 1000).toISOString());
 		});
 		test("replayed grant work sends one invitation", async () => {
-			const grant = await ts.upsertChannelGrant(
-				adapter,
-				{
-					...grantInput,
-					benefitGrantId: "replayed",
-					chatId: "567",
-					telegramUserId: "51",
-				},
-				new Date(),
-			);
+			const grant = await createChannelGrant("567", "51");
 			for (let i = 0; i < 2; i++) {
 				const job = await tg.jobQueue!.add("grantChannelAccess", {
 					grantId: grant.id,
@@ -771,16 +794,7 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			expect(dms.filter((x) => x === "51")).toHaveLength(1);
 		});
 		test("Telegram retries the send and then retries only the event", async () => {
-			const grant = await ts.upsertChannelGrant(
-				adapter,
-				{
-					...grantInput,
-					benefitGrantId: "retry-invite",
-					chatId: "777",
-					telegramUserId: "53",
-				},
-				new Date(),
-			);
+			const grant = await createChannelGrant("777", "53");
 			const q = tg.jobQueue!,
 				events = tg.pluginContext.events,
 				emit = events.emit,

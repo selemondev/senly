@@ -205,7 +205,7 @@ describe.skipIf(skip !== null)(
 			return rows;
 		};
 
-		test("paying the first invoice activates an auto-charge subscription", async () => {
+		test("paying the first invoice activates a subscription due on receipt", async () => {
 			const { customer, method } = await seedCustomer();
 			const price = await seedPrice(25_000);
 			const subscription = await app.context.internalAdapter.createSubscription(
@@ -238,7 +238,7 @@ describe.skipIf(skip !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		});
 
-		test("an auto-charge subscription whose first invoice is free starts ACTIVE", async () => {
+		test("a subscription due on receipt starts ACTIVE when the first invoice is free", async () => {
 			const { customer, method } = await seedCustomer();
 			const price = await seedPrice(25_000);
 			const discount = await app.context.internalAdapter.createDiscount(
@@ -604,10 +604,12 @@ describe.skipIf(skip !== null)(
 			});
 			await subscriptionQueueIdle();
 
-			const renewed = await app.waitFor(
+			const issued = await app.waitFor(
 				() => invoicesOf(subscription.id),
-				(rows) => rows.length === 2 && rows[1]!.status === InvoiceStatus.PAID,
+				(rows) => rows.length === 2 && rows[1]!.status === InvoiceStatus.OPEN,
 			);
+			await pay(issued[1]!.id, 0);
+			const renewed = await invoicesOf(subscription.id);
 			expect(renewed.map((invoice) => invoice.status)).toEqual([
 				InvoiceStatus.OPEN,
 				InvoiceStatus.PAID,

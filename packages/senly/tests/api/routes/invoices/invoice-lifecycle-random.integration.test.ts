@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -16,7 +17,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -331,7 +331,13 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 					});
 				} catch (error) {
-					if (!String(error).includes("is not a draft")) throw error;
+					if (
+						!(error instanceof ApiError) ||
+						error.errorCode !== "INVOICE_NOT_DRAFT" ||
+						error.statusCode !== 409
+					) {
+						throw error;
+					}
 				}
 			};
 
