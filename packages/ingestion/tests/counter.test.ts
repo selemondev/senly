@@ -480,7 +480,7 @@ describe("CounterStrategy", () => {
 			const errors: IngestionError[] = [];
 			const store = {
 				get: async () => raw,
-				set: async () => {},
+				set: async () => undefined,
 			};
 			const ingestion = Ingestion({
 				billing: fake.billing,
