@@ -210,6 +210,11 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: creditNoteOpenApiSchema },
 							},
 						},
+						"400": errorResponseOpenApi(
+							400,
+							"The remaining amount due or the refund amount cannot be collected in this currency",
+							["INVALID_AMOUNT", "REFUND_AMOUNT_OFF_STEP"],
+						),
 						"404": errorResponseOpenApi(404, "Invoice not found", [
 							"INVOICE_NOT_FOUND",
 						]),
@@ -351,6 +356,11 @@ export const voidCreditNote = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: creditNoteOpenApiSchema },
 							},
 						},
+						"400": errorResponseOpenApi(
+							400,
+							"The restored amount due cannot be collected in this currency",
+							["INVALID_AMOUNT"],
+						),
 						"404": errorResponseOpenApi(404, "Credit note not found", [
 							"CREDIT_NOTE_NOT_FOUND",
 						]),

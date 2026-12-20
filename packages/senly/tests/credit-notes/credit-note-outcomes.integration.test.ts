@@ -366,6 +366,25 @@ describe.skipIf(skip !== null)(
 			expect(both.json.tax + rest.json.tax).toBe(open.tax);
 		}, 120_000);
 
+		test("a credit cannot leave a balance the merchant cannot collect", async () => {
+			const open = await openInvoice([10_000]);
+			const before = await creditNoteCount();
+			const refused = await credit({
+				invoice_id: open.id,
+				amount: 50,
+				outcome: CreditNoteOutcome.REDUCE_AMOUNT_DUE,
+			});
+
+			expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+			expect(refused.json.error.code).toBe("INVALID_AMOUNT");
+			expect(await creditNoteCount()).toBe(before);
+			expect(await readInvoice(open.id)).toMatchObject({
+				status: InvoiceStatus.OPEN,
+				amount_due: open.amount_due,
+				amount_credited: 0,
+			});
+		}, 120_000);
+
 		test("credits that do not divide the VAT evenly still sum to exactly the invoice VAT", async () => {
 			const open = await openInvoice([10_000]);
 			const [line] = open.lines;
@@ -374,7 +393,7 @@ describe.skipIf(skip !== null)(
 			}
 			const notes: CreditNote[] = [];
 
-			for (const amount of [3_867, 3_867, 3_866]) {
+			for (const amount of [3_900, 3_900, 3_800]) {
 				const note = await credit({
 					invoice_id: open.id,
 					lines: [{ invoice_item_id: line.id, amount }],

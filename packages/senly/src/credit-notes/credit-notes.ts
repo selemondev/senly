@@ -48,8 +48,10 @@ import {
 	parseVatBasis,
 } from "@/core/ledger/tax-allocation";
 import {
+	defaultAmountStep,
 	isOnAmountStep,
 	providerAmountStep,
+	refuseAmountOffStep,
 } from "@/core/payments/money-scale";
 import {
 	holdsRefundableAmount,
@@ -84,7 +86,7 @@ export const CREDITABLE_OPEN_INVOICE_STATUSES: InvoiceStatus[] = [
 export interface CreditNoteWriter {
 	apiVersion: string;
 	requestId?: string;
-	paymentRegistry?: PaymentContext["paymentRegistry"];
+	paymentRegistry?: Pick<PaymentContext["paymentRegistry"], "router">;
 	audit: {
 		actor_type: AuditActor;
 		ip_address?: string;
@@ -459,8 +461,20 @@ const changeAmountCredited = async (
 	invoice: DbInvoice,
 	amount: number,
 	tax: number,
+	paymentRegistry: CreditNoteWriter["paymentRegistry"],
 ) => {
 	const amountDue = exactInteger(invoice.amount_due) - amount;
+	if (amountDue > 0) {
+		refuseAmountOffStep(
+			amountDue,
+			invoice.currency,
+			paymentRegistry?.router().amountRules(invoice.currency) ?? {
+				step: defaultAmountStep(invoice.currency),
+			},
+			`The remaining amount due on invoice '${addPrefix("invoices", invoice.id)}'`,
+			"amount_due",
+		);
+	}
 	const patch: InvoiceCreditPatch = {
 		amount_credited: exactInteger(
 			exactInteger(invoice.amount_credited) + amount,
@@ -838,6 +852,7 @@ export const createCreditNote = async (
 					locked,
 					amounts.amount,
 					amounts.tax,
+					writer.paymentRegistry,
 				);
 				if (!credited) {
 					throw exceeds(
@@ -1038,6 +1053,7 @@ export const voidCreditNote = async (
 					locked,
 					-existing.amount,
 					-existing.tax,
+					writer.paymentRegistry,
 				);
 				if (!restored) {
 					throw notVoidable(existing, "its invoice changed during the void.");

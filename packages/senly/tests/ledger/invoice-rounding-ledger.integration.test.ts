@@ -41,6 +41,7 @@ import {
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 
 const writer = { apiVersion: DEFAULT_VERSION };
 const auditedWriter = {
@@ -348,7 +349,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					amount: 1_180,
 					outcome: CreditNoteOutcome.REDUCE_AMOUNT_DUE,
 				},
-				auditedWriter,
+				{
+					...auditedWriter,
+					paymentRegistry: partialFake<PaymentContext["paymentRegistry"]>({
+						router: () => ({ amountRules: () => ({ step: 1 }) }),
+					}),
+				},
 			);
 			await db.internal.voidInvoice(invoiceId);
 
