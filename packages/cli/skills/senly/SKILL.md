@@ -13,7 +13,7 @@ database tables, the payment provider calls, webhooks and emails. The HTTP handl
 - Call the flat SDK from server code: `billing.<resource>.<action>(params)`. Never call it from the browser.
 - Never read from or write to Senly tables with SQL, an ORM or a migration you wrote by hand. The SDK keeps the
   ledger, events, invoices and webhooks consistent; a direct write breaks them.
-- https://senly.dev/docs/lifecycles lists each resource's statuses and the moves allowed from each. A status changes
+- https://beta.senly.dev/docs/concepts/events lists the events recorded when billing resources change. A status changes
   only through the SDK action, a provider result or a scheduled job that performs the move.
 - Amounts are integers in the currency's minor unit (cents). `2500` is 25.00.
 - Pass an `idempotency_key` for anything that can be retried, such as meter events from a request handler.
@@ -63,8 +63,8 @@ document, and `--help --json`, which prints its arguments, options and result.
 
 <!-- commands:start -->
 
-- `npx @senly/cli init`: Set up Senly in an app. Options: `--agent <AGENT>`, `--dialect <DIALECT>`, `--dry-run`, `--framework <FRAMEWORK>`, `--install`, `--migrate`, `--name <NAME>`, `--package-manager <NAME>`, `--redis <REDIS>`, `--tunnel`, `-y, --yes`.
-  Examples: `npx @senly/cli init --framework next --yes`, `npx @senly/cli init --dialect mysql --redis upstash --no-install --yes`, `npx @senly/cli init --agent claude --dry-run`.
+- `npx @senly/cli init [dir]`: Set up Senly in an app. Options: `--agent <AGENT>`, `--dialect <DIALECT>`, `--dry-run`, `--framework <FRAMEWORK>`, `--git`, `--install`, `--migrate`, `--name <NAME>`, `--package-manager <NAME>`, `--redis <REDIS>`, `--tunnel`, `-y, --yes`.
+  Examples: `npx @senly/cli init`, `npx @senly/cli init my-app`, `npx @senly/cli init --framework next --yes`, `npx @senly/cli init --dialect mysql --redis upstash --no-install --yes`, `npx @senly/cli init --agent claude --dry-run`.
 - `npx @senly/cli doctor`: Check the Senly setup.
   Examples: `npx @senly/cli doctor --json`.
 - `npx @senly/cli upgrade`: Rewrite app code for the changes between two Senly versions. Options: `--dry-run`, `--from <VERSION>`, `--to <VERSION>`, `-y, --yes`.
@@ -98,7 +98,7 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, `npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250`, `npx @senly/cli dev fund 6gb8RfLNmBn3dqKPJYS1mAFhgzVmsJLkTXXgGKH4n5aD --amount 250`.
 - `npx @senly/cli dev pay <attempt>`: Send a local test USDC transfer for a payment attempt. Options: `--amount-base-units <UNITS>`, `--from <ADDRESS>`, `--rpc-url <URL>`, `--url <URL>`.
   Examples: `npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001`, `npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001 --amount-base-units 5000000`.
-- `npx @senly/cli agents add`: Add the Senly rules and skill to coding agent files. Options: `--agent <AGENT>`, `-y, --yes`.
+- `npx @senly/cli agents add`: Add the Senly rules and skill to coding agent files. Options: `--agent <AGENT>`, `--mcp`, `-y, --yes`.
   Examples: `npx @senly/cli agents add --agent claude,codex --yes`.
 - `npx @senly/cli agents list`: List coding agents and whether the project has Senly rules for them.
   Examples: `npx @senly/cli agents list --json`.
@@ -106,8 +106,12 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli agents remove --agent codex --yes`.
 - `npx @senly/cli agents run <task>`: Hand a billing task to a coding agent. Options: `--agent <NAME>`.
   Examples: `npx @senly/cli agents run "add a Pro plan at $20 a month"`, `npx @senly/cli agents run "add a yearly plan" --agent claude`.
+- `npx @senly/cli mcp`: Start @senly/mcp auto-configured for this project. Options: `--allowed-origin <ORIGIN>`, `--audit-log <FILE>`, `--base-url <URL>`, `--host <HOST>`, `--mode <MODE>`, `--openapi-file <FILE>`, `--path <PATH>`, `--port <PORT>`, `--print-config <EDITOR>`, `--stateful`, `--transport <TRANSPORT>`.
+  Examples: `npx @senly/cli mcp --mode dev --transport http --port 3845`, `npx @senly/cli mcp --print-config zed`.
 - `npx @senly/cli paybill register-urls`: Register the paybill validation and confirmation URLs with M-PESA. Options: `--response-type <completed|cancelled>`.
   Examples: `npx @senly/cli paybill register-urls --response-type cancelled`.
+- `npx @senly/cli providers status`: Check local provider settings and required packages.
+  Examples: `npx @senly/cli providers status --json`.
 - `npx @senly/cli providers accept-account <slug>`: Accept a changed receiving account for a provider network. Options: `--account <ADDRESS>`, `--actor <ID>`, `-y, --yes`.
   Examples: `npx @senly/cli providers accept-account base --actor alice`, `npx @senly/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8`.
 - `npx @senly/cli telemetry status`: Show whether telemetry is on, and why.
@@ -122,4 +126,4 @@ document, and `--help --json`, which prints its arguments, options and result.
 
 - `NODE_ENV=development bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data. Studio refuses to start with any other `NODE_ENV`.
 
-Docs: https://senly.dev/docs
+Docs: https://beta.senly.dev/docs
