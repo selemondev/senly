@@ -127,11 +127,14 @@ export const priceCreateSchema = priceModelCreateSchema
 	})
 	.refine(
 		(data) =>
-			(data.type !== Price.RECURRING && data.type !== Price.METERED) ||
-			(data.billing_interval && data.billing_interval_count),
+			data.type === Price.ONE_TIME
+				? data.billing_interval === undefined &&
+					data.billing_interval_count === undefined &&
+					data.trial_period_days === undefined
+				: Boolean(data.billing_interval && data.billing_interval_count),
 		{
 			message:
-				"billing_interval and billing_interval_count required for recurring and metered prices",
+				"billing_interval and billing_interval_count are required for RECURRING and METERED prices, and recurring or trial fields are not allowed for ONE_TIME prices",
 		},
 	)
 	.refine(
@@ -144,12 +147,20 @@ export const priceCreateSchema = priceModelCreateSchema
 		},
 	)
 	.refine(
-		(data) =>
-			(data.pricing_model !== Model.PER_UNIT &&
-				data.pricing_model !== Model.TIERED &&
-				data.pricing_model !== Model.VOLUME) ||
-			data.usage_aggregation,
-		{ message: "usage_aggregation required for usage-based pricing models" },
+		(data) => {
+			const usageBased =
+				data.pricing_model === Model.PER_UNIT ||
+				data.pricing_model === Model.TIERED ||
+				data.pricing_model === Model.VOLUME;
+			return usageBased
+				? data.usage_aggregation !== undefined
+				: data.usage_aggregation === undefined;
+		},
+		{
+			message:
+				"usage_aggregation is required for PER_UNIT, TIERED, and VOLUME models and not allowed for FLAT or PACKAGE models",
+			path: ["usage_aggregation"],
+		},
 	)
 	.refine(
 		(data) =>

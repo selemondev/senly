@@ -78,6 +78,54 @@ describe("metering schemas", () => {
 		).toBe(false);
 	});
 
+	test("rejects usage_aggregation on FLAT or PACKAGE prices and recurring fields on ONE_TIME prices", () => {
+		expect(
+			priceCreateSchema.safeParse({
+				product_id: `prod_${UUID}`,
+				unit_amount: 1000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+				pricing_model: Model.FLAT,
+				usage_aggregation: UsageAggregation.AVG,
+			}).success,
+		).toBe(false);
+
+		expect(
+			priceCreateSchema.safeParse({
+				product_id: `prod_${UUID}`,
+				unit_amount: 1000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+				pricing_model: Model.PACKAGE,
+				transform_quantity: { divide_by: 10, round: "up" },
+				usage_aggregation: UsageAggregation.SUM,
+			}).success,
+		).toBe(false);
+
+		expect(
+			priceCreateSchema.safeParse({
+				product_id: `prod_${UUID}`,
+				unit_amount: 1000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+				pricing_model: Model.FLAT,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}).success,
+		).toBe(false);
+
+		expect(
+			priceCreateSchema.safeParse({
+				product_id: `prod_${UUID}`,
+				unit_amount: 1000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+				pricing_model: Model.FLAT,
+				trial_period_days: 7,
+			}).success,
+		).toBe(false);
+	});
+
 	test("defaults event properties and leaves a missing timestamp to the route's clock", () => {
 		const parsed = usageEventCreateSchema.parse({
 			external_customer_id: "customer-1",
