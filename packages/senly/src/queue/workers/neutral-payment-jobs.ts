@@ -1485,13 +1485,14 @@ export const handleAttemptSend = async (
 			(signal) =>
 				sendFn(
 					{
+						paymentIntentId: claimed.payment_intent_id,
 						reference: attemptReference,
 						idempotencyKey: attemptReference,
 						network: claimed.network,
 						assetId: claimed.asset_id,
 						payer: claimed.payer_identifier ?? "",
 						amount: claimed.asset_amount,
-						now: sendTime,
+						now: realClock.now(),
 					},
 					signal,
 				),
