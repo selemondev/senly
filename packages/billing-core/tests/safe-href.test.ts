@@ -28,6 +28,9 @@ describe("isSafeHref", () => {
 		"mailto:billing@acme.test",
 		"",
 		"https://",
+		"https:relative-no-slashes",
+		"http:relative-no-slashes",
+		"https:///evil.example",
 	])("refuses %j", (href) => {
 		expect(isSafeHref(href)).toBe(false);
 	});
@@ -53,6 +56,8 @@ describe("isOpenableHref", () => {
 		"file:///etc/passwd",
 		" https://wallet.example",
 		"https://wallet.example\\x",
+		"https:relative-no-slashes",
+		"https:///evil.example",
 		"/relative",
 		"",
 	])("rejects %j", (href) => {
