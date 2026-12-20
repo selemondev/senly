@@ -239,6 +239,7 @@ export const NAV_GROUPS: NavGroup[] = [
 			},
 			{
 				id: "schema",
+				goKey: "H",
 				label: "Schema",
 				icon: SchemaIcon,
 				to: "/database/schema/map",

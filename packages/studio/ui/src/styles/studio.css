@@ -225,7 +225,7 @@ body {
 .studio-sidebar .senly-sidebar__menu-button[data-active="true"] {
 	background-color: color-mix(
 		in srgb,
-		var(--senly-color-brand) 13%,
+		var(--senly-color-brand) 7%,
 		transparent
 	);
 	color: var(--senly-color-brand-emphasis);
@@ -243,7 +243,7 @@ body {
 	.studio-sidebar .senly-sidebar__menu-button:hover:not(:disabled) {
 		background-color: color-mix(
 			in srgb,
-			var(--senly-color-brand) 8%,
+			var(--senly-color-brand) 5%,
 			transparent
 		);
 		color: var(--senly-color-brand-emphasis);

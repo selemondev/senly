@@ -92,6 +92,19 @@ describe("toCheckoutSessionSummary", () => {
 		});
 	});
 
+	it("excludes metered usage from the amount charged at checkout", () => {
+		const mixed = new Map(prices);
+		mixed.set(PRICE_B, { ...prices.get(PRICE_B)!, type: "METERED" });
+		expect(
+			toCheckoutSessionSummary(
+				{ ...session, mode: "SUBSCRIPTION" },
+				null,
+				mixed,
+				NOW,
+			),
+		).toMatchObject({ amount: 3_000, currency: "KES", itemCount: 2 });
+	});
+
 	it("marks an open session past its expiry by the lane's clock, and never a closed one", () => {
 		expect(
 			toCheckoutSessionSummary(session, null, prices, at(CREATED + 7_200))
@@ -116,14 +129,80 @@ describe("toCheckoutSessionSummary", () => {
 });
 
 describe("readCheckoutSessions", () => {
-	it("reads each distinct price once for the page, archived or not", async () => {
+	it("keeps the selected currency only when every metered volume tier supports it", async () => {
+		const productId = "0199a0a0-0000-7000-8000-00000000000c";
+		const meterId = PRICE_B.slice(6);
+		const checkout = { ...session, mode: "SUBSCRIPTION", currency: "USD" };
+		const rows = [
+			{
+				id: PRICE_A.slice(6),
+				product_id: productId,
+				type: "RECURRING",
+				model: "FLAT",
+				unit_amount: 625,
+				currency: "USD",
+			},
+			{
+				id: meterId,
+				product_id: productId,
+				type: "METERED",
+				model: "VOLUME",
+				unit_amount: 0,
+				currency: "KES",
+			},
+		];
+		const options = [
+			{ price_tier_id: 1, currency: "USD" },
+			{ price_tier_id: 2, currency: "USD" },
+		];
+		const summary = async (available = rows, tierOptions = options) => {
+			// SAFETY: the checkout reader only needs the listed price, tier and customer queries.
+			const ctx: DomainContext = {
+				adapter: {
+					findMany: async ({ model }: { model: string }) => {
+						switch (model) {
+							case "products":
+								return [{ id: productId, name: "API" }];
+							case "prices":
+								return available;
+							case "price_tiers":
+								return [
+									{ id: 1, price_id: meterId },
+									{ id: 2, price_id: meterId },
+								];
+							case "price_tier_currency_options":
+								return tierOptions;
+							default:
+								return [];
+						}
+					},
+				},
+				internalAdapter: {
+					listCheckoutSessions: async () => ({
+						data: [checkout],
+						has_more: false,
+					}),
+					findCustomersByIds: async () => [],
+				},
+			} as never;
+			return (await readCheckoutSessions(ctx, { limit: 1 }, NOW)).data[0];
+		};
+		expect(await summary()).toMatchObject({ currency: "USD", amount: 1_250 });
+		expect((await summary(rows, options.slice(0, 1)))?.currency).toBeNull();
+		expect((await summary(rows.slice(1)))?.currency).toBeNull();
+		const foreign = rows.map((row) => ({ ...row, currency: "KES" }));
+		expect((await summary(foreign))?.currency).toBeNull();
+	});
+
+	it("reads archived prices once and honors a trial unless the session overrides it with zero", async () => {
 		const priceReads: unknown[] = [];
 		const priceRow = (id: string, amount: number) => ({
 			id,
 			product_id: "0199a0a0-0000-7000-8000-00000000000c",
 			unit_amount: amount,
 			currency: "KES",
-			type: "ONE_TIME",
+			type: "RECURRING",
+			trial_period_days: id === PRICE_B.slice(6) ? 14 : null,
 			model: "FLAT",
 			billing_interval: null,
 			billing_interval_count: null,
@@ -152,11 +231,13 @@ describe("readCheckoutSessions", () => {
 			internalAdapter: {
 				listCheckoutSessions: async () => ({
 					data: [
-						session,
+						{ ...session, mode: "SUBSCRIPTION" },
 						{
 							...session,
 							id: "cs_0199a0a0-0000-7000-8000-000000000003",
-							line_items: [session.line_items[0]],
+							mode: "SUBSCRIPTION",
+							trial_period_days: 0,
+							line_items: [session.line_items[1]],
 						},
 					],
 					has_more: true,
@@ -167,8 +248,8 @@ describe("readCheckoutSessions", () => {
 		const page = await readCheckoutSessions(ctx, { limit: 2 }, NOW);
 		expect(priceReads).toEqual([[PRICE_A.slice(6), PRICE_B.slice(6)]]);
 		expect(page.data.map((row) => [row.amount, row.itemCount])).toEqual([
-			[7_000, 2],
-			[3_000, 1],
+			[0, 2],
+			[4_000, 1],
 		]);
 		expect(page.hasMore).toBe(true);
 	});
@@ -340,6 +421,15 @@ describe("readCheckoutSessionDetail", () => {
 				value: "0199a0a0-0000-7000-8000-0000000000e1",
 			},
 		]);
+
+		subscriptionSession.trial_period_days = 14;
+		const trial = await readCheckoutSessionDetail(ctx, session.id, NOW);
+		expect(trial).toMatchObject({
+			invoice: null,
+			session: { amount: 0, currency: "KES" },
+			lineItems: [{ unitAmount: 1_500, amount: 0 }],
+			totals: { subtotal: 0, total: 0, fromInvoice: false, currency: "KES" },
+		});
 	});
 
 	it("shows the subtotal alone when no invoice exists, and no resolved URL without a link", async () => {
