@@ -1,10 +1,11 @@
+import { setDefaultTimeout } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { OptionalPackageMissingError } from "@senly/errors";
-import { describe, expect, it, setDefaultTimeout } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { init } from "@/core/context/init";
 import { withBullmqImporter } from "@/core/queue/bullmq";

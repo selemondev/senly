@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -6,7 +8,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";

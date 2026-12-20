@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { PaymentIntentStatus } from "@senly/shared";
 import { type Job, Queue } from "bullmq";
@@ -9,7 +11,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";

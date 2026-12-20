@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import type { EmailAdapter, SendParams } from "@senly/email";
 import { CollectionMethod } from "@senly/shared";
 import type { Job } from "bullmq";
@@ -8,7 +10,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";

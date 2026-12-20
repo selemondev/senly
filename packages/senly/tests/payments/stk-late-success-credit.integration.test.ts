@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { Currency, PaymentIntentStatus } from "@senly/shared";
@@ -9,7 +10,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";

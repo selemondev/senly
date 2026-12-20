@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod, Currency } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -10,7 +12,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";

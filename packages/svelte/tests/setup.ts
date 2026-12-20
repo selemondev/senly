@@ -4,9 +4,8 @@ import { plugin } from "bun";
 import { compile, compileModule, VERSION } from "svelte/compiler";
 
 import { cachedTransform } from "../../../tools/test/transform-cache";
-import { useHappyDom } from "../../../tools/test/vitest-compat";
 
-const generate = useHappyDom(true) ? "client" : "server";
+const generate = "document" in globalThis ? "client" : "server";
 const typescript = new Bun.Transpiler({ loader: "ts" });
 
 plugin({

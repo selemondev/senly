@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 
 import { ProviderWatchCursorStatus } from "@senly/machines";
@@ -9,7 +10,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";

@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { generateTriggers } from "@senly/schema/engine";
@@ -8,15 +9,7 @@ import {
 	PaymentIntentStatus,
 	RefundStatus,
 } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	vi,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";

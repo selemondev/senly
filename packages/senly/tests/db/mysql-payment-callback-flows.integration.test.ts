@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
@@ -7,14 +8,7 @@ import {
 	LedgerDirection,
 	PaymentIntentStatus,
 } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";

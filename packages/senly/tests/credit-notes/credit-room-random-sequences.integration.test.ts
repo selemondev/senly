@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
@@ -8,15 +9,7 @@ import {
 	PaymentIntentStatus,
 } from "@senly/shared";
 import fc from "fast-check";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	vi,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createCreditNote } from "@/core/api/routes/credit-notes/index";
