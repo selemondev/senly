@@ -468,4 +468,36 @@ describe("CounterStrategy", () => {
 			RangeError,
 		);
 	});
+
+	test.each([
+		["truncated JSON", "{not-json"],
+		["null JSON", "null"],
+		["missing required fields", "{}"],
+	])(
+		"reports STORE_FAILED instead of crashing on %s in the checkpoint store",
+		async (_label, raw) => {
+			const fake = fakeBilling();
+			const errors: IngestionError[] = [];
+			const store = {
+				get: async () => raw,
+				set: async () => {},
+			};
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: (error) => errors.push(error),
+			});
+			const solar = ingestion
+				.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "corrupt-1" });
+
+			await expect(
+				solar.record(10, { at: minutes(0) }),
+			).resolves.toBeUndefined();
+			await ingestion.close();
+			expect(errors.some((error) => error.code === "STORE_FAILED")).toBe(true);
+			expect(fake.total("wh")).toBe(0);
+		},
+	);
 });

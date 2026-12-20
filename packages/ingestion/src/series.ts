@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { IngestionError } from "./errors";
+import { parseJson } from "./json";
 import type {
 	DueSeries,
 	JsonValue,
@@ -42,6 +43,44 @@ type Checkpoint = {
 	last?: Sample;
 	carry: number;
 	pending: Pending[];
+};
+
+type JsonObject = { [key: string]: JsonValue };
+
+const isString = (value: JsonValue | undefined): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
+	value instanceof Object && !Array.isArray(value);
+
+const ownField = (value: JsonObject, key: string): JsonValue | undefined =>
+	Object.hasOwn(value, key) ? value[key] : undefined;
+
+const isSample = (value: JsonValue | undefined): value is Sample =>
+	isJsonObject(value) &&
+	Number.isFinite(ownField(value, "value")) &&
+	Number.isFinite(ownField(value, "at"));
+
+const isPending = (value: JsonValue | undefined): value is Pending =>
+	isJsonObject(value) &&
+	isString(ownField(value, "key")) &&
+	Number.isFinite(ownField(value, "value")) &&
+	Number.isFinite(ownField(value, "at"));
+
+const isCheckpoint = (value: JsonValue | undefined): value is Checkpoint => {
+	if (!isJsonObject(value)) return false;
+	const settings = ownField(value, "settings");
+	const last = ownField(value, "last");
+	const pending = ownField(value, "pending");
+	return (
+		isString(ownField(value, "epoch")) &&
+		Number.isFinite(ownField(value, "seq")) &&
+		Number.isFinite(ownField(value, "carry")) &&
+		(settings === undefined || isString(settings)) &&
+		(last === undefined || isSample(last)) &&
+		Array.isArray(pending) &&
+		pending.every(isPending)
+	);
 };
 
 export interface SeriesConfig {
@@ -218,10 +257,25 @@ export class AccumulatingSeries implements DueSeries {
 			);
 			return undefined;
 		}
-		// SAFETY: this key only ever holds JSON that #save wrote from a Checkpoint.
-		const checkpoint: Checkpoint = raw
-			? (JSON.parse(raw) as Checkpoint)
-			: { epoch: randomUUID(), seq: 0, carry: 0, pending: [] };
+		let checkpoint: Checkpoint = {
+			epoch: randomUUID(),
+			seq: 0,
+			carry: 0,
+			pending: [],
+		};
+		if (raw) {
+			const parsed = parseJson(raw);
+			if (!isCheckpoint(parsed)) {
+				this.#context.runtime.report(
+					new IngestionError(
+						"STORE_FAILED",
+						`Could not parse the checkpoint for ${this.#key}; the reading was skipped`,
+					),
+				);
+				return undefined;
+			}
+			checkpoint = parsed;
+		}
 		if (
 			checkpoint.settings !== undefined &&
 			checkpoint.settings !== this.#config.checkpointSettings
