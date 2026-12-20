@@ -4,9 +4,9 @@ import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-const PHONE = 1;
-const STATUS = 2;
-const CUSTOMER = 3;
+const PHONE = 0;
+const STATUS = 3;
+const CUSTOMER = 5;
 
 const SEEDED_DELETED = ["+254730219993", "+254730293324"];
 
@@ -29,7 +29,7 @@ const escapeRegExp = (text: string): string =>
 	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("payment methods", { tags: ["payment-methods"] }, () => {
-	test("the Payment methods nav opens the list, led by ID, Phone and Status, with Default as an outline badge", async ({
+	test("the Payment methods nav opens the list, led by Identifier, Type, Network and Status, with Default as an outline badge", async ({
 		app,
 		screen,
 		browser,
@@ -46,29 +46,30 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		await expect(
 			screen.getByRole("heading", "Payment methods", { level: 1 }),
 		).toBeVisible();
-		await expect(screen.getByRole("combobox", "Filter by status")).toHaveText(
-			"All live",
-		);
+		await expect(
+			screen.getByRole("button", /^Status(?:$|:)/),
+		).toHaveAccessibleName("Status");
 
 		const headers = screen
 			.getByRole("table", "Payment methods")
 			.getByRole("columnheader");
 		await expect(headers).toHaveText([
-			"ID",
-			"Phone",
+			"Identifier",
+			"Type",
+			"Network",
 			"Status",
+			"Default",
 			"Customer",
-			"Provider",
 			"Last used",
 			"Created",
+			"ID",
+			"Actions",
 		]);
-
-		const row = screen
-			.getByRole("table", "Payment methods")
-			.getByRole("row", /\bDefault\b/)
+		const row = bodyRows(screen)
+			.filter({ has: screen.getByText("Default") })
 			.first();
 		await expect(row).toBeVisible({ timeout: 15_000 });
-		await expect(row.getByRole("cell").nth(0)).toContainText(/^pm_/);
+		await expect(row.getByRole("button", /^Copy ID pm_/)).toBeVisible();
 		await expect(
 			row.getByRole("cell").nth(PHONE).getByRole("link"),
 		).toContainText(/^\+254\d{9}$/);
@@ -86,12 +87,13 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		browser,
 	}) => {
 		await app.open(`/payment-methods${pairingFragment()}`);
-		await screen.getByRole("combobox", "Filter by status").tap();
-		await screen.getByRole("option", "Deleted").tap();
+		await screen.getByRole("button", /^Status(?:$|:)/).tap();
+		await screen.getByRole("menuitemcheckbox", /^Deleted/).tap();
+		await browser.keyboard.press("Escape");
 		await expect(browser).toHaveURL(/[?&]state=deleted(&|$)/);
-		await expect(screen.getByRole("combobox", "Filter by status")).toHaveText(
-			"Deleted",
-		);
+		await expect(
+			screen.getByRole("button", /^Status(?:$|:)/),
+		).toHaveAccessibleName("Status: Deleted");
 
 		const rows = bodyRows(screen);
 		await expect
@@ -128,7 +130,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 
 		const digits = phone.slice("+254".length);
 		const term = `0${digits}`;
-		const box = screen.getByRole("textbox", "Search phone number");
+		const box = screen.getByRole("textbox", "Search phone");
 		await box.fill(term);
 		await box.press("Enter");
 		await expect(browser).toHaveURL(new RegExp(`[?&]q=${term}(&|$)`));
@@ -232,7 +234,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		});
 	});
 
-	test("at 390px wide the list keeps ID, Phone and Status on screen without page overflow", async ({
+	test("at 390px wide the list keeps Identifier, Type, Network and Status on screen without page overflow", async ({
 		app,
 		screen,
 		browser,
@@ -247,7 +249,12 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 			row.getByRole("cell").nth(PHONE).getByRole("link"),
 		).toBeVisible({ timeout: 15_000 });
 
-		for (const [index, name] of ["ID", "Phone", "Status"].entries()) {
+		for (const [index, name] of [
+			"Identifier",
+			"Type",
+			"Network",
+			"Status",
+		].entries()) {
 			await expect(headers.nth(index)).toHaveText(name);
 			await expect(headers.nth(index)).toBeVisible();
 			await expect(row.getByRole("cell").nth(index)).toBeVisible();

@@ -4,7 +4,7 @@ import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-const NAME = 1;
+const NAME = 0;
 const TYPE = 2;
 const STATUS = 3;
 
@@ -41,7 +41,7 @@ const cellTexts = async (rows: Locator, column: number): Promise<string[]> =>
 	);
 
 describe("benefits", { tags: ["benefits"] }, () => {
-	test("the Benefits nav opens the list, led by ID, Name, Type and Status", async ({
+	test("the Benefits nav opens the list, with names, slugs, statuses and active grants", async ({
 		app,
 		screen,
 		browser,
@@ -62,29 +62,33 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			"aria-selected",
 			"true",
 		);
-		await expect(screen.getByRole("combobox", "Filter by status")).toHaveText(
-			"All live",
-		);
+		await expect(
+			screen.getByRole("button", /^Status(?:$|:)/),
+		).toHaveAccessibleName("Status");
 
 		const headers = screen
 			.getByRole("table", "Benefits")
 			.getByRole("columnheader");
 		await expect(headers).toHaveText([
-			"ID",
 			"Name",
+			"Slug",
 			"Type",
 			"Status",
-			"Slug",
 			"Products",
-			"Granted",
+			"Active grants",
 			"Created",
+			"ID",
+			"Actions",
 		]);
-
 		const row = bodyRows(screen, "Benefits").filter({
 			has: screen.getByRole("link", HELD_BENEFIT),
 		});
 		await expect(row).toBeVisible({ timeout: 15_000 });
-		await expect(row.getByRole("cell").nth(0)).toContainText(/^ben_/);
+		await expect(row.getByRole("button", /^Copy ID ben_/)).toBeVisible();
+		await expect(row.getByRole("link", /^[1-9]\d*$/)).toHaveAttribute(
+			"href",
+			/^\/benefit-grants\?.*benefit=ben_/,
+		);
 		await expect(row.getByRole("cell").nth(TYPE)).toHaveText("Credits");
 		await expect(
 			row.getByRole("cell").nth(STATUS).getByText("Active"),
@@ -102,13 +106,14 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		browser,
 	}) => {
 		await app.open(`/benefits${pairingFragment()}`);
-		const filter = screen.getByRole("combobox", "Filter by status");
+		const filter = screen.getByRole("button", /^Status(?:$|:)/);
 		const rows = bodyRows(screen, "Benefits");
 
 		await filter.tap();
-		await screen.getByRole("option", "Inactive").tap();
+		await screen.getByRole("menuitemcheckbox", /^Inactive/).tap();
+		await browser.keyboard.press("Escape");
 		await expect(browser).toHaveURL(/[?&]state=inactive(&|$)/);
-		await expect(filter).toHaveText("Inactive");
+		await expect(filter).toHaveAccessibleName("Status: Inactive");
 		await expect
 			.poll(
 				async () => (await cellTexts(rows, NAME)).includes(INACTIVE_BENEFIT),
@@ -124,10 +129,12 @@ describe("benefits", { tags: ["benefits"] }, () => {
 				.getByText("Inactive"),
 		).toHaveAttribute("data-tone", "neutral");
 
+		await screen.getByRole("button", "Clear status filter").tap();
 		await filter.tap();
-		await screen.getByRole("option", "Deleted").tap();
+		await screen.getByRole("menuitemcheckbox", /^Deleted/).tap();
+		await browser.keyboard.press("Escape");
 		await expect(browser).toHaveURL(/[?&]state=deleted(&|$)/);
-		await expect(filter).toHaveText("Deleted");
+		await expect(filter).toHaveAccessibleName("Status: Deleted");
 		await expect
 			.poll(
 				async () => (await cellTexts(rows, NAME)).includes(DELETED_BENEFIT),
@@ -160,26 +167,25 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			.getByRole("table", "Grants")
 			.getByRole("columnheader");
 		await expect(headers).toHaveText([
-			"ID",
+			"Customer",
 			"Benefit",
 			"Status",
-			"Customer",
-			"Delivery",
-			"Source",
-			"Granted at",
-			"Created",
+			"Error",
+			"Actions",
 		]);
 		const rows = bodyRows(screen, "Grants");
-		await expect(rows.first().getByRole("cell").nth(0)).toContainText(/^bgr_/, {
+		await expect(
+			rows.first().getByRole("cell").nth(GRANT_BENEFIT).getByRole("link"),
+		).toHaveAttribute("href", /^\/benefit-grants\/bgr_[0-9a-f-]{36}$/, {
 			timeout: 15_000,
 		});
-
-		const filter = screen.getByRole("combobox", "Filter by status");
-		await expect(filter).toHaveText("All statuses");
+		const filter = screen.getByRole("button", /^Status(?:$|:)/);
+		await expect(filter).toHaveAccessibleName("Status");
 		await filter.tap();
-		await screen.getByRole("option", "Failed").tap();
+		await screen.getByRole("menuitemcheckbox", /^Failed/).tap();
+		await browser.keyboard.press("Escape");
 		await expect(browser).toHaveURL(/[?&]status=FAILED(&|$)/);
-		await expect(filter).toHaveText("Failed");
+		await expect(filter).toHaveAccessibleName("Status: Failed");
 
 		await expect
 			.poll(async () => [...new Set(await cellTexts(rows, GRANT_STATUS))], {
@@ -203,12 +209,10 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		browser,
 	}) => {
 		await app.open(`/benefit-grants?status=FAILED${pairingFragment()}`);
-		const link = bodyRows(screen, "Grants")
-			.first()
-			.getByRole("cell")
-			.nth(GRANT_BENEFIT)
-			.getByRole("link");
+		const row = bodyRows(screen, "Grants").first();
+		const link = row.getByRole("cell").nth(GRANT_BENEFIT).getByRole("link");
 		await expect(link).toBeVisible({ timeout: 15_000 });
+		const customer = (await row.getByRole("cell").first().textContent()) ?? "";
 		const benefit = (await link.textContent()) ?? "";
 		const error = SEEDED_FAILURES.get(benefit);
 		expect(error).toBeDefined();
@@ -218,12 +222,15 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		await expect(
 			screen.getByRole("heading", benefit, { level: 1 }),
 		).toBeVisible({ timeout: 15_000 });
-		const note = screen.getByRole("note");
-		await expect(note).toContainText("The grant failed");
-		await expect(note).toContainText(error ?? "");
-		await expect(screen.getByRole("link", benefit)).toHaveAttribute(
+		await expect(screen.getByText("Grant failed")).toBeVisible();
+		const note = await browser.evaluate(
+			() => document.querySelector('[role="note"]')?.textContent ?? null,
+		);
+		expect(note).toContain("Grant failed");
+		expect(note).toContain(error);
+		await expect(screen.getByRole("link", customer)).toHaveAttribute(
 			"href",
-			/^\/benefits\/ben_[0-9a-f-]{36}$/,
+			/^\/customers\/cus_[0-9a-f-]{36}$/,
 		);
 	});
 
@@ -258,9 +265,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		await expect(
 			screen.getByRole("heading", /^Grants/, { level: 2 }),
 		).toBeVisible();
-		await expect(
-			screen.getByText(/^Granted [1-9][\d,]* · Pending/),
-		).toBeVisible();
+		await expect(screen.getByRole("combobox", "Grants per page")).toBeVisible();
 		const grants = screen.getByRole("table", "Grants");
 		await expect(grants.getByRole("columnheader")).toHaveText([
 			"Grant",
@@ -276,11 +281,6 @@ describe("benefits", { tags: ["benefits"] }, () => {
 				.nth(0)
 				.getByRole("link"),
 		).toHaveAttribute("href", /^\/benefit-grants\/bgr_[0-9a-f-]{36}$/);
-		await expect(screen.getByRole("link", "View all grants")).toHaveAttribute(
-			"href",
-			/^\/benefit-grants\?.*benefit=ben_/,
-		);
-
 		await screen.getByRole("button", "More benefit actions").tap();
 		const remove = screen.getByRole("menuitem", /^Delete benefit…/);
 		await expect(remove).toHaveAttribute("aria-disabled", "true");
@@ -289,11 +289,9 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			remove,
 			/\bsenly-menu__item--destructive\b/,
 		);
-		await expect(remove).toContainText(
-			"Customers still hold this benefit. Deactivate it instead.",
-		);
+		await expect(remove).toContainText("Customers still hold this benefit.");
 		await expect(remove).toHaveAccessibleName(
-			"Delete benefit… — unavailable, Customers still hold this benefit. Deactivate it instead.",
+			"Delete benefit… — unavailable, customers still hold this benefit",
 		);
 		await expect(
 			screen.getByRole("menuitem", "Open in database"),
@@ -347,7 +345,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		).toBeVisible({ timeout: 15_000 });
 	});
 
-	test("at 390px wide the list keeps ID, Name and Status on screen without page overflow", async ({
+	test("at 390px wide the list keeps Name, Status and Actions on screen without page overflow", async ({
 		app,
 		screen,
 		browser,
@@ -362,7 +360,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			{ timeout: 15_000 },
 		);
 
-		for (const [index, name] of ["ID", "Name", "Status"].entries()) {
+		for (const [index, name] of ["Name", "Status", "Actions"].entries()) {
 			await expect(headers.nth(index)).toHaveText(name);
 			await expect(headers.nth(index)).toBeVisible();
 			await expect(row.getByRole("cell").nth(index)).toBeVisible();
@@ -377,11 +375,12 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		expect(overflow).toBeLessThanOrEqual(0);
 	});
 
-	test("a customer page lists active Benefits, with credits left and linked accounts", async ({
+	test("a customer page lists active Benefits, with expired credits and linked accounts", async ({
 		app,
 		screen,
 	}) => {
 		await app.open(`/customers/${STATE_CUSTOMER}${pairingFragment()}`);
+		await screen.getByRole("tab", "Benefits & usage").tap();
 		const title = screen.getByRole("heading", /^Benefits/, {
 			level: 2,
 		});
@@ -395,7 +394,9 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			has: screen.getByRole("link", HELD_BENEFIT),
 		});
 		await expect(credits.getByRole("cell").nth(1)).toHaveText("Credits");
-		await expect(credits.getByRole("cell").nth(2)).toContainText(/^5,000 left/);
+		const balance = credits.getByRole("cell").nth(2);
+		await expect(balance).toContainText(/^0 left/);
+		await expect(balance.getByRole("listitem")).toContainText("Expired");
 		await expect(credits.getByRole("cell").nth(3)).toContainText(/^sub_/);
 		await expect(
 			rows

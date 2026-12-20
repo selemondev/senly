@@ -4,8 +4,10 @@ import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-const STATUS = 2;
-const NETWORK = 3;
+const RECEIPTS_WITH_ACCOUNTS =
+	"/receipts?columns=receiptNumber,status,network,accountNumber,invoice";
+const STATUS = 1;
+const NETWORK = 2;
 
 const columnIndex = async (screen: Screen, header: string): Promise<number> => {
 	const headers = await screen
@@ -36,7 +38,7 @@ const cellTexts = async (rows: Locator, column: number): Promise<string[]> =>
 	);
 
 describe("receipts", { tags: ["receipts"] }, () => {
-	test("the Receipts nav opens the list, led by the ID, Receipt, Status and Network columns", async ({
+	test("the Receipts nav opens the list, led by the Receipt, Status and Network columns", async ({
 		app,
 		screen,
 		browser,
@@ -57,10 +59,9 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		const headers = screen
 			.getByRole("table", "Receipts")
 			.getByRole("columnheader");
-		await expect(headers.nth(0)).toHaveText("ID");
-		await expect(headers.nth(1)).toHaveText("Receipt");
-		await expect(headers.nth(2)).toHaveText("Status");
-		await expect(headers.nth(3)).toHaveText("Network");
+		await expect(headers.nth(0)).toHaveText("Receipt");
+		await expect(headers.nth(1)).toHaveText("Status");
+		await expect(headers.nth(2)).toHaveText("Network");
 		const headerTexts = await Promise.all(
 			(await headers.all()).map(async (header) =>
 				((await header.textContent()) ?? "").trim(),
@@ -77,13 +78,14 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		screen,
 		browser,
 	}) => {
-		await app.open(`/receipts${pairingFragment()}`);
-		await screen.getByRole("combobox", "Filter by status").tap();
-		await screen.getByRole("option", "Unmatched").tap();
+		await app.open(`${RECEIPTS_WITH_ACCOUNTS}${pairingFragment()}`);
+		await screen.getByRole("button", /^Status(?:$|:)/).tap();
+		await screen.getByRole("menuitemcheckbox", /^Unmatched/).tap();
+		await browser.keyboard.press("Escape");
 		await expect(browser).toHaveURL(/[?&]match=unmatched(&|$)/);
-		await expect(screen.getByRole("combobox", "Filter by status")).toHaveText(
-			"Unmatched",
-		);
+		await expect(
+			screen.getByRole("button", /^Status(?:$|:)/),
+		).toHaveAccessibleName("Status: Unmatched");
 
 		const accountColumn = await columnIndex(screen, "Account number");
 		const rows = bodyRows(screen);
@@ -105,12 +107,14 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		screen,
 		browser,
 	}) => {
-		await app.open(`/receipts?match=unmatched${pairingFragment()}`);
+		await app.open(
+			`${RECEIPTS_WITH_ACCOUNTS}&match=unmatched${pairingFragment()}`,
+		);
 		const row = screen
 			.getByRole("table", "Receipts")
 			.getByRole("row", /\bACME\b/);
 		await expect(row).toBeVisible({ timeout: 15_000 });
-		await row.getByRole("cell").nth(1).getByRole("link").tap();
+		await row.getByRole("cell").nth(0).getByRole("link").tap();
 
 		await expect(browser).toHaveURL(/\/receipts\/[0-9a-f-]{36}$/);
 		await expect(screen.getByRole("heading", "Resolve receipt")).toBeVisible({
@@ -126,12 +130,14 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		screen,
 		browser,
 	}) => {
-		await app.open(`/receipts?match=needs_review${pairingFragment()}`);
+		await app.open(
+			`${RECEIPTS_WITH_ACCOUNTS}&match=needs_review${pairingFragment()}`,
+		);
 		const row = screen
 			.getByRole("table", "Receipts")
 			.getByRole("row", /\bUSD-REVIEW-770\b/);
 		await expect(row).toBeVisible({ timeout: 15_000 });
-		await row.getByRole("cell").nth(1).getByRole("link").tap();
+		await row.getByRole("cell").nth(0).getByRole("link").tap();
 
 		await expect(browser).toHaveURL(/\/receipts\/[0-9a-f-]{36}$/);
 		await expect(
@@ -144,7 +150,7 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		await expect(
 			hinting.getByText(/\+1m 0s vs attempt creation/),
 		).toBeVisible();
-		await expect(hinting.getByText("7.700000 USDC")).toBeVisible();
+		await expect(hinting.getByText("7.70 USDC")).toBeVisible();
 	});
 
 	test("searching INV-1082 lists its matched receipt, linked to that invoice", async ({
@@ -152,7 +158,7 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		screen,
 		browser,
 	}) => {
-		await app.open(`/receipts${pairingFragment()}`);
+		await app.open(`${RECEIPTS_WITH_ACCOUNTS}${pairingFragment()}`);
 		const box = screen.getByRole(
 			"textbox",
 			"Search receipts by receipt number, account, phone or name",
