@@ -15,6 +15,7 @@ import type { SubscriptionJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	WEBHOOK_URL,
 	type ApiResult,
@@ -209,7 +210,7 @@ describe.skipIf(unavailable !== null)(
 					end: unix("2030-02-01T00:00:00Z"),
 				},
 			});
-			return { clock, customer, subscription };
+			return { clock, customer, subscription, methodId: method.id };
 		};
 
 		const scheduleCancel = async (subscriptionId: string) => {
@@ -245,7 +246,8 @@ describe.skipIf(unavailable !== null)(
 			);
 
 		it("an undone cancel renews once on 1 Feb for KES 1,500, stays ACTIVE and sends no cancel event after the undo", async () => {
-			const { clock, subscription } = await subscribePro("undo cancel");
+			const { clock, subscription, methodId } =
+				await subscribePro("undo cancel");
 
 			await advanceTo(clock.id, "2030-01-10T00:00:00Z");
 			await scheduleCancel(subscription.id);
@@ -266,6 +268,7 @@ describe.skipIf(unavailable !== null)(
 			);
 
 			await advanceTo(clock.id, "2030-02-01T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, methodId);
 
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
@@ -596,7 +599,8 @@ describe.skipIf(unavailable !== null)(
 		}, 240_000);
 
 		it("a resume on 31 Mar after a lapsed period gives period ends of 30 Apr and 31 May", async () => {
-			const { clock, subscription } = await subscribePro("long pause");
+			const { clock, subscription, methodId } =
+				await subscribePro("long pause");
 			await advanceTo(clock.id, "2030-01-10T00:00:00Z");
 			const paused = await pause(subscription.id);
 			expect(paused.status, JSON.stringify(paused.json)).toBe(200);
@@ -611,7 +615,9 @@ describe.skipIf(unavailable !== null)(
 				current_period_start: unix("2030-03-31T00:00:00Z"),
 				current_period_end: unix("2030-04-30T00:00:00Z"),
 			});
+			await payOpenSubscriptionInvoice(app, subscription.id, methodId);
 			await advanceTo(clock.id, "2030-04-30T01:00:00Z");
+			await payOpenSubscriptionInvoice(app, subscription.id, methodId);
 			expect(await getSubscription(subscription.id)).toMatchObject({
 				status: "ACTIVE",
 				current_period_start: unix("2030-04-30T00:00:00Z"),
@@ -657,8 +663,9 @@ describe.skipIf(unavailable !== null)(
 			const { rows } = await app.database.pool.query<{
 				status: string;
 				attempt_count: number;
+				last_failure_code: string | null;
 			}>(
-				`select status, attempt_count from invoices
+				`select status, attempt_count, last_failure_code from invoices
 				  where subscription_id = $1 and period_start = $2`,
 				[stripPrefix(subscriptionId), new Date("2030-02-01T00:00:00Z")],
 			);
@@ -673,13 +680,25 @@ describe.skipIf(unavailable !== null)(
 		}> | null = null;
 		const overdue = () => {
 			overdueRun ??= (async () => {
-				const { clock, subscription } = await subscribePro("past due cancel", {
-					phone: "254708000002",
-					firstPaymentOutcome: "success",
-				});
+				const { clock, subscription, methodId } = await subscribePro(
+					"past due cancel",
+					{
+						phone: "254708000002",
+						firstPaymentOutcome: "success",
+					},
+				);
 				await advanceTo(clock.id, "2030-02-01T00:00:01Z");
 				expect((await getSubscription(subscription.id)).status).toBe(
 					"PAST_DUE",
+				);
+				const invoice = (await invoicesFor(subscription.id))[1]!;
+				expect(invoice.status).toBe("OPEN");
+				await created(`/invoices/${invoice.id}/pay`, {
+					payment_method_id: methodId,
+				});
+				await app.waitFor(
+					() => febInvoiceRow(subscription.id),
+					(row) => row.last_failure_code === "insufficient_funds",
 				);
 				await advanceTo(clock.id, "2030-02-03T00:00:00Z");
 				const row = await febInvoiceRow(subscription.id);

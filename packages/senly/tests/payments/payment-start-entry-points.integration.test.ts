@@ -14,6 +14,7 @@ import { stripPrefix } from "@/core/db/utils";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
+	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
 
@@ -146,7 +147,7 @@ describe.skipIf(skip !== null)(
 			clockId: string,
 			customerId: string,
 			phone: string,
-			charge: "auto" | "pay",
+			trial: boolean,
 		) => {
 			const method = await created<{ id: string }>("/payment_methods", {
 				customer_id: customerId,
@@ -157,17 +158,13 @@ describe.skipIf(skip !== null)(
 				customer_id: customerId,
 				items: [{ price_id: price.id, quantity: 1 }],
 				payment_method_id: method.id,
-				trial_period_days: charge === "auto" ? 14 : undefined,
+				trial_period_days: trial ? 14 : undefined,
 			});
-			if (charge === "auto") {
+			if (trial) {
 				await app.advance(clockId, new Date("2030-01-15T01:00:00Z"));
-			} else {
-				const [open] = await subscriptionInvoices(subscription.id);
-				if (!open) throw new Error("the subscription has no first invoice");
-				await created(`/invoices/${open.id}/pay`, {
-					payment_method_id: method.id,
-				});
 			}
+			expect(await attemptsOf(customerId)).toHaveLength(0);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			const paid = await app.waitFor(
 				() => subscriptionInvoices(subscription.id),
 				(rows) =>
@@ -176,7 +173,7 @@ describe.skipIf(skip !== null)(
 							row.status === InvoiceStatus.PAID && row.amount_paid === KES_1500,
 					),
 			);
-			return { subscription, paid };
+			return { subscription, paid, method };
 		};
 
 		const confirmedIntent = async (customerId: string, phone: string) => {
@@ -311,10 +308,10 @@ describe.skipIf(skip !== null)(
 			await oneAttempt(customer.id);
 		}, 90_000);
 
-		test("the auto-charge worker writes one attempt for a KES 1,500 subscription invoice", async () => {
+		test("a KES 1,500 trial-end invoice starts one attempt only when paid explicitly", async () => {
 			const { clock, customer, phone } = await buyer();
 
-			const { paid } = await subscribed(clock.id, customer.id, phone, "auto");
+			const { paid } = await subscribed(clock.id, customer.id, phone, true);
 
 			expect(
 				paid.map(({ status, amount_paid }) => ({ status, amount_paid })),
@@ -322,13 +319,13 @@ describe.skipIf(skip !== null)(
 			await oneAttempt(customer.id);
 		}, 120_000);
 
-		test("a subscription upgrade writes one attempt for its KES 1,500 proration invoice", async () => {
+		test("paying a KES 1,500 upgrade invoice starts one new attempt", async () => {
 			const { clock, customer, phone } = await buyer();
-			const { subscription } = await subscribed(
+			const { subscription, method } = await subscribed(
 				clock.id,
 				customer.id,
 				phone,
-				"pay",
+				false,
 			);
 			const top = await recurringPrice(KES_1500 * 2);
 
@@ -342,6 +339,8 @@ describe.skipIf(skip !== null)(
 			);
 			expect(updated.status, JSON.stringify(updated.json)).toBe(200);
 
+			await oneAttempt(customer.id);
+			await payOpenSubscriptionInvoice(app, subscription.id, method.id);
 			const invoices = await app.waitFor(
 				() => subscriptionInvoices(subscription.id),
 				(rows) =>

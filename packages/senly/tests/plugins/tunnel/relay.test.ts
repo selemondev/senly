@@ -38,7 +38,10 @@ import {
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const ackFrameSchema = z.object({ t: z.literal("ack") });
-const idFrameSchema = z.object({ id: z.string() });
+const socketResponse = z.object({
+	t: z.enum(["wso-ok", "wso-err"]),
+	id: z.string(),
+});
 
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -460,10 +463,12 @@ describe("callbacks while the app is down", () => {
 	});
 
 	it("drops a queued callback older than the retention period and reports it", async () => {
-		const relayWorker = await worker({ retentionMs: 100 });
-		await callback(relayWorker, STK_PATH, { id: 1 });
-		await new Promise((done) => setTimeout(done, 300));
+		const retentionMs = 1_000;
+		const relayWorker = await worker({ retentionMs });
 		const app = await origin(respond(200, "{}"));
+		await callback(relayWorker, STK_PATH, { id: 1 });
+		// Reconnect after the callback expires, while its expiry notice is still retained.
+		await new Promise((done) => setTimeout(done, retentionMs + 100));
 
 		const { notices } = await connect(relayWorker, app);
 		await until(() =>
@@ -885,10 +890,14 @@ describe("local WebSocket path", () => {
 		open("b", `/\\127.0.0.1:${other.port}/`);
 		open("c", `127.0.0.1:${other.port}/`);
 		open("d", "/live?room=1");
-		await until(() => fake.received.length >= 4);
-
+		const replies = () =>
+			fake.received.flatMap((frame) => {
+				const result = socketResponse.safeParse(frame);
+				return result.success ? [result.data] : [];
+			});
+		await until(() => replies().length >= 4);
 		const byId = Object.fromEntries(
-			fake.received.map((frame) => [idFrameSchema.parse(frame).id, frame]),
+			replies().map((frame) => [frame.id, frame]),
 		);
 		expect(byId.a).toMatchObject({ t: "wso-err" });
 		expect(byId.b).toMatchObject({ t: "wso-err" });
