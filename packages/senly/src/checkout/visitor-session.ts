@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import type { Currency } from "@senly/shared";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -6,6 +7,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { releaseExpiredPaymentLinkSession } from "@/core/checkout/expire-session";
 import { runWithClock } from "@/core/context/clock";
 import type {
 	CheckoutSessionCreateRequest,
@@ -215,7 +217,24 @@ export const createCheckoutSessionForVisitor = async (
 	}
 	return runWithClock(
 		await resolveRowClock(ctx.context.internalAdapter, input.test_clock_id),
-		() => openVisitorSession(ctx, input),
+		async () => {
+			for (;;) {
+				try {
+					return await openVisitorSession(ctx, input);
+				} catch (error) {
+					if (
+						!(error instanceof ApiError) ||
+						error.errorCode !== "PAYMENT_LINK_SOLD_OUT" ||
+						!(await releaseExpiredPaymentLinkSession(
+							ctx.context,
+							input.payment_link_id,
+						))
+					) {
+						throw error;
+					}
+				}
+			}
+		},
 	);
 };
 
