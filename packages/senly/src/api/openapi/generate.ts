@@ -812,11 +812,14 @@ type ValidatedInputs = {
 	cursor: boolean;
 };
 
-const describeInvalidInputs = (inputs: ValidatedInputs): string => {
+const describeInvalidInputs = (
+	inputs: ValidatedInputs,
+	takesBody: boolean,
+): string => {
 	const names = [
 		...(inputs.path ? ["path parameter"] : []),
 		...(inputs.query ? ["query parameter"] : []),
-		...(inputs.body ? ["request body"] : []),
+		...(inputs.body || takesBody ? ["request body"] : []),
 	];
 	const last = names.pop();
 	return names.length === 0
@@ -827,23 +830,25 @@ const describeInvalidInputs = (inputs: ValidatedInputs): string => {
 const documentInvalidRequest = (
 	responses: OpenApiJsonObject,
 	inputs: ValidatedInputs,
+	takesBody: boolean,
 ) => {
-	if (!inputs.path && !inputs.query && !inputs.body) return;
+	const hasValidatedInputs = inputs.path || inputs.query || inputs.body;
+	if (!hasValidatedInputs && !takesBody) return;
 
 	const codes = [
-		"VALIDATION_ERROR",
-		...(inputs.body ? ["INVALID_JSON"] : []),
+		...(hasValidatedInputs ? ["VALIDATION_ERROR"] : []),
+		...(inputs.body || takesBody ? ["INVALID_JSON"] : []),
 		...(inputs.cursor ? ["INVALID_CURSOR"] : []),
 	];
 	const documented = responses["400"];
 	if (!isJsonObject(documented)) {
 		responses["400"] = {
-			description: describeInvalidInputs(inputs),
+			description: describeInvalidInputs(inputs, takesBody),
 			headers: { ...commonHeaders },
 			content: {
 				[JSON_MEDIA_TYPE]: {
 					schema: errorSchema("invalid_request_error", codes, {
-						includeParam: true,
+						includeParam: hasValidatedInputs,
 					}),
 				},
 			},
@@ -868,10 +873,12 @@ const documentInvalidRequest = (
 		...documentedCodes,
 		...codes.filter((value) => !documentedCodes.includes(value)),
 	];
-	for (const [name, propertySchema] of Object.entries(
-		validationErrorProperties,
-	)) {
-		mutableErrorProperties[name] ??= structuredClone(propertySchema);
+	if (hasValidatedInputs) {
+		for (const [name, propertySchema] of Object.entries(
+			validationErrorProperties,
+		)) {
+			mutableErrorProperties[name] ??= structuredClone(propertySchema);
+		}
 	}
 };
 
@@ -883,7 +890,7 @@ const buildResponses = (
 	const responses: OpenApiJsonObject = declared
 		? structuredClone(declared)
 		: { "200": { description: "Successful response" } };
-	documentInvalidRequest(responses, inputs);
+	documentInvalidRequest(responses, inputs, takesBody);
 	if (takesBody) {
 		responses["415"] ??= structuredClone(unsupportedMediaTypeResponse);
 	}

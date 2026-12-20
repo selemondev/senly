@@ -1138,6 +1138,7 @@ describe("buildOpenApiDocument", () => {
 				expect.arrayContaining([
 					"PHONE_NUMBER_REQUIRED",
 					"INVALID_PHONE_NUMBER",
+					"INVALID_JSON",
 				]),
 			);
 			expect(codes("409")).toEqual(
@@ -1145,6 +1146,46 @@ describe("buildOpenApiDocument", () => {
 			);
 		},
 	);
+
+	test("documents INVALID_JSON on every operation that accepts a JSON requestBody", () => {
+		const missing: string[] = [];
+		for (const { operation } of operations) {
+			if (!operation.requestBody) continue;
+			const error = errorResponses.find(
+				(row) =>
+					row.operationId === operation.operationId && row.status === "400",
+			)?.error;
+			if (!error?.properties.code?.enum?.includes("INVALID_JSON")) {
+				missing.push(operation.operationId);
+			}
+		}
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents Idempotency-Key errors and header on createCreditNote", () => {
+		const op = operations.find(
+			({ operation }) => operation.operationId === "createCreditNote",
+		)?.operation;
+		expect(op?.parameters).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					name: "Idempotency-Key",
+					in: "header",
+					required: true,
+				}),
+			]),
+		);
+		const codes = errorResponses.find(
+			(row) => row.operationId === "createCreditNote" && row.status === "400",
+		)?.error.properties.code?.enum;
+		expect(codes).toEqual(
+			expect.arrayContaining([
+				"IDEMPOTENCY_KEY_REQUIRED",
+				"IDEMPOTENCY_KEY_TOO_LONG",
+			]),
+		);
+	});
 
 	test("emits portable JSON Schema patterns without lookarounds or Unicode property escapes", () => {
 		const patterns: string[] = [];
