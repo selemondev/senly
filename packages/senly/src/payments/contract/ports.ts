@@ -61,6 +61,7 @@ export type PrepareResult =
 	| { kind: "refused"; code: string };
 
 export interface SendInput {
+	paymentIntentId: string;
 	reference: string;
 	idempotencyKey: string;
 	network: string;
