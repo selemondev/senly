@@ -296,6 +296,7 @@ const makeStoredPayout = (
 		id: string;
 		provider: string;
 		amount: number;
+		currency: StoredPayout["currency"];
 		phone_number: string;
 		status: PayoutStatus;
 		originator_conversation_id: string;
@@ -323,6 +324,14 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 	const attempts = new Map<string, PaymentAttemptRecord>();
 	const intents = new Map<string, StoredIntent>();
 	const receipts = new Map<string, PaymentReceiptRecord>();
+	const findReceipt: InternalAdapter["findPaymentReceiptByProviderTransactionId"] =
+		async (provider, network, txId) =>
+			[...receipts.values()].find(
+				(row) =>
+					row.provider === provider &&
+					row.network === network &&
+					row.provider_transaction_id === txId,
+			) ?? null;
 	const refunds = new Map<string, StoredRefund>();
 	const payouts = new Map<string, StoredPayout>();
 	const events: CreatedEventInput[] = [];
@@ -375,11 +384,8 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 			[...receipts.values()].find(
 				(row) => row.payment_intent_id === intentId && row.status === "SETTLED",
 			) ?? null,
-		findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
-			[...receipts.values()].find(
-				(row) =>
-					row.provider === provider && row.provider_transaction_id === txId,
-			) ?? null,
+		findPaymentReceiptByProviderTransactionId: findReceipt,
+		lockPaymentReceiptByProviderTransactionId: findReceipt,
 		listUnverifiedPaymentReceipts: async (query) =>
 			[...receipts.values()].filter(
 				(row) =>
@@ -761,6 +767,7 @@ describe("neutral payment job handlers", () => {
 				id: "po_1",
 				provider: TEST_PROVIDER,
 				amount: 5_000,
+				currency: "KES",
 				phone_number: "254712345678",
 				status: PayoutStatus.PROCESSING,
 				originator_conversation_id: "po_ref_1",
@@ -789,9 +796,15 @@ describe("neutral payment job handlers", () => {
 		const refundRes2 = await handleRefundSend({ refund_id: "re_1" }, deps);
 		expect(refundRes1.status).toBe("outcome_unknown");
 		expect(refundRes2.status).toBe("skipped");
-		expect(harness.refunds.get("re_1")?.send_status).toBe(
-			ProviderRequestStatus.OUTCOME_UNKNOWN,
-		);
+		expect(harness.refunds.get("re_1")).toMatchObject({
+			send_status: ProviderRequestStatus.OUTCOME_UNKNOWN,
+			last_error: { code: "reversal_outcome_unknown" },
+			provider_metadata: {
+				reversal_requested_at_ms: expect.any(Number),
+				reversal_attempts: 1,
+				initiation_outcome: "unknown",
+			},
+		});
 		expect(refundSpy).toHaveBeenCalledTimes(1);
 
 		const payoutRes1 = await handlePayoutSend({ payout_id: "po_1" }, deps);
@@ -955,6 +968,7 @@ describe("neutral payment job handlers", () => {
 				id: "po_retry",
 				provider: TEST_PROVIDER,
 				amount: 5_000,
+				currency: "KES",
 				phone_number: "254712345678",
 				status: PayoutStatus.PROCESSING,
 				originator_conversation_id: "po_stable_ref_1",
@@ -975,9 +989,15 @@ describe("neutral payment job handlers", () => {
 		await expect(
 			handleRefundSend({ refund_id: "re_retry" }, deps),
 		).rejects.toThrow();
-		expect(harness.refunds.get("re_retry")?.send_status).toBe(
-			ProviderRequestStatus.NOT_SENT,
-		);
+		const released = harness.refunds.get("re_retry");
+		expect(released).toMatchObject({
+			send_status: ProviderRequestStatus.NOT_SENT,
+			sent_at: null,
+			provider_metadata: { reversal_attempts: 1 },
+		});
+		expect(released?.provider_metadata).not.toMatchObject({
+			reversal_requested_at_ms: expect.anything(),
+		});
 		const refundSecond = await handleRefundSend(
 			{ refund_id: "re_retry" },
 			deps,

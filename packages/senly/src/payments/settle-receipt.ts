@@ -13,7 +13,18 @@ import {
 	type ConfirmedSettleCheck,
 } from "@/core/payments/settle-check";
 import type { PaymentIntentResponse } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+
+export const lockReceiptPaymentOwners = async (
+	internalAdapter: InternalAdapter,
+	intent: PaymentIntentResponse | null,
+) => {
+	if (intent?.invoice_id) {
+		await internalAdapter.lockInvoiceWithOwners(intent.invoice_id);
+	} else if (intent?.customer_id) {
+		await internalAdapter.lockCustomer(intent.customer_id);
+	}
+};
 
 export const settleReceipt = (
 	context: Pick<
