@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { EmailDeliveryError } from "@senly/email";
 import type { EmailAdapter, SendParams } from "@senly/email";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
@@ -10,7 +12,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 	vi,
 } from "vitest";
 

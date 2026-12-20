@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -9,7 +10,6 @@ import {
 	describe,
 	expect,
 	test,
-	setDefaultTimeout,
 } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";

@@ -1,12 +1,6 @@
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	setDefaultTimeout,
-} from "vitest";
+import { setDefaultTimeout } from "bun:test";
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { buildUsageRevenueReport } from "@/core/reports/build";

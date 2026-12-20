@@ -1,15 +1,9 @@
+import { setDefaultTimeout } from "bun:test";
+
 // Runs introspect + diffSchema against a real MySQL, whose catalog spellings fakes can only guess at.
 // Skips with a stated reason without docker, like the other oracle suites.
 import type { RowDataPacket } from "mysql2/promise";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
 import {

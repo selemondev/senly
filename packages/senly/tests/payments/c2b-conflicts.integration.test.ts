@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	flushRuntimeLogs,
 	initRuntimeLogger,
@@ -16,7 +18,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";

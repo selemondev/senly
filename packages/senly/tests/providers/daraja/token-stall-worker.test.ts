@@ -1,13 +1,7 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-	setDefaultTimeout,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import type {

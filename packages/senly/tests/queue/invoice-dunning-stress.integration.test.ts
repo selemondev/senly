@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -8,7 +10,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";

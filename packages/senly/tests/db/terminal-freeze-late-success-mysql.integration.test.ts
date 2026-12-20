@@ -1,13 +1,8 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";

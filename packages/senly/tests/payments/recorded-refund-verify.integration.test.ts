@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import {
@@ -22,7 +23,6 @@ import {
 	beforeEach,
 	describe,
 	expect,
-	setDefaultTimeout,
 	test,
 } from "vitest";
 import * as z from "zod";

@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { flushRuntimeLogs } from "@senly/logger";
 import { getRecentLogs } from "@senly/logger/stream";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
@@ -10,7 +12,6 @@ import {
 	describe,
 	expect,
 	it,
-	setDefaultTimeout,
 	vi,
 } from "vitest";
 

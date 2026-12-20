@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { Worker } from "bullmq";
 import {
@@ -8,7 +10,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";

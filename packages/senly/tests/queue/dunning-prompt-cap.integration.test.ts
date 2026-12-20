@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	CollectionMethod,
 	Currency,
@@ -16,7 +18,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";

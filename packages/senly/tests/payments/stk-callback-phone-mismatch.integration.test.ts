@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -7,7 +9,6 @@ import {
 	expect,
 	test,
 	vi,
-	setDefaultTimeout,
 } from "vitest";
 
 import { processDarajaCallback } from "@/core/providers/daraja/process";

@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { LoggerOptions } from "@senly/logger";
@@ -12,7 +13,6 @@ import {
 	describe,
 	expect,
 	it,
-	setDefaultTimeout,
 	vi,
 } from "vitest";
 

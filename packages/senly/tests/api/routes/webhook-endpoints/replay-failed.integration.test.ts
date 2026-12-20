@@ -1,16 +1,11 @@
+import { setDefaultTimeout } from "bun:test";
+
 import {
 	EventsEnum,
 	WebHookStatus,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	setDefaultTimeout,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
