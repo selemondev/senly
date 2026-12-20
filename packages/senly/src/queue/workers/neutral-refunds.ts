@@ -3,13 +3,12 @@ import {
 	transitionProviderRequest,
 } from "@senly/machines";
 import { EventsEnum, money, RefundStatus } from "@senly/shared";
-import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { runWithTransaction } from "@/core/context";
-import { now } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	paymentErrorForOwner,
@@ -18,8 +17,15 @@ import {
 import {
 	AWAITING_RECEIPT_SINCE,
 	awaitingReceiptSince,
+	canTransitionRefundReversalState,
+	changeReversalUnderLock,
 	isAwaitingReceipt,
 	isReceiptWaitOver,
+	isReversalFailureUnconfirmed,
+	recordUnknownReversal,
+	releaseReversalMetadata,
+	reversalRequestMetadata,
+	reversalSendState,
 } from "@/core/payments/refund-reversal-claim";
 import {
 	checkRecordedRefundTransfer,
@@ -202,15 +208,14 @@ export const handleRefundSend = async (
 						data.network,
 						refund.test_clock_id,
 					);
-					const nextStatus = transitionSendState(sendState.send_status, {
-						type: "OUTCOME_UNKNOWN",
-					});
-					if (nextStatus) {
-						await internalAdapter.updateRefund(refund.id, {
-							send_status: nextStatus,
-						});
-					}
-					if (queues && resolved) {
+					const marked = await recordUnknownReversal(
+						context.paymentRegistry,
+						adapter,
+						internalAdapter,
+						refund.id,
+						"sent",
+					);
+					if (marked && queues && resolved) {
 						const timing = resolved.adapter.describe().timing;
 						await scheduleRefundCheckJob(
 							queues,
@@ -266,15 +271,9 @@ export const handleRefundSend = async (
 				refund.payment_intent_id,
 				latestAttempt,
 			);
-			const existingRefundMetadata = rawPayloadSchema.parse(
-				refund.provider_metadata,
-			);
-			const awaitingReceipt = z
-				.object({ awaiting_receipt: z.boolean().optional() })
-				.safeParse(existingRefundMetadata).data?.awaiting_receipt;
 			if (settledReceiptTxId === null) {
 				if (
-					awaitingReceipt === true &&
+					isAwaitingReceipt(refund) &&
 					awaitingReceiptSince(refund) !== undefined
 				) {
 					if (
@@ -292,13 +291,25 @@ export const handleRefundSend = async (
 					}
 					return { status: "awaiting_receipt" as const, refundId: refund.id };
 				}
-				await internalAdapter.updateRefund(refund.id, {
-					provider_metadata: {
-						...existingRefundMetadata,
-						awaiting_receipt: true,
-						[AWAITING_RECEIPT_SINCE]: now().getTime(),
-					},
-				});
+				const waiting = await changeReversalUnderLock(
+					adapter,
+					internalAdapter,
+					refund.id,
+					{ type: "WAIT_FOR_RECEIPT" },
+					(current) => ({
+						provider_metadata: {
+							...rawPayloadSchema.parse(current.provider_metadata),
+							awaiting_receipt: true,
+							[AWAITING_RECEIPT_SINCE]:
+								awaitingReceiptSince(current) ?? now().getTime(),
+						},
+					}),
+				);
+				if (!waiting)
+					return {
+						status: "skipped" as const,
+						sendStatus: sendState.send_status,
+					};
 				settledReceiptTxId = await resolveSettledReceiptIdForRefund(
 					internalAdapter,
 					refund.payment_intent_id,
@@ -309,7 +320,6 @@ export const handleRefundSend = async (
 				}
 			}
 
-			const sendTime = now();
 			const claimed = await runWithTransaction(
 				adapter,
 				async () => {
@@ -320,7 +330,9 @@ export const handleRefundSend = async (
 					if (
 						!locked ||
 						!lockedState ||
-						locked.status !== RefundStatus.PROCESSING
+						!canTransitionRefundReversalState(reversalSendState(locked), {
+							type: "REQUEST",
+						})
 					) {
 						return null;
 					}
@@ -328,19 +340,12 @@ export const handleRefundSend = async (
 						type: "SEND",
 					});
 					if (nextStatus === null) return null;
-					const {
-						awaiting_receipt: wasAwaitingReceipt,
-						[AWAITING_RECEIPT_SINCE]: awaitingSince,
-						...lockedMetadata
-					} = rawPayloadSchema.parse(locked.provider_metadata);
-					const sendUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
+					const sendTime = realClock.now();
+					await internalAdapter.updateRefund(refund.id, {
 						send_status: nextStatus,
 						sent_at: sendTime,
-					};
-					if (wasAwaitingReceipt !== undefined || awaitingSince !== undefined) {
-						sendUpdate.provider_metadata = lockedMetadata;
-					}
-					await internalAdapter.updateRefund(refund.id, sendUpdate);
+						provider_metadata: reversalRequestMetadata(locked, sendTime),
+					});
 					return lockedState;
 				},
 				{ requireTransaction: true },
@@ -376,12 +381,14 @@ export const handleRefundSend = async (
 			const timing = resolved.adapter.describe().timing;
 
 			if (!outcome.ok || outcome.value.kind === "outcome_unknown") {
-				await internalAdapter.updateRefund(refund.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "OUTCOME_UNKNOWN",
-					}),
-				});
-				if (queues) {
+				const marked = await recordUnknownReversal(
+					context.paymentRegistry,
+					adapter,
+					internalAdapter,
+					refund.id,
+					"sent",
+				);
+				if (marked && queues) {
 					await scheduleRefundCheckJob(
 						queues,
 						{ refund_id: refund.id, attempt: 0, network: resolved.network.id },
@@ -396,12 +403,15 @@ export const handleRefundSend = async (
 			}
 
 			if (outcome.value.kind === "not_sent") {
-				await internalAdapter.updateRefund(refund.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "RELEASE",
+				await changeReversalUnderLock(
+					adapter,
+					internalAdapter,
+					refund.id,
+					{ type: "RELEASE" },
+					(current) => ({
+						provider_metadata: releaseReversalMetadata(current),
 					}),
-					sent_at: null,
-				});
+				);
 				throw new Error(`Provider did not send refund ${refund.id}`);
 			}
 
@@ -417,7 +427,7 @@ export const handleRefundSend = async (
 					requireTransaction: true,
 					execute: async () => {
 						const locked = await internalAdapter.lockRefund(refund.id);
-						if (!locked) return null;
+						if (!locked || locked.provider_reference) return null;
 						return internalAdapter.updateRefundStatusIfCurrent(
 							refund.id,
 							REFUND_FAILED_SOURCES,
@@ -431,6 +441,7 @@ export const handleRefundSend = async (
 								),
 								failed_at: now(),
 								last_error: lastError,
+								provider_metadata: releaseReversalMetadata(locked),
 							},
 						);
 					},
@@ -588,7 +599,10 @@ export const handleRefundCheck = async (
 		internalAdapter,
 		refund.test_clock_id,
 		async () => {
-			if (TERMINAL_REFUND_STATUSES.has(refund.status)) {
+			const confirmingFailure =
+				Boolean(refund.provider_reference) &&
+				isReversalFailureUnconfirmed(refund);
+			if (TERMINAL_REFUND_STATUSES.has(refund.status) && !confirmingFailure) {
 				return {
 					status: "closed" as const,
 					refundId: refund.id,
@@ -609,8 +623,9 @@ export const handleRefundCheck = async (
 					context,
 				);
 			}
-			const storedEvents =
-				sendState.sent_at !== null
+			const storedEvents = confirmingFailure
+				? []
+				: sendState.sent_at !== null
 					? await loadStoredFacts(internalAdapter, {
 							refund_id: refund.id,
 							created_gte: sendState.sent_at,
@@ -691,6 +706,29 @@ export const handleRefundCheck = async (
 					adapter,
 					apiVersion,
 				);
+				const jobId = refundCheckJobId(refund.id);
+				if (deps.job?.id === jobId && !confirmingFailure) {
+					const updated = await internalAdapter.findRefundById(refund.id);
+					if (
+						updated?.provider_reference &&
+						isReversalFailureUnconfirmed(updated)
+					) {
+						const nextData = {
+							refund_id: refund.id,
+							attempt: 0,
+							network: resolved.network.id,
+						};
+						await rescheduleActiveOrEnqueue(
+							deps,
+							jobId,
+							{ type: "refund_check", data: nextData },
+							0,
+							async (queues, delay) => {
+								await scheduleRefundCheckJob(queues, nextData, delay);
+							},
+						);
+					}
+				}
 				return { status: "failed" as const, refundId: refund.id };
 			}
 

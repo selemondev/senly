@@ -81,6 +81,7 @@ import {
 	isRefundUnsent,
 	isReversalRecheckDue,
 	markReversalResultNotReceived,
+	recordUnknownReversal,
 	refundProcessingAttempt,
 	refundReceiptLookupAttempt,
 	REFUND_STATUS_STALE_AFTER_MS,
@@ -1649,18 +1650,29 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						let receiptRequeued = 0;
 						let receiptExpired = 0;
 						const written = new Set<string>();
-						for (const refund of candidates) {
-							if (!staleIds.has(refund.id)) continue;
-							if (hasUnreadableReversalState(refund)) {
+						for (const candidate of candidates) {
+							if (!staleIds.has(candidate.id)) continue;
+							if (hasUnreadableReversalState(candidate)) {
 								await holdRefundSendState(
 									deps.context,
 									internalAdapter,
 									adapter,
-									refund.id,
+									candidate.id,
 								);
 								continue;
 							}
+							let refund = candidate;
 							try {
+								if (isRefundUnsent(candidate) || isAwaitingReceipt(candidate)) {
+									refund =
+										(await recordUnknownReversal(
+											deps.context.paymentRegistry,
+											adapter,
+											internalAdapter,
+											candidate.id,
+											"recover",
+										)) ?? candidate;
+								}
 								if (isAwaitingReceipt(refund)) {
 									const fresh = await internalAdapter.findRefundById(refund.id);
 									if (fresh && isAwaitingReceipt(fresh)) {
