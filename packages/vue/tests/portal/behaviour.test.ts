@@ -321,6 +321,26 @@ const navButton = (wrapper: VueWrapper, label: string) =>
 		.find((button) => button.text() === label)!;
 
 describe("CustomerPortal", () => {
+	it("shows billable usage and omits the pay action for uncollectible invoices", () => {
+		const wrapper = mountPortal({
+			invoices: [{ ...invoices[0]!, status: "uncollectible" }],
+			onPayInvoice: vi.fn(),
+			usage: [
+				{
+					id: "mtr_1",
+					name: "API calls",
+					used: 100,
+					unit: "",
+					availableCredits: 0,
+					billableUsage: 60,
+				},
+			],
+		});
+		expect(wrapper.text()).toContain("0 credits left · 60 billable");
+		expect(wrapper.text()).toContain("Uncollectible");
+		expect(wrapper.text()).not.toMatch(/Pay now|Limit reached|No limit/);
+	});
+
 	it("switches sections from the nav and reports them", async () => {
 		const onSectionChange = vi.fn();
 		const wrapper = mountPortal({ onSectionChange });

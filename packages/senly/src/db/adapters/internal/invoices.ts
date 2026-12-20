@@ -287,11 +287,7 @@ export const createInvoicesMethods = (
 			const ops = getAdapterOperations(adapter);
 			const payable: Where[] = [
 				{ field: "customer_id", value: customerId },
-				{
-					field: "status",
-					value: [InvoiceStatus.OPEN, InvoiceStatus.UNCOLLECTIBLE],
-					operator: "in",
-				},
+				{ field: "status", value: InvoiceStatus.OPEN },
 				{ field: "amount_due", value: 0, operator: "gt" },
 			];
 			const counts = await ops.countBy("invoices", "currency", payable);

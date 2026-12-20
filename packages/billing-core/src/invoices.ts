@@ -1,4 +1,10 @@
-export type InvoiceStatus = "draft" | "open" | "paid" | "overdue" | "void";
+export type InvoiceStatus =
+	| "draft"
+	| "open"
+	| "paid"
+	| "overdue"
+	| "uncollectible"
+	| "void";
 
 export type InvoiceSummary<Node = string> = {
 	id: string;
@@ -56,6 +62,7 @@ export const defaultInvoiceStatusLabels: Record<InvoiceStatus, string> = {
 	open: "Open",
 	paid: "Paid",
 	overdue: "Overdue",
+	uncollectible: "Uncollectible",
 	void: "Void",
 };
 

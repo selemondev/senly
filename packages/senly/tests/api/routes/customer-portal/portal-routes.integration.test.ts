@@ -452,12 +452,56 @@ describe.skipIf(unavailable !== null)(
 
 		const openInvoice = async (token: string) => {
 			const invoices = await app.request<{
-				data: { id: string; status: string; amount_due: number }[];
+				data: {
+					id: string;
+					status: string;
+					amount_due: number;
+					due_date: number;
+					pay_url: string | null;
+				}[];
 			}>("GET", `/customer_portal/${token}/invoices`);
 			const [invoice] = invoices.json.data;
 			if (!invoice) throw new Error("the portal lists no invoice");
 			return invoice;
 		};
+
+		it("offers payment for an overdue invoice until it becomes uncollectible", async () => {
+			const { clock, customer: payer } = await clockedCustomer();
+			await subscribed(payer.id, 12_500);
+			const overdue = new Date("2030-01-31T12:00:00Z");
+			await app.advance(clock.id, overdue);
+			const portal = await portalFor(payer.id);
+			const base = `/customer_portal/${portal.token}`;
+			const invoice = await openInvoice(portal.token);
+			expect(invoice.due_date).toBeLessThan(overdue.getTime() / 1000);
+			expect(invoice).toMatchObject({
+				status: "OPEN",
+				pay_url: expect.any(String),
+			});
+			const pay = () =>
+				app.request<ErrorBody>("POST", `${base}/invoices/${invoice.id}/pay`);
+			expect((await pay()).status).toBe(200);
+			expect((await app.request("GET", base)).json).toMatchObject({
+				open_invoice_count: 1,
+				amounts_due: { KES: 12_500 },
+			});
+
+			await created(`/invoices/${invoice.id}/mark_uncollectible`, {});
+			expect(await openInvoice(portal.token)).toMatchObject({
+				id: invoice.id,
+				status: "UNCOLLECTIBLE",
+				pay_url: null,
+			});
+			const summary = await app.request("GET", base);
+			expect(summary.json).toMatchObject({
+				open_invoice_count: 0,
+				amount_due: 0,
+			});
+			expect(summary.json.amounts_due).toEqual({});
+			const rejected = await pay();
+			expect(rejected.status).toBe(409);
+			expect(rejected.json.error.code).toBe("INVOICE_NOT_PAYABLE");
+		}, 120_000);
 
 		it("a customer pays an own open invoice from the portal via its pay token, exactly one M-PESA prompt goes out and the invoice shows PAID", async () => {
 			const { clock, customer: payer } = await clockedCustomer();
