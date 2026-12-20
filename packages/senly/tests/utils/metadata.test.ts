@@ -58,6 +58,14 @@ describe("metadataSchema", () => {
 			false,
 		);
 	});
+
+	test("rejects NUL characters in keys, values, nested objects, and arrays", () => {
+		expect(metadataSchema.safeParse({ note: "abc\0def" }).success).toBe(false);
+		expect(metadataSchema.safeParse({ "bad\0key": "ok" }).success).toBe(false);
+		expect(
+			metadataSchema.safeParse({ nested: { deep: ["ok", "a\0b"] } }).success,
+		).toBe(false);
+	});
 });
 
 describe("metadataSchema size limit", () => {

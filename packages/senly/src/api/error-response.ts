@@ -66,6 +66,8 @@ const DRIVER_VIOLATIONS = new Map<string, "unique" | "check" | "not_null">([
 const REQUEST_INPUT_VIOLATIONS = new Map<string, "check">([
 	["22001", "check"],
 	["22003", "check"],
+	["22021", "check"],
+	["22P05", "check"],
 	["ER_DATA_TOO_LONG", "check"],
 	["1406", "check"],
 	["ER_WARN_DATA_OUT_OF_RANGE", "check"],
