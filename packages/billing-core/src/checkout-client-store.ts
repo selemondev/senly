@@ -126,6 +126,8 @@ export function createCheckoutClient(
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
 	let polling: AbortController | undefined;
 	let pollActive = false;
+	let currencyEpoch = 0;
+	let currencySwitch: AbortController | undefined;
 
 	const update = (next: Partial<CheckoutClientSnapshot>) => {
 		snapshot = { ...snapshot, ...next };
@@ -194,6 +196,7 @@ export function createCheckoutClient(
 
 	const poll = async () => {
 		if (destroyed || !pollActive || polling || pageHidden()) return;
+		const epoch = currencyEpoch;
 		const controller = new AbortController();
 		polling = controller;
 		const result = await runOwned(controller.signal, (signal) =>
@@ -202,8 +205,11 @@ export function createCheckoutClient(
 			(view) => ({ view }),
 			() => null,
 		);
-		if (controller.signal.aborted) return;
-		polling = undefined;
+		if (polling === controller) polling = undefined;
+		if (controller.signal.aborted || epoch !== currencyEpoch) {
+			if (pollActive && !destroyed && !polling) schedulePoll();
+			return;
+		}
 		if (!pollActive) return;
 		if (result?.view && pollStartedAt === null) pollStartedAt = Date.now();
 		if (result && !destroyed && !sameAttempt(snapshot.attempt, result.view)) {
@@ -230,12 +236,19 @@ export function createCheckoutClient(
 		else if (pollTimer === undefined) void poll();
 	};
 
-	if (!initialPaymentOptions)
+	if (!initialPaymentOptions) {
+		const initialEpoch = currencyEpoch;
 		void runOwned(undefined, (signal) =>
 			baseTransport.paymentOptions(signal),
 		).then(
 			(result) => {
 				if (destroyed) return;
+				if (initialEpoch !== currencyEpoch) {
+					update({
+						options: { status: "ready", value: result.options },
+					});
+					return;
+				}
 				update({
 					options: { status: "ready", value: result.options },
 					currency: result.currency,
@@ -252,6 +265,7 @@ export function createCheckoutClient(
 				});
 			},
 		);
+	}
 
 	return {
 		transport: ownedTransport,
@@ -265,19 +279,36 @@ export function createCheckoutClient(
 			return snapshot;
 		},
 		async switchCurrency(currency) {
-			if (destroyed || currency === snapshot.currency) return;
-			const nextTotals = await runOwned(undefined, (signal) =>
-				baseTransport.switchCurrency(currency, signal),
-			);
-			if (!destroyed) {
-				update({
-					currency: nextTotals?.currency ?? currency,
-					totals:
-						nextTotals ??
-						(snapshot.totals?.currency === currency ? snapshot.totals : null),
-					attempt: null,
-				});
+			if (destroyed || (currency === snapshot.currency && !currencySwitch))
+				return;
+			const epoch = ++currencyEpoch;
+			currencySwitch?.abort();
+			const controller = new AbortController();
+			currencySwitch = controller;
+			let nextTotals: CheckoutSessionTotals | void;
+			try {
+				nextTotals = await runOwned(controller.signal, (signal) =>
+					baseTransport.switchCurrency(currency, signal),
+				);
+			} catch (error) {
+				if (!destroyed && epoch !== currencyEpoch && isAbortError(error))
+					return;
+				throw error;
+			} finally {
+				if (currencySwitch === controller) currencySwitch = undefined;
 			}
+			if (destroyed || epoch !== currencyEpoch) return;
+			polling?.abort();
+			polling = undefined;
+			pollStartedAt = null;
+			update({
+				currency: nextTotals?.currency ?? currency,
+				totals:
+					nextTotals ??
+					(snapshot.totals?.currency === currency ? snapshot.totals : null),
+				attempt: null,
+			});
+			if (pollActive) schedulePoll();
 		},
 		pollAttempt() {
 			if (destroyed) return () => {};
@@ -298,6 +329,8 @@ export function createCheckoutClient(
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			currencySwitch?.abort();
+			currencySwitch = undefined;
 			activePollers.clear();
 			stopPolling();
 			for (const controller of controllers) controller.abort();
