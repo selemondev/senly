@@ -50,15 +50,22 @@ const readingKeys = (device: string, id?: string) => {
 /** Bills each reading as the usage since the last one, such as a Wi-Fi session's bytes sent at logout. */
 export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "delta";
-	readonly #options: DeltaStrategyOptions;
+	readonly #options: { property: string; scale: number };
 	readonly #carry = new Map<string, number>();
 
+	/** Throws a `RangeError` if `scale` is not a finite number above 0. */
 	constructor(options: DeltaStrategyOptions) {
-		this.#options = options;
+		const { property, scale = 1 } = options;
+		if (!(Number.isFinite(scale) && scale > 0)) {
+			throw new RangeError(
+				`DeltaStrategy scale must be a finite number above 0. The value is ${scale}.`,
+			);
+		}
+		this.#options = { property, scale };
 	}
 
 	client(context: StrategyContext): ReadingClient {
-		const { property, scale = 1 } = this.#options;
+		const { property, scale } = this.#options;
 		const carryKey = JSON.stringify([
 			context.eventName,
 			context.externalCustomerId,
