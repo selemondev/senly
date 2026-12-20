@@ -5,15 +5,10 @@ import { publicIdSchema } from "@/core/utils/public-id";
 
 import { checkoutSessionLineItemCreateRequestSchema } from "./checkout-session-line-items.schema";
 import { publishedCurrencySchema } from "./published-currency";
+import { redirectPathSchema } from "./redirect-path";
 
 const PaymentLinkIdSchema = publicIdSchema("plink");
-const RedirectPathSchema = z
-	.string()
-	.min(1)
-	.regex(
-		/^\/(?![/\\])[^\\\p{Cc}]*$/u,
-		"Expected an app-relative path starting with '/'",
-	);
+const RedirectPathSchema = redirectPathSchema;
 
 export const paymentLinkCreateRequestSchema = z.object({
 	line_items: z
