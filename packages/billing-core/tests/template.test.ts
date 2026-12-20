@@ -16,6 +16,12 @@ describe("fill", () => {
 	it("keeps zero values", () => {
 		expect(fill("{n} left", { n: 0 })).toBe("0 left");
 	});
+
+	it("ignores inherited prototype keys", () => {
+		expect(fill("Hello {toString} {constructor} {__proto__}", {})).toBe(
+			"Hello {toString} {constructor} {__proto__}",
+		);
+	});
 });
 
 describe("plural", () => {
