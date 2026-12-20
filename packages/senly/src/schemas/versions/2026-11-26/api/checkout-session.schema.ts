@@ -14,15 +14,10 @@ import {
 	checkoutSessionLineItemResponseSchema,
 } from "./checkout-session-line-items.schema";
 import { publishedCurrencySchema } from "./published-currency";
+import { redirectPathSchema } from "./redirect-path";
 
 const MetadataSchema = metadataSchema;
-const RedirectPathSchema = z
-	.string()
-	.min(1)
-	.regex(
-		/^\/(?![/\\])[^\\\p{Cc}]*$/u,
-		"Expected an app-relative path starting with '/'",
-	);
+const RedirectPathSchema = redirectPathSchema;
 const CheckoutLinkConfigSchema = z.object({
 	base_url: z.url(),
 	path: z.string().min(1).optional(),

@@ -16,6 +16,7 @@ import {
 	PUBLISHED_PROVIDER,
 	publishedProviderSchema,
 } from "./published-provider";
+import { redirectPathSchema } from "./redirect-path";
 
 const MetadataSchema = metadataSchema;
 const ProviderSchema = publishedProviderSchema;
@@ -23,13 +24,7 @@ const AgentIdentityStatusSchema = z.enum(AgentIdentityStatus);
 const AgentQuoteStatusSchema = z.enum(AgentQuoteStatus);
 const AgentOrderStatusSchema = z.enum(AgentOrderStatus);
 const CheckoutSessionModeSchema = z.enum(CheckoutSessionMode);
-const RedirectPathSchema = z
-	.string()
-	.min(1)
-	.regex(
-		/^\/(?![/\\])[^\\\p{Cc}]*$/u,
-		"Expected an app-relative path starting with '/'",
-	);
+const RedirectPathSchema = redirectPathSchema;
 const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.positive();
 const TimestampSchema = IntegerSchema;

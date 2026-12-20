@@ -15,6 +15,7 @@ import { apiErrorType } from "@/core/api/utils/error-type";
 import type { OpenApiJsonValue } from "@/core/api/utils/openapi";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { ResolvedSenlyPlugin } from "@/core/plugins";
+import { redirectPathSchema } from "@/core/schemas/versions/2026-11-26/api/redirect-path";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 import { partialFake } from "@/test-support/partial-fake";
@@ -104,6 +105,29 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 		}
 
 		collectRefs(value, out);
+	}
+};
+
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to collect regex pattern strings.
+const collectPatterns = (node: unknown, out: string[]) => {
+	if (Array.isArray(node)) {
+		for (const item of node) {
+			collectPatterns(item, out);
+		}
+		return;
+	}
+
+	if (!(node instanceof Object)) {
+		return;
+	}
+
+	for (const [key, value] of Object.entries(node)) {
+		if (key === "pattern" && isString(value)) {
+			out.push(value);
+			continue;
+		}
+
+		collectPatterns(value, out);
 	}
 };
 
@@ -1121,6 +1145,36 @@ describe("buildOpenApiDocument", () => {
 			);
 		},
 	);
+
+	test("emits portable JSON Schema patterns without lookarounds or Unicode property escapes", () => {
+		const patterns: string[] = [];
+		collectPatterns(document, patterns);
+
+		expect(patterns.length).toBeGreaterThan(0);
+		const nonPortable = patterns.filter((pattern) =>
+			/\(\?[=!<]|\\p\{/.test(pattern),
+		);
+		expect(nonPortable).toEqual([]);
+	});
+
+	test("validates redirect paths with portable rules", () => {
+		expect(redirectPathSchema.safeParse("/").success).toBe(true);
+		expect(
+			redirectPathSchema.safeParse("/checkout/success?a=1#done").success,
+		).toBe(true);
+		for (const invalid of [
+			"",
+			"checkout/success",
+			"//evil.example",
+			"/\\evil.example",
+			"/checkout\\evil",
+			"/checkout\nsuccess",
+			"/checkout\u0000success",
+			"/checkout\u0085success",
+		]) {
+			expect(redirectPathSchema.safeParse(invalid).success).toBe(false);
+		}
+	});
 });
 
 const webhookOperation = z.object({
