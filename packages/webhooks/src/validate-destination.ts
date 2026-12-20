@@ -187,16 +187,18 @@ export const resolveAllowedWebhookAddresses = async (
 	return addresses;
 };
 
-const destinationHostname = (url: URL): string => {
+const unwrapHostname = (url: URL): string => {
 	const parsedHostname = url.hostname.toLowerCase();
-	const unwrappedHostname =
-		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
-			? parsedHostname.slice(1, -1)
-			: parsedHostname;
-	return unwrappedHostname.endsWith(".")
-		? unwrappedHostname.slice(0, -1)
-		: unwrappedHostname;
+	return parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
+		? parsedHostname.slice(1, -1)
+		: parsedHostname;
 };
+
+const destinationHostname = (url: URL): string =>
+	unwrapHostname(url).replace(/\.+$/, "");
+
+const hasMalformedHostnameDots = (rawHostname: string): boolean =>
+	rawHostname.startsWith(".") || rawHostname.includes("..");
 
 const isLocalHostname = (hostname: string) =>
 	BLOCKED_HOSTNAMES.has(hostname) ||
@@ -224,12 +226,16 @@ export const findWebhookUrlProblem = (rawUrl: string): string | undefined => {
 		return "URL must not include a username or password.";
 	}
 
+	const rawHostname = unwrapHostname(url);
 	const hostname = destinationHostname(url);
 	if (isBlockedIpLiteral(hostname)) {
 		return `URL host ${hostname} is a private or reserved IP address. Use a public HTTPS host.`;
 	}
 	if (isLocalHostname(hostname)) {
 		return `URL host ${hostname} is a local address. Use a public HTTPS host.`;
+	}
+	if (!hostname || hasMalformedHostnameDots(rawHostname)) {
+		return "URL is not a valid URL.";
 	}
 	return undefined;
 };
@@ -260,6 +266,7 @@ export const validateWebhookDestinationUrl = async (
 		);
 	}
 
+	const rawHostname = unwrapHostname(url);
 	const hostname = destinationHostname(url);
 
 	if (isLocalHostname(hostname)) {
@@ -267,6 +274,10 @@ export const validateWebhookDestinationUrl = async (
 			`Webhook destination hostname is blocked: ${hostname}`,
 			false,
 		);
+	}
+
+	if (!hostname || hasMalformedHostnameDots(rawHostname)) {
+		throw new WebhookDeliveryError("Invalid webhook destination URL", false);
 	}
 
 	if (getIpFamily(hostname) !== 0) {
