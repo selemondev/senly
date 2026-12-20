@@ -2,6 +2,7 @@
 	import type { WithoutChild } from "bits-ui";
 	import { Tabs } from "bits-ui";
 
+	import { trackTabIndicator } from "../../lib/tabs-indicator.js";
 	import { cn } from "./cn.js";
 	import { getTabsListSettings } from "./tabs-context.js";
 
@@ -36,6 +37,13 @@
 			data-slot="tabs-list"
 			class={cn("senly-tabs__list", className)}
 		>
+			<span
+				{@attach trackTabIndicator}
+				role="presentation"
+				data-slot="tabs-indicator"
+				data-orientation={props["data-orientation"]}
+				class="senly-tabs__indicator"
+			></span>
 			{@render children?.()}
 		</div>
 	{/snippet}
