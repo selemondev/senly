@@ -2159,6 +2159,11 @@
 	gap: 2px;
 }
 
+.senly-menu__item[data-disabled]:has(.domain-menu-item__reason) {
+	color: var(--senly-color-muted-foreground);
+	opacity: 1;
+}
+
 .domain-menu-item__reason {
 	max-width: 32ch;
 	font-size: var(--senly-text-sm);

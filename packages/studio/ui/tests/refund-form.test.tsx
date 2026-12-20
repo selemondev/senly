@@ -25,7 +25,11 @@ import type {
 	RefundSummary,
 	RefundTarget,
 } from "../../src/lanes/domain/contract";
-import type { ConnectorClient, Handshake } from "../src/lib/connector";
+import {
+	connectorBaseUrl,
+	type ConnectorClient,
+	type Handshake,
+} from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
 import {
 	EXCHANGE_WARNING,
@@ -336,9 +340,10 @@ describe("refund create form", () => {
 		await settle(() => button("Start refund").click());
 		await settle(() => {});
 
-		expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
-			"/api/studio/domain/refunds",
-			`/api/studio/domain/refunds/${REFUND_ID}/process`,
+		const base = connectorBaseUrl(4983);
+		expect(requests.map((request) => request.url)).toEqual([
+			`${base}/api/studio/domain/refunds`,
+			`${base}/api/studio/domain/refunds/${REFUND_ID}/process`,
 		]);
 		expect(requests[0]?.body).toMatchObject({
 			paymentIntentId: INTENT_ID,

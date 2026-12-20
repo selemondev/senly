@@ -118,7 +118,10 @@ const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
 		header: "Unit amount",
 		kind: "money",
 		priority: 3,
-		cell: (line) => formatMoney(line.unitAmount, line.currency),
+		cell: (line) =>
+			line.unitAmount === null
+				? "—"
+				: formatMoney(line.unitAmount, line.currency),
 	},
 	{
 		id: "amount",

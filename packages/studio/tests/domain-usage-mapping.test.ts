@@ -248,6 +248,7 @@ describe("readMeters", () => {
 					endingBefore: METER.id,
 					active: false,
 					eventName: "api.call",
+					order: "asc",
 				},
 				NOW,
 			),
@@ -264,8 +265,14 @@ describe("readMeters", () => {
 		});
 		await readMeters(ctx, { limit: 25 }, NOW);
 		expect(listed).toEqual([
-			[50, undefined, METER.id, { active: false, event_name: "api.call" }],
-			[25, undefined, undefined, {}],
+			[
+				50,
+				undefined,
+				METER.id,
+				{ active: false, event_name: "api.call" },
+				"asc",
+			],
+			[25, undefined, undefined, {}, undefined],
 		]);
 	});
 
@@ -359,6 +366,7 @@ describe("readUsageEvents", () => {
 			limit: 25,
 			customer: EVENT.customer_id ?? "",
 			eventName: "api.call",
+			order: "asc",
 			from: "2026-09-01T00:00:00.000Z",
 			to: "2026-09-30T00:00:00.000Z",
 		});
@@ -373,6 +381,7 @@ describe("readUsageEvents", () => {
 					timestamp_gte: new Date("2026-09-01T00:00:00.000Z"),
 					timestamp_lte: new Date("2026-09-30T00:00:00.000Z"),
 				},
+				"asc",
 			],
 		]);
 		expect(customerReads).toEqual([[EVENT.customer_id?.slice(4)]]);

@@ -37,6 +37,7 @@ const INVOICE = {
 	id: ID,
 	number: "INV-1004",
 	status: "DRAFT",
+	draftLineCount: 1,
 	customerId: CUSTOMER,
 	customerName: "Amina Otieno",
 	collectionMethod: "SEND_INVOICE",
@@ -191,7 +192,10 @@ describe("domain client invoices", () => {
 				customer: CUSTOMER,
 				number: "INV-1004",
 			}),
-		).resolves.toMatchObject({ data: [{ id: ID }], hasMore: false });
+		).resolves.toMatchObject({
+			data: [{ id: ID, draftLineCount: 1 }],
+			hasMore: false,
+		});
 
 		const [url] = onlyCall(calls);
 		const sent = new URL(url);

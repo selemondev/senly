@@ -317,18 +317,19 @@ export const InvoicesListPage = (): ReactElement => {
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const [dialog, setDialog] = useState<RowDialog | null>(null);
 	const rowItems = (invoice: InvoiceListRow): DetailMenuItem[] =>
-		invoiceActionsFor(invoice.status, 1).flatMap(({ action, disabledReason }) =>
-			action === "edit" || action === "add_line"
-				? []
-				: [
-						{
-							id: action,
-							label: ROW_ACTION_LABELS[action],
-							destructive: action !== "finalize",
-							disabledReason: readOnly ?? disabledReason,
-							onSelect: () => setDialog({ invoice, action, open: true }),
-						},
-					],
+		invoiceActionsFor(invoice.status, invoice.draftLineCount).flatMap(
+			({ action, disabledReason }) =>
+				action === "edit" || action === "add_line"
+					? []
+					: [
+							{
+								id: action,
+								label: ROW_ACTION_LABELS[action],
+								destructive: action !== "finalize",
+								disabledReason: readOnly ?? disabledReason,
+								onSelect: () => setDialog({ invoice, action, open: true }),
+							},
+						],
 		);
 
 	const statusCounts = useFacetCounts(client, "invoices", "status");

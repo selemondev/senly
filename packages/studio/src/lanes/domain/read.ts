@@ -361,6 +361,7 @@ export type SdkCheckoutSession = {
 	id: string;
 	currency?: string;
 	mode: string;
+	trial_period_days?: number | null;
 	customer_id: string;
 	customer_email: string;
 	status: string;
@@ -383,8 +384,11 @@ export type CheckoutPrice = {
 	productName: string;
 	unitAmount: number;
 	currency: string;
+	type?: string;
+	trialPeriodDays?: number | null;
 	transform?: SdkPrice["transform_quantity"];
 	currencyOptions?: Map<string, number>;
+	meteredTierCurrencies?: Set<string>;
 };
 
 export type SdkUsageEvent = {
@@ -1428,6 +1432,16 @@ export type DomainContext = {
 			Array<{ price_id: string; currency: string; unit_amount: number | null }>
 		>;
 		findMany(data: {
+			model: "price_tiers";
+			where: DomainWhere[];
+			limit: number;
+		}): Promise<Array<{ id: number; price_id: string }>>;
+		findMany(data: {
+			model: "price_tier_currency_options";
+			where: [{ field: "price_tier_id"; value: number[]; operator: "in" }];
+			limit: number;
+		}): Promise<Array<{ price_tier_id: number; currency: string }>>;
+		findMany(data: {
 			model: "benefits";
 			where?: DomainWhere[];
 			limit?: number;
@@ -1480,6 +1494,7 @@ export type DomainContext = {
 		>;
 		countBy(data: {
 			model:
+				| "invoice_line_items"
 				| "prices"
 				| "webhook_deliveries"
 				| "benefit_grants"
@@ -8993,11 +9008,34 @@ const toInvoiceSummaries = async (
 	);
 };
 
+const readDraftLineCounts = async (
+	ctx: DomainContext,
+	invoices: SdkInvoice[],
+): Promise<Map<string, number>> => {
+	const ids = invoices.flatMap((invoice) =>
+		invoice.status === "DRAFT"
+			? [invoice.id.slice(INVOICE_ID_PREFIX.length)]
+			: [],
+	);
+	if (ids.length === 0) return new Map();
+	const groups = await ctx.adapter.countBy({
+		model: "invoice_line_items",
+		groupBy: "invoice_id",
+		where: [{ field: "invoice_id", value: ids, operator: "in" }],
+	});
+	return new Map(
+		groups.map(({ key, count }) => [`${INVOICE_ID_PREFIX}${key}`, count]),
+	);
+};
+
 export const toInvoiceListRows = async (
 	ctx: DomainContext,
 	invoices: SdkInvoice[],
 ): Promise<InvoiceListRow[]> => {
-	const summaries = await toInvoiceSummaries(ctx, invoices);
+	const [summaries, draftLineCounts] = await Promise.all([
+		toInvoiceSummaries(ctx, invoices),
+		readDraftLineCounts(ctx, invoices),
+	]);
 	const bare = invoices.map((invoice) =>
 		invoice.id.slice(INVOICE_ID_PREFIX.length),
 	);
@@ -9066,6 +9104,7 @@ export const toInvoiceListRows = async (
 		// SAFETY: payment_intents.status is constrained by the database schema to PaymentIntentStatus values.
 		return {
 			...summary,
+			draftLineCount: draftLineCounts.get(summary.id) ?? 0,
 			subscriptionId: invoices[index]?.subscription_id ?? null,
 			billingReason: extra?.billing_reason ?? null,
 			attemptCount: invoices[index]?.attempt_count ?? 0,
@@ -11038,13 +11077,26 @@ const publicPriceId = (id: string): string =>
 
 type CheckoutLines = {
 	currency?: string;
+	mode: string;
+	trial_period_days?: number | null;
 	line_items: ReadonlyArray<{ price_id: string; quantity: number }>;
 };
 
 const pricedCheckout = (
 	input: CheckoutLines,
 	prices: ReadonlyMap<string, CheckoutPrice>,
+	source: "session" | "link",
 ) => {
+	const startsTrial =
+		source === "session" &&
+		input.mode === "SUBSCRIPTION" &&
+		(input.trial_period_days != null
+			? input.trial_period_days > 0
+			: input.line_items.some(
+					(line) =>
+						(prices.get(publicPriceId(line.price_id))?.trialPeriodDays ?? 0) >
+						0,
+				));
 	const [first] = input.line_items;
 	const currency =
 		input.currency ??
@@ -11055,13 +11107,18 @@ const pricedCheckout = (
 		const priceId = publicPriceId(line.price_id);
 		const price = prices.get(priceId);
 		if (price === undefined || currency === undefined) continue;
+		const metered = source === "session" && price.type === "METERED";
 		const unitAmount =
-			price.currency === currency
-				? price.unitAmount
-				: price.currencyOptions?.get(currency);
+			metered && price.meteredTierCurrencies?.has(currency)
+				? null
+				: price.currency === currency
+					? price.unitAmount
+					: price.currencyOptions?.get(currency);
 		if (unitAmount === undefined) continue;
 		const lineAmount =
-			unitAmount * billedQuantity(line.quantity, price.transform);
+			startsTrial || metered || unitAmount === null
+				? 0
+				: unitAmount * billedQuantity(line.quantity, price.transform);
 		lineItems.push({
 			priceId,
 			productId: price.productId,
@@ -11074,9 +11131,9 @@ const pricedCheckout = (
 		amount += lineAmount;
 	}
 	if (lineItems.length !== input.line_items.length || lineItems.length === 0) {
-		return { lineItems, amount: 0, currency: null };
+		return { lineItems, amount: 0, currency: null, startsTrial };
 	}
-	return { lineItems, amount, currency: currency ?? null };
+	return { lineItems, amount, currency: currency ?? null, startsTrial };
 };
 
 export const toCheckoutSessionSummary = (
@@ -11089,6 +11146,7 @@ export const toCheckoutSessionSummary = (
 	const { amount, currency } = pricedCheckout(
 		{ ...session, line_items: lines },
 		prices,
+		"session",
 	);
 	// SAFETY: checkout_sessions.mode and status are constrained by the database schema to CheckoutSessionMode and CheckoutSessionStatus.
 	return {
@@ -11125,9 +11183,46 @@ export const toCheckoutSessionSummary = (
 	};
 };
 
+const readMeteredTierCurrencies = async (
+	ctx: DomainContext,
+	prices: ReadonlyMap<string, CheckoutPrice>,
+	priceIds: string[],
+) => {
+	if (priceIds.length === 0) return;
+	const tiers = await ctx.adapter.findMany({
+		model: "price_tiers",
+		where: [{ field: "price_id", value: priceIds, operator: "in" }],
+		limit: UNCAPPED,
+	});
+	if (tiers.length === 0) return;
+	const options = await ctx.adapter.findMany({
+		model: "price_tier_currency_options",
+		where: [
+			{
+				field: "price_tier_id",
+				value: tiers.map((tier) => tier.id),
+				operator: "in",
+			},
+		],
+		limit: UNCAPPED,
+	});
+	const byPrice = Map.groupBy(tiers, (tier) => tier.price_id);
+	for (const [currency, rows] of Map.groupBy(
+		options,
+		(option) => option.currency,
+	)) {
+		const covered = new Set(rows.map((row) => row.price_tier_id));
+		for (const [id, priceTiers] of byPrice) {
+			if (priceTiers.every((tier) => covered.has(tier.id)))
+				prices.get(publicPriceId(id))?.meteredTierCurrencies?.add(currency);
+		}
+	}
+};
+
 const readLinePrices = async (
 	ctx: DomainContext,
 	groups: ReadonlyArray<CheckoutLines>,
+	source: "session" | "link" = "session",
 ): Promise<Map<string, CheckoutPrice>> => {
 	const prices = await readPricesById(
 		ctx,
@@ -11136,21 +11231,32 @@ const readLinePrices = async (
 		),
 	);
 	const alternates = new Set<string>();
+	const tieredMeters = new Set<string>();
 	for (const { currency, line_items } of groups) {
 		if (!currency) continue;
 		for (const line of line_items) {
 			const id = publicPriceId(line.price_id);
-			if (prices.get(id)?.currency !== currency) {
-				alternates.add(id.slice(PRICE_ID_PREFIX.length));
-			}
+			const price = prices.get(id);
+			if (!price || price.currency === currency) continue;
+			const ids =
+				source === "session" && price.meteredTierCurrencies
+					? tieredMeters
+					: alternates;
+			ids.add(id.slice(PRICE_ID_PREFIX.length));
 		}
 	}
-	if (alternates.size === 0) return prices;
-	const options = await ctx.adapter.findMany({
-		model: "price_currency_options",
-		where: [{ field: "price_id", value: [...alternates], operator: "in" }],
-		limit: UNCAPPED,
-	});
+	const [options] = await Promise.all([
+		alternates.size === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "price_currency_options",
+					where: [
+						{ field: "price_id", value: [...alternates], operator: "in" },
+					],
+					limit: UNCAPPED,
+				}),
+		readMeteredTierCurrencies(ctx, prices, [...tieredMeters]),
+	]);
 	for (const option of options) {
 		const price = prices.get(publicPriceId(option.price_id));
 		if (!price || option.unit_amount === null) continue;
@@ -11191,6 +11297,13 @@ const readPricesById = async (
 				{
 					productId,
 					productName: productNameOf({ product_id: productId }, productNames),
+					type: row.type,
+					trialPeriodDays: row.trial_period_days,
+					meteredTierCurrencies:
+						row.type === "METERED" &&
+						(row.model === "TIERED" || row.model === "VOLUME")
+							? new Set([row.currency])
+							: undefined,
 					transform: {
 						divide_by: row.transform_quantity_divide_by,
 						round: row.transform_quantity_round,
@@ -11381,13 +11494,15 @@ export const readCheckoutSessionDetail = async (
 				limit: 1,
 			}),
 		]);
-	const invoice = await readSessionInvoice(ctx, session, intent);
-
 	const {
 		lineItems,
 		currency,
 		amount: subtotal,
-	} = pricedCheckout(session, prices);
+		startsTrial,
+	} = pricedCheckout(session, prices, "session");
+	const invoice = startsTrial
+		? null
+		: await readSessionInvoice(ctx, session, intent);
 	const testClockId = rawRow?.test_clock_id ?? null;
 	const testClock =
 		testClockId === null
@@ -11428,7 +11543,7 @@ export const readCheckoutSessionDetail = async (
 							subtotal,
 							discount: null,
 							tax: null,
-							total: discountId === null ? subtotal : null,
+							total: subtotal === 0 || discountId === null ? subtotal : null,
 							currency,
 							fromInvoice: false,
 						}
@@ -11459,21 +11574,26 @@ const toPaymentLinkSummary = (
 	row: PaymentLinkRow,
 	prices: ReadonlyMap<string, CheckoutPrice>,
 ): PaymentLinkSummary => {
-	const { lineItems, currency, amount } = pricedCheckout(row, prices);
+	const { lineItems, currency, amount } = pricedCheckout(row, prices, "link");
 	return {
 		id: `${PAYMENT_LINK_ID_PREFIX}${row.id}`,
 		url: row.url,
 		mode: row.mode,
 		active: row.active,
 		allowPromotionCodes: row.allow_promotion_codes,
-		lineItems: lineItems.map(
-			({ priceId, productName, unitAmount, currency, quantity }) => ({
-				priceId,
-				productName,
-				unitAmount,
-				currency,
-				quantity,
-			}),
+		lineItems: lineItems.flatMap(
+			({ priceId, productName, unitAmount, currency, quantity }) =>
+				unitAmount === null
+					? []
+					: [
+							{
+								priceId,
+								productName,
+								unitAmount,
+								currency,
+								quantity,
+							},
+						],
 		),
 		amount,
 		currency,
@@ -11502,7 +11622,7 @@ export const readPaymentLinks = async (
 		sortBy: { field: "id", direction },
 	});
 	const page = cursorPage(found, query.limit, backward);
-	const prices = await readLinePrices(ctx, page.rows);
+	const prices = await readLinePrices(ctx, page.rows, "link");
 	const physicalIds = page.rows.map((row) => row.id);
 	const sessions =
 		physicalIds.length === 0
