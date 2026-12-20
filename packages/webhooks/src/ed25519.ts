@@ -108,19 +108,18 @@ export async function verifyAsymmetric(
 			"At least one trusted public key is required",
 			"INVALID_SECRET",
 		);
+	const rawKeys = options.publicKeys.map((value) => readKey(value, "whpk_"));
+	const keys = await Promise.all(
+		rawKeys.map((raw) =>
+			subtle.importKey("raw", raw, "Ed25519", false, ["verify"]),
+		),
+	);
 	const hash = await digest(options.endpointId, id, timestamp, body);
 	const candidates = signatures
 		.split(" ")
 		.filter((value) => /^v2a,[A-Za-z0-9+/]{86}==$/.test(value))
 		.map((value) => decode(value.slice(4)));
-	for (const value of options.publicKeys) {
-		const key = await subtle.importKey(
-			"raw",
-			readKey(value, "whpk_"),
-			"Ed25519",
-			false,
-			["verify"],
-		);
+	for (const key of keys) {
 		for (const candidate of candidates) {
 			if (await subtle.verify("Ed25519", key, candidate, hash)) return;
 		}

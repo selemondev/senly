@@ -94,3 +94,31 @@ it("supports rotating trusted public keys without falling back to HMAC", async (
 		),
 	).rejects.toMatchObject({ code: "SIGNATURE_MISMATCH" });
 });
+
+it("rejects malformed publicKeys regardless of array order", async () => {
+	const pair = await generateSigningKeyPair();
+	const key = await importSigningKey(pair.privateKey);
+	const endpointId = "we_order";
+	const id = "msg_order";
+	const timestamp = 1674087231;
+	const body = '{"ok":true}';
+	const signature = await signAsymmetric(endpointId, id, timestamp, body, key);
+	const headers = {
+		"webhook-id": id,
+		"webhook-signature": signature,
+		"webhook-timestamp": String(timestamp),
+	};
+
+	for (const publicKeys of [
+		[pair.publicKey, "not-a-valid-key"],
+		["not-a-valid-key", pair.publicKey],
+	]) {
+		await expect(
+			verifyWithOptions(body, headers, {
+				endpointId,
+				publicKeys,
+				tolerance: Number.MAX_SAFE_INTEGER,
+			}),
+		).rejects.toMatchObject({ code: "INVALID_SECRET" });
+	}
+});
