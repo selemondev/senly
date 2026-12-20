@@ -19,20 +19,35 @@ const idempotencyRecordMachineTypes: IdempotencyRecordMachineTypes = {};
 export const idempotencyRecordMachine = setup({
 	types: idempotencyRecordMachineTypes,
 }).createMachine({
-	id: "idempotencyRecord",
+	id: "idempotency_record",
 	initial: IdempotencyRecordStatus.PENDING,
 	states: {
 		[IdempotencyRecordStatus.PENDING]: {
 			on: {
-				RECLAIM_EXPIRED_LOCK: IdempotencyRecordStatus.PENDING,
-				COMPLETE: IdempotencyRecordStatus.COMPLETED,
-				FAIL: IdempotencyRecordStatus.FAILED,
+				RECLAIM_EXPIRED_LOCK: {
+					target: IdempotencyRecordStatus.PENDING,
+					description:
+						"a retry takes over an in-progress idempotency key after its lock expires",
+				},
+				COMPLETE: {
+					target: IdempotencyRecordStatus.COMPLETED,
+					description:
+						"the request finishes and stores its replayable response",
+				},
+				FAIL: {
+					target: IdempotencyRecordStatus.FAILED,
+					description: "the request fails and records the failure state",
+				},
 			},
 		},
 		[IdempotencyRecordStatus.COMPLETED]: { type: "final" },
 		[IdempotencyRecordStatus.FAILED]: {
 			on: {
-				RECLAIM_UNREPLAYABLE: IdempotencyRecordStatus.PENDING,
+				RECLAIM_UNREPLAYABLE: {
+					target: IdempotencyRecordStatus.PENDING,
+					description:
+						"a retry reopens a failed record that stored no replayable response",
+				},
 			},
 		},
 	},
