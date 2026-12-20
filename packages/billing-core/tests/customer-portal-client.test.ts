@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+	portalInvoiceStatus,
+	portalOpenInvoiceCount,
+} from "../src/customer-portal";
+import {
 	CUSTOMER_PORTAL_ACTION_ERRORS,
 	type CustomerPortalClient,
 	type CustomerPortalClientSnapshot,
 	type CustomerPortalFetch,
 	createCustomerPortalClient,
 } from "../src/customer-portal-client";
+import { isInvoicePayable } from "../src/invoices";
 
 const API = "https://api.example.com/v1/";
 const PREFIX = "https://api.example.com/v1/customer_portal/cpt_token";
@@ -121,6 +126,14 @@ function portalRoutes(overrides: readonly [string, Route][] = []) {
 						available_credits: 1_000,
 						billable_usage: 0,
 					},
+					{
+						meter_id: "mtr_2",
+						meter_name: "Exports",
+						subscription_id: "sub_1",
+						measured_usage: 100,
+						available_credits: 0,
+						billable_usage: 60,
+					},
 				]),
 			},
 		],
@@ -222,15 +235,58 @@ describe("createCustomerPortalClient", () => {
 						id: "mtr_1",
 						name: "API calls",
 						used: 420,
-						limit: 1_000,
+						availableCredits: 1_000,
+						billableUsage: 0,
 						unit: "",
 						resetsOn: "Feb 1, 2027",
+					},
+					{
+						id: "mtr_2",
+						name: "Exports",
+						used: 100,
+						availableCredits: 0,
+						billableUsage: 60,
+						unit: "",
 					},
 				],
 			},
 		});
 		expect(calls.every((call) => call.init?.credentials === "omit")).toBe(true);
 		expect(portal.invoicePdfUrl("in_1")).toBe(`${PREFIX}/invoices/in_1/pdf`);
+	});
+
+	it("keeps overdue open invoices payable and excludes uncollectible ones", async () => {
+		const pastDue = {
+			currency: "KES",
+			total: 1_000,
+			due_date: 1_700_000_000,
+			created_at: 1_699_000_000,
+		};
+		const { fetch } = portalRoutes([
+			[
+				`GET ${PREFIX}/invoices?limit=100`,
+				{
+					status: 200,
+					body: list([
+						{ ...pastDue, id: "in_1", status: "UNCOLLECTIBLE" },
+						{ ...pastDue, id: "in_2", status: "OPEN" },
+					]),
+				},
+			],
+		]);
+		const portal = client(fetch);
+		await settled(portal);
+		const invoices = portal.getSnapshot().data?.invoices ?? [];
+		expect(
+			invoices.map(({ status }) => [
+				portalInvoiceStatus[status].label,
+				isInvoicePayable(status),
+			]),
+		).toEqual([
+			["Uncollectible", false],
+			["Overdue", true],
+		]);
+		expect(portalOpenInvoiceCount(invoices, undefined)).toBe(1);
 	});
 
 	it("displays the billable package count, including zero", async () => {

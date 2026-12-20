@@ -58,9 +58,7 @@ const portalPaymentMethodView = (
 });
 
 const isPayable = (invoice: InvoiceResponse) =>
-	(invoice.status === InvoiceStatus.OPEN ||
-		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
-	invoice.amount_due > 0;
+	invoice.status === InvoiceStatus.OPEN && invoice.amount_due > 0;
 
 const portalInvoiceView = (
 	ctx: PortalRouteContext,

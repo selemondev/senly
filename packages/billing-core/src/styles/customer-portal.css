@@ -1700,6 +1700,7 @@
 
 :where(
 	.senly-customer-portal__status--success,
+	.senly-customer-portal__status--info,
 	.senly-customer-portal__status--warning,
 	.senly-customer-portal__status--destructive
 )::before {
@@ -1713,6 +1714,11 @@
 :where(.senly-customer-portal) .senly-customer-portal__status--success {
 	background-color: var(--senly-color-success-subtle, #e6fae9);
 	color: var(--senly-color-success-subtle-foreground, #21763c);
+}
+
+:where(.senly-customer-portal) .senly-customer-portal__status--info {
+	background-color: var(--senly-color-info-subtle, #eaf1fe);
+	color: var(--senly-color-info-subtle-foreground, #1d4fc4);
 }
 
 :where(.senly-customer-portal) .senly-customer-portal__status--warning {

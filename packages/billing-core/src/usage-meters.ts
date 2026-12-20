@@ -11,6 +11,8 @@ export type UsageMeter = {
 	name: string;
 	used: number;
 	limit?: number;
+	availableCredits?: number;
+	billableUsage?: number;
 	unit: string;
 	resetsOn?: string;
 };
@@ -57,30 +59,46 @@ export function meterView(
 	meter: UsageMeter,
 	formatNumber: (n: number) => string,
 ): MeterView {
-	const ratio =
-		meter.limit === undefined ? null : usageRatio(meter.used, meter.limit);
-	const tone: MeterTone = ratio === null ? "unlimited" : usageTone(ratio);
 	const used = formatNumber(meter.used);
-	const limit =
-		meter.limit === undefined ? undefined : formatNumber(meter.limit);
 	const unit = meter.unit ? ` ${meter.unit}` : "";
-	const valueText =
-		limit === undefined
-			? `${used}${unit}, no limit`
-			: `${used} of ${limit}${unit}`;
-	const status =
-		tone === "critical"
-			? "Limit reached"
-			: meter.limit === undefined
-				? "No limit"
-				: `${usagePercent(meter.used, meter.limit)}% used`;
+	if (meter.limit === undefined) {
+		const details: string[] = [];
+		if (meter.availableCredits !== undefined) {
+			const credits = formatNumber(meter.availableCredits);
+			details.push(
+				meter.availableCredits === 1
+					? `${credits} credit left`
+					: `${credits} credits left`,
+			);
+		}
+		if (meter.billableUsage !== undefined)
+			details.push(`${formatNumber(meter.billableUsage)} billable`);
+		const status = details.join(" · ");
+		return {
+			tone: status ? "default" : "unlimited",
+			ratio: null,
+			used,
+			limit: undefined,
+			valueText: status
+				? `${used}${unit} used, ${status}`
+				: `${used}${unit}, no limit`,
+			status: status || "No limit",
+			width: "0%",
+		};
+	}
+	const limit = formatNumber(meter.limit);
+	const ratio = usageRatio(meter.used, meter.limit);
+	const tone = usageTone(ratio);
 	return {
 		tone,
 		ratio,
 		used,
 		limit,
-		valueText,
-		status,
-		width: `${Math.min(ratio ?? 0, 1) * 100}%`,
+		valueText: `${used} of ${limit}${unit}`,
+		status:
+			tone === "critical"
+				? "Limit reached"
+				: `${usagePercent(meter.used, meter.limit)}% used`,
+		width: `${Math.min(ratio, 1) * 100}%`,
 	};
 }
