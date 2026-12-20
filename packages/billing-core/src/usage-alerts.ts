@@ -181,7 +181,7 @@ export type UsageAlertMeterView = {
 	limit: string;
 	valueNow: number;
 	valueText: string;
-	/** Width of the progress indicator, capped at 100%. */
+	/** Width of the progress indicator, clamped between 0% and 100%. */
 	width: string;
 	usedLabel: string;
 };
@@ -200,9 +200,9 @@ export function usageAlertMeterView(
 		tone: usageTone(ratio),
 		used,
 		limit,
-		valueNow: Math.min(meter.used, meter.limit),
+		valueNow: Math.max(0, Math.min(meter.used, meter.limit)),
 		valueText: `${used} of ${limit} ${meter.unit}`,
-		width: `${Math.min(percent, 100)}%`,
+		width: `${Math.max(0, Math.min(percent, 100))}%`,
 		usedLabel: fill(labels.used, {
 			percent: usagePercent(meter.used, meter.limit),
 		}),

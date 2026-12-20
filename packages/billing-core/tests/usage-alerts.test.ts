@@ -211,6 +211,17 @@ describe("usageAlertMeterView", () => {
 		expect(view.tone).toBe("warning");
 		expect(view.width).toBe("80%");
 	});
+
+	it("clamps width and valueNow to zero when usage is negative", () => {
+		const view = usageAlertMeterView(
+			{ id: "api", name: "API", used: -5, limit: 100, unit: "calls" },
+			format,
+			defaultUsageAlertsLabels,
+		);
+		expect(view.width).toBe("0%");
+		expect(view.valueNow).toBe(0);
+		expect(view.tone).toBe("default");
+	});
 });
 
 describe("usageAlertStopNote", () => {
