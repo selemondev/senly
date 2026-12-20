@@ -334,3 +334,36 @@ test("a TanStack AI adapter sends usage when a chat run finishes", async () => {
 			Number(event?.properties.output_tokens),
 	);
 });
+
+test("streamed SSE metering flushes a final data line that ends without a trailing newline", async () => {
+	const { fake, ingestion } = llmIngestion();
+	const openai = new OpenAI({
+		apiKey: "test",
+		fetch: async () =>
+			new Response(
+				`data: ${JSON.stringify({ id: "chatcmpl_eof", object: "chat.completion.chunk", created: 0, model: "gpt-4.1-nano", choices: [{ index: 0, delta: { content: "Hi" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "chatcmpl_eof", object: "chat.completion.chunk", created: 0, model: "gpt-4.1-nano", choices: [], usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } })}`,
+				{ headers: { "content-type": "text/event-stream" } },
+			),
+	});
+	const wrapped = ingestion
+		.strategy(new LLMStrategy(openai))
+		.ingest("ai.usage")
+		.client({ externalCustomerId: "user_eof" });
+
+	const stream = await wrapped.chat.completions.create({
+		model: "gpt-4.1-nano",
+		messages: [{ role: "user", content: "Hi" }],
+		stream: true,
+	});
+	for await (const _chunk of stream) {
+	}
+	await ingestion.close();
+
+	expect(fake.events()).toHaveLength(1);
+	expect(fake.events()[0]?.properties).toMatchObject({
+		input_tokens: 12,
+		output_tokens: 5,
+		total_tokens: 17,
+		model: "gpt-4.1-nano",
+	});
+});
