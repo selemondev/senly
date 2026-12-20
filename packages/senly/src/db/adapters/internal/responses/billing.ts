@@ -13,6 +13,7 @@ import type {
 	RefundResponse,
 	UnknownRecord,
 } from "@/core/db/adapters/internal/adapter-types";
+import { visibleLineMetadata } from "@/core/db/adapters/internal/billing-thresholds";
 import {
 	formatPriceCurrencyOptions,
 	priceResponse,
@@ -353,6 +354,12 @@ const invoiceResponse = (
 export const isStorableLineItemId = (itemId: string): boolean =>
 	Number.isSafeInteger(Number(stripPrefix(itemId)));
 
+const publicLineMetadata = (result: DbInvoiceLineItem) => {
+	// SAFETY: invoice_line_items.metadata is validated by metadataSchema before write.
+	const metadata = result.metadata as Metadata;
+	return visibleLineMetadata(metadata);
+};
+
 export const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	id: addPrefix("invoice_line_items", result.id.toString()),
 	object: "invoice_item" as const,
@@ -372,8 +379,7 @@ export const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	tax_amount: result.tax_amount,
 	invoice_period_start: toUnix(result.period_start),
 	invoice_period_end: toUnix(result.period_end),
-	// SAFETY: invoice_line_items.metadata is validated by metadataSchema before write.
-	metadata: result.metadata as Metadata,
+	metadata: publicLineMetadata(result),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
@@ -390,8 +396,7 @@ const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
 		start: toUnix(result.period_start),
 		end: toUnix(result.period_end),
 	},
-	// SAFETY: invoice_line_items.metadata is validated by metadataSchema before write.
-	metadata: result.metadata as Metadata,
+	metadata: publicLineMetadata(result),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: null,
 });

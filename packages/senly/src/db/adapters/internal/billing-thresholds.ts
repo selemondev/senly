@@ -3,15 +3,22 @@ import { InvoiceBillingReason, InvoiceStatus } from "@senly/shared";
 import * as z from "zod";
 
 import type { AdapterOperations } from "@/core/db/hooks";
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
 import type { Where } from "@/core/types/db/adapter";
 import type {
+	DbDiscountRedemption,
 	DbInvoice,
 	DbInvoiceLineItem,
 	DbPrice,
 	DbSubscription,
 } from "@/core/types/db/schema/db";
 import { exactInteger } from "@/core/utils/exact-integer";
+import {
+	jsonValueSchema,
+	type Metadata,
+	metadataSchema,
+} from "@/core/utils/metadata";
 
 import { addPrefix } from "../../utils";
 
@@ -34,6 +41,28 @@ const THRESHOLD_UNSUPPORTED_AGGREGATIONS: readonly string[] = [
 	"AVG",
 ];
 
+export const thresholdPricingError = (
+	model: string | null,
+	label: string,
+	meter: { id: string; aggregation: string } | null,
+): ApiError | null => {
+	if (model === "VOLUME") {
+		return new ApiError(
+			`billing_thresholds cannot be used with ${label}: it uses the VOLUME pricing model`,
+			"BILLING_THRESHOLDS_NOT_SUPPORTED",
+			400,
+		);
+	}
+	if (meter && THRESHOLD_UNSUPPORTED_AGGREGATIONS.includes(meter.aggregation)) {
+		return new ApiError(
+			`billing_thresholds cannot be used with ${label}: its meter ${addPrefix("meters", meter.id)} uses ${meter.aggregation} aggregation`,
+			"BILLING_THRESHOLDS_NOT_SUPPORTED",
+			400,
+		);
+	}
+	return null;
+};
+
 const PAGE = 500;
 
 const optionalNumericMetadata = z
@@ -47,6 +76,88 @@ const meteredUsageMetadataSchema = z.object({
 	credited_usage: optionalNumericMetadata,
 	metered_amount: optionalNumericMetadata,
 });
+
+const LINE_DISCOUNTS = "_senly_threshold_discount_amounts";
+
+const lineDiscount = z.object({
+	discount_id: z.uuid(),
+	amount: z.int().positive(),
+});
+export type LineDiscount = z.infer<typeof lineDiscount>;
+const discountAmountsSchema = z.object({
+	[LINE_DISCOUNTS]: z.object({
+		amounts: z.array(lineDiscount).max(MAX_STACKED_DISCOUNTS_LIMIT),
+		merchant: jsonValueSchema.optional(),
+	}),
+});
+
+export const lineDiscountAmounts = (line: DbInvoiceLineItem) => {
+	if (!line.discount_id || !line.discount_amount) return [];
+	const parsed = discountAmountsSchema.safeParse(line.metadata);
+	if (!parsed.success) return [];
+	const { amounts } = parsed.data[LINE_DISCOUNTS];
+	return amounts[0]?.discount_id === line.discount_id &&
+		amounts.reduce((sum, entry) => sum + entry.amount, 0) ===
+			line.discount_amount
+		? amounts
+		: [];
+};
+
+export const storedLineMetadata = (
+	metadata: Metadata,
+	amounts: LineDiscount[] = [],
+): Metadata => {
+	const merchant = metadata[LINE_DISCOUNTS];
+	if (
+		!amounts.length &&
+		(merchant === undefined ||
+			!discountAmountsSchema.safeParse(metadata).success)
+	)
+		return metadata;
+	return {
+		...metadata,
+		[LINE_DISCOUNTS]: { amounts, ...(merchant !== undefined && { merchant }) },
+	};
+};
+
+export const visibleLineMetadata = (metadata: Metadata): Metadata => {
+	if (!metadata || !Object.hasOwn(metadata, LINE_DISCOUNTS)) return metadata;
+	const parsed = discountAmountsSchema.safeParse(metadata);
+	if (!parsed.success) return metadata;
+	const { merchant } = parsed.data[LINE_DISCOUNTS];
+	const { [LINE_DISCOUNTS]: _, ...visible } = metadata;
+	if (merchant !== undefined) visible[LINE_DISCOUNTS] = merchant;
+	return visible;
+};
+
+export const editedLineMetadata = (
+	line: DbInvoiceLineItem,
+	next: Metadata | null | undefined,
+	recalculated: { id: string; amount: number } | null | undefined,
+	threshold: boolean,
+): Metadata | null | undefined => {
+	if (next === undefined && recalculated === undefined) return undefined;
+	const metered = threshold && line.meter_id;
+	const usage = metered
+		? meteredUsageMetadataSchema.safeParse(line.metadata)
+		: null;
+	const original = lineDiscountAmounts(line);
+	if (!metered && !original.length && next === undefined) return undefined;
+	const amounts =
+		recalculated === undefined
+			? original
+			: metered && recalculated?.amount
+				? [{ discount_id: recalculated.id, amount: recalculated.amount }]
+				: [];
+	const visible =
+		next === undefined
+			? visibleLineMetadata(metadataSchema.parse(line.metadata ?? {}))
+			: next;
+	if (!visible && !usage?.success && !amounts.length) return visible;
+	const metadata: Metadata = { ...visible, ...(usage?.success && usage.data) };
+	if (line.meter_id) delete metadata[LINE_DISCOUNTS];
+	return storedLineMetadata(metadata, amounts);
+};
 
 const ID_BATCH = 500;
 
@@ -112,42 +223,137 @@ export const createBillingThresholds = (
 		return lines;
 	};
 
+	const periodDiscounts = async (
+		invoices: DbInvoice[],
+		lines: DbInvoiceLineItem[],
+		invoiceLines: DbInvoiceLineItem[],
+	): Promise<Map<string, number>> => {
+		const totals = new Map<string, number>();
+		const add = (id: string, amount: number) => {
+			totals.set(
+				id,
+				exactInteger((totals.get(id) ?? 0) + exactInteger(amount)),
+			);
+		};
+		const byId = new Map(invoices.map((invoice) => [invoice.id, invoice]));
+		const legacy = new Map<
+			string,
+			{ discountId: string; amount: number; currency: string }
+		>();
+		const discountedLines = new Map<string, number>();
+		for (const line of invoiceLines) {
+			if (line.discount_amount > 0) {
+				discountedLines.set(
+					line.invoice_id,
+					(discountedLines.get(line.invoice_id) ?? 0) + 1,
+				);
+			}
+		}
+		for (const line of lines) {
+			if (!line.discount_id || !line.discount_amount) continue;
+			const amounts = lineDiscountAmounts(line);
+			if (amounts.length > 0) {
+				for (const entry of amounts) add(entry.discount_id, entry.amount);
+				continue;
+			}
+			const invoice = byId.get(line.invoice_id);
+			if (
+				line.meter_id &&
+				invoice &&
+				discountedLines.get(line.invoice_id) === 1 &&
+				invoice.currency === line.currency &&
+				invoice.discount === line.discount_amount
+			) {
+				legacy.set(line.invoice_id, {
+					discountId: line.discount_id,
+					amount: line.discount_amount,
+					currency: line.currency,
+				});
+			} else {
+				add(line.discount_id, line.discount_amount);
+			}
+		}
+		const invoiceIds = [...legacy.keys()];
+		const redemptions = new Map<string, DbDiscountRedemption[]>();
+		for (let index = 0; index < invoiceIds.length; index += ID_BATCH) {
+			const batch = invoiceIds.slice(index, index + ID_BATCH);
+			for await (const page of pages((offset, limit) =>
+				findMany(
+					"discount_redemptions",
+					[{ field: "invoice_id", value: batch, operator: "in" }],
+					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
+				),
+			)) {
+				for (const row of page) {
+					if (!row.invoice_id) continue;
+					const group = redemptions.get(row.invoice_id) ?? [];
+					group.push(row);
+					redemptions.set(row.invoice_id, group);
+				}
+			}
+		}
+		for (const [invoiceId, line] of legacy) {
+			const invoice = byId.get(invoiceId);
+			const rows = redemptions.get(invoiceId) ?? [];
+			const ids = new Set(rows.map((row) => row.discount_id));
+			if (
+				invoice?.subscription_id &&
+				rows.length > 1 &&
+				ids.size === rows.length &&
+				ids.has(line.discountId) &&
+				rows.every(
+					(row) =>
+						row.subscription_id === invoice.subscription_id &&
+						row.customer_id === invoice.customer_id &&
+						row.currency === line.currency &&
+						row.discount_amount > 0,
+				) &&
+				rows.reduce((sum, row) => sum + BigInt(row.discount_amount), 0n) ===
+					BigInt(line.amount)
+			) {
+				for (const row of rows) add(row.discount_id, row.discount_amount);
+			} else {
+				add(line.discountId, line.amount);
+			}
+		}
+		return totals;
+	};
+
 	const periodThresholdLines = async (
 		subscriptionId: string,
 		periodStart: Date,
-		where: Where[],
-	): Promise<DbInvoiceLineItem[]> => {
+		currency?: string,
+	) => {
 		const invoices = await allInvoices([
 			{ field: "subscription_id", value: subscriptionId },
 			{ field: "billing_reason", value: InvoiceBillingReason.THRESHOLD },
+			...(currency ? [{ field: "currency", value: currency }] : []),
 			notVoid,
 			{ field: "period_end", value: periodStart, operator: "gt" },
 		]);
-		if (invoices.length === 0) return [];
-		return allLines(
+		const invoiceLines = await allLines(
 			invoices.map((invoice) => invoice.id),
-			[{ field: "period_start", value: periodStart }, ...where],
+			[],
 		);
+		const lines = invoiceLines.filter(
+			(line) =>
+				line.period_start?.getTime() === periodStart.getTime() &&
+				(!currency || line.currency === currency),
+		);
+		let amounts: Promise<Map<string, number>> | undefined;
+		return {
+			lines,
+			discounts: () =>
+				(amounts ??= periodDiscounts(invoices, lines, invoiceLines)),
+		};
 	};
 
-	const coverage = async (
-		subscriptionId: string,
-		periodStart: Date,
-	): Promise<
-		(
-			meterId: string,
-			priceId: string,
-			livePriceIds: ReadonlySet<string>,
-		) => { coveredUsage: number; own: MeteredCoverage }
-	> => {
+	const coverage = (lines: readonly DbInvoiceLineItem[]) => {
 		const invoiceMeters = new Map<
 			string,
 			{ meterId: string; usageByPrice: Map<string, number> }
 		>();
 		const own = new Map<string, MeteredCoverage>();
-		const lines = await periodThresholdLines(subscriptionId, periodStart, [
-			{ field: "meter_id", value: null, operator: "ne" },
-		]);
 		for (const line of lines) {
 			const parsed = meteredUsageMetadataSchema.safeParse(line.metadata);
 			if (!line.meter_id || !line.price_id || !parsed.success) {
@@ -178,7 +384,11 @@ export const createBillingThresholds = (
 				),
 			});
 		}
-		return (meterId, priceId, livePriceIds) => {
+		return (
+			meterId: string,
+			priceId: string,
+			livePriceIds: ReadonlySet<string>,
+		) => {
 			let coveredUsage = 0;
 			for (const {
 				meterId: billedMeter,
@@ -227,6 +437,7 @@ export const createBillingThresholds = (
 			maximum_discount_amount: number | null;
 		},
 		amount: number,
+		period?: Awaited<ReturnType<typeof periodThresholdLines>>,
 	): Promise<number> => {
 		const allowance =
 			discount.type === "FIXED_AMOUNT"
@@ -236,13 +447,9 @@ export const createBillingThresholds = (
 					)
 				: discount.maximum_discount_amount;
 		if (!allowance || amount <= 0) return amount;
-		const lines = await periodThresholdLines(subscriptionId, usagePeriodStart, [
-			{ field: "discount_id", value: discount.id },
-		]);
-		const taken = lines.reduce(
-			(sum, line) => exactInteger(sum + exactInteger(line.discount_amount)),
-			0,
-		);
+		const history =
+			period ?? (await periodThresholdLines(subscriptionId, usagePeriodStart));
+		const taken = (await history.discounts()).get(discount.id) ?? 0;
 		return Math.min(amount, Math.max(0, allowance - taken));
 	};
 
@@ -279,26 +486,16 @@ export const createBillingThresholds = (
 		label: string,
 	): Promise<void> => {
 		if (price.type !== "METERED") return;
-		if (price.model === "VOLUME") {
-			throw new ApiError(
-				`billing_thresholds cannot be used with ${label}: it uses the VOLUME pricing model`,
-				"BILLING_THRESHOLDS_NOT_SUPPORTED",
-				400,
-			);
-		}
-		const meter = price.meter_id
-			? await findOne("meters", [{ field: "id", value: price.meter_id }])
-			: null;
-		if (
-			meter &&
-			THRESHOLD_UNSUPPORTED_AGGREGATIONS.includes(meter.aggregation)
-		) {
-			throw new ApiError(
-				`billing_thresholds cannot be used with ${label}: its meter ${addPrefix("meters", meter.id)} uses ${meter.aggregation} aggregation`,
-				"BILLING_THRESHOLDS_NOT_SUPPORTED",
-				400,
-			);
-		}
+		const meter =
+			price.model !== "VOLUME" && price.meter_id
+				? await findOne("meters", [{ field: "id", value: price.meter_id }])
+				: null;
+		const error = thresholdPricingError(
+			price.model,
+			label,
+			meter && { id: meter.id, aggregation: meter.aggregation },
+		);
+		if (error) throw error;
 	};
 
 	const refuseUnsupportedPrices = async (
@@ -312,21 +509,75 @@ export const createBillingThresholds = (
 		}
 	};
 
+	const meteredPrices = async (priceIds: string[]): Promise<DbPrice[]> => {
+		const unique = [...new Set(priceIds)];
+		const prices: DbPrice[] = [];
+		for (let index = 0; index < unique.length; index += ID_BATCH) {
+			const batch = unique.slice(index, index + ID_BATCH);
+			prices.push(
+				...(await findMany(
+					"prices",
+					[
+						{ field: "id", value: batch, operator: "in" },
+						{ field: "type", value: "METERED" },
+					],
+					{ limit: batch.length },
+				)),
+			);
+		}
+		return prices;
+	};
+
+	const priceThresholdsIn = async (
+		currency: string,
+		prices: Iterable<DbPrice>,
+	): Promise<Map<string, number>> => {
+		const amounts = new Map<string, number>();
+		const optionIds: string[] = [];
+		for (const price of prices) {
+			if (price.type !== "METERED") continue;
+			if (price.currency !== currency) {
+				optionIds.push(price.id);
+			} else if (price.billing_threshold_amount_gte) {
+				amounts.set(price.id, exactInteger(price.billing_threshold_amount_gte));
+			}
+		}
+		for (let index = 0; index < optionIds.length; index += ID_BATCH) {
+			const batch = optionIds.slice(index, index + ID_BATCH);
+			const options = await findMany(
+				"price_currency_options",
+				[
+					{ field: "price_id", value: batch, operator: "in" },
+					{ field: "currency", value: currency },
+					{
+						field: "billing_threshold_amount_gte",
+						value: null,
+						operator: "ne",
+					},
+				],
+				{ limit: batch.length },
+			);
+			for (const option of options) {
+				if (option.billing_threshold_amount_gte) {
+					amounts.set(
+						option.price_id,
+						exactInteger(option.billing_threshold_amount_gte),
+					);
+				}
+			}
+		}
+		return amounts;
+	};
+
 	const refuseUnsupportedBilledPrices = async (
-		subscriptionAmountGte: number | null,
+		currency: string,
+		threshold: number | null,
 		prices: Iterable<DbPrice>,
 	): Promise<void> => {
 		const list = [...prices];
-		if (
-			!subscriptionAmountGte &&
-			!list.some(
-				(price) =>
-					price.type === "METERED" && price.billing_threshold_amount_gte,
-			)
-		) {
-			return;
+		if (threshold || (await priceThresholdsIn(currency, list)).size > 0) {
+			await refuseUnsupportedPrices(list);
 		}
-		await refuseUnsupportedPrices(list);
 	};
 
 	const refuseUnsupportedItemPrices = async (
@@ -336,46 +587,14 @@ export const createBillingThresholds = (
 		const subscription = await findOne("subscriptions", [
 			{ field: "id", value: subscriptionId },
 		]);
-		const unique = [...new Set(priceIds)];
-		const prices: DbPrice[] = [];
-		for (let index = 0; index < unique.length; index += ID_BATCH) {
-			const batch = unique.slice(index, index + ID_BATCH);
-			prices.push(
-				...(await findMany(
-					"prices",
-					[{ field: "id", value: batch, operator: "in" }],
-					{ limit: batch.length },
-				)),
-			);
+		if (!subscription) {
+			throw new Error(`Subscription ${subscriptionId} not found`);
 		}
 		await refuseUnsupportedBilledPrices(
-			subscription?.billing_threshold_amount_gte ?? null,
-			prices,
+			subscription.currency,
+			subscription.billing_threshold_amount_gte,
+			await meteredPrices(priceIds),
 		);
-	};
-
-	const thresholdPrices = async (priceIds: string[]): Promise<DbPrice[]> => {
-		const prices: DbPrice[] = [];
-		const unique = [...new Set(priceIds)];
-		for (let index = 0; index < unique.length; index += ID_BATCH) {
-			const batch = unique.slice(index, index + ID_BATCH);
-			prices.push(
-				...(await findMany(
-					"prices",
-					[
-						{ field: "id", value: batch, operator: "in" },
-						{ field: "type", value: "METERED" },
-						{
-							field: "billing_threshold_amount_gte",
-							value: null,
-							operator: "ne",
-						},
-					],
-					{ limit: batch.length },
-				)),
-			);
-		}
-		return prices;
 	};
 
 	const subscriptionThreshold = async (
@@ -397,19 +616,18 @@ export const createBillingThresholds = (
 		)) {
 			priceIds.push(...page.map((item) => item.price_id));
 		}
-		const amounts = (await thresholdPrices(priceIds)).flatMap((price) =>
-			price.billing_threshold_amount_gte
-				? [price.billing_threshold_amount_gte]
-				: [],
+		const amounts = await priceThresholdsIn(
+			subscription.currency,
+			await meteredPrices(priceIds),
 		);
-		return amounts.length > 0 ? Math.min(...amounts) : null;
+		return amounts.size > 0 ? Math.min(...amounts.values()) : null;
 	};
 
 	const billedSubscriptionIds = async (
 		customerId: string,
 	): Promise<string[]> => {
 		const ids = new Set<string>();
-		const unsetIds: string[] = [];
+		const unsetByCurrency = new Map<string, string[]>();
 		for await (const page of pages((offset, limit) =>
 			findMany(
 				"subscriptions",
@@ -428,29 +646,32 @@ export const createBillingThresholds = (
 				if (subscription.billing_threshold_amount_gte) {
 					ids.add(subscription.id);
 				} else {
-					unsetIds.push(subscription.id);
+					const group = unsetByCurrency.get(subscription.currency) ?? [];
+					group.push(subscription.id);
+					unsetByCurrency.set(subscription.currency, group);
 				}
 			}
 		}
-		for (let index = 0; index < unsetIds.length; index += ID_BATCH) {
-			const batch = unsetIds.slice(index, index + ID_BATCH);
-			for await (const page of pages((offset, limit) =>
-				findMany(
-					"subscription_items",
-					[
-						{ field: "subscription_id", value: batch, operator: "in" },
-						{ field: "ended_at", value: null },
-					],
-					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
-				),
-			)) {
-				const priced = new Set(
-					(await thresholdPrices(page.map((item) => item.price_id))).map(
-						(price) => price.id,
+		for (const [currency, unsetIds] of unsetByCurrency) {
+			for (let index = 0; index < unsetIds.length; index += ID_BATCH) {
+				const batch = unsetIds.slice(index, index + ID_BATCH);
+				for await (const page of pages((offset, limit) =>
+					findMany(
+						"subscription_items",
+						[
+							{ field: "subscription_id", value: batch, operator: "in" },
+							{ field: "ended_at", value: null },
+						],
+						{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 					),
-				);
-				for (const item of page) {
-					if (priced.has(item.price_id)) ids.add(item.subscription_id);
+				)) {
+					const priced = await priceThresholdsIn(
+						currency,
+						await meteredPrices(page.map((item) => item.price_id)),
+					);
+					for (const item of page) {
+						if (priced.has(item.price_id)) ids.add(item.subscription_id);
+					}
 				}
 			}
 		}
@@ -458,10 +679,12 @@ export const createBillingThresholds = (
 	};
 
 	return {
+		periodThresholdLines,
 		coverage,
 		draftThresholdInvoiceIds,
 		periodDiscountAmount,
 		invoicedUsage,
+		meteredPrices,
 		refuseUnsupportedPrice,
 		refuseUnsupportedPrices,
 		refuseUnsupportedBilledPrices,
