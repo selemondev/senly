@@ -161,7 +161,7 @@ const collectNarrowedMetadata = (
 				(("anyOf" in ap &&
 					Array.isArray(ap.anyOf) &&
 					ap.anyOf.some(
-						(entry) =>
+						(entry: OpenApiJsonValue) =>
 							entry instanceof Object &&
 							"type" in entry &&
 							entry.type === "boolean",
