@@ -11,8 +11,11 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
-import { openapi } from "@/core/api/utils/openapi";
-import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
+import {
+	type BetterCallOpenAPISchema,
+	idempotencyKeyParameter,
+	openapi,
+} from "@/core/api/utils/openapi";
 import {
 	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
@@ -196,6 +199,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 						"On an OPEN invoice the outcome REDUCE_AMOUNT_DUE lowers amount_due. " +
 						"On a PAID invoice the outcome REFUND creates a PENDING refund of the M-PESA payment, and CUSTOMER_BALANCE adds the amount to the customer balance. " +
 						"Requires an Idempotency-Key header.",
+					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {
 						invoice_id: "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
 						amount: 58000,
@@ -212,8 +216,13 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"The remaining amount due or the refund amount cannot be collected in this currency",
-							["INVALID_AMOUNT", "REFUND_AMOUNT_OFF_STEP"],
+							"Invalid request or Idempotency-Key, or the remaining amount due or refund amount cannot be collected in this currency",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVALID_AMOUNT",
+								"REFUND_AMOUNT_OFF_STEP",
+							],
 						),
 						"404": errorResponseOpenApi(404, "Invoice not found", [
 							"INVOICE_NOT_FOUND",
