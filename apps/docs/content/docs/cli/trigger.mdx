@@ -7,21 +7,25 @@ The `trigger` command creates test billing objects in a local dev server and wai
 
 ## Usage
 
+Before triggering this M-PESA `invoice.paid` example, check [Configure Local Email](/docs#configure-local-email) and start your development server with `NODE_ENV=development`. This M-PESA example requires `--phone` and does not prompt interactively. Stablecoin transfers require no `--phone` flag.
+
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
+
+The command marks the first invoice `PAID`, emits `invoice.paid`, advances the test clock, and leaves the renewal invoice `OPEN` awaiting payment.
 
 In an interactive terminal, omit the event name to open a searchable list of all 22 events (`Which test event do you want to send?`). The picker labels API fixtures as `Create test records` and direct payment flows as `Payment through the tunnel`:
 
@@ -76,12 +80,12 @@ With `--json`, `trigger` prints the recorded event summary and `accepted` outcom
 {
 	"event": {
 		"type": "invoice.paid",
-		"id": "evt_0192a7c45e1b7c3a9f203b8d1e6a4c21",
+		"id": "evt_01a29949-66ed-797c-886f-845534e8ca20",
 		"objectType": "invoice",
-		"objectId": "in_0192a7c45e1b7c3a9f203b8d1e6a4c22",
-		"testClockId": "clock_0192a7c45b1e7c3a9f2d4e8b1a6c3d70",
-		"currency": "USD",
-		"network": "base-sepolia"
+		"objectId": "01a29949-65d0-7549-98a4-06e04f50c56f",
+		"testClockId": "clock_01a29949-61a4-7af0-8b83-b3e60abf36ba",
+		"currency": "KES",
+		"network": "mpesa"
 	},
 	"outcome": "accepted"
 }
