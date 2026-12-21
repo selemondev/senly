@@ -31,14 +31,14 @@ After reading the planned diff, run `senly init --no-migrate` and then `senly do
 
 ## Project commands
 
-| Command                      | Purpose                                                                            |
-| ---------------------------- | ---------------------------------------------------------------------------------- |
-| `senly init --no-migrate`    | [Set up billing without applying migrations](https://beta.senly.dev/docs/cli/init) |
-| `senly doctor`               | [Inspect project configuration](https://beta.senly.dev/docs/cli/doctor)            |
-| `senly migrate --dry-run`    | [Preview database changes](https://beta.senly.dev/docs/cli/migrate)                |
-| `senly studio`               | [Open the local dashboard](https://beta.senly.dev/docs/cli/studio)                 |
-| `senly listen`               | [Listen for webhook deliveries](https://beta.senly.dev/docs/cli/listen)            |
-| `senly trigger invoice.paid` | [Send a test event in development](https://beta.senly.dev/docs/cli/trigger)        |
+| Command                   | Purpose                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `senly init --no-migrate` | [Set up billing without applying migrations](https://beta.senly.dev/docs/cli/init) |
+| `senly doctor`            | [Inspect project configuration](https://beta.senly.dev/docs/cli/doctor)            |
+| `senly migrate --dry-run` | [Preview database changes](https://beta.senly.dev/docs/cli/migrate)                |
+| `senly studio`            | [Open the local dashboard](https://beta.senly.dev/docs/cli/studio)                 |
+| `senly listen`            | [Listen for webhook deliveries](https://beta.senly.dev/docs/cli/listen)            |
+| `senly trigger`           | [Trigger simulated events in development](https://beta.senly.dev/docs/cli/trigger) |
 
 ## Documentation
 

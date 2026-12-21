@@ -103,9 +103,10 @@ Studio pairs with the CLI during day-to-day development:
 		<code>NODE_ENV=development npx @senlys/studio@next ./src/billing.ts</code>.
 	</StepItem>
 	<StepItem number="03" title="Trigger events & watch live">
-		In Terminal 3, run <code>npx @senlys/cli@next trigger invoice.paid</code> or{" "}
-		<code>npx @senlys/cli@next listen</code>. Every customer, invoice, payment,
-		and webhook delivery appears in Studio right away.
+		In Terminal 3,{" "}
+		<a href="/docs/cli/trigger">trigger a simulated billing event</a> or{" "}
+		<a href="/docs/cli/listen">stream local webhook events</a>. Every customer,
+		invoice, payment, and webhook delivery appears in Studio right away.
 	</StepItem>
 </StepRail>
 
