@@ -77,9 +77,52 @@ bunx @senlys/cli@next init
 </Step>
 <Step>
 
+### Configure Local Email
+
+The simulated M-PESA renewal needs an email adapter to request payment. An email adapter sends outgoing email for Senly. If you already have an adapter, skip this step.
+
+Edit `src/billing.ts` and keep the settings generated for your app. The example below uses PostgreSQL and `ioredis` on a local server without a proxy.
+
+- Add `type SenlyOptions` to the `@senlys/core` import.
+- Define `email` above `billing`.
+- Add `email,` right below `testClocks` inside your `createSenly` call to pass the `email` adapter you defined above.
+
+```ts twoslash title="src/billing.ts"
+import { createSenly, type SenlyOptions } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+const email: SenlyOptions["email"] =
+	process.env.NODE_ENV === "development"
+		? {
+				async send({ to }) {
+					const accepted = typeof to === "string" ? [to] : to;
+					return { provider: "local", accepted };
+				},
+			}
+		: undefined;
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	testClocks: process.env.NODE_ENV === "development",
+	email,
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustSocketAddress: true,
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+});
+```
+
+In development, this local adapter accepts the renewal message without sending email. To deliver real email, configure a provider in the [Email guide](/docs/email).
+
+</Step>
+<Step>
+
 ### Start your dev server
 
-Vite-based frameworks (Next.js, Nuxt, SvelteKit, Astro) set `NODE_ENV=development` automatically. For Node, Bun, Hono, Express, or Elysia, pass it explicitly:
+Start your dev server with `NODE_ENV=development` to switch on `testClocks` in the generated `src/billing.ts` config. If the dev server is already running, restart it.
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npm run dev
@@ -102,25 +145,25 @@ NODE_ENV=development bun run dev
 
 ### Trigger a simulated payment
 
-In a second terminal, trigger a full subscription and renewal cycle through the local simulator:
+In a second terminal, simulate M-PESA `invoice.paid` with `NODE_ENV=development` and `254708000001` from the [sandbox test phone numbers](/docs/sandbox#test-phone-numbers). Senly sends no real phone prompt.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid
+NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
-`trigger` creates a test clock, customer, product, price, and subscription. It pays the first invoice, advances past renewal, and emits `invoice.paid` through your billing routes and webhooks.
+This command pays the first invoice (`PAID`), emits `invoice.paid`, and advances the test clock past renewal. The renewal invoice is `OPEN` awaiting payment. Webhook delivery depends on your configuration. If the command exits with `timeout`, check the [timeout troubleshooting steps](/docs/cli/troubleshooting#timeout).
 
 <Accordions>
 <Accordion title="Sample trigger output">
