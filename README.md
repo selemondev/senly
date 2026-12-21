@@ -53,14 +53,16 @@ Initialize billing from a project root or an empty folder:
 
 `init` creates `src/billing.ts`, mounts `/api/billing`, writes local environment variables to `.env`, and applies the database tables.
 
-Start the development server with `NODE_ENV=development`. Trigger a simulated subscription renewal cycle from a second terminal:
+Before simulating M-PESA `invoice.paid`, check [Configure Local Email](https://beta.senly.dev/docs#configure-local-email) and start your dev server with `NODE_ENV=development`. In a second terminal, trigger the event with sandbox number `254708000001`.
 
-| Package manager | Command                                                               |
-| --------------- | --------------------------------------------------------------------- |
-| `npm`           | `NODE_ENV=development npx @senlys/cli@next trigger invoice.paid`      |
-| `pnpm`          | `NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid` |
-| `Yarn`          | `NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid` |
-| `Bun`           | `NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid`     |
+| Package manager | Command                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `npm`           | `NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001`      |
+| `pnpm`          | `NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001` |
+| `Yarn`          | `NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001` |
+| `Bun`           | `NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001`     |
+
+The command marks the first invoice `PAID`, emits `invoice.paid`, and advances the test clock past renewal, leaving the renewal invoice `OPEN` awaiting payment.
 
 Inspect configuration with `doctor` and open Studio during development:
 
