@@ -124,9 +124,17 @@ The `migrate`, `generate`, or `doctor` command failed to connect with `DATABASE_
 | `tunnel_connecting` | Wait a few seconds for the tunnel connection to finish establishing, then repeat the command.                                                                                                         |
 | `tunnel_error`      | Inspect the Cloudflare permission or DNS message reported by `doctor`.                                                                                                                                |
 
+### `missing_phone`
+
+M-PESA `invoice.paid` requires `--phone` and does not prompt interactively. Omitting `--phone` exits `2` with `missing_phone` before creating records. Stablecoin transfers need no `--phone`. Pass `--phone 254708000001` from [sandbox test phone numbers](/docs/sandbox#test-phone-numbers) and see the [trigger reference](/docs/cli/trigger).
+
 ### `timeout`
 
-The `trigger` command waits up to 60 seconds for a simulated payment or billing event to settle before exiting `1` (`timeout`). Make sure that dev server workers are active, Redis responds in `doctor`, and `testClocks: true` is set for subscription, invoice, and refund fixtures.
+`trigger` waits up to 60 seconds for an event before exiting with `1` (`timeout`). Confirm background workers are active and Redis responds in `doctor`. For subscription, invoice, and refund examples, confirm `createSenly` includes `testClocks: true`.
+
+In the M-PESA `invoice.paid` example, the first invoice can be `PAID` while the renewal invoice stays `DRAFT` without an email adapter. `trigger` can time out and suggest a missing worker even when a worker is active. Check the `invoice:finalize` job in [Studio Jobs](/docs/studio/events#background-jobs-and-queues) for `No email adapter is configured, so Senly cannot send the invoice email`.
+
+Add an email adapter in [Configure Local Email](/docs#configure-local-email), restart your server with `NODE_ENV=development`, and retry.
 
 ## Diagnostic check failures
 
