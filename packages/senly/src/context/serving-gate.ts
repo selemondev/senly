@@ -32,9 +32,8 @@ export type ReadinessBlocker =
 	| "mode_guard"
 	| "account_guard"
 	| "inactive_provider"
-	| "database_unavailable";
-
-export type ReadinessCheck = () => Promise<readonly ReadinessBlocker[]>;
+	| "database_unavailable"
+	| "service_unavailable";
 
 export type ServingState =
 	| { status: "ready" }
@@ -43,8 +42,9 @@ export type ServingState =
 
 const INTAKE_RETRY_AFTER_SECONDS = 30;
 
-export const evaluateReadinessBlockers = async (
+const evaluateReadinessBlockers = async (
 	ctx: Pick<PaymentContext, "paymentRegistry" | "internalAdapter">,
+	signal: AbortSignal,
 ): Promise<ReadinessBlocker[]> => {
 	const activation = ctx.paymentRegistry.activation;
 	if (!activation) return [];
@@ -78,6 +78,7 @@ export const evaluateReadinessBlockers = async (
 			),
 		);
 		if (!accountDrift) {
+			signal.throwIfAborted();
 			const livePins = await readStoredPins(ctx.internalAdapter);
 			for (const provider of activation.providers) {
 				for (const network of provider.networks) {
@@ -111,6 +112,7 @@ export const evaluateReadinessBlockers = async (
 			),
 		);
 		if (inactiveNetworks.length > 0) {
+			signal.throwIfAborted();
 			const since = new Date(
 				realClock.now().getTime() - READINESS_RECENT_ATTEMPT_WINDOW_MS,
 			);
@@ -180,45 +182,92 @@ export const notServingError = (
 	return error;
 };
 
-const readiness = (
-	state: ServingState,
-	blockers: readonly ReadinessBlocker[] = [],
-) => {
-	if (state.status === "ready") {
-		if (blockers.length > 0) {
-			return {
-				status: 503,
-				body: { status: "not_ready", reasons: [...blockers] },
-			};
-		}
-		return { status: 200, body: { status: "ready" } };
-	}
-	if (state.status === "intake") {
-		return { status: 200, body: { status: "intake" } };
-	}
-	return {
-		status: 503,
-		body: { status: "not_ready", reasons: [state.reason] },
-	};
-};
+type Readiness =
+	| { status: "ready" | "intake" }
+	| { status: "not_ready"; reasons: ReadinessBlocker[] };
 
-const isReadyRequest = (request: Request, basePath: string): boolean =>
+const unavailable: Readiness = {
+	status: "not_ready",
+	reasons: ["service_unavailable"],
+};
+const READINESS_TIMEOUT_MS = 500;
+
+export const isReadyRequest = (request: Request, basePath: string): boolean =>
 	request.method === "GET" &&
 	new URL(request.url).pathname === `${basePath.replace(/\/+$/, "")}/ready`;
 
-const readinessResponse = (
-	state: ServingState,
-	requestId: string,
-	blockers: readonly ReadinessBlocker[] = [],
+type ReadinessContext = Pick<
+	PaymentContext,
+	"serving" | "options" | "paymentRegistry" | "internalAdapter"
+>;
+
+export const isNotReadyReason = (
+	value: ReadinessContext | NotReadyReason,
+): value is NotReadyReason =>
+	value === "schema_version_mismatch" || value === "migrating";
+
+export const createReadinessProbe = (
+	load: () => Promise<ReadinessContext | NotReadyReason>,
 ) => {
-	const { status, body } = readiness(state, blockers);
-	return withRequestIdHeader(
-		Response.json(body, {
-			status,
-			headers: { "Cache-Control": "no-store" },
-		}),
-		requestId,
-	);
+	let pending: { result: Promise<Readiness>; cancel(): void } | undefined;
+	let stopped = false;
+
+	const inspect = async (signal: AbortSignal): Promise<Readiness> => {
+		const ctx = await load();
+		if (isNotReadyReason(ctx)) return { status: "not_ready", reasons: [ctx] };
+		const state = ctx.serving ?? { status: "ready" };
+		if (state.status === "not_ready")
+			return { status: "not_ready", reasons: [state.reason] };
+		signal.throwIfAborted();
+		await ctx.options.redis.get("readiness");
+		if (state.status === "intake") return { status: "intake" };
+		signal.throwIfAborted();
+		const reasons = await evaluateReadinessBlockers(ctx, signal);
+		if (ctx.serving?.status === "not_ready")
+			return { status: "not_ready", reasons: [ctx.serving.reason] };
+		return reasons.length
+			? { status: "not_ready", reasons }
+			: { status: "ready" };
+	};
+
+	const check = () => {
+		if (stopped) return unavailable;
+		if (pending) return pending.result;
+		const request = Promise.withResolvers<Readiness>();
+		const controller = new AbortController();
+		const cancel = () => {
+			controller.abort();
+			clearTimeout(timer);
+			request.resolve(unavailable);
+		};
+		const timer = setTimeout(cancel, READINESS_TIMEOUT_MS);
+		pending = { result: request.promise, cancel };
+		void inspect(controller.signal)
+			.then(request.resolve, () => request.resolve(unavailable))
+			.finally(() => {
+				clearTimeout(timer);
+				pending = undefined;
+			});
+		return request.promise;
+	};
+
+	return {
+		stop() {
+			stopped = true;
+			pending?.cancel();
+		},
+		async answer(request: Request) {
+			const result = await check();
+			const body = stopped ? unavailable : result;
+			return withRequestIdHeader(
+				Response.json(body, {
+					status: body.status === "not_ready" ? 503 : 200,
+					headers: { "Cache-Control": "no-store" },
+				}),
+				requestIdFor(request),
+			);
+		},
+	};
 };
 
 const refusalResponse = (error: ApiError, requestId: string): Response => {
@@ -234,28 +283,15 @@ const refusalResponse = (error: ApiError, requestId: string): Response => {
 
 export const answerNotReady = (
 	request: Request,
-	basePath: string,
 	reason: NotReadyReason,
-): Response => {
-	const requestId = requestIdFor(request);
-	return isReadyRequest(request, basePath)
-		? readinessResponse({ status: "not_ready", reason }, requestId)
-		: refusalResponse(notServingError(reason), requestId);
-};
+): Response => refusalResponse(notServingError(reason), requestIdFor(request));
 
 export const answerUnlessServing = async (
 	request: Request,
-	basePath: string,
 	state: ServingState,
 	answerIntake: () => Promise<Response | null>,
-	checkReadiness?: ReadinessCheck,
 ): Promise<Response | null> => {
 	const requestId = requestIdFor(request);
-	if (isReadyRequest(request, basePath)) {
-		const blockers =
-			state.status === "ready" && checkReadiness ? await checkReadiness() : [];
-		return readinessResponse(state, requestId, blockers);
-	}
 	if (state.status === "ready") return null;
 	if (state.status === "intake") {
 		const answered = await answerIntake();

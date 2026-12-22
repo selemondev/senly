@@ -359,10 +359,12 @@ When validation is off, Senly credits payments that differ from an `OPEN` or `UN
 
 Point your orchestrator, load balancer, or platform readiness probe at `GET /api/billing/ready` (or `<basePath>/ready` when you customize `basePath`). Require this route to pass before routing traffic to a new instance.
 
-| Status | Response body                                 | Meaning                                                                                                                                                                                                |
-| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `200`  | `{"status":"ready"}` or `{"status":"intake"}` | Ready to serve traffic, or accepting provider callbacks in `intake` mode during migration.                                                                                                             |
-| `503`  | `{"status":"not_ready","reasons":[...]}`      | Not ready. Blocked by `schema_version_mismatch`, `migrating`, `mode_guard`, `account_guard`, `inactive_provider` (a provider with attempts in the last 7 days is inactive), or `database_unavailable`. |
+| Status | Response body                                 | Meaning                                                                                                                                                                                                                                                                  |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `200`  | `{"status":"ready"}` or `{"status":"intake"}` | Ready to serve traffic, or accepting provider callbacks in `intake` mode during migration.                                                                                                                                                                               |
+| `503`  | `{"status":"not_ready","reasons":[...]}`      | Not ready. Blocked by `schema_version_mismatch`, `migrating`, `mode_guard`, `account_guard`, `inactive_provider` (a provider with attempts in the last 7 days is inactive), `database_unavailable`, or `service_unavailable` (failed Redis check, timeout, or shutdown). |
+
+The readiness probe uses a 500 ms internal deadline, and concurrent checks share one in-flight probe. When the probe times out or a Redis read fails, the endpoint returns HTTP 503 with reason `service_unavailable`. After Redis recovers, a new probe can report ready again.
 
 The response sets `Cache-Control: no-store`. It returns only status and reason codes, never configuration values, URLs, receiving addresses, or secrets.
 
