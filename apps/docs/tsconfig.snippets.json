@@ -91,6 +91,11 @@
       "@senlys/ui/react": ["../../packages/ui/dist/index.d.ts"],
       "@senlys/ui/vue": ["../../packages/ui/dist/vue/index.d.ts"],
       "@senlys/ui/svelte": ["../../packages/ui/dist/svelte/index.d.ts"],
+      "@senlys/nuxt": ["../../packages/nuxt/dist/types.d.mts"],
+      "@senlys/nuxt/config": ["../../packages/nuxt/dist/runtime/config.d.ts"],
+      "nuxt/server": [
+        "../../packages/nuxt/node_modules/nuxt/dist/server/index.d.ts"
+      ],
       "@senlys/vue": ["../../packages/vue/dist/index.d.ts"],
       "@senlys/vue/wallets/*": ["../../packages/vue/dist/wallets/*.d.ts"],
       "@senlys/webhooks": ["../../packages/webhooks/dist/index.d.ts"],

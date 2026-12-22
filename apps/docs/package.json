@@ -81,6 +81,7 @@
     "@remix-run/node": "^2.17.5",
     "@senly/email": "workspace:*",
     "@senly/mcp": "workspace:*",
+    "@senly/nuxt": "workspace:*",
     "@senly/sandbox": "workspace:*",
     "@senly/shared": "workspace:*",
     "@senly/studio-demo": "workspace:*",
