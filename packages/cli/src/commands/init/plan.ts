@@ -41,6 +41,7 @@ import {
 import type { DatabaseId, RedisId } from "./stack";
 import { type JsonValue } from "./starters/shared";
 import { DEV_PORTS, TEMPLATES } from "./templates";
+import { nuxtModuleConfig } from "./templates/nuxt-module";
 import { addTunnelPlugin } from "./templates/shared";
 import type { TemplateContext, TemplateFile } from "./templates/types";
 
@@ -213,26 +214,34 @@ export const inspectBilling = async (input: {
 		redis: input.redis,
 		dependencies: { ...pkg.devDependencies, ...pkg.dependencies },
 	};
-	if (input.config !== undefined) {
-		const source = await readProjectFile(input.config);
-		return {
-			ctx: { ...ctx, billing: input.config },
-			existing:
-				source?.includes("createSenly") === true
-					? { path: input.config, source }
-					: null,
-		};
-	}
 	const own = TEMPLATES[framework](ctx).files.find(
 		(file) => file.role === "billing",
 	)?.path;
-	for (const path of [...(own === undefined ? [] : [own]), ...CANDIDATES]) {
+	const candidates =
+		input.config !== undefined
+			? [input.config]
+			: [...new Set([own, ...CANDIDATES])];
+	let existing = null;
+	for (const path of candidates) {
+		if (path === undefined) continue;
 		const source = await readProjectFile(path);
-		if (source?.includes("createSenly")) {
-			return { ctx: { ...ctx, billing: path }, existing: { path, source } };
+		if (
+			source?.includes("createSenly") ||
+			(framework === "nuxt" && source?.includes("defineSenlyConfig"))
+		) {
+			existing = { path, source };
+			break;
 		}
 	}
-	return { ctx, existing: null };
+	ctx.billing = existing?.path ?? input.config;
+	if (framework === "nuxt") {
+		ctx.nuxtConfig = await nuxtModuleConfig(
+			ctx,
+			existing?.source ?? null,
+			readProjectFile,
+		);
+	}
+	return { ctx, existing };
 };
 
 const SENLY_PACKAGE_VERSIONS = new Map<string, string>([
@@ -429,7 +438,10 @@ export const planInit = async (input: {
 	const template = TEMPLATES[framework](ctx);
 
 	const files: PlannedFile[] = [];
-	const dependencies: string[] = [...CORE_PACKAGES];
+	const dependencies: string[] = [
+		...CORE_PACKAGES,
+		...(template.runtimeDependencies ?? []),
+	];
 	for (const file of template.files) {
 		const planned = planFile(
 			file,

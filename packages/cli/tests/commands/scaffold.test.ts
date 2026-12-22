@@ -313,3 +313,144 @@ describe("scaffoldApp refusals", () => {
 		expect(error.reason).toBe("file_exists");
 	});
 });
+
+describe("Nuxt module setup", () => {
+	const plan = async (
+		app: string,
+		options: Partial<Parameters<typeof planInit>[0]> = {},
+	) =>
+		planInit({
+			project: await detectProject(app),
+			framework: "nuxt",
+			basePath: "/api/billing",
+			tunnel: false,
+			database: "postgres",
+			redis: "ioredis",
+			answers: {},
+			agents: [],
+			...options,
+		});
+
+	it("sets up one module and a standalone billing definition in a new Nuxt app", async () => {
+		const app = await scaffold("nuxt", "acme-shop");
+		const first = await plan(app);
+		expect(first.billing).toBe("billing.ts");
+		expect(first.install.packages).toEqual(
+			expect.arrayContaining(["@senly/nuxt", "@senly/vue", "bullmq"]),
+		);
+		expect(first.install.packages).not.toContain("pg");
+		expect(first.install.packages).not.toContain("ioredis");
+		expect(
+			first.files.some(
+				(file) =>
+					file.path.startsWith("server/") || file.path.startsWith("app/pages/"),
+			),
+		).toBe(false);
+		const billing = first.files.find(
+			(file) => file.path === first.billing,
+		)?.after;
+		expect(billing).toContain(
+			'import { defineSenlyConfig } from "@senly/nuxt/config"',
+		);
+		expect(billing).toContain("export default defineSenlyConfig({");
+		expect(billing).toContain('appName: "Acme Shop"');
+		expect(billing).toContain("trustSocketAddress: true");
+		const config = first.files.find(
+			(file) => file.path === "nuxt.config.ts",
+		)?.after;
+		expect(config).toContain('modules: ["@senly/nuxt"]');
+		expect(config).toContain("devtools: { enabled: true }");
+		for (const file of first.files) {
+			if (file.path === first.billing || file.path === "nuxt.config.ts")
+				await writeFile(join(app, file.path), file.after);
+		}
+		const again = await plan(app);
+		expect(
+			again.files
+				.filter(
+					(file) =>
+						file.path === first.billing || file.path === "nuxt.config.ts",
+				)
+				.map((file) => file.status),
+		).toEqual(["unchanged", "unchanged"]);
+		const tunnel = await plan(app, { tunnel: true });
+		const patched = tunnel.files.find(
+			(file) => file.path === first.billing,
+		)?.after;
+		expect(patched).toContain(
+			'import { cloudflare } from "@senly/core/plugins";',
+		);
+		expect(patched).toContain("plugins: [cloudflare()]");
+	});
+
+	it("updates only the top-level modules in an existing JavaScript app and passes custom paths", async () => {
+		await writeFile(
+			join(dir, "package.json"),
+			JSON.stringify({ dependencies: { nuxt: "4.7.1" } }),
+		);
+		await writeFile(
+			join(dir, "nuxt.config.mjs"),
+			"export default defineNuxtConfig({ test: { modules: ['nested'] }, modules: ['@nuxt/image'] })",
+		);
+		const setup = await plan(dir, {
+			config: "server/config.js",
+			basePath: "/charges",
+		});
+		const config = setup.files.find(
+			(file) => file.path === "nuxt.config.mjs",
+		)?.after;
+		expect(config).toContain("test: { modules: ['nested'] }");
+		expect(config).toContain(`modules: ["@senly/nuxt", '@nuxt/image']`);
+		expect(config).toContain('config: "server/config.js"');
+		expect(config).toContain('basePath: "/charges"');
+		expect(setup.billing).toBe("server/config.js");
+	});
+
+	it.each([
+		"modules: await resolveModules()",
+		"senly: false",
+		"senly: { config: './old.ts' }",
+		"senly: { basePath: '/pay' }",
+	])("leaves incompatible Nuxt settings untouched for %s", async (settings) => {
+		const app = await scaffold("nuxt");
+		const source = `export default defineNuxtConfig({ ${settings} })`;
+		await writeFile(join(app, "nuxt.config.ts"), source);
+		const setup = await plan(app);
+		expect(
+			setup.files.find((file) => file.path === "nuxt.config.ts"),
+		).toMatchObject({
+			status: "manual",
+			after: source,
+			manual: expect.stringContaining("@senly/nuxt"),
+		});
+	});
+
+	it.each(["mysql", "upstash", "existing", "older"] as const)(
+		"uses the manual Nuxt integration for %s",
+		async (reason) => {
+			const app = await scaffold("nuxt");
+			if (reason === "existing") {
+				await mkdir(join(app, "server/utils"), { recursive: true });
+				await writeFile(
+					join(app, "server/utils/billing.ts"),
+					"export const billing = createSenly(options)",
+				);
+			}
+			if (reason === "older")
+				await writeFile(
+					join(app, "package.json"),
+					JSON.stringify({ dependencies: { nuxt: "^4.6.0" } }),
+				);
+			const setup = await plan(app, {
+				database: reason === "mysql" ? "mysql" : "postgres",
+				redis: reason === "upstash" ? "upstash" : "ioredis",
+			});
+			expect(setup.billing).toBe("server/utils/billing.ts");
+			expect(setup.install.packages).not.toContain("@senly/nuxt");
+			expect(
+				setup.files.find((file) => file.path === "server/api/billing/[...].ts")
+					?.after,
+			).toContain("billing.handler");
+		},
+	);
+});

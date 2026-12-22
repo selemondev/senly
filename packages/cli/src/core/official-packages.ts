@@ -5,6 +5,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/ingestion",
 	"@senly/logger",
 	"@senly/mcp",
+	"@senly/nuxt",
 	"@senly/react",
 	"@senly/redis",
 	"@senly/sandbox",
