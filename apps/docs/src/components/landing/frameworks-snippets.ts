@@ -19,6 +19,7 @@ function createSession(
 	customerId: string,
 	priceId: string,
 	attemptId: string,
+	includeCheckout = false,
 ) {
 	return [
 		"const session = await billing.checkout.sessions.create(",
@@ -28,6 +29,7 @@ function createSession(
 		`    line_items: [{ price_id: ${priceId}, quantity: 1 }],`,
 		'    success_url: "/welcome",',
 		'    cancel_url: "/pricing",',
+		...(includeCheckout ? ["    checkout: { base_url: baseURL },"] : []),
 		"  },",
 		`  { idempotencyKey: \`checkout-\${${customerId}}-\${${priceId}}-\${${attemptId}}\` },`,
 		");",
@@ -63,23 +65,43 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 	],
 	nuxt: [
 		{
-			name: "server/api/billing/[...].ts",
-			code: `import { billing } from "~~/server/utils/billing";
-
-export default defineEventHandler((event) =>
-  billing.handler(toWebRequest(event), {
-    remoteAddress: getRequestIP(event),
-  }),
-);`,
+			name: "nuxt.config.ts",
+			code: `export default defineNuxtConfig({
+  modules: ["@senlys/nuxt"],
+  senly: {
+    appName: "Acme",
+  },
+});`,
 		},
-		{ name: "server/utils/billing.ts", code: SOCKET_BILLING },
+		{
+			name: "billing.ts",
+			code: `import { defineSenlyConfig } from "@senlys/nuxt/config";
+
+export default defineSenlyConfig({
+  version: "2026-11-26",
+  appName: "Acme",
+  basePath: "/api/billing",
+  database: "postgres",
+  trustSocketAddress: true,
+  testClocks: process.env.NODE_ENV === "development",
+});`,
+		},
 		{
 			name: "server/api/checkout.post.ts",
-			code: `import { billing } from "~~/server/utils/billing";
+			code: `import { defineHandler, readBody } from "nuxt/server";
 
-export default defineEventHandler(async (event) => {
-  const { customerId, priceId, attemptId } = await readBody(event);
-${createSession("  ", "customerId", "priceId", "attemptId")}
+type CheckoutBody = { customerId: string; priceId: string; attemptId: string };
+
+export default defineHandler(async (event) => {
+  // The app must authorize the customer and price first.
+  const { customerId, priceId, attemptId } =
+    await readBody<CheckoutBody>(event);
+  const baseURL = process.env.SENLY_URL;
+  if (!baseURL) {
+    throw new Error("SENLY_URL is required");
+  }
+  const billing = useSenly();
+${createSession("  ", "customerId", "priceId", "attemptId", true)}
   return { url: session.url };
 });`,
 		},
