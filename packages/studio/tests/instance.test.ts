@@ -62,6 +62,36 @@ describe("resolveInstance", () => {
 		expect(resolved.instance.options.appName).toBe("named");
 	}, 30_000);
 
+	it("opens the standalone instance from a billing configuration", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "billing.ts"),
+			`export default {
+				kind: "senly.config",
+				create: async () => ({
+					options: { appName: "Acme", database: {} },
+					handler: () => new Response("OK"),
+				}),
+			};`,
+		);
+		const { instance } = await resolveInstance({ cwd: dir, env: {} });
+		expect(instance.options.appName).toBe("Acme");
+	});
+
+	it("rejects a billing configuration that creates an instance without a database", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "billing.ts"),
+			`export default {
+				kind: "senly.config",
+				create: async () => ({ options: {}, handler: () => {} }),
+			};`,
+		);
+		await expect(resolveInstance({ cwd: dir, env: {} })).rejects.toThrowError(
+			StudioInstanceError,
+		);
+	});
+
 	it.each([
 		[
 			"app.mts",
