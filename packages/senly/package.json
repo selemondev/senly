@@ -193,7 +193,7 @@
     "better-auth": "^1.7.18",
     "bullmq": "^6.7.0",
     "fast-check": "^4.10.2",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.2.0",
     "miniflare": "^4.20260730.0",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",
@@ -208,7 +208,7 @@
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
     "bullmq": "^6.7.0",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.2.0",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",
     "viem": "^2.58.0"

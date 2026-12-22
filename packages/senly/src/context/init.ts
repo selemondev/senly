@@ -55,6 +55,7 @@ import { loadBullmq } from "../queue/bullmq";
 import { convertLegacyQueueJobs } from "../queue/convert-legacy-jobs";
 import { closeQueue, createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
+import { shutdownWorker } from "../queue/workers/shutdown";
 import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
 import { initializeRedis, resetRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
@@ -369,7 +370,7 @@ const startSenly = async <Options extends SenlyOptions>(
 		: await resolveSenlyPlugins(ctx, routeSignatures, coreCallbackPaths);
 	running.own(async () => {
 		for (const plugin of resolvedPlugins) {
-			await plugin.jobWorker?.close();
+			if (plugin.jobWorker) await shutdownWorker(plugin.jobWorker);
 			if (plugin.jobQueue) await closeQueue(plugin.jobQueue);
 		}
 	});

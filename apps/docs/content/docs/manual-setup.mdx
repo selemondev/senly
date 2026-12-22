@@ -370,6 +370,8 @@ The response sets `Cache-Control: no-store`. It returns only status and reason c
 
 ## Shut down
 
+During shutdown, workers waiting for Redis to reconnect pause new work and allow up to 1.5 seconds for reconnection. Active jobs can take longer to finish.
+
 `billing.close()` stops accepting new work, drains active work, closes database and Redis connections, and flushes buffered logs. Call `close()` on shutdown signals such as `SIGTERM`:
 
 ```ts twoslash title="src/server.ts"
