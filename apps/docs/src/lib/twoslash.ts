@@ -109,6 +109,8 @@ export function computeTypesFingerprint(): string {
 		join(PACKAGES_DIR, "webhooks/dist/index.d.ts"),
 		join(PACKAGES_DIR, "schema/dist/index.d.ts"),
 		join(PACKAGES_DIR, "react/dist/index.d.ts"),
+		join(PACKAGES_DIR, "nuxt/dist/module.d.mts"),
+		join(PACKAGES_DIR, "nuxt/dist/runtime/config.d.ts"),
 		join(PACKAGES_DIR, "vue/dist/index.d.ts"),
 		join(PACKAGES_DIR, "svelte/dist/index.d.ts"),
 		join(PACKAGES_DIR, "ui/dist/index.d.ts"),
