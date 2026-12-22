@@ -1,0 +1,70 @@
+{
+  "name": "@senly/nuxt",
+  "version": "0.0.0",
+  "description": "Senly billing for Nuxt with server routes, checkout and customer portal pages.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/nuxt"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./dist/module.mjs",
+  "types": "./dist/types.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/types.d.mts",
+      "import": "./dist/module.mjs",
+      "default": "./dist/module.mjs"
+    },
+    "./config": {
+      "types": "./dist/runtime/config.d.ts",
+      "import": "./dist/runtime/config.js",
+      "default": "./dist/runtime/config.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "nuxt-module-build build",
+    "dev": "nuxt dev playground",
+    "check-types": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint src tests",
+    "test": "bun test ./tests",
+    "test:e2e": "nuxt build playground && e2e run"
+  },
+  "dependencies": {
+    "@nuxt/kit": "^4.7.1",
+    "@senly/core": "workspace:*",
+    "@senly/redis": "workspace:*",
+    "@senly/std-env": "workspace:*",
+    "@senly/vue": "workspace:*",
+    "bullmq": "^6.7.0",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "unstorage": "^1.17.6"
+  },
+  "devDependencies": {
+    "@nuxt/module-builder": "^1.0.4",
+    "@nuxt/schema": "^4.7.1",
+    "@types/pg": "^8.23.1",
+    "nitro": "3.0.261221-rc",
+    "nitropack": "^2.14.0",
+    "nuxt": "^4.7.1",
+    "typescript": "^6.0.3",
+    "viem": "2.58.8",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.5",
+    "vue-tsc": "^3.3.14"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.7.0"
+  }
+}
