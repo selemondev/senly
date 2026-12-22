@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 
+import { nuxtModule } from "./nuxt-module";
 import {
 	HOSTED_PAGES,
 	type HostedPage,
@@ -48,9 +49,6 @@ onBeforeUnmount(() => client.value?.destroy());
 	);
 
 export const nuxt: FrameworkTemplate = (ctx) => {
-	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `server/utils/billing.${ext}`, "socket");
-	const route = posix.join(serverRouteDir(ctx.basePath), `[...].${ext}`);
 	const appDir = ctx.srcDir ? "app" : "";
 	const appPath = posix.join(appDir, "app.vue");
 	const app: TemplateFile = {
@@ -65,6 +63,10 @@ export const nuxt: FrameworkTemplate = (ctx) => {
 				: null,
 		manual: `Render <NuxtPage /> in ${appPath} so the checkout page at /checkout/<token> and the portal page at /portal/<token> show.`,
 	};
+	if (ctx.nuxtConfig) return nuxtModule(ctx, ctx.nuxtConfig, app);
+	const ext = ctx.ts ? "ts" : "js";
+	const billing = billingFile(ctx, `server/utils/billing.${ext}`, "socket");
+	const route = posix.join(serverRouteDir(ctx.basePath), `[...].${ext}`);
 	return {
 		files: [
 			billing,

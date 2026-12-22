@@ -13,7 +13,7 @@ export interface ObjectPropertySpan {
 	prevCommaPos: number | null;
 }
 
-export interface CreateSenlyCall {
+export interface OptionsCall {
 	openBrace: number;
 	closeBrace: number;
 	properties: ObjectPropertySpan[];
@@ -174,7 +174,7 @@ const parseObjectProperties = (
 	source: string,
 	openBrace: number,
 	closeBrace: number,
-): CreateSenlyCall => {
+): OptionsCall => {
 	const properties: ObjectPropertySpan[] = [];
 	let hasUnknownKeys = false;
 	let pos = openBrace + 1;
@@ -386,8 +386,14 @@ const previousSignificantChar = (
 	return null;
 };
 
-export const findCreateSenlyCalls = (source: string): CreateSenlyCall[] => {
-	const calls: CreateSenlyCall[] = [];
+export const findCreateSenlyCalls = (source: string): OptionsCall[] =>
+	findOptionsCalls(source, "createSenly");
+
+export const findOptionsCalls = (
+	source: string,
+	name: string,
+): OptionsCall[] => {
+	const calls: OptionsCall[] = [];
 	let pos = 0;
 
 	while (pos < source.length) {
@@ -423,7 +429,7 @@ export const findCreateSenlyCalls = (source: string): CreateSenlyCall[] => {
 			const start = pos;
 			pos += 1;
 			while (pos < source.length && isIdentPart(source[pos] ?? "")) pos += 1;
-			if (source.slice(start, pos) !== "createSenly") continue;
+			if (source.slice(start, pos) !== name) continue;
 			if (previousSignificantChar(source, start) === ".") continue;
 
 			let cursor = skipWhitespaceAndComments(source, pos);

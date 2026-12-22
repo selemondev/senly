@@ -175,7 +175,8 @@ export const prependToArray = (
 
 const PLUGINS_IMPORT =
 	/import\s*\{([^}]*)\}\s*from\s*(["'])@senly\/core\/plugins\2;?/;
-const CORE_IMPORT = /^import[^;]*?from\s*["']@senly\/core["'];?[ \t]*$/m;
+const BILLING_IMPORT =
+	/^import[^;]*?from\s*["']@senly\/(?:core|nuxt\/config)["'];?[ \t]*$/m;
 
 const closingBrace = (source: string, open: number): number => {
 	let depth = 0;
@@ -202,7 +203,7 @@ export const addTunnelPlugin = (source: string): string | null => {
 		if (added === null) return null;
 		next = added;
 	} else {
-		const call = /createSenly\(\s*\{/.exec(source);
+		const call = /(?:createSenly|defineSenlyConfig)\(\s*\{/.exec(source);
 		if (call === null) return null;
 		const open = call.index + call[0].length - 1;
 		const close = closingBrace(source, open);
@@ -227,7 +228,7 @@ export const addTunnelPlugin = (source: string): string | null => {
 			`import { ${[...names, "cloudflare"].join(", ")} } from ${quote}@senly/core/plugins${quote};`,
 		);
 	}
-	const core = CORE_IMPORT.exec(next);
+	const core = BILLING_IMPORT.exec(next);
 	if (core === null) return null;
 	const end = core.index + core[0].length;
 	return `${next.slice(0, end)}\nimport { cloudflare } from "@senly/core/plugins";${next.slice(end)}`;
