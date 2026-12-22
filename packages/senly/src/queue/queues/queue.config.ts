@@ -1,5 +1,10 @@
 import { createWorkerLog } from "@senly/logger";
-import type { ConnectionOptions, JobsOptions, QueueOptions } from "bullmq";
+import type {
+	ConnectionOptions,
+	JobsOptions,
+	Queue,
+	QueueOptions,
+} from "bullmq";
 
 import type {
 	ConnectionConfig,
@@ -65,6 +70,17 @@ export const failFastConnection = (
 	bullmq().isRedisInstance(connection)
 		? connection
 		: { ...connection, enableOfflineQueue: false };
+
+export const closeQueue = async (queue: Queue): Promise<void> => {
+	try {
+		await queue.close();
+	} catch (error) {
+		if (bullmq().isRedisInstance(queue.opts.connection)) throw error;
+		const client = await queue.getBackend().client;
+		if (client.status === "ready") throw error;
+		client.disconnect();
+	}
+};
 
 export const createQueues = (
 	connectionConfig: ConnectionConfig,
