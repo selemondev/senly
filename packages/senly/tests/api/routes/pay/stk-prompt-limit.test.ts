@@ -8,7 +8,7 @@ import {
 	paymentPromptLimitGuidance,
 } from "@senly/errors";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -20,6 +20,7 @@ import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
+import { initializeRedis, resetRedis } from "@/core/redis";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type {
 	InternalAdapter,
@@ -319,6 +320,8 @@ let redis: ReturnType<typeof createMemoryRedis>;
 let internalAdapter: FakeInternalAdapter;
 let context: PaymentContext;
 
+afterEach(resetRedis);
+
 beforeEach(() => {
 	initiated.length = 0;
 	redis = createMemoryRedis();
@@ -491,6 +494,15 @@ describe("STK prompt limits on /pay/:token", () => {
 	});
 
 	test("attempt and page reads never consume the prompt budget", async () => {
+		initializeRedis(
+			partialFake<RedisClient>({
+				consume: async () => ({
+					admitted: true,
+					remaining: 1,
+					reset: Date.now() + 60_000,
+				}),
+			}),
+		);
 		const read = (
 			endpoint:
 				| ReturnType<typeof retrievePaymentAttemptByToken>

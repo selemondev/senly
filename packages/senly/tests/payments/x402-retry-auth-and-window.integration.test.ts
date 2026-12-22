@@ -22,7 +22,9 @@ import {
 	type StablecoinTwinTransfer,
 } from "@/core/providers/stablecoins";
 import { createX402Authorization } from "@/core/providers/stablecoins/x402-authorization";
+import { initializeRedis, resetRedis } from "@/core/redis";
 import type { PaymentContext } from "@/core/types/context";
+import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -53,9 +55,15 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
+			initializeRedis(
+				partialFake<RedisClient>({
+					consume: async () => ({ admitted: true }),
+				}),
+			);
 		}, 120_000);
 
 		afterAll(async () => {
+			resetRedis();
 			await kit?.teardown();
 		});
 

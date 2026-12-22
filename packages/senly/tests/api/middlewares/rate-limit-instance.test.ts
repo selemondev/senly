@@ -67,6 +67,7 @@ const baseOptions = (extra: Partial<SenlyOptions>): SenlyOptions => ({
 });
 
 let warnings: string[] = [];
+let warningDetails: string[] = [];
 
 type TestPluginEndpoint = { path: string; options: EndpointOptions };
 type TestPluginNamespaces = Record<
@@ -92,7 +93,8 @@ const fakeContext = (
 		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		logger: {
-			logWarning(_message, fields) {
+			logWarning(message, fields) {
+				warningDetails.push(JSON.stringify({ message, fields }));
 				warnings.push(
 					fields?.action === undefined ? "" : String(fields.action),
 				);
@@ -164,6 +166,7 @@ describe("instance rate limiting", () => {
 		);
 		consumed = installCountingRedis();
 		warnings = [];
+		warningDetails = [];
 	});
 
 	afterEach(() => {
@@ -302,7 +305,7 @@ describe("instance rate limiting", () => {
 						redis.calls += 1;
 						if (redis.mode === "hang") return new Promise<never>(() => {});
 						if (redis.mode === "refuse") {
-							throw new Error("Connection is closed.");
+							throw new Error("Connection is closed. private-redis-detail");
 						}
 						redis.count += 1;
 						return {
@@ -333,12 +336,16 @@ describe("instance rate limiting", () => {
 
 		const pastRetryPause = () => delay(RATE_LIMIT_REDIS_RETRY_MS + 50);
 
-		it("lets a request through after the time limit, sends no command during the pause, and limits again once Redis answers", async () => {
+		it("returns 503 on timeout and during the retry pause, then enforces the limit after recovery", async () => {
 			const redis = installUnreliableRedis();
 			const senly = startLimited();
 
 			const first = await timed(senly);
-			expect(first.response.status).toBe(200);
+			expect(first.response.status).toBe(503);
+			expect(first.response.headers.get("Retry-After")).toBe("30");
+			expect(await first.response.json()).toMatchObject({
+				error: { code: "SERVICE_UNAVAILABLE", status: 503 },
+			});
 			expect(first.response.headers.get("x-ratelimit-limit")).toBeNull();
 			expect(first.elapsedMs).toBeGreaterThanOrEqual(
 				RATE_LIMIT_REDIS_TIMEOUT_MS - 50,
@@ -346,7 +353,7 @@ describe("instance rate limiting", () => {
 			expect(first.elapsedMs).toBeLessThan(2_000);
 
 			const paused = await timed(senly);
-			expect(paused.response.status).toBe(200);
+			expect(paused.response.status).toBe(503);
 			expect(paused.elapsedMs).toBeLessThan(RATE_LIMIT_REDIS_TIMEOUT_MS / 2);
 			expect(redis.calls).toBe(1);
 
@@ -360,7 +367,7 @@ describe("instance rate limiting", () => {
 			expect(warnings).toEqual(["rate_limit.redis_unavailable"]);
 		});
 
-		it("sends one probe after the pause while concurrent requests pass without a command", async () => {
+		it("refuses concurrent requests while one probe checks for recovery", async () => {
 			const redis = installUnreliableRedis();
 			const senly = startLimited();
 
@@ -371,7 +378,7 @@ describe("instance rate limiting", () => {
 					async () => (await post(senly, "/probe", CLIENT_A)).status,
 				),
 			);
-			expect(statuses).toEqual([200, 200, 200]);
+			expect(statuses).toEqual([503, 503, 503]);
 			expect(redis.calls).toBe(2);
 
 			redis.mode = "answer";
@@ -381,14 +388,17 @@ describe("instance rate limiting", () => {
 			expect(warnings).toEqual(["rate_limit.redis_unavailable"]);
 		});
 
-		it("lets a request through when Redis refuses the command and warns again on the next outage", async () => {
+		it("returns 503 when Redis refuses a command and warns once per outage without disclosing the error", async () => {
 			const redis = installUnreliableRedis();
 			redis.mode = "refuse";
 			const senly = startLimited();
 
-			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			const response = await post(senly, "/probe", CLIENT_A);
+			expect(response.status).toBe(503);
+			expect(await response.text()).not.toContain("private-redis-detail");
+			expect(warningDetails.join()).not.toContain("private-redis-detail");
 			await pastRetryPause();
-			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(503);
 			expect(redis.calls).toBe(2);
 			expect(warnings).toEqual(["rate_limit.redis_unavailable"]);
 
@@ -396,7 +406,7 @@ describe("instance rate limiting", () => {
 			await pastRetryPause();
 			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
 			redis.mode = "refuse";
-			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(503);
 			expect(warnings).toEqual([
 				"rate_limit.redis_unavailable",
 				"rate_limit.redis_unavailable",

@@ -99,13 +99,12 @@ export const createSlidingWindowRateLimitMiddleware = (
 		}
 
 		const { maxRequests, windowSeconds } = config;
-		const consumed = await store.consumeUnlessRedisDown(
+		const consumed = await store.consume(
 			clientId ? `${key}:${clientId}` : key,
 			maxRequests,
 			windowSeconds,
 			ctx.context.logger,
 		);
-		if (!consumed) return {};
 		const { admitted, remaining, reset } = consumed;
 		const resetSeconds = Math.ceil(reset / 1000);
 

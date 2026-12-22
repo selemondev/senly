@@ -70,8 +70,7 @@ export const consumePromotionCodeAttempt = async (input: {
 		...failureBuckets,
 	];
 
-	const consumed = await store.consumeAllUnlessRedisDown(buckets, input.logger);
-	if (!consumed) return null;
+	const consumed = await store.consumeAll(buckets, input.logger);
 	const refused = buckets.flatMap((bucket, index) => {
 		const result = consumed[index];
 		return result && !result.admitted
