@@ -40,7 +40,15 @@ describe("promotion code attempts while Redis does not answer", () => {
 		resetRedis();
 	});
 
-	it("lets an attempt through after the time limit and counts attempts again once Redis answers", async () => {
+	it("refuses an attempt without a decision for every bucket", async () => {
+		initializeRedis(partialFake<RedisClient>({ consumeAll: async () => [] }));
+		await expect(attempt()).rejects.toMatchObject({
+			errorCode: "SERVICE_UNAVAILABLE",
+			statusCode: 503,
+		});
+	});
+
+	it("refuses attempts during a timeout and counts attempts again once Redis answers", async () => {
 		initializeRedis(
 			partialFake<RedisClient>({
 				async consumeAll(buckets: readonly RateLimitBucket[]) {
@@ -58,11 +66,17 @@ describe("promotion code attempts while Redis does not answer", () => {
 		);
 
 		const started = performance.now();
-		await expect(attempt()).resolves.toBeNull();
+		await expect(attempt()).rejects.toMatchObject({
+			errorCode: "SERVICE_UNAVAILABLE",
+			statusCode: 503,
+		});
 		const elapsedMs = performance.now() - started;
 		expect(elapsedMs).toBeGreaterThanOrEqual(RATE_LIMIT_REDIS_TIMEOUT_MS - 50);
 		expect(elapsedMs).toBeLessThan(2_000);
-		await expect(attempt()).resolves.toBeNull();
+		await expect(attempt()).rejects.toMatchObject({
+			errorCode: "SERVICE_UNAVAILABLE",
+			statusCode: 503,
+		});
 		expect(redis.calls).toBe(1);
 		expect(warnings).toEqual(["rate_limit.redis_unavailable"]);
 

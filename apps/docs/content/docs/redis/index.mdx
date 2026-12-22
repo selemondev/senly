@@ -19,7 +19,7 @@ Senly requires Redis alongside your SQL database for background queues and distr
 
 ## What stays in SQL
 
-Payments, balances, invoices, and idempotency keys live in your SQL database, never in Redis. Every server instance shares rate limit counters in Redis. If Redis becomes unreachable, requests pass through without rate limit counts.
+Payments, balances, invoices, and idempotency keys live in your SQL database, never in Redis. Every server instance shares rate limit counters in Redis. If Redis cannot check the limit, requests subject to rate limits return HTTP 503.
 
 ## Production requirements
 

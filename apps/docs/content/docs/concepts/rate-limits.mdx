@@ -15,7 +15,7 @@ Senly enforces sliding-window HTTP rate limits per client IP across separate buc
 | `delete`   | 100                     | Routes that delete or anonymize |
 | `validate` | 1000                    | `POST /license_keys/validate`   |
 
-Direct server SDK calls such as `billing.customers.list()` bypass HTTP and skip rate limits. When Redis is unreachable, requests pass through without counting.
+Direct server SDK calls such as `billing.customers.list()` bypass HTTP and skip rate limits. If Redis cannot check the limit, requests subject to rate limits return HTTP 503.
 
 ## Configure limits
 
@@ -113,12 +113,12 @@ Requests exceeding a limit fail with `429` `RATE_LIMIT_EXCEEDED`:
 
 The error body also includes a `timestamp` and retry guidance for agents.
 
-| Header                  | Value                                                 |
-| ----------------------- | ----------------------------------------------------- |
-| `X-RateLimit-Limit`     | Category `maxRequests`.                               |
-| `X-RateLimit-Remaining` | Requests remaining in the current window.             |
-| `X-RateLimit-Reset`     | Unix time in seconds when the window resets.          |
-| `Retry-After`           | Seconds to wait before retrying (sent on `429` only). |
+| Header                  | Value                                                                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-RateLimit-Limit`     | Category `maxRequests`.                                                                                                                                                                        |
+| `X-RateLimit-Remaining` | Requests remaining in the current window.                                                                                                                                                      |
+| `X-RateLimit-Reset`     | Unix time in seconds when the window resets.                                                                                                                                                   |
+| `Retry-After`           | Seconds to wait before retrying. Rate-limited `429` responses send a dynamic value, and `503` `SERVICE_UNAVAILABLE` responses send `30` seconds when Redis cannot check an enabled rate limit. |
 
 Every admitted request includes the three `X-RateLimit-*` headers as well.
 

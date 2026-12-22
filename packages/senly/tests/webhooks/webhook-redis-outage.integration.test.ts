@@ -15,7 +15,6 @@ import {
 	it,
 	vi,
 } from "vitest";
-import * as z from "zod";
 
 import { createSenly } from "@/core/init";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -67,11 +66,6 @@ const ENV_OVERRIDES = {
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
 } satisfies Record<string, string>;
-
-const ValidateResponseSchema = z.object({
-	valid: z.boolean().optional(),
-	code: z.string().optional(),
-});
 
 describe.skipIf(skip !== null)(
 	"webhook delivery and rate-limited requests while Redis is down (real PostgreSQL + Redis)",
@@ -259,11 +253,10 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 
-			it("is let through and gets its normal answer within 2 seconds while Redis is down, never a hang or an unhandled error", async () => {
+			it("returns 503 with a retry delay within 2 seconds while Redis is down", async () => {
 				await redis.start().catch(() => {});
 				const warmUp = await validate();
 				expect(warmUp.headers.get("x-ratelimit-limit")).toBe("1000");
-				const normal = ValidateResponseSchema.parse(await warmUp.json());
 
 				redis.stop();
 				await waitFor(
@@ -292,13 +285,10 @@ describe.skipIf(skip !== null)(
 				expect(outcome.kind).toBe("answered");
 				expect(elapsedMs).toBeLessThan(ANSWER_BOUND_MS);
 				if (outcome.kind === "answered") {
-					const answer = ValidateResponseSchema.parse(
-						await outcome.response.json(),
-					);
-					expect(outcome.response.status).toBe(warmUp.status);
-					expect({ valid: answer.valid, code: answer.code }).toEqual({
-						valid: normal.valid,
-						code: normal.code,
+					expect(outcome.response.status).toBe(503);
+					expect(outcome.response.headers.get("Retry-After")).toBe("30");
+					expect(await outcome.response.json()).toMatchObject({
+						error: { code: "SERVICE_UNAVAILABLE", status: 503 },
 					});
 				}
 			}, 120_000);

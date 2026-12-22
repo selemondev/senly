@@ -93,13 +93,12 @@ export const enforceAttemptRateLimit = async (
 	config: { maxRequests: number; windowSeconds: number },
 ): Promise<void> => {
 	if (ctx.context.options.rateLimit?.enabled === false) return;
-	const consumed = await rateLimitStore.consumeUnlessRedisDown(
+	const consumed = await rateLimitStore.consume(
 		`${bucket}:${subjectKey}`,
 		config.maxRequests,
 		config.windowSeconds,
 		ctx.context.logger,
 	);
-	if (!consumed) return;
 	const resetSeconds = Math.ceil(consumed.reset / 1000);
 	const headers = {
 		"X-RateLimit-Limit": config.maxRequests.toString(),

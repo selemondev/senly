@@ -6,9 +6,9 @@ import {
 	type Currency,
 	EventsEnum,
 	Model,
-	parseCurrency,
 	PaymentIntentStatus,
 	Price,
+	parseCurrency,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -227,13 +227,13 @@ const consumeRateLimit = async (
 	key: string,
 	maxRequests: number,
 ) => {
-	const consumed = await rateLimits.consumeUnlessRedisDown(
+	const consumed = await rateLimits.consume(
 		key,
 		maxRequests,
 		60,
 		context.logger,
 	);
-	if (!consumed || consumed.admitted) return;
+	if (consumed.admitted) return;
 	const resetSeconds = Math.ceil(consumed.reset / 1000);
 	const retryAfter = Math.max(
 		1,
