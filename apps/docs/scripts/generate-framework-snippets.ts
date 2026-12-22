@@ -117,11 +117,15 @@ const stripPreProps: ShikiTransformer = {
 function typedExample(id: string, name: string, code: string): string {
 	const setup: string[] = [];
 	if (id === "bun") setup.push('/// <reference types="bun" />');
-	if (id === "nuxt" && code.includes("defineEventHandler")) {
+	if (id === "nuxt" && name === "nuxt.config.ts") {
 		setup.push(
-			'import { defineEventHandler, getRequestIP, type H3Event } from "h3";',
-			"declare function toWebRequest(event: H3Event): Request;",
-			"declare function readBody(event: H3Event): Promise<{ customerId: string; priceId: string; attemptId: string }>;",
+			'declare function defineNuxtConfig(config: { modules: string[]; senly: import("@senlys/nuxt").ModuleOptions }): unknown;',
+		);
+	}
+	if (id === "nuxt" && code.includes("useSenly()")) {
+		setup.push(
+			'declare const config: import("@senlys/nuxt/config").SenlyDefinition;',
+			"declare function useSenly(): Awaited<ReturnType<typeof config.create>>;",
 		);
 	}
 	if (id === "sveltekit" && code.includes("./$types")) {

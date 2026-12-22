@@ -100,7 +100,7 @@ test("the Studio list opens the row a visitor picks", async ({
 });
 
 const examples = [
-	["Nuxt", "defineEventHandler"],
+	["Nuxt", "@senlys/nuxt"],
 	["SvelteKit", "getClientAddress"],
 	["Astro", "APIRoute"],
 	["React Router", "./+types/api.billing.$"],
@@ -153,7 +153,9 @@ for (const path of ["/", "/docs"]) {
 			const label = landing ? `Senly with ${name}` : `${name} integration`;
 			const tabs = screen.getByRole("tablist", label);
 			await tabs.getByRole("tab").nth(1).tap();
-			await expect(code).toContainText("createSenly");
+			await expect(code).toContainText(
+				name === "Nuxt" ? "defineSenlyConfig" : "createSenly",
+			);
 			if ((await tabs.getByRole("tab").count()) === 3) {
 				await tabs.getByRole("tab").nth(2).tap();
 				await expect(code).toContainText("billing.checkout.sessions.create");
