@@ -45,7 +45,7 @@
     "@senly/redis": "workspace:*",
     "@senly/std-env": "workspace:*",
     "@senly/vue": "workspace:*",
-    "bullmq": "^6.7.0",
+    "bullmq": "^6.7.14",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",
     "pg": "^8.23.1",
@@ -58,11 +58,11 @@
     "nitro": "3.0.261221-rc",
     "nitropack": "^2.14.0",
     "nuxt": "^4.7.1",
-    "typescript": "^6.0.3",
-    "viem": "2.58.8",
+    "typescript": "^7.1.0-dev.20261202.1",
+    "viem": "2.58.13",
     "vue": "^3.5.47",
     "vue-router": "^5.7.5",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   },
   "peerDependencies": {
     "nuxt": "^4.7.0"
