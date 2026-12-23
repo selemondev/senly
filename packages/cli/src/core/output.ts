@@ -22,7 +22,7 @@ export interface Spinner {
 	start(text: string): void;
 	message(text: string): void;
 	stop(text: string): void;
-	finishCycle(text: string): Promise<void>;
+	finishCycle(text?: string): Promise<void>;
 	error(text: string): void;
 	clear(): void;
 }
@@ -205,7 +205,8 @@ export const createOutput = (mode: Mode): Output => {
 				const remaining =
 					FRAMES.length * FRAME_MS - (performance.now() - startedAt);
 				if (timer && session && remaining > 0) await delay(remaining);
-				stop(label, duration);
+				if (label === undefined) halt();
+				else stop(label, duration);
 			},
 			error: (label) => {
 				halt();
