@@ -358,6 +358,27 @@ export const typeCheckCommand = async (
 	}
 };
 
+const withProgress = async <T>(
+	output: Output,
+	label: string,
+	task: (onOutput: () => void) => Promise<T>,
+): Promise<T> => {
+	const spin = output.spinner();
+	const signal = runSignal();
+	signal.throwIfAborted();
+	spin.start(label);
+	signal.addEventListener("abort", spin.clear, { once: true });
+	try {
+		const result = await task(spin.clear);
+		await spin.finishCycle();
+		signal.throwIfAborted();
+		return result;
+	} finally {
+		signal.removeEventListener("abort", spin.clear);
+		spin.clear();
+	}
+};
+
 const forwarded = (
 	cmd: string,
 	args: string[],
@@ -366,6 +387,7 @@ const forwarded = (
 		env: NodeJS.ProcessEnv;
 		input?: string;
 		stdin: boolean;
+		onOutput: () => void;
 	},
 ): Promise<RunResult> => {
 	const { promise, resolve, reject } = Promise.withResolvers<RunResult>();
@@ -385,6 +407,8 @@ const forwarded = (
 	}
 	let stdout = "";
 	let stderr = "";
+	child.stdout?.once("data", opts.onOutput);
+	child.stderr?.once("data", opts.onOutput);
 	child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
 		stdout += chunk;
 		process.stderr.write(chunk);
@@ -535,18 +559,25 @@ const runAgent = defineCommand({
 		const { agent } = installed;
 
 		const agentEnv = sanitizeAgentEnvironment(process.env);
-		let loaded: LoadedConfig | CliError;
-		try {
-			loaded = await discoverConfig({ cwd, config: options.config });
-		} catch (error) {
-			if (
-				!(error instanceof CliError) ||
-				(error.reason !== "config_not_found" &&
-					error.reason !== "invalid_config")
-			) {
+		const loadConfig = async () => {
+			try {
+				return await discoverConfig({ cwd, config: options.config });
+			} catch (error) {
+				if (
+					error instanceof CliError &&
+					(error.reason === "config_not_found" ||
+						error.reason === "invalid_config")
+				)
+					return error;
 				throw error;
 			}
-			loaded = error;
+		};
+		const loaded = mode.interactive
+			? await withProgress(output, "Reading billing configuration…", loadConfig)
+			: await loadConfig();
+		if (mode.interactive) {
+			if (loaded instanceof CliError) output.warn(plain(loaded.message));
+			else output.success(`Loaded ${plain(relative(cwd, loaded.path))}`);
 		}
 		const { packageManager } = await detectProject(cwd);
 		const billingPath = await billingPathFor(loaded, cwd, options.config);
@@ -575,46 +606,63 @@ const runAgent = defineCommand({
 			mcpHandle?.path,
 		);
 
-		output.progress(`${AGENT_LABELS[agent]} is working…`);
+		const name = AGENT_LABELS[agent];
 		let agentRun: RunResult;
 		try {
-			agentRun = await forwarded(launch.cmd, launch.args, {
-				cwd,
-				env: agentEnv,
-				stdin: mode.stdin.tty,
-				input: launch.input,
-			});
+			agentRun = await withProgress(output, `${name} is working…`, (onOutput) =>
+				forwarded(launch.cmd, launch.args, {
+					cwd,
+					env: agentEnv,
+					stdin: mode.stdin.tty,
+					input: launch.input,
+					onOutput,
+				}),
+			);
 		} finally {
 			await mcpHandle?.cleanup();
 		}
 
+		const agentOk = agentRun.code === 0;
+		const reportAgent = () => {
+			if (agentOk) output.success(`${name} finished`);
+			else output.warn(`${name} exited with code ${agentRun.code}`);
+		};
+		if (mode.interactive) reportAgent();
 		const changes = await showChanges(cwd, output);
 
-		output.progress("Running the checks…");
-		const checks = await runChecks({ cwd, config: options.config });
+		const checks = await withProgress(output, "Running the checks…", () =>
+			runChecks({ cwd, config: options.config }),
+		);
 		for (const check of checks) {
 			output.rows([[check.id, plain(check.message)]], TONES[check.status]);
 		}
 		const doctorOk = !checks.some((check) => check.status === "fail");
+		const reportDoctor = () => {
+			if (doctorOk) output.success("Doctor checks pass");
+			else output.warn("Doctor found problems");
+		};
+		if (mode.interactive) reportDoctor();
 
 		const typeCheck = await typeCheckCommand(cwd, packageManager);
 		let typesOk: boolean | null = null;
 		if (typeCheck !== null) {
-			output.progress("Running the type check…");
-			const result = await forwarded(typeCheck.cmd, typeCheck.args, {
-				cwd,
-				env: agentEnv,
-				stdin: false,
-			});
+			const result = await withProgress(
+				output,
+				"Running the type check…",
+				(onOutput) =>
+					forwarded(typeCheck.cmd, typeCheck.args, {
+						cwd,
+						env: agentEnv,
+						stdin: false,
+						onOutput,
+					}),
+			);
 			typesOk = result.code === 0;
 			if (typesOk) output.success("Types check");
 			else output.warn("Type check failed");
 		}
 
-		const agentOk = agentRun.code === 0;
-		if (agentOk) output.success(`${AGENT_LABELS[agent]} finished`);
-		else
-			output.warn(`${AGENT_LABELS[agent]} exited with code ${agentRun.code}`);
+		if (!mode.interactive) reportAgent();
 		output.progress(
 			changes === null
 				? "Not a git repository, so changes aren't listed."
@@ -622,8 +670,7 @@ const runAgent = defineCommand({
 					? "No files changed."
 					: (changes.split("\n").at(-1)?.trim() ?? ""),
 		);
-		if (doctorOk) output.success("Doctor checks pass");
-		else output.warn("Doctor found problems");
+		if (!mode.interactive) reportDoctor();
 		if (typesOk === null) output.progress("No type check found.");
 
 		if (!agentOk) {

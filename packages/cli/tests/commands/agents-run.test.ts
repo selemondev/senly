@@ -472,6 +472,31 @@ describe("agents run", () => {
 		vi.unstubAllEnvs();
 	});
 
+	it("runs the ai shortcut and clears the loader before agent output", async () => {
+		await withAgent('echo "$2" | head -n 1; exit 3');
+		const cwd = await tempDir();
+		const task = "Add a Pro plan at KES 2,500 per month";
+		const { prompts, asked } = fakePrompts(["claude"]);
+		const result = await runMain(["ai", task, "--cwd", cwd], {
+			terminal: true,
+			env: { TERM: "xterm-256color", NO_MOTION: undefined },
+			prompts,
+		});
+
+		expect(asked).toEqual([
+			{ kind: "select", message: "Which agent should do this?" },
+		]);
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("\u001B[38;5;141m◒");
+		expect(result.stderr).toContain("Reading billing configuration…");
+		expect(result.stderr).toContain("Claude Code is working…");
+		expect(result.stderr).toContain(`\u001B[?25h${task}\n`);
+		expect(result.stderr).toContain("Claude Code exited with code 3");
+		expect(result.stderr).toContain("Running the checks…");
+		expect(result.stderr).not.toContain("finished and the checks pass");
+	});
+
 	it("sends the agent's output to stderr and keeps stdout empty on failure", async () => {
 		await withAgent('echo "agent says hi"; echo "agent broke" >&2; exit 3');
 		const cwd = await tempDir();
