@@ -358,17 +358,6 @@ export const typeCheckCommand = async (
 	}
 };
 
-const isGitRepo = async (cwd: string): Promise<boolean> => {
-	try {
-		const result = await run("git", ["rev-parse", "--is-inside-work-tree"], {
-			cwd,
-		});
-		return result.code === 0 && result.stdout.trim() === "true";
-	} catch {
-		return false;
-	}
-};
-
 const forwarded = (
 	cmd: string,
 	args: string[],
@@ -424,16 +413,40 @@ const showChanges = async (
 	cwd: string,
 	output: Output,
 ): Promise<string | null> => {
-	if (!(await isGitRepo(cwd))) return null;
-	const diffStat = await run("git", ["--no-pager", "diff", "--stat"], { cwd });
-	const summary = plain(diffStat.stdout.trimEnd());
-	if (summary === "") {
-		output.progress("No changes to tracked files.");
-		return summary;
+	const untracked = await run(
+		"git",
+		["ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/"],
+		{ cwd },
+	).catch(() => null);
+	if (!untracked || untracked.code !== 0) return null;
+	const head = await run("git", ["rev-parse", "--verify", "HEAD"], { cwd });
+	const diffArgs = [
+		"--no-pager",
+		"diff",
+		head.code === 0 ? "HEAD" : "--cached",
+	];
+	const diffStat = await run("git", [...diffArgs, "--stat"], { cwd });
+	const stat = plain(diffStat.stdout.trimEnd());
+	const files = plain(untracked.stdout).split("\n").filter(Boolean);
+	const lines = stat ? stat.split("\n") : [];
+	const totals = lines.pop();
+	const summary = [
+		...lines,
+		...files.map((file) => `?? ${file}`),
+		[
+			totals,
+			files.length
+				? `${files.length} untracked file${files.length === 1 ? "" : "s"}`
+				: "",
+		]
+			.filter(Boolean)
+			.join(", "),
+	].join("\n");
+	if (summary) output.note(summary, "Changes");
+	if (stat && !output.json) {
+		const diff = await run("git", ["--no-pager", "diff"], { cwd });
+		if (diff.stdout) output.info(plain(diff.stdout.trimEnd()));
 	}
-	output.note(summary, "Changes");
-	const diff = await run("git", ["--no-pager", "diff"], { cwd });
-	output.info(plain(diff.stdout.trimEnd()));
 	return summary;
 };
 
@@ -467,7 +480,9 @@ const runAgent = defineCommand({
 			agent: t.enum(HEADLESS_AGENTS),
 			exitCode: t.integer("Exit code of the agent"),
 			changes: t.nullable(
-				t.string("git diff --stat, null outside a git repository"),
+				t.string(
+					"Git diff stats and untracked file names, null outside a Git repository",
+				),
 			),
 			checks: t.array(
 				t.object({
@@ -604,7 +619,7 @@ const runAgent = defineCommand({
 			changes === null
 				? "Not a git repository, so changes aren't listed."
 				: changes === ""
-					? "No tracked files changed."
+					? "No files changed."
 					: (changes.split("\n").at(-1)?.trim() ?? ""),
 		);
 		if (doctorOk) output.success("Doctor checks pass");

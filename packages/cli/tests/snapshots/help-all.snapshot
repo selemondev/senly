@@ -3420,7 +3420,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "description": "git diff --stat, null outside a git repository"
+                    "description": "Git diff stats and untracked file names, null outside a Git repository"
                   },
                   {
                     "type": "null"
@@ -3885,7 +3885,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "description": "git diff --stat, null outside a git repository"
+                    "description": "Git diff stats and untracked file names, null outside a Git repository"
                   },
                   {
                     "type": "null"
