@@ -308,8 +308,7 @@ export const runCli = async (
 			interactive &&
 			!["help", "completion", "mcp", "init", "studio", "listen"].includes(
 				path[0] ?? "",
-			) &&
-			path.join(" ") !== "agents run";
+			);
 		if (framed) output.intro(`Senly · ${path.join(" ")}`);
 		if (appRuntime && cmd.runtimeRow !== false)
 			output.rows([["Runtime", describeRuntime(appRuntime)]]);
