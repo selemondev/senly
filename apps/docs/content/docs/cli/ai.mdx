@@ -3,9 +3,11 @@ title: "agents run"
 description: Hand a billing task to an installed coding agent with Senly context and inspect the result automatically.
 ---
 
-Use `senly agents run` to pass a plain-language billing task to an installed coding agent CLI. This command is a subcommand of `agents`, not a standalone `ai` command. It sends the billing configuration summary, Senly rules, and the Senly skill with your task. After the agent edits files, the CLI prints the diff, executes `doctor`, and tests your TypeScript types.
+`senly agents run` and its standalone shortcut `senly ai` pass a billing task to an installed coding agent CLI. Both commands accept the same flags and have the same behavior. The CLI sends your billing configuration summary, Senly rules, and the Senly skill with your task. After the agent exits, the CLI prints a summary of the Git working tree, runs `doctor`, and runs an optional TypeScript check.
 
 ## Usage
+
+Run the `agents run` command:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
@@ -23,7 +25,25 @@ yarn dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per
 bunx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
-`agents run` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+Or use the standalone `ai` shortcut:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+```
+
+Both `agents run` and `ai` accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`. Both commands forward agent output to `stderr`. If you press `Ctrl+C`, the command exits with code `130`. Partial file edits can remain in your working tree. Review your working tree after an interrupted run.
 
 ## Flags
 
@@ -33,21 +53,21 @@ bunx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per mon
 
 ## Supported agent CLIs
 
-| Agent               | ID        | Command invoked                                    |
-| ------------------- | --------- | -------------------------------------------------- |
-| Claude Code         | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
-| Codex               | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
-| Grok Build (Cursor) | `cursor`  | `cursor-agent -p --force <prompt>`                 |
-| Gemini CLI          | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
-| GitHub Copilot      | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
+| Agent          | ID        | Command invoked                                    |
+| -------------- | --------- | -------------------------------------------------- |
+| Claude Code    | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex          | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
+| Cursor         | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI     | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
 
 Zed operates inside its editor and has no headless terminal binary. If you select `zed`, the command stops with exit `1` (`agent_no_cli`). If the chosen agent binary is missing from `PATH`, `agents run` prints its install command and exits with code `1` (`agent_not_installed`).
 
 ## Zero-secret isolation and `@senlys/mcp`
 
-Before invoking the coding agent, `agents run` strips sensitive environment variables from the agent process. It removes `SENLY_SECRET`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_MCP_SERVER_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`, `AWS_SECRET_ACCESS_KEY`, and `DOTENV_PRIVATE_KEY`. It also removes matching `SENLY_*`, `STRIPE_*`, `MPESA_*`, `PAYSTACK_*`, `FLUTTERWAVE_*`, `RESEND_*`, `POSTMARK_*`, `SENDGRID_*`, `MAILERSEND_*`, `SMTP_*`, `DB_*`, `POSTGRES_*`, `MYSQL_*`, and `REDIS_*` credentials. The agent keeps its own LLM API keys.
+Before invoking the coding agent, `agents run` strips sensitive environment variables from the agent process. It removes `SENLY_SECRET`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_MCP_SERVER_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`, `AWS_SECRET_ACCESS_KEY`, and `DOTENV_PRIVATE_KEY`. It also removes matching `SENLY_*`, `STRIPE_*`, `MPESA_*`, `PAYSTACK_*`, `FLUTTERWAVE_*`, `RESEND_*`, `POSTMARK_*`, `SENDGRID_*`, `MAILERSEND_*`, `SMTP_*`, `DB_*`, `POSTGRES_*`, `MYSQL_*`, and `REDIS_*` credentials. The agent keeps its own LLM API keys. This isolation covers inherited environment variables only. It does not restrict the agent from reading files on disk.
 
-For Claude Code, `agents run` attaches a short-lived `@senlys/mcp` configuration (`--mcp-config`) in `read-only` mode. The agent can query Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock environment diagnostics (`senly_env_check`) without seeing raw credentials. Read the [MCP documentation](/docs/mcp) for full details.
+For Claude Code, `agents run` generates a temporary `@senlys/mcp` configuration file in `read-only` mode and passes it with `--mcp-config`. The agent can query Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock environment diagnostics (`senly_env_check`). That generated configuration file can contain `SENLY_BASE_URL`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_SECRET`, `DATABASE_URL`, and `REDIS_URL` when they are set. Read the [MCP documentation](/docs/mcp) for full details.
 
 ## Prompt context and verification
 
@@ -57,15 +77,15 @@ Before invoking the agent, `agents run` builds a prompt with three items:
 2. A summary of the billing file (path, `basePath`, `baseURL`, active plugin IDs, and schema table count).
 3. The project Senly rules and skill documentation.
 
-After the agent process exits `0`, `agents run` performs three actions:
+After the agent process exits, even with a non-zero exit code, `agents run` performs three actions:
 
-1. It prints `git diff --stat` and `git diff` inside a Git repository.
-2. It executes [`senly doctor`](/docs/cli/doctor) diagnostics.
-3. It executes the `check-types`, `typecheck`, or `type-check` script in `package.json`, or executes `tsc --noEmit` when `tsconfig.json` exists.
+1. Inside a Git repository, it prints a working tree summary. The Git diff stat includes staged edits. Non-ignored untracked files appear by name without their contents. The printed patch shows unstaged tracked changes only. The summary can include preexisting edits. Outside a Git repository, the command skips this step and sets `task.changes` to `null`.
+2. It executes [`senly doctor`](/docs/cli/doctor) diagnostics. Each check reports `pass`, `warn`, `fail`, or `skip`.
+3. It runs the `check-types`, `typecheck`, or `type-check` script in `package.json`. If none of those scripts exist and `tsconfig.json` is present, it falls back to the local `tsc --noEmit` command. If neither is available, the command skips type checking and sets `task.typeCheck` to `null`.
 
 ## JSON output
 
-With `--json`, agent stdout appears in `task.output` alongside `changes`, `checks`, and `typeCheck`, with `outcome` set to `completed`:
+With `--json`, a successful run prints task JSON to `stdout` with `outcome` set to `completed` and agent `stdout` in `task.output`. A failed run leaves `stdout` empty and prints error JSON as the last line of `stderr`. Agent output can appear on `stderr` before that error JSON. The success example below is abbreviated. A real run returns 22 checks in `task.checks`.
 
 ```json title="JSON output"
 {
@@ -89,13 +109,16 @@ With `--json`, agent stdout appears in `task.output` alongside `changes`, `check
 
 ## Common errors
 
-| Code                     | Exit | Cause                                                                             |
-| ------------------------ | ---- | --------------------------------------------------------------------------------- |
-| `missing_task`           | `2`  | Task argument is empty.                                                           |
-| `unknown_agent`          | `2`  | `--agent` is not a recognized agent ID.                                           |
-| `missing_agent`          | `2`  | Non-interactive invocation without `--agent` and no saved agents in `senly.json`. |
-| `agent_no_cli`           | `1`  | Selected `zed`, which operates inside the editor only.                            |
-| `agent_not_installed`    | `1`  | Agent binary was not found on `PATH`.                                             |
-| `agent_shim_unsupported` | `1`  | Windows `.cmd` or `.bat` shim cannot receive stdin for `cursor`.                  |
-| `agent_failed`           | `1`  | Agent CLI exited with a non-zero status code.                                     |
-| `checks_failed`          | `1`  | `doctor` reported a `fail` result or the project TypeScript test failed.          |
+**Exit `2`**
+
+- `missing_task` Task argument is empty.
+- `unknown_agent` `--agent` is not a recognized agent ID.
+- `missing_agent` Non-interactive invocation without `--agent` and no saved agents in `senly.json`.
+
+**Exit `1`**
+
+- `agent_no_cli` Selected `zed`, which operates inside the editor only.
+- `agent_not_installed` Agent binary was not found on `PATH`.
+- `agent_shim_unsupported` Windows `.cmd` or `.bat` shim cannot receive stdin for `cursor`.
+- `agent_failed` Agent CLI exited with a non-zero status code.
+- `checks_failed` `doctor` reported a `fail` result or the project TypeScript test failed.
