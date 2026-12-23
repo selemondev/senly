@@ -585,6 +585,7 @@ describe("agents run", () => {
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain("done");
 		expect(result.stderr).toContain("Checks fail after Claude Code finished.");
+		expect(result.stderr).toMatch(/Type check\s+skipped/);
 		const database = result.stderr
 			.split("\n")
 			.find((line) => /database\s+Skipped/.test(line));
