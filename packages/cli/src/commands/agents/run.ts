@@ -13,7 +13,7 @@ import { cli, quote } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
-import { runChecks, TONES } from "../doctor";
+import { CHECK_STATUSES, runChecks, TONES } from "../doctor";
 import { senlyBlock, senlySkill } from "./block";
 import { createTemporaryMcpConfig, sanitizeAgentEnvironment } from "./mcp";
 import {
@@ -466,7 +466,7 @@ export default defineCommand({
 			checks: t.array(
 				t.object({
 					id: t.string(),
-					status: t.enum(["pass", "warn", "fail"]),
+					status: t.enum(CHECK_STATUSES),
 					message: t.string(),
 				}),
 			),
