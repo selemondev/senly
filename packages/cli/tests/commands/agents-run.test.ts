@@ -2,6 +2,7 @@ import {
 	chmod,
 	mkdir,
 	mkdtemp,
+	readFile,
 	rm,
 	symlink,
 	writeFile,
@@ -495,6 +496,33 @@ describe("agents run", () => {
 		expect(result.stderr).toContain("Claude Code exited with code 3");
 		expect(result.stderr).toContain("Running the checks…");
 		expect(result.stderr).not.toContain("finished and the checks pass");
+	});
+
+	it("asks for a review when canceled after an agent edit", async () => {
+		await withAgent('echo "Pro" > catalog.txt; exec sleep 5');
+		const cwd = await tempDir();
+		const running = runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--cwd",
+			cwd,
+			"--json",
+		]);
+		await vi.waitFor(
+			async () => {
+				expect(await readFile(join(cwd, "catalog.txt"), "utf8")).toBe("Pro\n");
+			},
+			{ timeout: 3000 },
+		);
+		process.emit("SIGINT");
+		const result = await running;
+		expect(result.code).toBe(130);
+		expect(JSON.parse(result.stderr)).toMatchObject({
+			reason: "canceled",
+			message: "Canceled. Review the project for edits from Claude Code.",
+		});
 	});
 
 	it("sends the agent's output to stderr and keeps stdout empty on failure", async () => {

@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 
-import { runSignal } from "../../core/abort";
+import { reportCancel, runSignal } from "../../core/abort";
 import { discoverConfig, type LoadedConfig } from "../../core/config";
 import { canceled, CliError } from "../../core/errors";
 import { run, type RunResult, spawnCommand } from "../../core/exec";
@@ -607,6 +607,7 @@ const runAgent = defineCommand({
 		);
 
 		const name = AGENT_LABELS[agent];
+		reportCancel({ state: `Review the project for edits from ${name}.` });
 		let agentRun: RunResult;
 		try {
 			agentRun = await withProgress(output, `${name} is working…`, (onOutput) =>
