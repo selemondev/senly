@@ -137,7 +137,7 @@ describe("agentLaunch", () => {
 				{ agent: "cursor", path: "C:\\tools\\cursor-agent.cmd" },
 				prompt,
 				"win32",
-				"add a plan",
+				{ task: "add a plan", path: ["ai"] },
 			),
 		).toThrow(
 			expect.objectContaining({
@@ -145,7 +145,7 @@ describe("agentLaunch", () => {
 				why: expect.stringContaining("WSL"),
 				fix: {
 					text: "Hand the task to another agent:",
-					command: `npx @senly/cli agents run "add a plan" --agent claude`,
+					command: `npx @senly/cli ai "add a plan" --agent claude`,
 				},
 			}),
 		);
@@ -202,7 +202,7 @@ describe("ensureInstalled", () => {
 
 	it("names the task in the zed fix when it has one", async () => {
 		const error = await captureError(
-			ensureInstalled("zed", { PATH: await tempDir() }, "add a plan"),
+			ensureInstalled("zed", { PATH: await tempDir() }, { task: "add a plan" }),
 		);
 		expect(error.fix?.command).toBe(
 			`npx @senly/cli agents run 'add a plan' --agent claude`,
@@ -493,12 +493,11 @@ describe("agents run", () => {
 		expect(result.stderr).toContain("agent broke");
 	});
 
-	it("reports agent_failed as one JSON line on stderr with --json", async () => {
+	it("reports agent_failed and retries the same command in JSON", async () => {
 		await withAgent("exit 2");
 		const cwd = await tempDir();
 		const result = await runMain([
-			"agents",
-			"run",
+			"ai",
 			"add a plan",
 			"--agent",
 			"claude",
@@ -514,9 +513,7 @@ describe("agents run", () => {
 			reason: "agent_failed",
 			data: { agent: "claude", exitCode: 2 },
 		});
-		expect(error.next[0].command).toContain(
-			"agents run 'add a plan' --agent claude",
-		);
+		expect(error.next[0].command).toContain("ai 'add a plan' --agent claude");
 	});
 
 	it("fails checks after a clean agent run and keeps the agent's text off stdout", async () => {
@@ -597,23 +594,34 @@ describe("agents run", () => {
 		);
 	});
 
-	it("fails a non-interactive run with no saved agent as missing_agent", async () => {
-		const cwd = await tempDir();
-		const result = await runMain([
-			"agents",
-			"run",
-			"add a plan",
-			"--cwd",
-			cwd,
-			"--json",
-		]);
-		expect(result.code).toBe(2);
-		expect(result.stdout).toBe("");
-		expect(JSON.parse(result.stderr.trim())).toMatchObject({
-			status: "action_required",
-			reason: "missing_agent",
-		});
-	});
+	it.each(["agents run", "ai"])(
+		"%s requires an agent without a terminal or saved default",
+		async (command) => {
+			const cwd = await tempDir();
+			const result = await runMain([
+				...command.split(" "),
+				"add a plan",
+				"--cwd",
+				cwd,
+				"--config",
+				"src/my billing.ts",
+				"--json",
+			]);
+			expect(result.code).toBe(2);
+			expect(result.stdout).toBe("");
+			expect(JSON.parse(result.stderr.trim())).toMatchObject({
+				status: "action_required",
+				reason: "missing_agent",
+				next: [
+					expect.objectContaining({
+						command: expect.stringContaining(
+							`${command} 'add a plan' --agent claude --cwd ${cwd} --config 'src/my billing.ts'`,
+						),
+					}),
+				],
+			});
+		},
+	);
 
 	it("asks which agent to run in a terminal, naming --agent as the answer", async () => {
 		await withAgent("exit 0");
