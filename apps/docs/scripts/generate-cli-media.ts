@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { captureCli } from "../src/components/cli/media/capture";
@@ -13,10 +19,14 @@ const CACHE_VERSION = "v3";
 
 function computeFingerprint(): string {
 	const hash = createHash("sha256").update(CACHE_VERSION);
+	const cliSource = join(process.cwd(), "../../packages/cli/src");
 	const files = [
 		join(process.cwd(), "src/components/cli/media/capture.ts"),
 		join(process.cwd(), "src/components/landing/cli-transcripts.ts"),
-		join(process.cwd(), "../../packages/cli/src/cli.ts"),
+		...readdirSync(cliSource, { recursive: true, encoding: "utf8" })
+			.filter((path) => path.endsWith(".ts"))
+			.sort()
+			.map((path) => join(cliSource, path)),
 		join(process.cwd(), "../../packages/cli/dist/cli.js"),
 	];
 	for (const file of files) {
