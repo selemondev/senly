@@ -538,6 +538,31 @@ describe("agents run", () => {
 		expect(database).toMatch(/^\s+database\s/);
 	});
 
+	it("lists new files by name and respects Git ignores", async () => {
+		await withAgent(`git init -q
+printf 'private.txt\\n' > .gitignore
+echo "staged contents" > staged.txt
+git add .gitignore staged.txt
+mkdir src
+echo "untracked contents" > "src/new plan.ts"
+echo "ignored" > private.txt`);
+		const cwd = await tempDir();
+		const result = await runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--cwd",
+			cwd,
+		]);
+		expect(result.stderr).toContain("?? src/new plan.ts");
+		expect(result.stderr).toContain("1 untracked file");
+		expect(result.stderr).toContain("staged.txt");
+		expect(result.stderr).not.toContain("staged contents");
+		expect(result.stderr).not.toContain("untracked contents");
+		expect(result.stderr).not.toContain("?? private.txt");
+	});
+
 	it("starts the agent without the values decrypted from .env", async () => {
 		const name = "SENLY_CLI_TEST_AGENT_SECRET";
 		await withAgent(`echo "secret=$${name}" >&2`);
