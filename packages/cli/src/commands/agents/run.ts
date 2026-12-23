@@ -9,7 +9,7 @@ import { run, type RunResult, spawnCommand } from "../../core/exec";
 import type { Output } from "../../core/output";
 import { detectProject, exists, type PackageManager } from "../../core/project";
 import { plain } from "../../core/redact";
-import { cli, quote } from "../../core/runner";
+import { cli, projectFlags, quote } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
@@ -108,12 +108,17 @@ export function agentCommand(
 	}
 }
 
+interface AgentTask {
+	task: string;
+	path?: readonly string[];
+	flags?: readonly string[];
+}
+
 const rerunWith = (
-	task: string | undefined,
+	{ task, path = ["agents", "run"], flags = [] }: AgentTask,
 	agent: HeadlessAgent,
 	platform: NodeJS.Platform = process.platform,
-): string =>
-	cli("agents", "run", quote(task ?? "<task>", platform), "--agent", agent);
+): string => cli(...path, quote(task, platform), "--agent", agent, ...flags);
 
 const isExecutable = async (path: string): Promise<boolean> => {
 	try {
@@ -151,7 +156,7 @@ export interface InstalledAgent {
 export const ensureInstalled = async (
 	agent: AgentId,
 	env: NodeJS.ProcessEnv = process.env,
-	task?: string,
+	invocation: AgentTask = { task: "<task>" },
 ): Promise<InstalledAgent> => {
 	if (!isHeadless(agent)) {
 		throw new CliError({
@@ -160,7 +165,7 @@ export const ensureInstalled = async (
 			why: "Paste the task there, or pick an agent with a command line.",
 			fix: {
 				text: "Hand the task to an agent with a command line:",
-				command: rerunWith(task, "claude"),
+				command: rerunWith(invocation, "claude"),
 			},
 		});
 	}
@@ -198,7 +203,7 @@ export const agentLaunch = (
 	installed: InstalledAgent,
 	prompt: string,
 	platform: NodeJS.Platform = process.platform,
-	task?: string,
+	invocation: AgentTask = { task: "<task>" },
 	mcpConfigPath?: string,
 ): AgentLaunch => {
 	const { agent, path } = installed;
@@ -217,7 +222,7 @@ export const agentLaunch = (
 			rows: [["Script", path]],
 			fix: {
 				text: "Hand the task to another agent:",
-				command: rerunWith(task, "claude", platform),
+				command: rerunWith(invocation, "claude", platform),
 			},
 		});
 	}
@@ -228,13 +233,14 @@ export const agentLaunch = (
 	return { cmd: path, args, input: prompt };
 };
 
-export const pickAgent = async (opts: {
-	flag?: string;
-	saved: readonly AgentId[];
-	interactive: boolean;
-	task: string;
-	select: (agents: readonly AgentId[]) => Promise<AgentId | null>;
-}): Promise<AgentId | null> => {
+export const pickAgent = async (
+	opts: AgentTask & {
+		flag?: string;
+		saved: readonly AgentId[];
+		interactive: boolean;
+		select: (agents: readonly AgentId[]) => Promise<AgentId | null>;
+	},
+): Promise<AgentId | null> => {
 	if (opts.flag !== undefined) {
 		const flag = opts.flag.trim();
 		if (isAgentId(flag)) return flag;
@@ -244,7 +250,7 @@ export const pickAgent = async (opts: {
 			rows: [["Agents", HEADLESS_AGENTS.join(", ")]],
 			fix: {
 				text: "Pick one of them, then run:",
-				command: rerunWith(opts.task, "claude"),
+				command: rerunWith(opts, "claude"),
 			},
 			data: { agent: flag },
 		});
@@ -262,7 +268,7 @@ export const pickAgent = async (opts: {
 		why: "senly.json has no agents and --agent wasn't passed.",
 		fix: {
 			text: "Pass an agent, then run:",
-			command: rerunWith(opts.task, "claude"),
+			command: rerunWith(opts, "claude"),
 		},
 	});
 };
@@ -431,7 +437,7 @@ const showChanges = async (
 	return summary;
 };
 
-export default defineCommand({
+const runAgent = defineCommand({
 	name: "run",
 	summary: "Hand a billing task to a coding agent",
 	args: {
@@ -475,36 +481,42 @@ export default defineCommand({
 		}),
 		outcome: t.enum(["completed"]),
 	}),
-	run: async ({ args, options, cwd, output, mode, prompts }) => {
+	run: async ({ args, options, cwd, output, mode, prompts, path }) => {
 		const task = args.task.trim();
+		const flags = projectFlags(options);
 		if (task === "") {
 			throw new CliError({
 				reason: "missing_task",
 				message: "Can't run the agent. No task is given.",
 				fix: {
 					text: "Pass the task, then run:",
-					command: cli("agents", "run", quote("add a Pro plan at $20 a month")),
+					command: cli(
+						...path,
+						quote("add a Pro plan at $20 a month"),
+						...flags,
+					),
 				},
 			});
 		}
 
+		const invocation = { task, path, flags };
 		const picked = await pickAgent({
+			...invocation,
 			flag: options.agent,
 			saved: await readSavedAgents(cwd),
 			interactive: mode.interactive,
-			task,
 			select: (agents) =>
 				prompts.select<AgentId>({
 					option: "--agent",
 					hint: "<NAME>",
-					rerun: cli("agents", "run", quote(task)),
+					rerun: cli(...path, quote(task), ...flags),
 					message: "Which agent should do this?",
 					options: agents.map((id) => ({ value: id, label: AGENT_LABELS[id] })),
 				}),
 		});
 		if (picked === null) throw canceled("No agent was run.");
 		noteRun({ agents: [picked] });
-		const installed = await ensureInstalled(picked, process.env, task);
+		const installed = await ensureInstalled(picked, process.env, invocation);
 		const { agent } = installed;
 
 		const agentEnv = sanitizeAgentEnvironment(process.env);
@@ -544,7 +556,7 @@ export default defineCommand({
 			installed,
 			prompt,
 			process.platform,
-			task,
+			invocation,
 			mcpHandle?.path,
 		);
 
@@ -612,7 +624,7 @@ export default defineCommand({
 						),
 					],
 				],
-				fix: { text: "Run it again:", command: rerunWith(task, agent) },
+				fix: { text: "Run it again:", command: rerunWith(invocation, agent) },
 				data: { agent, exitCode: agentRun.code },
 			});
 		}
@@ -629,7 +641,7 @@ export default defineCommand({
 					command:
 						doctorOk && typeCheck !== null
 							? [typeCheck.cmd, ...typeCheck.args].join(" ")
-							: cli("doctor"),
+							: cli("doctor", ...flags),
 				},
 				data: { agent, doctor: doctorOk, typeCheck: typesOk },
 			});
@@ -655,3 +667,14 @@ export default defineCommand({
 		};
 	},
 });
+
+export default runAgent;
+
+export const ai = {
+	...runAgent,
+	name: "ai",
+	examples: [
+		'npx @senly/cli ai "Add a Pro plan at KES 2,500 per month"',
+		'npx @senly/cli ai "Add a yearly plan" --agent codex',
+	],
+};

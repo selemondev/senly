@@ -62,6 +62,11 @@ export const main = defineCommand({
 			group: "Test payments",
 			load: () => import("./commands/dev").then((m) => m.default),
 		},
+		ai: {
+			summary: "Hand a billing task to a coding agent",
+			group: "Coding agents",
+			load: () => import("./commands/agents/run").then((m) => m.ai),
+		},
 		agents: {
 			summary: "Teach coding agents to use Senly and hand them billing tasks",
 			group: "Coding agents",
