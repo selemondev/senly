@@ -150,13 +150,13 @@ test("command categories expose copyable commands and matching guides", async ({
 	await expect(
 		screen
 			.getByRole("region", "Coding agents output")
-			.getByRole("img", "Command succeeded"),
+			.getByRole("img", "Command failed"),
 	).toBeVisible({ timeout: 15000 });
 	expect(
 		await browser.evaluate(
 			() => document.querySelector("#cli-output code")?.textContent ?? null,
 		),
-	).toBe('bunx @senlys/cli@next ai "add a yearly plan"✓');
+	).toBe('bunx @senlys/cli@next ai "add a yearly plan"✗');
 	await screen.getByRole("tab", "Setup checks").tap();
 	await expect(
 		screen.getByRole("link", "doctor documentation"),
@@ -294,29 +294,21 @@ test("the timer advances after the payment result and tabs support the keyboard"
 	).toBe(3);
 });
 
-test("the coding agent command appears once with its completion tick", async ({
+test("the coding agent edits the plan and reports the failed Doctor check", async ({
 	app,
 	screen,
-	browser,
 }) => {
 	await app.open("/cli#agents");
 	const output = screen.getByRole("region", "Coding agents output");
-	await expect(output.getByRole("img", "Command succeeded")).toBeVisible({
+	await expect(output.getByRole("img", "Command failed")).toBeVisible({
 		timeout: 15000,
 	});
-	expect(
-		await browser.evaluate(
-			() =>
-				document.querySelectorAll('#cli-output [aria-label="Step succeeded"]')
-					.length,
-		),
-	).toBe(4);
-	expect(
-		await browser.evaluate(
-			() => document.querySelector("#cli-output code")?.textContent ?? null,
-		),
-	).toBe('npx @senlys/cli@next ai "add a yearly plan"✓');
-	await expect(output.getByText(/Claude Code finished/)).toBeVisible();
+	await expect(output.getByText(/1 file changed, 1 insertion/)).toBeVisible();
+	await expect(output.getByText(/Types check/)).toBeVisible();
+	await expect(output.getByText(/Doctor found problems/)).toBeVisible();
+	await expect(
+		output.getByText(/Checks fail after Claude Code finished/),
+	).toBeVisible();
 });
 
 test("renewal commands show a failed payment and its successful retry", async ({

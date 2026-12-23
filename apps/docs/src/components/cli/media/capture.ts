@@ -15,7 +15,7 @@ import {
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
@@ -40,7 +40,6 @@ import {
 	transcript,
 	type NoteRow,
 	type TerminalEntry,
-	type TerminalLine,
 	type Transcript,
 } from "../../landing/cli-transcripts";
 
@@ -63,6 +62,7 @@ export type CliCaptures = {
 
 const NPX = "npx @senlys/cli@next";
 const APP = "ai-token-aggregator";
+const AI_TASK = "add a yearly plan";
 const TEST_EVENT = "payment_intent.succeeded";
 const TUNNEL_HOST = "billing-dev.example.com";
 const RUN_TIMEOUT_MS = 60_000;
@@ -96,7 +96,16 @@ const STARTER_APP = {
 		2,
 	)}\n`,
 	"package-lock.json": "{}\n",
-	"tsconfig.json": `{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n`,
+	"tsconfig.json": `{
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"]
+  }
+}
+`,
 	"src/index.ts": `import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 
@@ -131,6 +140,10 @@ export default { Pool };
 `;
 
 const LINKED = [
+	".bin/tsc",
+	"@hono/node-server",
+	"@types/node",
+	"@types/pg",
 	"@senly/core",
 	"@senly/redis",
 	"ioredis",
@@ -509,73 +522,61 @@ async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	return { output, exitCode };
 }
 
-/** `ai` needs a coding agent, git and a type checker, so its lines come from the CLI's source instead of a run. */
-function composeAi(doctor: Transcript, appUrl: string): Transcript {
-	const agent = "Claude Code";
-	const changes = [
-		" src/billing.ts | 14 ++++++++++++++",
-		" 1 file changed, 14 insertions(+)",
-	];
-	const success = (text: string): TerminalLine => ({
-		mark: ["green", "◆"],
-		text: `  ${text}`,
-	});
-	const lines = doctor.entries.filter(
-		(entry): entry is TerminalLine => "mark" in entry,
+async function runAi(
+	scratch: Scratch,
+	pgdata: string,
+	appUrl: string,
+): Promise<Run> {
+	const bin = join(scratch.root, "bin");
+	await mkdir(bin);
+	for (const tool of ["node", "git"]) {
+		const path = scratch.env.PATH?.split(delimiter)
+			.map((dir) => join(dir, tool))
+			.find(existsSync);
+		if (!path) throw new Error(`captureCli: missing ${tool}`);
+		await symlink(path, join(bin, tool));
+	}
+	const env = { ...scratch.env, PATH: bin, HOME: scratch.root };
+	await writeFile(
+		join(bin, "claude"),
+		`#!/bin/sh
+case "$2" in
+  "${AI_TASK}"*) printf '%s\\n' 'export const yearly = "price_pro_year";' >> src/plans.ts ;;
+  *) exit 1 ;;
+esac
+`,
+		{ mode: 0o755 },
 	);
-	const start = lines.findIndex((line) =>
-		line.text.trim().startsWith("Checking"),
+	await writeFile(
+		join(scratch.app, "src/plans.ts"),
+		'export const monthly = "price_pro_month";\n',
 	);
-	const end = lines.findIndex((line) =>
-		/ checks? (failed|passed)/.test(line.text),
-	);
-	const checks = lines
-		.slice(start + 1, end === -1 ? undefined : end)
-		.flatMap((line): TerminalLine[] => {
-			const match = /^\s*([✓✗!])\s+(.+?)\s{2,}(.+)$/.exec(line.text);
-			if (!match) return [];
-			const [, status, title = "", detail = ""] = match;
-			if (status === "✓") return [success(`${title}: ${detail}`)];
-			const message =
-				title === "Providers"
-					? "Provider keys are set"
-					: title === "Routes"
-						? `Mounted at ${appUrl}/api/billing`
-						: title === "Redis"
-							? "Connected"
-							: undefined;
-			if (message === undefined)
-				throw new Error(`captureCli: no passing ${title} check to show`);
-			return [success(`${title}: ${message}`)];
+	for (const args of [
+		["init", "--quiet"],
+		["add", "--all"],
+		[
+			"-c",
+			"user.name=Senly",
+			"-c",
+			"user.email=demo@example.com",
+			"commit",
+			"--quiet",
+			"-m",
+			"feat(plans): add the monthly plan",
+		],
+	]) {
+		const run = await exec("git", args, {
+			cwd: scratch.app,
+			env,
+			log: join(scratch.logs, `${scratch.next++}.log`),
+			merge: true,
 		});
-	const changesNote = { title: "Changes", body: changes };
-	const blank: TerminalLine = { mark: ["dim", "│"], text: "" };
-	return transcript(`${NPX} ai "add a yearly plan"`, [
-		intro("Hand a task to a coding agent"),
-		blank,
-		step(`${agent} is working`),
-		blank,
-		{ note: changesNote, part: "top" },
-		{ note: changesNote, part: "pad" },
-		...changes.map((_, index): NoteRow => ({ note: changesNote, part: index })),
-		{ note: changesNote, part: "pad" },
-		{ note: changesNote, part: "bottom" },
-		blank,
-		step("Checks"),
-		...checks,
-		step("Type check"),
-		blank,
-		success("Types check"),
-		blank,
-		step("Summary"),
-		blank,
-		success(`${agent} finished`),
-		info(changes[1]?.trim() ?? ""),
-		blank,
-		success("Doctor checks pass"),
-		blank,
-		outro(`${agent} finished and the checks pass`),
-	]);
+		expectExit(run, EXIT.ok, `git ${args.join(" ")}`);
+	}
+	return cli(scratch, ["ai", AI_TASK], {
+		pgdata,
+		env: { ...env, SENLY_URL: appUrl, REDIS_URL: "" },
+	});
 }
 
 async function capture(): Promise<CliCaptures> {
@@ -732,7 +733,7 @@ async function capture(): Promise<CliCaptures> {
 		] = await Promise.all([
 			cli(scratch, ["doctor"], {
 				pgdata: db("main"),
-				env: { SENLY_URL: unreachableUrl },
+				env: { SENLY_URL: unreachableUrl, REDIS_URL: "" },
 			}),
 			cli(scratch, ["migrate", "--dry-run"], { pgdata: db("behind-preview") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("behind-apply") }),
@@ -749,7 +750,7 @@ async function capture(): Promise<CliCaptures> {
 			}),
 		]);
 
-		const doctorTranscript = captured("doctor", doctor, EXIT.failure);
+		const ai = await runAi(scratch, db("main"), unreachableUrl);
 		const jsonRun = (command: string, run: Run, exitCode: number): JsonRun => ({
 			command: `${NPX} ${command}`,
 			stdout: (() => {
@@ -769,7 +770,7 @@ async function capture(): Promise<CliCaptures> {
 				captured("migrate --yes", apply, EXIT.ok),
 			],
 			generate: captured("generate --yes", generate, EXIT.ok),
-			doctor: doctorTranscript,
+			doctor: captured("doctor", doctor, EXIT.failure),
 			trigger: captured(`trigger ${TEST_EVENT}`, trigger, EXIT.ok),
 			listen: captured("listen", listened, EXIT.canceled),
 			agents: captured(
@@ -777,7 +778,7 @@ async function capture(): Promise<CliCaptures> {
 				agents,
 				EXIT.ok,
 			),
-			ai: composeAi(doctorTranscript, unreachableUrl),
+			ai: captured(`ai "${AI_TASK}"`, ai, EXIT.failure),
 			json: [
 				jsonRun(
 					"agents add --agent claude,codex,cursor --yes --json",
