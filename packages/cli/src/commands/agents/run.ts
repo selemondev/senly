@@ -697,7 +697,10 @@ const runAgent = defineCommand({
 				message: `Checks fail after ${AGENT_LABELS[agent]} finished.`,
 				rows: [
 					["Doctor", doctorOk ? "passes" : "found problems"],
-					["Type check", typesOk === false ? "failed" : "passes"],
+					[
+						"Type check",
+						typesOk === null ? "skipped" : typesOk ? "passes" : "failed",
+					],
 				],
 				fix: {
 					text: "Run the failing check:",
@@ -710,7 +713,11 @@ const runAgent = defineCommand({
 			});
 		}
 
-		output.success(`${AGENT_LABELS[agent]} finished and the checks pass`);
+		output.success(
+			typesOk === null
+				? `${name} finished. Doctor checks pass. Type check skipped.`
+				: `${name} finished and the checks pass`,
+		);
 		return {
 			json: {
 				task: {
