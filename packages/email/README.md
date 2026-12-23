@@ -20,12 +20,47 @@
 
 Email requires Node.js 24 or later (or Bun). Deno is not supported.
 
-| Package manager | Install                          |
-| --------------- | -------------------------------- |
-| `npm`           | `npm install @senlys/email@next` |
-| `pnpm`          | `pnpm add @senlys/email@next`    |
-| `Yarn`          | `yarn add @senlys/email@next`    |
-| `Bun`           | `bun add @senlys/email@next`     |
+Install `@senlys/email@next` and `nodemailer` to send over SMTP:
+
+| Package manager | Install                                     |
+| --------------- | ------------------------------------------- |
+| `npm`           | `npm install @senlys/email@next nodemailer` |
+| `pnpm`          | `pnpm add @senlys/email@next nodemailer`    |
+| `Yarn`          | `yarn add @senlys/email@next nodemailer`    |
+| `Bun`           | `bun add @senlys/email@next nodemailer`     |
+
+Create a reusable SMTP adapter from environment variables:
+
+```ts
+import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
+
+export const email = nodemailerAdapter({
+	host: process.env.SMTP_HOST!,
+	port: Number(process.env.SMTP_PORT!),
+	auth: {
+		user: process.env.SMTP_USER!,
+		pass: process.env.SMTP_PASS!,
+	},
+	from: process.env.EMAIL_FROM!,
+});
+```
+
+Pass `email` into `createSenly()`:
+
+```ts
+import { createSenly } from "@senlys/core";
+
+import { email } from "./email.ts";
+
+export const billing = createSenly({
+	version: "2026-11-26",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+});
+```
+
+Follow the [Nodemailer SMTP guide](https://beta.senly.dev/docs/email/nodemailer) for `.env` setup, the [Mailtrap Sandbox section](https://beta.senly.dev/docs/email/nodemailer#1-set-up-mailtrap-sandbox) to verify delivery locally, and the production provider table to switch credentials via environment variables.
 
 ## Capture messages in tests
 
@@ -52,7 +87,7 @@ await adapter.send({
 console.log(inbox[0]?.subject);
 ```
 
-The adapter stores a copy of each message in a test array without sending mail. Inspect the captured `subject` in tests. For production delivery, choose a bundled adapter subpath, install its SDK, and keep keys on the server. Custom HTML email templates also work through `emailWriters` with engines such as [Mailemon](https://mailemon.senly.dev/).
+The adapter stores messages in a test array and sends no mail. For sandbox or production mail, follow the [Nodemailer SMTP guide](https://beta.senly.dev/docs/email/nodemailer) or use an SDK adapter below. Keep credentials in server environment variables. Custom HTML templates work with `emailWriters` and engines such as [Mailemon](https://mailemon.senly.dev/).
 
 ## Delivery adapters
 
