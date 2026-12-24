@@ -91,7 +91,7 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 				if (!context.runtime.reserveEvents(parts.length))
 					return { status: "retry", reason: "QUEUE_FULL" };
 				if (id === undefined) this.#carry.set(carryKey, amount - whole);
-				const timestamp = Math.min(at, Date.now());
+				const timestamp = id === undefined ? Math.min(at, Date.now()) : at;
 				const keyFor = readingKeys(context.device, id);
 				for (const [index, part] of parts.entries()) {
 					void context.runtime.sendReserved(
