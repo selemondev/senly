@@ -81,9 +81,19 @@ export interface QueryInput {
 	reference: string;
 	network: string;
 	providerReference: string | null;
+	providerFacts?: unknown;
 	events: readonly StoredFacts[];
 	now: Date;
 }
+
+export type CollectQueryResult =
+	| ProviderResult
+	| {
+			status: "confirmed_without_receipt";
+			providerAccountId: string;
+			description: string;
+			raw: unknown;
+	  };
 
 export interface LookupInput {
 	network: string;
@@ -128,7 +138,10 @@ export interface CollectPort {
 	prepare: (input: PrepareInput) => PrepareResult;
 	describePayment?: ChainFamily["describePayment"];
 	send?: (input: SendInput, signal: AbortSignal) => Promise<SendResult>;
-	query?: (input: QueryInput, signal: AbortSignal) => Promise<ProviderResult>;
+	query?: (
+		input: QueryInput,
+		signal: AbortSignal,
+	) => Promise<CollectQueryResult>;
 	lookup: (input: LookupInput, signal: AbortSignal) => Promise<LookupResult>;
 	refundDestination?: (input: RefundDestinationInput) => RefundDestinationCheck;
 }
