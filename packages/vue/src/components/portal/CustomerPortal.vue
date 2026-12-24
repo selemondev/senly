@@ -795,7 +795,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 				</div>
 			</aside>
 
-			<main class="senly-customer-portal__main" :inert="drawerOpen">
+			<div class="senly-customer-portal__main" :inert="drawerOpen">
 				<header
 					v-if="portalStatus === 'ready'"
 					class="senly-customer-portal__pane-header"
@@ -1534,7 +1534,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 						/>
 					</div>
 				</ScrollFadeList>
-			</main>
+			</div>
 		</div>
 
 		<div

@@ -15,6 +15,7 @@ const { basePath } = useRuntimeConfig().public.senly;
 const client = shallowRef<CustomerPortalClient>();
 useHead({
 	title: "Billing",
+	htmlAttrs: { lang: "en" },
 	meta: [{ name: "referrer", content: "no-referrer" }],
 });
 
@@ -37,6 +38,7 @@ onMounted(() => {
 		id="main"
 		style="display: grid; justify-items: center; padding: 2rem 1rem"
 	>
+		<h1 class="senly-customer-portal__sr-only">Billing</h1>
 		<CustomerPortal
 			v-if="client"
 			:key="String(route.params.token)"
