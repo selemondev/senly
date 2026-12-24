@@ -12,7 +12,8 @@ type DemoState = {
 	cancelAtPeriodEnd: boolean;
 	defaultMethodId: string;
 	collection: "SEND_INVOICE";
-	added: { id: string; phone: string; approvesAt: number } | null;
+	saved: { id: string; phone: string }[];
+	pending: { phone: string; approvesAt: number } | null;
 	usd: boolean;
 };
 
@@ -101,24 +102,16 @@ function subscriptions(now: number, state: DemoState) {
 	};
 }
 
-function settleAddedMethod(state: DemoState) {
-	if (state.added && Date.now() >= state.added.approvesAt) {
-		state.defaultMethodId = state.added.id;
-	}
-}
-
 function paymentMethods(state: DemoState) {
-	settleAddedMethod(state);
 	if (state.usd) return { data: [] };
-	const saved = [
-		{ id: "pm_fixture_main", phone: "+254 7** *** 678" },
-		{ id: "pm_fixture_work", phone: "+254 7** *** 321" },
-	];
-	if (state.added && Date.now() >= state.added.approvesAt) {
-		saved.push({ id: state.added.id, phone: state.added.phone });
+	if (state.pending && Date.now() >= state.pending.approvesAt) {
+		const id = `pm_fixture_added_${state.saved.length}`;
+		state.saved.push({ id, phone: state.pending.phone });
+		state.defaultMethodId = id;
+		state.pending = null;
 	}
 	return {
-		data: saved.map(({ id, phone }) => ({
+		data: state.saved.map(({ id, phone }) => ({
 			id,
 			provider: "DARAJA",
 			phone_number: phone,
@@ -163,7 +156,11 @@ function createDemoPortalFetch(scenario: string | null) {
 		cancelAtPeriodEnd: false,
 		defaultMethodId: scenario === "stablecoin" ? "" : "pm_fixture_main",
 		collection: "SEND_INVOICE",
-		added: null,
+		saved: [
+			{ id: "pm_fixture_main", phone: "+254 7** *** 678" },
+			{ id: "pm_fixture_work", phone: "+254 7** *** 321" },
+		],
+		pending: null,
 		usd: scenario === "stablecoin",
 	};
 	return async (input: string, init?: RequestInit): Promise<Response> => {
@@ -193,8 +190,7 @@ function createDemoPortalFetch(scenario: string | null) {
 				const phone = maskPhone(
 					/"phone_number":"([^"]*)"/.exec(String(init?.body ?? ""))?.[1] ?? "",
 				);
-				state.added = {
-					id: "pm_fixture_added",
+				state.pending = {
 					phone,
 					approvesAt: Date.now() + 6_000,
 				};
