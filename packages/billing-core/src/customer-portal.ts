@@ -413,7 +413,8 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 		"Approve the {amount} prompt on {phone} to save the number",
 	methodAwaitingApprovalNoAmount:
 		"Approve the prompt on {phone} to save the number",
-	methodNotApproved: "The prompt on {phone} was not approved",
+	methodNotApproved:
+		"We could not confirm the payment on {phone}. Check your M-Pesa messages before trying again.",
 	sendAgainLabel: "Send again",
 	access: "Access",
 	agents: "Agents",
