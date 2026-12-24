@@ -33,7 +33,7 @@ Direct `billing.meterEvents.create()` calls work for simple endpoints. High-volu
 	/>
 	<FeatureTile
 		title="Non-blocking by default"
-		description="Sending never throws into your request path or MQTT handler. Every delivery failure, rejected event, or malformed reading goes to `onError` as an `IngestionError`."
+		description="Sending never throws into your request path or MQTT handler, and `record()` returns every `ReadingResult` with delivery, store, and reported input errors sent to `onError`."
 	/>
 </FeatureGrid>
 
@@ -89,21 +89,21 @@ Every strategy follows the same four steps:
 
 ## Configuration options
 
-| Option          | Type                              | Default         | Description                                                                                                        |
-| --------------- | --------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `billing`       | `MeterEventSink`                  | required        | Your `createSenly()` instance or any object that implements `meterEvents.batch({ events })`.                       |
-| `store`         | `IngestionStore`                  | `memoryStore()` | Key-value store (`get`, `set`) for counter and gauge checkpoints. Pick storage that matches your durability needs. |
-| `maxPending`    | `number`                          | `10000`         | Positive safe integer that caps pending events and, separately, concurrent counter and gauge readings.             |
-| `flushInterval` | `number`                          | `1000`          | Interval in milliseconds between outbox batch sends and due-reading scans.                                         |
-| `onError`       | `(error: IngestionError) => void` | `console.error` | Callback invoked on every delivery, input, or store error.                                                         |
+| Option          | Type                                     | Default         | Description                                                                                                                                                                                                                             |
+| --------------- | ---------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `billing`       | `MeterEventSink`                         | required        | Your `createSenly()` instance or any object that implements `meterEvents.batch({ events })`.                                                                                                                                            |
+| `store`         | `IngestionStore \| LeasedIngestionStore` | `memoryStore()` | Checkpoint store for counters and gauges. Pass `redisStore(redis, { storeId })` for leased Redis storage or a custom `IngestionStore` with `get` and atomic `compareAndSwap`. The default `memoryStore()` loses checkpoints on restart. |
+| `maxPending`    | `number`                                 | `10000`         | Positive safe integer that caps pending events and, separately, concurrent counter and gauge readings.                                                                                                                                  |
+| `flushInterval` | `number`                                 | `1000`          | Interval in milliseconds between outbox batch sends and due-reading scans.                                                                                                                                                              |
+| `onError`       | `(error: IngestionError) => void`        | `console.error` | Callback invoked on every delivery, input, or store error.                                                                                                                                                                              |
 
 ## Delivery, retries, and restarts
 
-| Mechanism             | Behavior                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Batching              | The outbox sends up to 100 events per `billing.meterEvents.batch()` call. Reaching 100 queued events triggers an immediate flush without waiting for `flushInterval`.                                                                                                                                                                                                                |
-| Retries and isolation | Network failures and HTTP `408`, `425`, `429`, and `5xx` responses retry with exponential backoff from 1 second to 60 seconds. Non-retryable `4xx` rejections isolate and drop only the failing event (`EVENT_REJECTED`) so the other events still record.                                                                                                                           |
-| Graceful shutdown     | Stop producers, await outstanding readings, and call `await ingestion.close()` to stop the timer and make a final delivery attempt. A temporary failure reports unsent events through `SEND_FAILED`. An abrupt exit skips this callback. Call `await ingestion.flush()` to send immediately without stopping the timer. Neither method guarantees that billing accepted every event. |
+| Mechanism             | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Batching              | The outbox sends up to 100 events per `billing.meterEvents.batch()` call. Reaching 100 queued events triggers an immediate flush without waiting for `flushInterval`.                                                                                                                                                                                                                                                                            |
+| Retries and isolation | Network failures and HTTP `408`, `425`, `429`, and `5xx` responses retry with exponential backoff from 1 second to 60 seconds. Non-retryable `4xx` responses isolate failing events and report `EVENT_REJECTED` so other events in the batch still record. An isolated HTTP `422` on a counter or gauge stops that writer for the series and keeps the pending event for reconciliation. Other permanent rejections drop only the failing event. |
+| Graceful shutdown     | Stop producers, await outstanding readings, and call `await ingestion.close()` to stop the timer and make a final delivery attempt. A temporary failure reports unsent events through `SEND_FAILED`. An abrupt exit skips this callback. Call `await ingestion.flush()` to send immediately without stopping the timer. Neither method guarantees that billing accepted every event.                                                             |
 
 ### Handling a full queue
 
@@ -111,7 +111,7 @@ Configure `Ingestion({ billing, maxPending: 5000, onError })` to allow up to 5,0
 
 At capacity, Senly refuses new work and reports `QUEUE_FULL` through `onError`. Raw `send()` returns `false`, and the OpenTelemetry exporter reports failure. Strategy wrappers can still complete their upstream operation when the queue refuses metering. Preserve inputs outside the process, pause producers, and replay refused inputs in order after capacity returns.
 
-Use stable IDs to resolve uncertain outcomes. A refused counter or gauge keeps its previous baseline. If a saved checkpoint cannot fit, it stays in storage until you drain other work and retry `flush()`. Size the limit to fit the largest stored checkpoint.
+A refused counter or gauge reading keeps its previous baseline. If a restored checkpoint holds more pending events than `maxPending`, Senly replays them in bounded batches. Run `await ingestion.flush()` to drain recoverable work, then retry refused inputs in order. New split readings still require queue capacity for all parts.
 
 `ingestion.stats()` returns counts without exposing event data. Monitor `pendingEvents`, `pendingReadings`, `limit`, `saturated`, and the current `retryAttempt`. It also tracks cumulative `rejected` counts for refused slots and `dropped` counts for entries removed after permanent rejection or failed shutdown. Checkpointed unsent entries can still replay after a restart.
 
@@ -133,25 +133,112 @@ For usage that cannot be lost, write the original event to your own durable outb
 
 ### Recovering counters and gauges
 
-Use `Ingestion({ billing, store })` with one writer per series. The store must atomically replace a whole checkpoint, retain it without eviction or expiry, and return the latest committed value after restart. Its `set` method must resolve only after the write is durable and throw on failure. Inspect your database persistence and failover configuration to make sure that writes survive failover.
+`CounterStrategy` and `GaugeStrategy` save opaque, checksummed version 2 checkpoints in `store`. Strategy, event name, customer, and device define one series. Keep one active writer and one time-ordered reading source for each series. `Ingestion` does not route readings across processes.
 
-A measurement becomes recoverable only when the checkpoint containing its baseline, fractional carry, and pending events finishes committing. Set `interval: 0` on the strategy to attempt a checkpoint save on each accepted reading. A resolved `record()` call alone does not prove that the save completed. A failed load skips the reading, and a failed save delays dispatch until a later save succeeds. Senly reports input and storage failures through `onError`.
+Use one authoritative, dedicated standalone Redis primary for checkpoints. Turn persistence on, turn eviction and key expiry off, and prevent any failover or snapshot from rolling back acknowledged writes. Keep external backups of the checkpoint store and retain original source readings until billing accepts each event. Senly cannot detect a consistent rollback of the whole store to an earlier point in time.
 
-On startup, recreate each known client with the same strategy, settings, event name, customer, and device. Then call `await ingestion.flush()` to load checkpoints for quiet devices, because Senly cannot list devices from the store. If billing committed an event before shutdown while the checkpoint still contains it, replay uses its original key and timestamp. A successful send or permanent rejection removes the pending entry on the next cleanup write.
+#### Redis setup
+
+Install `ioredis` if your project does not already include it.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install ioredis
+```
+
+```bash tab="pnpm"
+pnpm add ioredis
+```
+
+```bash tab="yarn"
+yarn add ioredis
+```
+
+```bash tab="bun"
+bun add ioredis
+```
+
+1. Create `provision-ingestion.ts` to connect with `INGESTION_REDIS_URL`, call `initializeRedisStore(redis)`, and print the returned store ID. Run `provision-ingestion.ts` once against a fresh Redis database while all ingestion writers are stopped.
+
+<include meta='twoslash title="provision-ingestion.ts"'>
+	../../../snippets/provision-ingestion.ts
+</include>
+
+2. Save the printed ID outside Redis as `INGESTION_STORE_ID`. Never call `initializeRedisStore(redis)` on application startup, after data loss, or after a lost reply. If the catalog already exists, `initializeRedisStore(redis)` throws an error.
+
+3. Create `src/ingestion.ts` to export the shared `ingestion` singleton through `redisStore(redis, { storeId })`. For dedicated workers, `src/ingestion.ts` also exports `closeIngestion()` to close `ingestion`, disconnect its Redis client, and then close `billing`.
+
+<include meta='twoslash title="src/ingestion.ts"'>
+	../../../snippets/ingestion.ts
+</include>
+
+4. Import the singleton with `import { ingestion } from "./ingestion"` in every module that registers pipelines or clients. In a dedicated worker, import `closeIngestion` with `import { closeIngestion, ingestion } from "./ingestion"` and call `await closeIngestion()` on shutdown.
+
+In `RedisStoreOptions`, `storeId` is required and throws `TypeError` when missing or malformed. `leaseMs` defaults to `30000` milliseconds and accepts an integer from `100` to `2147483647`. `durable` defaults to `false`. Set `durable: true` only when acknowledged writes survive restarts and failover. Set `interval: 0` on a counter or gauge strategy to attempt a checkpoint save on every reading.
+
+`redisStore` acquires one lease per series, renews the lease while the writer is active, and requires the active owner token on every write and retry. If another writer owns the lease, a standby returns `retry` with reason `SERIES_BUSY`. A busy standby retries only lease acquisition on `flush()` or on a later reading after the lease clears. Callers must retry every refused `record()` call in time order. A writer releases its lease on `close()`, or after inactivity when the checkpoint is saved with no unsent work remaining. Lease loss stops the stale writer for that series with `conflict`.
+
+#### Restart and recovery
+
+1. On startup, recreate each known counter and gauge client with matching configuration. Call `await ingestion.flush()` to load checkpoints and replay pending events for active and quiet devices. Pending events retry with their original event keys and timestamps, and billing deduplicates them.
+
+2. If a write loses its reply, Senly retries the same revision before later writes. If a save fails, readings stay in memory until a retry succeeds. A process crash before a save finishes loses unsaved readings.
+
+3. If the primary checkpoint key is missing in Redis, `redisStore` resumes only from the exact latest catalog copy. It never falls back to a stale copy.
+
+4. Senly rejects readings with `INVALID_CHECKPOINT` and reports `STORE_FAILED` when `storeId` is wrong or changed, a catalog entry is missing, or the whole catalog is missing. A conflicting copy, wrong key type, or invalid checkpoint causes the same rejection. A wrong `storeId` or missing catalog is never treated as a fresh database.
+
+5. If one series is damaged, stop all writers for that series. If the catalog or the whole store is damaged, stop all writers for that store. Keep all source readings, reconcile them against billed meter events, restore only the latest trusted backup, and then restart writers. Never reinitialize over lost state.
+
+6. If a counter or gauge receives an isolated HTTP `422` key mismatch, Senly stops that writer for the series and keeps its pending event for reconciliation. Stop the affected writer, reconcile the pending event against billed meter events, and restore the trusted latest state before restarting.
+
+#### Version 1 migration
+
+Prerelease version 1 checkpoints do not convert automatically to version 2. Senly never rewrites live checkpoint data.
+
+1. Stop producer intake first. Call `await ingestion.close()` to drain in-flight sends, stop all writers, and keep the original state.
+
+2. Reconcile source readings against billed and pending meter events by idempotency key, timestamp, and quantity. Settle any remaining fractional carry separately.
+
+3. Provision a clean version 2 store with `initializeRedisStore(redis)` and save `INGESTION_STORE_ID`. Never convert, copy, or rewrite version 1 checkpoints.
+
+4. Start writers on the clean store and seed each counter or gauge with its last reconciled sample. Send only newer readings in time order. If billing already recorded `10` for a move from `100` to `110`, seed `110` at that timestamp. Sending `115` next adds `5`.
+
+#### Custom stores
+
+Custom `IngestionStore` implementations without leases support one writer per series. Conditional writes reject stale snapshots and do not act as a distributed lock. Migrate old `get`/`set` stores to `get` and atomic `compareAndSwap`, and never emulate it with separate `get`/`set` calls.
+
+- `get(key)` must return `{ revision, value }` for an existing key or `null` when the key is absent. Each write uses a new UUID for `revision` and an opaque checksummed version 2 `value`.
+- `compareAndSwap(key, expectedRevision, next, expectedValue)` takes `next` as the third argument. When the key is absent, `expectedRevision` is `null` and `expectedValue` is `undefined`.
+- In one atomic operation, `compareAndSwap` must match the exact stored `revision` and `value`, write `next`, and return `true` after commit.
+- If the stored entry already matches the exact `revision` and `value` of `next`, `compareAndSwap` must return `true` as an identical retry.
+- On a mismatch, `compareAndSwap` must leave stored data unchanged and return `false`. On storage failure, it must throw an error.
+- On a durable custom store (`durable: true`), `confirmNew(key)` must independently prove first use of the key before Senly creates a new series.
+
+### Reading results
+
+Awaiting `client.record(value, { at })` returns a `ReadingResult` with a `status` field and an optional `reason` field. Neither `flush()` nor `close()` guarantees that billing accepted every event.
+
+- `persisted` means a store with `durable: true` committed the checkpoint. Billing delivery can still be pending. Keep source records until billing accepts the event.
+- `buffered` means Senly accepted the reading without a durability guarantee. `reason` is `MEMORY` for `memoryStore()`, `DeltaStrategy`, or any store without `durable: true`, even after Redis saves the checkpoint. `reason` is `INTERVAL` during interval batching or `STORE_FAILED` when a checkpoint write fails. Neither `INTERVAL` nor `STORE_FAILED` is durable. Keep source readings until billing accepts them, and do not re-add accepted inputs.
+- `retry` means Senly refused the reading before changing the checkpoint. `reason` is `QUEUE_FULL`, `STORE_FAILED` on a checkpoint read failure, or `SERIES_BUSY` when another writer owns the lease. Retry the reading in time order before later readings.
+- `rejected` means Senly refused the reading with reason `INVALID_READING`, `OUT_OF_ORDER`, `COUNTER_DECREASED`, `INVALID_CHECKPOINT`, or `CLOSED`. Bad or out-of-order inputs stay refused. After `INVALID_CHECKPOINT` or `CLOSED`, repair the store, configuration, or client lifecycle before sending readings again.
+- `conflict` means another writer updated the series or this writer lost its Redis lease. Senly stops the stale writer for that series. Replay unsaved readings in original time order on the active writer.
 
 ## Error handling
 
 Every error passed to `onError` is an `IngestionError` with a `code`, a message, an optional `cause`, and `events` (the meter events affected, if any):
 
-| Code                | When it fires                                                                                                                       |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `QUEUE_FULL`        | The queue reached capacity and refused work. Pause producers and retry from the original source.                                    |
-| `SEND_FAILED`       | Senly was unreachable or returned a retryable error. Events stay queued for retry. On `close()`, hardware events remain in `store`. |
-| `EVENT_REJECTED`    | Senly rejected an event (for example, `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`). The outbox drops only that event.              |
-| `COUNTER_DECREASED` | A `CounterStrategy` reading was lower than the previous reading and `onDecrease` is `"skip"`.                                       |
-| `INVALID_READING`   | A hardware reading was negative, non-finite, or dated more than 5 minutes in the future.                                            |
-| `INVALID_MESSAGE`   | An MQTT message had no resolvable customer or numeric value, or a field reader threw.                                               |
-| `STORE_FAILED`      | Loading or saving a checkpoint in `store` failed.                                                                                   |
+| Code                  | When it fires                                                                                                                                                                                                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QUEUE_FULL`          | The queue reached capacity and refused work. Pause producers and retry from the original source.                                                                                                                                                                                             |
+| `SEND_FAILED`         | Senly was unreachable or returned a retryable error. Events stay queued for retry. On `close()`, only saved counter and gauge checkpoints in a persistent `store` survive for replay.                                                                                                        |
+| `EVENT_REJECTED`      | Senly rejected an event (for example, `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`). An isolated 422 on a counter or gauge (idempotency key reuse) stops the affected writer and keeps its pending event for reconciliation. The outbox drops other permanent rejections after notification. |
+| `SERIES_BUSY`         | Another writer holds the lease for this series. Retry on the active writer, or retry after the lease clears.                                                                                                                                                                                 |
+| `COUNTER_DECREASED`   | A reading decreased at the same timestamp, or Senly skipped a later drop under `onDecrease` `skip` that did not count as rollover.                                                                                                                                                           |
+| `INVALID_READING`     | A hardware reading was negative, non-finite, or dated more than 5 minutes in the future.                                                                                                                                                                                                     |
+| `INVALID_MESSAGE`     | An MQTT message had no resolvable customer or numeric value, or a field reader threw.                                                                                                                                                                                                        |
+| `CHECKPOINT_CONFLICT` | A detected checkpoint change permanently stops this writer for that series without automatic reload, while the current owner stays active. Stop the stale writer and replay unsaved source readings in time order on the sole active writer.                                                 |
+| `STORE_FAILED`        | Loading or saving a checkpoint in `store` failed.                                                                                                                                                                                                                                            |
 
 <Callout type="info" title="Enforcing hard usage caps">
 	When a customer hits a [hard usage cap](/docs/usage-limits), Senly rejects new
