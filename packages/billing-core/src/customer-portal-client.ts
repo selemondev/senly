@@ -438,10 +438,11 @@ export function createCustomerPortalClient({
 		const response = await fetchFn(`${prefix}${path}`, {
 			method,
 			credentials: "omit",
-			headers: body
-				? { Accept: "application/json", "Content-Type": "application/json" }
-				: { Accept: "application/json" },
-			body: body ? JSON.stringify(body) : null,
+			headers:
+				method === "POST"
+					? { Accept: "application/json", "Content-Type": "application/json" }
+					: { Accept: "application/json" },
+			body: method === "POST" ? JSON.stringify(body ?? {}) : null,
 			signal: controller.signal,
 		});
 		if (!response.ok) throw new PortalHttpError(response.status);
