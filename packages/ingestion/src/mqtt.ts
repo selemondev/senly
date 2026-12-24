@@ -4,7 +4,7 @@ import { IngestionError } from "./errors";
 import type { IngestionPipeline } from "./ingestion";
 import { numberOf, parseJson, textOf, valueAt } from "./json";
 import { queueLimit } from "./outbox";
-import type { JsonValue, ReadingClient } from "./types";
+import type { JsonValue, ReadingClient, ReadingResult } from "./types";
 
 export type MqttQos = 0 | 1 | 2;
 
@@ -49,6 +49,11 @@ export interface MqttSubscribeOptions {
 	device?: MessageField<string | undefined>;
 	/** Stable producer ID for DeltaStrategy. Without one, every delivery counts. Pair with a stable at field. */
 	id?: MessageField<string | undefined>;
+	/** Receives MQTT messages that `record()` did not accept, plus busy retries and queued same-topic messages interrupted on close or failed setup. */
+	onUnprocessed?: (
+		message: MqttMessage,
+		result: ReadingResult,
+	) => void | Promise<void>;
 	/** Requested subscription QoS. Defaults to 1. Offline delivery requires a persistent session. */
 	qos?: MqttQos;
 	/** Max queued and running messages across all matching topics. Defaults to 10,000. */
@@ -167,6 +172,8 @@ export async function subscribe(
 	let pending = 0;
 	let rejected = 0;
 	const chains = new Map<string, Promise<void>>();
+	const stopping = new AbortController();
+	const interrupted = new Set<string>();
 
 	const invalid = (message: MqttMessage, reason: string) =>
 		pipeline.report(
@@ -178,6 +185,14 @@ export async function subscribe(
 
 	const handle = async (message: MqttMessage, arrivedAt: number) => {
 		try {
+			if (interrupted.has(message.topic)) {
+				rejected++;
+				await options.onUnprocessed?.(message, {
+					status: "retry",
+					reason: "SERIES_BUSY",
+				});
+				return;
+			}
 			const customer = await (readCustomer
 				? readCustomer(message)
 				: message.params.customer);
@@ -186,12 +201,37 @@ export async function subscribe(
 			if (value === undefined) return invalid(message, "no numeric value");
 			const device =
 				readDevice?.(message) ?? message.params.device ?? message.topic;
-			await pipeline
-				.client({ externalCustomerId: customer, device })
-				.record(value, {
-					at: readAt?.(message) ?? arrivedAt,
-					id: readId?.(message),
+			const target = pipeline.client({ externalCustomerId: customer, device });
+			const reading = {
+				at: readAt?.(message) ?? arrivedAt,
+				id: readId?.(message),
+			};
+			let result = await target.record(value, reading);
+			let delay = 250;
+			while (
+				result.status === "retry" &&
+				result.reason === "SERIES_BUSY" &&
+				!stopping.signal.aborted
+			) {
+				await new Promise<void>((resolve) => {
+					const finish = () => {
+						clearTimeout(timer);
+						stopping.signal.removeEventListener("abort", finish);
+						resolve();
+					};
+					const timer = setTimeout(finish, delay);
+					stopping.signal.addEventListener("abort", finish);
 				});
+				if (stopping.signal.aborted) break;
+				delay = Math.min(delay * 2, 5000);
+				result = await target.record(value, reading);
+			}
+			if (result.status === "retry" && result.reason === "SERIES_BUSY")
+				interrupted.add(message.topic);
+			if (result.status !== "buffered" && result.status !== "persisted") {
+				rejected++;
+				await options.onUnprocessed?.(message, result);
+			}
 		} catch (error) {
 			pipeline.report(
 				new IngestionError(
@@ -234,18 +274,19 @@ export async function subscribe(
 		});
 	};
 
+	const close = async () => {
+		stopping.abort();
+		client.removeListener("message", listener);
+		await Promise.all(chains.values());
+	};
+
 	client.on("message", listener);
 	try {
 		await client.subscribeAsync(filter, { qos: options.qos ?? 1 });
 	} catch (error) {
-		client.removeListener("message", listener);
+		await close();
 		throw error;
 	}
-
-	const close = async () => {
-		client.removeListener("message", listener);
-		await Promise.all(chains.values());
-	};
 
 	return {
 		filter,
