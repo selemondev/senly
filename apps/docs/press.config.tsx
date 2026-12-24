@@ -23,6 +23,7 @@ import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { llmsPlugin } from "fumapress/plugins/llms.txt";
+import { rssPlugin } from "fumapress/plugins/rss";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
@@ -35,6 +36,7 @@ import {
 } from "react";
 import remarkMdx from "remark-mdx";
 
+import { packageName, releases } from "./src/components/changelog/updates";
 import {
 	ArchitectureFlow,
 	DocsHero,
@@ -83,22 +85,15 @@ const DOCS_FOLDER = "docs";
 
 const CHANGELOG_NAV_ITEM = (
 	<li className="list-none">
-		<a
-			href={`${GITHUB_URL}/releases`}
-			target="_blank"
-			rel="noreferrer"
-			className="site-nav-item"
-		>
+		<a href="/changelog" className="site-nav-item">
 			Changelog
-			<span className="sr-only"> (opens in a new tab)</span>
 		</a>
 	</li>
 );
 
 const CHANGELOG_MENU_ITEM: LinkItemType = {
 	text: "Changelog",
-	url: `${GITHUB_URL}/releases`,
-	external: true,
+	url: "/changelog",
 	on: "menu",
 };
 
@@ -134,12 +129,7 @@ const GITHUB_LINK: LinkItemType = {
 
 const DOCS_LINKS: LinkItemType[] = [
 	{ type: "custom", on: "nav", children: <VersionMenu /> },
-	{
-		text: "Changelog",
-		url: `${GITHUB_URL}/releases`,
-		external: true,
-		on: "nav",
-	},
+	{ ...CHANGELOG_MENU_ITEM, on: "nav" },
 	...MENU_LINKS,
 	GITHUB_LINK,
 ];
@@ -541,6 +531,28 @@ export default defineConfig({
 	.plugins(
 		linkValidationPlugin(),
 		llmsPlugin(),
+		rssPlugin(),
+		rssPlugin({
+			path: "/changelog.xml",
+			title: "Senly Changelog",
+			getItem: () => undefined,
+			additionalItems() {
+				return releases.flatMap(({ version, unreleased, updates }) =>
+					updates.map((entry) => ({
+						title: entry.title,
+						link: this.absoluteUrl(`/changelog#${entry.slug}`),
+						description: entry.summary,
+						pubDate: entry.date,
+						categories: [
+							`v${version}${unreleased ? " (unreleased)" : ""}`,
+							entry.category,
+							entry.kind,
+							...entry.packages.map(packageName),
+						],
+					})),
+				);
+			},
+		}),
 		{
 			name: "core:flexsearch",
 			createPages({ createApiIsomorphic }) {
