@@ -144,7 +144,7 @@ import {
 	scheduleAttemptExpireJob,
 	scheduleReceiptRecheckJob,
 } from "../queues/jobs";
-import { type LatePromptCheck } from "./payments";
+import { enqueueConfirmedPrompt, type LatePromptCheck } from "./payments";
 import { ATTEMPT_FAILED_SOURCES, PAYMENT_SUCCEEDED_SOURCES } from "./shared";
 
 export const isLateSettleableAttempt = (
@@ -1806,6 +1806,7 @@ export const handleAttemptCheck = async (
 				reference: attempt.reference ?? attempt.id,
 				network: attempt.network,
 				providerReference: attempt.provider_reference,
+				providerFacts: attempt.raw,
 				events: storedEvents,
 				now: currentTime,
 			},
@@ -1833,6 +1834,22 @@ export const handleAttemptCheck = async (
 				`attempt-check:${attempt.id}`,
 			);
 			return { status: "failed" as const, attemptId: attempt.id };
+		}
+
+		if (
+			result.ok &&
+			result.value.status === "confirmed_without_receipt" &&
+			attempt.flow === "PUSH_PROMPT"
+		) {
+			const queues = deps.queues ?? context.internalQueues;
+			if (!queues) throw new Error("Payment callback queue is unavailable");
+			await enqueueConfirmedPrompt(
+				queues,
+				context.paymentRegistry,
+				attempt,
+				result.value,
+			);
+			return { status: "confirmation_queued" as const, attemptId: attempt.id };
 		}
 
 		if (result.ok && result.value.status === "succeeded") {

@@ -52,7 +52,10 @@ import {
 	parseStkCallbackBody,
 	redactCallbackBody,
 } from "./contracts";
-import { buildDarajaStkEventFingerprint } from "./idempotency";
+import {
+	buildDarajaStkEventFingerprint,
+	DARAJA_PROVIDER_ACCOUNT_ID,
+} from "./idempotency";
 import { refuseDarajaRequests } from "./inactive-client";
 import {
 	isFinalProviderRefusal,
@@ -303,6 +306,10 @@ const scalarFacts = (
 const settledFactsSchema = z.object({
 	receipt: z.string(),
 	amount: z.number(),
+});
+
+const promptFactsSchema = z.object({
+	merchant_request_id: z.string().optional(),
 });
 
 const lookupCallbackMetaSchema = z.object({
@@ -738,7 +745,7 @@ export const createDarajaAdapter = (
 		query: async (query, signal) => {
 			const stored = settledFromEvents(query.events);
 			if (stored) return stored;
-			if (query.providerReference === null) {
+			if (!query.providerReference) {
 				return { status: "not_found", raw: null };
 			}
 			let response: STKQueryResponse;
@@ -754,10 +761,25 @@ export const createDarajaAdapter = (
 				if (!(error instanceof Error)) throw error;
 				return readFailure(error);
 			}
+			const facts = promptFactsSchema.safeParse(query.providerFacts ?? {});
 			if (
-				response.ResponseCode === "0" &&
-				DARAJA_STK_FINAL_FAILURE_CODES.has(response.ResultCode)
+				response.ResponseCode !== "0" ||
+				response.CheckoutRequestID !== query.providerReference ||
+				!facts.success ||
+				(facts.data.merchant_request_id !== undefined &&
+					facts.data.merchant_request_id !== response.MerchantRequestID)
 			) {
+				return { status: "pending", raw: response };
+			}
+			if (response.ResultCode === "0") {
+				return {
+					status: "confirmed_without_receipt",
+					providerAccountId: DARAJA_PROVIDER_ACCOUNT_ID,
+					description: response.ResultDesc,
+					raw: response,
+				};
+			}
+			if (DARAJA_STK_FINAL_FAILURE_CODES.has(response.ResultCode)) {
 				return {
 					status: "failed",
 					providerCode: response.ResultCode,
