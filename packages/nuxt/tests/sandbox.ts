@@ -8,6 +8,7 @@ import {
 } from "../../sandbox/src";
 import type { TestDatabase } from "../../senly/tests/support/pg-harness";
 import {
+	BillingInterval,
 	CheckoutSessionMode,
 	Currency,
 	Model,
@@ -16,9 +17,60 @@ import {
 	Product,
 	TaxBehavior,
 } from "../../shared/src";
+import config from "../playground/billing";
+
+async function createPortal(origin: string, priceId: string) {
+	const billing = await config.create();
+	try {
+		const customer = await billing.customers.create({
+			first_name: "Amina",
+			last_name: "Jones",
+			email: `portal-${crypto.randomUUID()}@example.com`,
+		});
+		await billing.subscriptions.create(
+			{
+				customer_id: customer.id,
+				items: [{ price_id: priceId, quantity: 1 }],
+				collection_method: "SEND_INVOICE",
+				days_until_due: 30,
+			},
+			{ idempotencyKey: crypto.randomUUID() },
+		);
+		for (const phone_number of ["+254708000012", "+254708000001"]) {
+			await billing.paymentMethods.create({
+				customer_id: customer.id,
+				phone_number,
+			});
+		}
+		const session = await billing.customerPortal.sessions.create({
+			customer_id: customer.id,
+			portal: { base_url: origin },
+			expires_in: 600,
+		});
+		return { path: new URL(session.url).pathname };
+	} finally {
+		await billing.close();
+	}
+}
 
 export const startSandbox = async (database: TestDatabase, origin: string) => {
 	const adapter = database.internalAdapter;
+	const plan = await adapter.createProduct({
+		name: "Monthly pass",
+		type: Product.SERVICE,
+		active: true,
+	});
+	const monthly = await adapter.createPrice({
+		product_id: plan.id,
+		type: Price.RECURRING,
+		unit_amount: 12_500,
+		currency: Currency.KES,
+		billing_interval: BillingInterval.MONTH,
+		billing_interval_count: 1,
+		pricing_model: Model.FLAT,
+		active: true,
+		tax_behavior: TaxBehavior.EXCLUSIVE,
+	});
 	const checkout = async ({ currency, amount }: Money<Currency>) => {
 		const customer = await adapter.createCustomer({
 			email: `buyer-${currency}@example.com`,
@@ -68,7 +120,11 @@ export const startSandbox = async (database: TestDatabase, origin: string) => {
 		port: 0,
 		hostname: "127.0.0.1",
 		async fetch(request) {
-			const session = sessions.get(new URL(request.url).pathname);
+			const path = new URL(request.url).pathname;
+			if (path === "/fixture/portal" && request.method === "POST") {
+				return Response.json(await createPortal(origin, monthly.id));
+			}
+			const session = sessions.get(path);
 			if (!session) return sandbox.fetch(request);
 			const stored = await adapter.findCheckoutSessionById(session.id);
 			const payment = stored?.payment_intent_id

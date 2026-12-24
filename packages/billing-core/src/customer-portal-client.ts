@@ -600,12 +600,20 @@ export function createCustomerPortalClient({
 				throw new Error("The pay route returned no token.");
 			}
 			update({ pending: null });
-			return createCheckoutClient({
+			const checkout = createCheckoutClient({
 				apiURL,
 				token: body.token,
 				kind: "pay",
 				fetch: fetchFn,
 			});
+			const unsubscribe = checkout.subscribe(() => {
+				const { attempt, options } = checkout.getSnapshot();
+				if (attempt?.stage !== "succeeded" && options.reason !== "complete")
+					return;
+				unsubscribe();
+				if (!controller.signal.aborted) void load();
+			});
+			return checkout;
 		},
 		cancelSubscription: (subscriptionId) =>
 			mutate(

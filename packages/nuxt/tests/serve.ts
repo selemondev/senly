@@ -21,17 +21,21 @@ try {
 			verbatimSymlinks: true,
 		});
 		sandbox = await startSandbox(database, origin);
+		const billingEnv = {
+			DATABASE_URL: database.connectionString,
+			REDIS_URL: `redis://${redis.host}:${redis.port}`,
+			SENLY_SECRET: randomBytes(32).toString("hex"),
+			SENLY_URL: origin,
+			...sandbox.env,
+		};
+		Object.assign(process.env, billingEnv);
 		const server = Bun.spawn(["node", "server/index.mjs"], {
 			cwd: output,
 			env: {
 				PATH: process.env.PATH,
 				HOST: "127.0.0.1",
 				PORT: port,
-				DATABASE_URL: database.connectionString,
-				REDIS_URL: `redis://${redis.host}:${redis.port}`,
-				SENLY_SECRET: randomBytes(32).toString("hex"),
-				SENLY_URL: origin,
-				...sandbox.env,
+				...billingEnv,
 			},
 			stdout: "inherit",
 			stderr: "inherit",
