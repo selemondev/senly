@@ -355,7 +355,7 @@ describe("CustomerPortal behaviour", () => {
 		);
 		expect(drawer.dataset.open).toBe("true");
 		expect(drawer.hasAttribute("inert")).toBe(false);
-		expect(container.querySelector("main")?.hasAttribute("inert")).toBe(true);
+		expect(trigger.closest("[inert]")).not.toBeNull();
 		expect(document.activeElement?.getAttribute("aria-label")).toBe(
 			"Close checkout",
 		);
