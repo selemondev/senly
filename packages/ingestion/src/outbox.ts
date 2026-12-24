@@ -6,6 +6,7 @@ const MAX_BACKOFF_MS = 60_000;
 
 type Entry = {
 	event: MeterEvent;
+	signal?: AbortSignal;
 	settle: (outcome: SendOutcome) => void;
 	isolated: boolean;
 };
@@ -49,6 +50,7 @@ export class Outbox {
 	readonly #sink: MeterEventSink;
 	readonly #report: (error: IngestionError) => void;
 	#queue: Entry[] = [];
+	#sending = 0;
 	#draining: Promise<void> | undefined;
 	#attempt = 0;
 	#retryAt = 0;
@@ -80,7 +82,9 @@ export class Outbox {
 		this.#report(
 			new IngestionError(
 				"QUEUE_FULL",
-				"Ingestion capacity exhausted. Pause producers and retry the refused input.",
+				count > this.#limit
+					? `This operation needs ${count} slots. Increase maxPending to at least ${count} and retry.`
+					: "Ingestion capacity exhausted. Pause producers and retry the refused input.",
 			),
 		);
 		return false;
@@ -102,17 +106,42 @@ export class Outbox {
 		return true;
 	}
 
+	reserveRecovery(count: number) {
+		const reserved = Math.min(count, this.#limit - this.#pending);
+		this.#pending += reserved;
+		return reserved;
+	}
+
 	send(event: MeterEvent): Promise<SendOutcome> {
 		return this.reserveEvents(1)
 			? this.sendReserved(event)
 			: Promise.resolve("rejected");
 	}
 
-	sendReserved(event: MeterEvent): Promise<SendOutcome> {
+	cancelEvents(reserved: number) {
+		this.#pending -= reserved;
+		this.#queue = this.#queue.filter((entry, index) => {
+			if (index < this.#sending || !entry.signal?.aborted) return true;
+			entry.settle("unsent");
+			return false;
+		});
+		if (!this.#queue.length) {
+			this.#attempt = 0;
+			this.#retryAt = 0;
+		}
+	}
+
+	sendReserved(
+		event: MeterEvent,
+		signal?: AbortSignal,
+		onSettled?: (outcome: SendOutcome) => void,
+	): Promise<SendOutcome> {
 		const { promise, resolve } = Promise.withResolvers<SendOutcome>();
 		this.#queue.push({
 			event,
+			signal,
 			settle: (outcome) => {
+				if (outcome !== "unsent") onSettled?.(outcome);
 				this.#pending--;
 				if (outcome !== "recorded") this.#dropped++;
 				resolve(outcome);
@@ -136,15 +165,25 @@ export class Outbox {
 	async #drain(mode: "due" | "now" | "final") {
 		const final = mode === "final";
 		while (this.#queue.length > 0) {
+			if (this.#queue[0]?.signal?.aborted) {
+				this.#queue.shift()?.settle("unsent");
+				continue;
+			}
 			if (mode === "due" && Date.now() < this.#retryAt) return;
 			const batch = this.#nextBatch();
 			const events = batch.map((entry) => entry.event);
+			this.#sending = batch.length;
 			try {
 				await this.#sink.meterEvents.batch({ events });
 			} catch (error) {
 				// SAFETY: only integer statusCode or status values are trusted; isRetryable checks them.
 				const failure = error instanceof Object ? (error as SendFailure) : {};
 				if (isRetryable(failure)) {
+					this.#sending = 0;
+					if (batch.some((entry) => entry.signal?.aborted)) {
+						this.cancelEvents(0);
+						if (batch.every((entry) => entry.signal?.aborted)) continue;
+					}
 					this.#attempt += 1;
 					this.#retryAt =
 						Date.now() +
@@ -170,7 +209,12 @@ export class Outbox {
 					continue;
 				}
 				this.#queue.shift();
-				batch[0]?.settle("rejected");
+				this.#attempt = 0;
+				this.#retryAt = 0;
+				const entry = batch[0];
+				const mismatch =
+					entry?.signal && (failure.statusCode ?? failure.status) === 422;
+				entry?.settle(mismatch ? "mismatch" : "rejected");
 				this.#report(
 					new IngestionError("EVENT_REJECTED", "Senly refused a meter event", {
 						events,
@@ -178,6 +222,8 @@ export class Outbox {
 					}),
 				);
 				continue;
+			} finally {
+				this.#sending = 0;
 			}
 			this.#queue.splice(0, batch.length);
 			this.#attempt = 0;
@@ -191,7 +237,12 @@ export class Outbox {
 		if (!head || head.isolated) return head ? [head] : [];
 		const batch: Entry[] = [];
 		for (const entry of this.#queue) {
-			if (entry.isolated || batch.length === METER_EVENT_BATCH_LIMIT) break;
+			if (
+				entry.isolated ||
+				entry.signal?.aborted ||
+				batch.length === METER_EVENT_BATCH_LIMIT
+			)
+				break;
 			batch.push(entry);
 		}
 		return batch;
