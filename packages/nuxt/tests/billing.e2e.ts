@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import type { CallbackRecord } from "../../sandbox/src";
+
 test("the built Nuxt app exposes billing through server routes and hosted pages", async ({
 	app,
 	screen,
@@ -24,12 +26,16 @@ test("the built Nuxt app exposes billing through server routes and hosted pages"
 	).toBeVisible();
 });
 
-const buyer = async (origin: string | undefined, network: "mpesa" | "usdc") => {
+const sandboxFor = async (origin: string | undefined) => {
 	if (!origin) throw new Error("Missing Nuxt app URL");
-	const sandbox = await readFile(
-		`.e2e/sandbox-${new URL(origin).port}`,
-		"utf8",
-	);
+	return readFile(`.e2e/sandbox-${new URL(origin).port}`, "utf8");
+};
+
+const callbacksFor = async (sandbox: string): Promise<CallbackRecord[]> =>
+	(await (await fetch(`${sandbox}/sandbox/callbacks`)).json()).callbacks;
+
+const buyer = async (origin: string | undefined, network: "mpesa" | "usdc") => {
+	const sandbox = await sandboxFor(origin);
 	const state = async () =>
 		(await fetch(`${sandbox}/fixture/${network}`)).json();
 	const { token } = await state();
@@ -69,16 +75,65 @@ test("a local M-PESA callback completes the buyer's checkout", async ({
 	await screen.getByRole("textbox", "Phone number").fill("0708000001");
 	await screen.getByRole("button", "Pay").tap();
 	await expect
-		.poll(async () => (await fetch(`${sandbox}/sandbox/callbacks`)).json(), {
+		.poll(() => callbacksFor(sandbox), {
 			timeout: 15_000,
 		})
-		.toMatchObject({
-			callbacks: [{ state: "delivered", attempts: [{ status: 200 }] }],
-		});
+		.toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					body: {
+						Body: {
+							stkCallback: expect.objectContaining({
+								CallbackMetadata: {
+									Item: expect.arrayContaining([
+										{ Name: "Amount", Value: 500 },
+									]),
+								},
+							}),
+						},
+					},
+					state: "delivered",
+					attempts: [expect.objectContaining({ status: 200 })],
+				}),
+			]),
+		);
 	await expect.poll(state, { timeout: 20_000 }).toMatchObject({
 		status: "COMPLETE",
 		payment: { status: "SUCCEEDED", currency: "KES", amount: 50_000 },
 	});
+});
+
+test("a customer changes the default number, cancels, resumes and pays in the hosted portal", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const sandbox = await sandboxFor(app.baseUrl);
+	const { path } = await post(`${sandbox}/fixture/portal`, {}, 200);
+	await app.open(path);
+	const button = (name: string | RegExp) => screen.getByRole("button", name);
+	await button("Payment methods").tap();
+	const methods = screen.getByRole("region", "M-Pesa");
+	await expect(methods).toContainText(/0012\s*Default/);
+	await button("Make default").tap();
+	await expect(methods).toContainText(/0001\s*Default/);
+
+	await button("Overview").tap();
+	await button("Cancel plan").longPress({ duration: 1500 });
+	await expect(button("Undo")).toBeVisible();
+	await button("Resume plan").tap({ timeout: 10_000 });
+	await expect(button("Cancel plan")).toBeVisible();
+	await browser.reload();
+	await expect(button("Cancel plan")).toBeVisible();
+	await button(/^Pay now, invoice /).tap();
+	await expect(screen.getByRole("radio", /M-PESA.*0001/)).toBeChecked();
+	await button("Pay").tap();
+	await expect(screen.getByRole("heading", "Payment successful")).toBeVisible({
+		timeout: 20_000,
+	});
+	await button("Continue").tap();
+	await expect(screen.getByRole("cell", "Paid")).toBeVisible();
+	await expect(button(/^Pay now, invoice /)).toBeHidden();
 });
 
 test("a local USDC transfer completes the buyer's checkout", async ({
