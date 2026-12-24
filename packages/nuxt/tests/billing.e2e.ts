@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import type { CallbackRecord } from "../../sandbox/src";
+import type { CallbackRecord, PromptView } from "../../sandbox/src";
 
 test("the built Nuxt app exposes billing through server routes and hosted pages", async ({
 	app,
@@ -134,6 +134,45 @@ test("a customer changes the default number, cancels, resumes and pays in the ho
 	await button("Continue").tap();
 	await expect(screen.getByRole("cell", "Paid")).toBeVisible();
 	await expect(button(/^Pay now, invoice /)).toBeHidden();
+});
+
+test("the portal saves a number once when M-PESA drops the callback", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const sandbox = await sandboxFor(app.baseUrl);
+	const { path } = await post(`${sandbox}/fixture/portal`, {}, 200);
+	const previous = new Set((await callbacksFor(sandbox)).map((c) => c.id));
+	await app.open(path);
+	const methods = screen.getByRole("button", "Payment methods");
+	await methods.tap();
+	await screen.getByRole("button", "Add M-Pesa number").tap();
+	await screen.getByRole("textbox", "Phone number").fill("0708000011");
+	await screen.getByRole("button", "Send prompt").tap();
+	await expect(screen.getByRole("status")).toContainText(
+		"Approve the KES 1.00",
+	);
+	const saved = screen.getByRole("region", "M-Pesa");
+	await expect(saved).toContainText(/0011\s*Default/, { timeout: 55_000 });
+	await browser.reload();
+	await methods.tap();
+	await expect(saved).toContainText(/0011\s*Default/);
+	await expect(
+		screen.getByRole("listitem").filter({ hasText: "0011" }),
+	).toHaveCount(1);
+	const dropped = (await callbacksFor(sandbox)).filter(
+		(c) => c.state === "dropped" && !previous.has(c.id),
+	);
+	expect(dropped).toHaveLength(1);
+	const prompt: PromptView = await (
+		await fetch(`${sandbox}/sandbox/prompts/${dropped[0]?.checkoutRequestId}`)
+	).json();
+	expect(prompt).toMatchObject({
+		scenario: "lost_callback",
+		status: "completed",
+		amount: { currency: "KES", minorUnits: 100 },
+	});
 });
 
 test("a local USDC transfer completes the buyer's checkout", async ({

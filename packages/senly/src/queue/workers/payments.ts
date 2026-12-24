@@ -63,6 +63,7 @@ import {
 import { retireUnconfirmedSubscriptionPrompt } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
+import type { CollectQueryResult } from "@/core/payments/contract";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
@@ -272,6 +273,32 @@ export const enqueueProviderPaymentResult = async <TPayload>(
 		...job,
 		provider_event_id: hashProviderPayload(providerEventPayload),
 		provider_event_payload_hash: hashProviderPayload(providerPayload),
+	});
+};
+
+export const enqueueConfirmedPrompt = async (
+	queues: InternalQueues,
+	registry: ProviderRegistry,
+	attempt: PaymentAttemptRecord,
+	result: Extract<CollectQueryResult, { status: "confirmed_without_receipt" }>,
+) => {
+	if (!attempt.provider_reference) {
+		throw new Error("Confirmed prompt has no provider reference");
+	}
+	const step = providerAmountStep(
+		registry.router(),
+		attempt.provider,
+		attempt.currency,
+	);
+	await enqueueProviderPaymentResult(queues, {
+		provider: attempt.provider,
+		provider_account_id: result.providerAccountId,
+		payment_intent_id: attempt.payment_intent_id,
+		provider_transaction_id: attempt.provider_reference,
+		result_code: 0,
+		result_description: result.description,
+		amount: quantizeToAmountStep(attempt.amount, step),
+		provider_payload: result.raw,
 	});
 };
 
@@ -1627,7 +1654,8 @@ const settlePaymentCallback = async (
 		.safeParse(intentState.provider_metadata);
 	const merchantRequestId =
 		data.merchant_request_id ??
-		(merchantRequestIdSchema.success
+		(intentState.provider_transaction_id === data.provider_transaction_id &&
+		merchantRequestIdSchema.success
 			? merchantRequestIdSchema.data.merchant_request_id
 			: undefined);
 

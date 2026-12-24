@@ -32,6 +32,7 @@ import {
 } from "@/core/providers/daraja/settings";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { readProviderEnvironment } from "@/core/providers/load";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -46,6 +47,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createDarajaBreakers,
+	createDarajaRegistry,
 	createPassThroughBreakers,
 	stubDarajaReversal,
 	testDarajaAdapterFor,
@@ -188,7 +190,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				`update payment_attempts set raw = coalesce(raw, '{}'::jsonb) || $2::jsonb where id = $1`,
 				[stripPrefix(round), JSON.stringify({ merchant_request_id: merchant })],
 			);
-			return { intentId, checkout, merchant };
+			return { intentId, checkout, merchant, attemptId: round };
 		};
 
 		const darajaClientFor = (checkout: string, merchant: string) =>
@@ -396,9 +398,31 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			},
 		);
 
-		test("a Completed Transaction Status Result with the same receipt, amount and payer stores the callback's receipt", async () => {
-			const { intentId, checkout, merchant } =
-				await lateCallbackOnSettledPayment("TKCONFIRM4");
+		test("a successful prompt check captures once and links the late receipt only after verification", async () => {
+			const { intentId, checkout, merchant, attemptId } =
+				await seedProcessing();
+			await seedStkPrompt(kit, intentId, `${checkout}_newer`);
+			const daraja = await darajaClientFor(checkout, merchant)(null);
+			const deps = {
+				context: {
+					...context,
+					paymentRegistry: createDarajaRegistry(daraja),
+				},
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				queues,
+				apiVersion: DEFAULT_VERSION,
+			};
+			const check = { attempt_id: attemptId, network: "mpesa", attempt: 1 };
+			await handleAttemptCheck(check, deps);
+			await handleAttemptCheck(check, deps);
+			await runQueued(checkout, merchant);
+			const paid = await kit.internalAdapter.findPaymentIntentById(intentId);
+			expect(paid?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(await receiptOf(intentId)).toBeNull();
+
+			await deliverSuccessCallback(checkout, merchant, "TKCONFIRM4");
+			expect(await receiptOf(intentId)).toBeNull();
 			const outcome = await deliverStatusResult(
 				"oc_1",
 				completedResult("TKCONFIRM4"),
@@ -407,6 +431,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(outcome.matched).toBe(true);
 			expect(await receiptOf(intentId)).toBe("TKCONFIRM4");
+			const { rows } = await kit.pool.query<{
+				amount: number;
+				currency: string;
+			}>(
+				`select amount::int, currency from ledger_entries
+				 where source_type = 'payment_intent' and source_id = $1
+				   and account = 'PROVIDER_CLEARING' and direction = 'DEBIT'`,
+				[intentId],
+			);
+			expect(rows).toEqual([{ amount: 1_000, currency: Currency.KES }]);
 		});
 
 		const onTimeSuccessCallback = async (receipt: string) => {
