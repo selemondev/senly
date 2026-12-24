@@ -4,6 +4,7 @@ import {
 	createCustomerPortalClient,
 } from "@senly/billing-core";
 
+import { buildPdf } from "../../../packages/senly/src/documents/pdf";
 import type { FixtureInvoice } from "./demo-transport";
 
 const API_URL = "https://fixture.test/api/billing";
@@ -225,6 +226,7 @@ export function createFixturePortalClient(
 		pending: null,
 		usd: scenario === "stablecoin",
 	};
+	const documents = new Map<string, string>();
 	const client = createCustomerPortalClient({
 		apiURL: API_URL,
 		token: TOKEN,
@@ -248,6 +250,43 @@ export function createFixturePortalClient(
 				void client.refresh();
 			});
 			return checkout;
+		},
+		invoicePdfUrl(id) {
+			const data = client.getSnapshot().data;
+			const invoice = data?.invoices.find((row) => row.id === id);
+			if (!invoice) throw new Error("Invoice not found");
+			const title = `Invoice ${invoice.number}`;
+			const lines = [
+				title,
+				`${data?.merchantName} · ${invoice.date}`,
+				`Billed to ${data?.customer.name}`,
+				`Pro Plan · 3 months · ${invoice.amount}`,
+				invoice.status === "paid" ? "Paid" : `Open · Due ${invoice.dueDate}`,
+			];
+			const pdf = buildPdf({
+				title,
+				pages: [
+					lines.map((text, index) => ({
+						kind: "text",
+						x: 48,
+						y: 780 - index * 32,
+						text,
+						font: index === 0 ? "bold" : "regular",
+						size: index === 0 ? 20 : 12,
+					})),
+				],
+			});
+			const previous = documents.get(id);
+			if (previous) URL.revokeObjectURL(previous);
+			const url = URL.createObjectURL(
+				new Blob([pdf], { type: "application/pdf" }),
+			);
+			documents.set(id, url);
+			return url;
+		},
+		destroy() {
+			for (const url of documents.values()) URL.revokeObjectURL(url);
+			client.destroy();
 		},
 	};
 }
