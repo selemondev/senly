@@ -1,34 +1,26 @@
-import {
-	appendFileSync,
-	existsSync,
-	readFileSync,
-	renameSync,
-	writeFileSync,
-} from "node:fs";
+import { appendFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import { CounterStrategy, GaugeStrategy, Ingestion } from "../../src/index";
+import { checkpointStore } from "./checkpoint-store";
 
 const [, , strategy, phase, retry] = process.argv;
 const origin = Date.UTC(2025, 0, 1);
 const restart = phase === "recover";
 Date.now = () => origin + (restart ? 10_000 : 0);
 
+const db = new DatabaseSync("checkpoints.sqlite");
+const store = checkpointStore(db);
 let writes = 0;
 const ingestion = Ingestion({
 	flushInterval: 60_000,
 	store: {
-		async get() {
-			return existsSync("checkpoint")
-				? readFileSync("checkpoint", "utf8")
-				: null;
-		},
-		async set(_key, value) {
+		get: store.get,
+		async compareAndSwap(key, expected, next, expectedValue) {
 			writes++;
-			writeFileSync("next", value);
 			if (writes === 2 && phase === "before-save") process.exit(42);
 			if (writes === 3 && phase === "during-cleanup") process.exit(42);
-			renameSync("next", "checkpoint");
-			return "OK";
+			return store.compareAndSwap(key, expected, next, expectedValue);
 		},
 	},
 	billing: {
@@ -60,3 +52,4 @@ if (!restart || retry === "retry") {
 }
 if (phase === "before-submit") process.exit(42);
 await ingestion.close();
+db.close();

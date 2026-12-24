@@ -4,6 +4,7 @@ import {
 	CounterStrategy,
 	Ingestion,
 	type IngestionError,
+	type StoredCheckpoint,
 	memoryStore,
 } from "../src/index";
 import { fakeBilling } from "./fake-billing";
@@ -266,7 +267,7 @@ describe("CounterStrategy", () => {
 				}
 				return store.get(key);
 			},
-			set: store.set,
+			compareAndSwap: store.compareAndSwap,
 		};
 		const up = fakeBilling();
 		const errors: IngestionError[] = [];
@@ -279,7 +280,10 @@ describe("CounterStrategy", () => {
 			.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
 			.ingest("solar.energy")
 			.client({ externalCustomerId: "site_42", device: "inverter-7" });
-		await after.record(1250, { at: minutes(2) });
+		expect(await after.record(1250, { at: minutes(2) })).toEqual({
+			status: "retry",
+			reason: "STORE_FAILED",
+		});
 		await after.record(1300, { at: minutes(3) });
 		await second.close();
 
@@ -289,16 +293,16 @@ describe("CounterStrategy", () => {
 
 	test("holds events back until their checkpoint is saved", async () => {
 		const fake = fakeBilling();
-		const values = new Map<string, string>();
+		const values = memoryStore();
 		let storeUp = false;
 		const ingestion = Ingestion({
 			billing: fake.billing,
 			onError: () => {},
 			store: {
-				get: async (key) => values.get(key),
-				set: async (key, value) => {
+				get: values.get,
+				compareAndSwap: async (key, expected, value, expectedValue) => {
 					if (!storeUp) throw new Error("store down");
-					values.set(key, value);
+					return values.compareAndSwap(key, expected, value, expectedValue);
 				},
 			},
 		});
@@ -415,11 +419,20 @@ describe("CounterStrategy", () => {
 	test("saves the first reading at close after its save failed, so a restart bills from it", async () => {
 		const values = memoryStore();
 		let storeUp = false;
+		let readUp = true;
 		const store = {
-			get: values.get,
-			set: async (key: string, value: string) => {
+			get: async (key: string) => {
+				if (!readUp) throw new Error("reads offline");
+				return values.get(key);
+			},
+			compareAndSwap: async (
+				key: string,
+				expected: string | null,
+				value: StoredCheckpoint,
+				expectedValue: string | undefined,
+			) => {
 				if (!storeUp) throw new Error("store down");
-				return values.set(key, value);
+				return values.compareAndSwap(key, expected, value, expectedValue);
 			},
 		};
 		const fake = fakeBilling();
@@ -436,9 +449,14 @@ describe("CounterStrategy", () => {
 			return { ingestion, recorded: solar.record(value, { at }) };
 		};
 		const first = run(100, minutes(0));
-		await first.recorded;
+		expect(await first.recorded).toEqual({
+			status: "buffered",
+			reason: "STORE_FAILED",
+		});
 		storeUp = true;
+		readUp = false;
 		await first.ingestion.close();
+		readUp = true;
 		const second = run(150, minutes(1));
 		await second.recorded;
 		await second.ingestion.close();
@@ -470,6 +488,7 @@ describe("CounterStrategy", () => {
 	});
 
 	test.each([
+		["empty string", ""],
 		["truncated JSON", "{not-json"],
 		["null JSON", "null"],
 		["missing required fields", "{}"],
@@ -479,8 +498,8 @@ describe("CounterStrategy", () => {
 			const fake = fakeBilling();
 			const errors: IngestionError[] = [];
 			const store = {
-				get: async () => raw,
-				set: async () => undefined,
+				get: async () => ({ revision: crypto.randomUUID(), value: raw }),
+				compareAndSwap: async () => false,
 			};
 			const ingestion = Ingestion({
 				billing: fake.billing,
@@ -492,12 +511,53 @@ describe("CounterStrategy", () => {
 				.ingest("solar.energy")
 				.client({ externalCustomerId: "site_42", device: "corrupt-1" });
 
-			await expect(
-				solar.record(10, { at: minutes(0) }),
-			).resolves.toBeUndefined();
+			await expect(solar.record(10, { at: minutes(0) })).resolves.toEqual({
+				status: "rejected",
+				reason: "INVALID_CHECKPOINT",
+			});
 			await ingestion.close();
 			expect(errors.some((error) => error.code === "STORE_FAILED")).toBe(true);
 			expect(fake.total("wh")).toBe(0);
 		},
 	);
 });
+
+test.each([
+	{ options: { onDecrease: "reset" as const }, high: 20, after: 25 },
+	{ options: { wrap: 100 }, high: 80, after: 105 },
+])(
+	"a replay at the same timestamp cannot trigger a second reset or rollover with $options",
+	async ({ options, high, after }) => {
+		const store = memoryStore();
+		const fake = fakeBilling();
+		const open = () => {
+			const ingestion = Ingestion({
+				store,
+				billing: fake.billing,
+				onError: () => {},
+			});
+			const counter = ingestion
+				.strategy(new CounterStrategy({ property: "units", ...options }))
+				.ingest("meter")
+				.client({ externalCustomerId: "site" });
+			return { counter, ingestion };
+		};
+		const first = open();
+		await first.counter.record(0, { at: 0 });
+		await first.counter.record(10, { at: 1 });
+		await first.counter.record(high, { at: 1 });
+		await first.ingestion.close();
+		expect(fake.total("units")).toBe(high);
+		const second = open();
+		expect(await second.counter.record(10, { at: 1 })).toEqual({
+			status: "rejected",
+			reason: "COUNTER_DECREASED",
+		});
+		await second.counter.record(high, { at: 1 });
+		await second.ingestion.flush();
+		expect(fake.total("units")).toBe(high);
+		await second.counter.record(5, { at: 2 });
+		await second.ingestion.close();
+		expect(fake.total("units")).toBe(after);
+	},
+);
