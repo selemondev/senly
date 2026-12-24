@@ -14,6 +14,7 @@ describe("Mobile payment contract", () => {
 	for (const framework of FRAMEWORKS) {
 		test(`${framework}: portal shows how to start a renewal payment`, async ({
 			app,
+			browser,
 			screen,
 		}) => {
 			await app.open(`/portal/${framework}`);
@@ -23,9 +24,43 @@ describe("Mobile payment contract", () => {
 					{ exact: false },
 				),
 			).toBeVisible();
-			await expect(
-				screen.getByRole("button", "Pay now, invoice ACME-0042"),
-			).toBeVisible();
+			const button = (name: string) => screen.getByRole("button", name);
+			await button("Payment methods").tap();
+			await button("Make default").tap();
+			await expect(screen.getByRole("region", "M-Pesa")).toContainText(
+				/321\s*Default/,
+			);
+			await button("Invoices").tap();
+			const pay = button("Pay now, invoice ACME-0042");
+			await expect(pay).toBeVisible();
+			for (const width of [320, 390, 768, 1440]) {
+				await browser.setViewport({ width, height: 900 });
+				const fits = await browser.evaluate(() => {
+					const scroller = document.querySelector(
+						".senly-customer-portal__invoice-scroll",
+					);
+					return scroller && scroller.scrollWidth <= scroller.clientWidth;
+				});
+				expect(fits, `Invoice should fit at ${width}px`).toBe(true);
+			}
+			await pay.tap();
+			await expect(screen.getByRole("radio", /M-PESA.*321/)).toBeChecked();
+			await button("Pay").tap();
+			await expect(screen.getByText("QAB1234567")).toBeVisible();
+			await button("Continue").tap();
+			await expect(pay).toBeHidden();
+		});
+		test(`${framework}: pays a portal invoice with a different phone number`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await app.open(`/portal/${framework}`);
+			await screen.getByRole("button", "Pay now, invoice ACME-0042").tap();
+			await screen.getByRole("radio", "Mobile money").tap();
+			await browser.locator('input[autocomplete="tel"]').fill("0708000001");
+			await screen.getByRole("button", "Pay").tap();
+			await expect(screen.getByText("QAB1234567")).toBeVisible();
 		});
 		test(`${framework}: renewal waits for Pay before using saved details`, async ({
 			app,
