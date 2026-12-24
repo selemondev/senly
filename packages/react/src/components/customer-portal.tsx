@@ -1622,7 +1622,7 @@ function PortalContent({
 					</div>
 				</aside>
 
-				<main className="senly-customer-portal__main" inert={drawerOpen}>
+				<div className="senly-customer-portal__main" inert={drawerOpen}>
 					{notice !== undefined ? (
 						<div className="senly-customer-portal__body">{notice}</div>
 					) : (
@@ -1709,7 +1709,7 @@ function PortalContent({
 							</ScrollFadeList>
 						</>
 					)}
-				</main>
+				</div>
 			</div>
 
 			<div

@@ -462,7 +462,7 @@ describe("CustomerPortal", () => {
 		const drawer = wrapper.get("[role='dialog']");
 		expect(drawer.attributes("data-open")).toBe("true");
 		expect(drawer.attributes("inert")).toBeUndefined();
-		expect(wrapper.get("main").attributes("inert")).toBeDefined();
+		expect(subscribe.element.closest("[inert]")).not.toBeNull();
 		expect(drawer.text()).toContain("Pro plan");
 		expect(document.activeElement).toBe(
 			wrapper.get("[aria-label='Close checkout']").element,
