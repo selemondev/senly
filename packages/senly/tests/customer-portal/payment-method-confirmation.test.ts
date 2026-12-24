@@ -435,14 +435,17 @@ describe("approving the KES 1 prompt", () => {
 		expect(subscriptionMethod()).toBe(saved?.id);
 	});
 
-	test("a second completion of the same prompt changes nothing", async () => {
+	test("a late confirmation preserves the customer's newer default and subscription number", async () => {
 		await addPortalPaymentMethod(ctx, portal, { phone_number: NEW_NUMBER });
 		internalAdapter.succeed("pi_1");
 		await completePaymentMethodConfirmation(ctx, "pi_1");
+		await addPortalPaymentMethod(ctx, portal, { phone_number: OLD_NUMBER });
 
 		await completePaymentMethodConfirmation(ctx, "pi_1");
 
 		expect(internalAdapter.paymentMethods.size).toBe(2);
+		expect(internalAdapter.customer.default_payment_method).toBe("pm_old");
+		expect(subscriptionMethod()).toBe("pm_old");
 	});
 
 	test("a prompt that has not succeeded moves nothing", async () => {
