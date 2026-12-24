@@ -1806,9 +1806,14 @@
 	}
 
 	:where(.senly-customer-portal__pane-header) {
+		flex-wrap: wrap;
 		min-height: 3rem;
 		margin: 0 1.25rem;
 		padding: 0.625rem 0;
+	}
+
+	:where(.senly-customer-portal__pane-title) {
+		flex-basis: auto;
 	}
 
 	:where(.senly-customer-portal__panel) {
@@ -2316,6 +2321,80 @@
 :where(.senly-customer-portal__panel[data-section="overview"])
 	:where(.senly-customer-portal__invoice:first-child > td) {
 	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+@container senly-portal-section (max-width: 34rem) {
+	:where(
+		.senly-customer-portal__invoices,
+		.senly-customer-portal__invoices > tbody
+	) {
+		display: block;
+	}
+
+	:where(
+		.senly-customer-portal__invoices > colgroup,
+		.senly-customer-portal__invoice-dates > [aria-hidden]
+	) {
+		display: none;
+	}
+
+	:where(.senly-customer-portal__invoice-head) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	:where(.senly-customer-portal__invoice) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0.5rem;
+		padding-block: 0.75rem;
+		border-top: 1px solid var(--senly-color-border);
+	}
+
+	:where(.senly-customer-portal__invoices[data-full] > tbody) {
+		padding-inline: 0.75rem;
+	}
+
+	:where(
+		.senly-customer-portal__invoices[data-full]
+			.senly-customer-portal__invoice:first-child
+	) {
+		border-top: 0;
+	}
+
+	:where(.senly-customer-portal__invoice > td) {
+		height: auto;
+		padding: 0;
+		overflow: visible;
+		box-shadow: none;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-align: start;
+	}
+
+	:where(.senly-customer-portal__invoice > td:nth-child(even)) {
+		text-align: end;
+	}
+
+	:where(.senly-customer-portal__invoice > td:nth-child(2)) {
+		align-self: start;
+	}
+
+	:where(.senly-customer-portal__invoice-number) {
+		max-width: 100%;
+		white-space: normal;
+		text-align: start;
+		overflow-wrap: anywhere;
+	}
+
+	:where(.senly-customer-portal__invoice-dates > span:not([aria-hidden])) {
+		display: block;
+		white-space: normal;
+	}
 }
 
 @container senly-portal-main (max-width: 32rem) {
