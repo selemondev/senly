@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { ROUNDING_SLACK } from "../checkpoint";
 import {
 	assertReading,
 	MAX_EMISSION_UNITS,
 	meterEvent,
-	ROUNDING_SLACK,
 	reportTooLarge,
 	splitValue,
 	timeOf,
@@ -73,19 +73,23 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 		]);
 		return {
 			record: async (value, options) => {
+				if (context.runtime.isClosing?.())
+					return { status: "rejected", reason: "CLOSED" };
 				const at = timeOf(options);
-				if (!assertReading(context, value, at)) return;
+				if (!assertReading(context, value, at))
+					return { status: "rejected", reason: "INVALID_READING" };
 				const id = options?.id;
 				const amount =
 					value * scale +
 					(id === undefined ? (this.#carry.get(carryKey) ?? 0) : 0);
 				if (!(amount <= MAX_EMISSION_UNITS)) {
 					reportTooLarge(context, value, at);
-					return;
+					return { status: "rejected", reason: "INVALID_READING" };
 				}
 				const whole = Math.max(0, Math.floor(amount + ROUNDING_SLACK));
 				const parts = splitValue(whole);
-				if (!context.runtime.reserveEvents(parts.length)) return;
+				if (!context.runtime.reserveEvents(parts.length))
+					return { status: "retry", reason: "QUEUE_FULL" };
 				if (id === undefined) this.#carry.set(carryKey, amount - whole);
 				const timestamp = Math.min(at, Date.now());
 				const keyFor = readingKeys(context.device, id);
@@ -100,6 +104,7 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 						),
 					);
 				}
+				return { status: "buffered", reason: "MEMORY" };
 			},
 		};
 	}

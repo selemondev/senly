@@ -21,11 +21,15 @@ export { StreamStrategy } from "./strategies/stream";
 export type {
 	IngestionCustomer,
 	IngestionStore,
+	LeasedIngestionStore,
+	SeriesLease,
 	IngestionStrategy,
 	JsonValue,
 	MeterEvent,
 	MeterEventSink,
 	ReadingClient,
+	ReadingResult,
+	StoredCheckpoint,
 	RecordOptions,
 	StrategyContext,
 } from "./types";

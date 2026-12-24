@@ -68,7 +68,7 @@ export class GaugeStrategy implements IngestionStrategy<ReadingClient> {
 		const perMs = PER_MS[per];
 		return AccumulatingSeries.open(context, {
 			settings: JSON.stringify({ property, per, scale, interval, maxGap }),
-			checkpointSettings: JSON.stringify({ property, per, scale }),
+			checkpointSettings: JSON.stringify({ property, per, scale, maxGap }),
 			strategy: this.name,
 			property,
 			interval,
