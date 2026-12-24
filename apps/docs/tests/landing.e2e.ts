@@ -18,6 +18,54 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	}
 });
 
+test("the changelog filters updates and compares invoice states", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/");
+	await screen.getByRole("link", "Changelog").first().tap();
+	await expect(browser).toHaveURL("/changelog");
+	await screen.getByRole("tab", "After payment").tap();
+	await expect(screen.getByRole("img", /ACME-0042 is Paid/)).toBeVisible();
+	const search = screen.getByRole("searchbox", "Search updates");
+	const packageFilter = screen.getByRole("combobox", "Filter by package");
+	await packageFilter.tap();
+	await screen.getByRole("option", "UI", { exact: true }).tap();
+	await expect(
+		screen.getByRole("article", "Sliding active tab indicator"),
+	).toBeVisible();
+	await search.fill("PostgreSQL");
+	await expect(screen.getByRole("article")).toHaveCount(0);
+	await screen.getByRole("button", "Clear search").tap();
+	await expect(search).toHaveValue("");
+	await expect(
+		screen.getByRole("article", "Sliding active tab indicator"),
+	).toBeVisible();
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toHaveCount(0);
+	await search.fill("v1.0.0");
+	await packageFilter.tap();
+	await screen.getByRole("option", "Schema", { exact: true }).tap();
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toBeVisible();
+	await screen.getByRole("combobox", "Filter by change").tap();
+	await screen.getByRole("option", "Features").tap();
+	await expect(screen.getByRole("article")).toHaveCount(0);
+	await screen.getByRole("button", "Clear filters").tap();
+	await search.fill("Ed25519");
+	await expect(screen.getByRole("article")).toHaveCount(1);
+	await packageFilter.tap();
+	await screen.getByRole("option", "CLI", { exact: true }).tap();
+	await expect(screen.getByRole("article")).toHaveCount(0);
+	await screen.getByRole("button", "Clear filters").tap();
+	await expect(search).toHaveValue("");
+	await screen.getByRole("link", "Schema visualizer in Studio").tap();
+	await expect(browser).toHaveURL("/changelog#schema-visualizer");
+});
+
 test("the Docs menu opens the API reference", async ({
 	app,
 	screen,

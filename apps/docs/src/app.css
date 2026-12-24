@@ -7,6 +7,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/inter";
 @import "@senly/ui/tokens.css";
+@import "@senly/ui/css/input-group.css";
 @source "../src";
 @source "../content";
 @source "../snippets";
@@ -774,7 +775,13 @@ html:has(#nd-nav) {
 	display: none;
 }
 
-:focus-visible:not(:where(.senly-select-trigger, .senly-button)) {
+:focus-visible:not(
+	:where(
+		.senly-select-trigger,
+		.senly-button,
+		.senly-input-group > .senly-input-group__control
+	)
+) {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
 }
