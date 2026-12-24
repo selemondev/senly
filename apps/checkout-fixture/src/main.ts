@@ -109,15 +109,16 @@ if (app) {
 		stage.innerHTML = "";
 		heading.textContent =
 			activeScreen === "portal" ? "Customer portal" : "Checkout";
+		const { search } = window.location;
 		if (activeScreen === "portal") {
-			const client = createFixturePortalClient(window.location.search, () =>
-				createFixtureClient(window.location.search, fixtureWallets.log, false),
+			const client = createFixturePortalClient(search, (invoice) =>
+				createFixtureClient(search, fixtureWallets.log, false, invoice),
 			);
 			activeClient = client;
 			activeUnmount = mountPortal(activeFramework, stage, client);
 		} else {
 			const client = createFixtureClient(
-				window.location.search,
+				search,
 				fixtureWallets.log,
 				fixtureWallets.wallets.length > 0,
 			);
