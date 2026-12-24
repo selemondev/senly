@@ -182,22 +182,7 @@ async function comparePortal(props: PortalCompareOverrides) {
 			...props,
 		}),
 	);
-	// Vue confirms cancellation with a hold. React exposes a regular action
-	// for host confirmation. Compare availability and labels before the rest of the DOM.
-	const cancelButton =
-		".senly-customer-portal__actions .senly-customer-portal__danger-text";
-	const hold = ".senly-customer-portal__actions .senly-customer-portal__danger";
-	const reactCancel = react.querySelector<HTMLButtonElement>(cancelButton);
-	const vueCancel = vue.querySelector<HTMLButtonElement>(hold + " button");
-	expect(vueCancel?.disabled).toBe(reactCancel?.disabled);
-	expect(
-		vueCancel?.querySelector(".senly-hold__label")?.textContent?.trim(),
-	).toBe(reactCancel?.textContent?.trim());
-	const options = {
-		...exceptions,
-		skip: [...exceptions.skip, cancelButton, hold],
-	};
-	expect(serialize(vue, options)).toBe(serialize(react, options));
+	expect(serialize(vue, exceptions)).toBe(serialize(react, exceptions));
 	await expectNoAxeViolations(react);
 	await expectNoAxeViolations(vue);
 }
