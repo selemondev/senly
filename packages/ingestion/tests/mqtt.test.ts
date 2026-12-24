@@ -278,3 +278,112 @@ test("bounds messages waiting on customer lookup and drains accepted messages in
 	expect(subscription.stats().pending).toBe(0);
 	expect(fake.events().map((event) => event.properties.liters)).toEqual([1, 2]);
 });
+
+test("busy MQTT readings stay in order through a lease handoff", async () => {
+	const fake = fakeBilling();
+	let busy = true;
+	const rejected: string[] = [];
+	const { client, send } = testBroker();
+	const store = {
+		storeId: crypto.randomUUID(),
+		durable: true,
+		async acquire() {
+			if (busy) return null;
+			return {
+				checkpoint: null,
+				renewEveryMs: 10_000,
+				renew: async () => true,
+				release: async () => {},
+				compareAndSwap: async () => true,
+			};
+		},
+	};
+	const ingestion = Ingestion({
+		billing: fake.billing,
+		store,
+		onError: () => {},
+	});
+	const subscription = await subscribe(client, {
+		topic: "hotspots/{customer}/pulses",
+		pipeline: ingestion
+			.strategy(new CounterStrategy({ property: "liters", interval: 0 }))
+			.ingest("water.liters"),
+		value: "value",
+		at: "at",
+		onUnprocessed: (_message, result) => {
+			rejected.push(result.status);
+		},
+	});
+	send('{"value":10,"at":1}');
+	send('{"value":14,"at":2}');
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(subscription.stats().pending).toBe(2);
+	busy = false;
+	await waitFor(() => subscription.stats().pending === 0);
+	await subscription.close();
+	await ingestion.close();
+	expect(fake.total("liters")).toBe(4);
+	expect(fake.events()[0]?.timestamp.getTime()).toBe(2);
+	expect(rejected).toEqual([]);
+});
+
+test("shutdown hands a busy MQTT topic back in order even if the lease becomes available", async () => {
+	const { client, send } = testBroker();
+	const first = Promise.withResolvers<void>();
+	const refused: string[] = [];
+	const intake = await subscribe(client, {
+		topic: "hotspots/{customer}/pulses",
+		pipeline: {
+			eventName: "meter",
+			report: () => {},
+			client: () => ({
+				async record() {
+					if (refused.length) return { status: "persisted" };
+					first.resolve();
+					return { status: "retry", reason: "SERIES_BUSY" };
+				},
+			}),
+		},
+		onUnprocessed: (message) => {
+			refused.push(new TextDecoder().decode(message.payload));
+		},
+	});
+	send("1");
+	send("2");
+	await first.promise;
+	await intake.close();
+	expect(refused).toEqual(["1", "2"]);
+	expect(intake.stats().pending).toBe(0);
+});
+
+test("a failed subscription returns busy readings before reporting the failure", async () => {
+	const { client, send } = testBroker();
+	const busy = Promise.withResolvers<void>();
+	const returned: string[] = [];
+	client.subscribeAsync = async () => {
+		send("1");
+		send("2");
+		await busy.promise;
+		throw new Error("Subscription refused");
+	};
+
+	await expect(
+		subscribe(client, {
+			topic: "hotspots/{customer}/pulses",
+			pipeline: {
+				eventName: "meter",
+				report: () => {},
+				client: () => ({
+					async record() {
+						busy.resolve();
+						return { status: "retry", reason: "SERIES_BUSY" };
+					},
+				}),
+			},
+			onUnprocessed: (message, result) => {
+				returned.push(`${message.json}:${result.status}`);
+			},
+		}),
+	).rejects.toThrow("Subscription refused");
+	expect(returned).toEqual(["1:retry", "2:retry"]);
+});
