@@ -91,30 +91,41 @@ type SelectContentProps = ComponentPropsWithoutRef<
 	side?: SelectPrimitive.Positioner.Props["side"];
 	align?: SelectPrimitive.Positioner.Props["align"];
 	sideOffset?: number;
+	portal?: boolean;
 };
 
 const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(
 	function SelectContent(
-		{ className, side = "bottom", align = "start", sideOffset = 6, ...props },
+		{
+			className,
+			side = "bottom",
+			align = "start",
+			sideOffset = 6,
+			portal = true,
+			...props
+		},
 		ref,
 	) {
-		return (
-			<SelectPrimitive.Portal>
-				<SelectPrimitive.Positioner
-					className="senly-select__positioner"
-					side={side}
-					align={align}
-					sideOffset={sideOffset}
-					alignItemWithTrigger={false}
-				>
-					<SelectPrimitive.Popup
-						ref={ref}
-						data-slot="select-content"
-						className={cn("senly-select", className)}
-						{...props}
-					/>
-				</SelectPrimitive.Positioner>
-			</SelectPrimitive.Portal>
+		const popup = (
+			<SelectPrimitive.Positioner
+				className="senly-select__positioner"
+				side={side}
+				align={align}
+				sideOffset={sideOffset}
+				alignItemWithTrigger={false}
+			>
+				<SelectPrimitive.Popup
+					ref={ref}
+					data-slot="select-content"
+					className={cn("senly-select", className)}
+					{...props}
+				/>
+			</SelectPrimitive.Positioner>
+		);
+		return portal ? (
+			<SelectPrimitive.Portal>{popup}</SelectPrimitive.Portal>
+		) : (
+			popup
 		);
 	},
 );
