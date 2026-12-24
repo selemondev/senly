@@ -865,15 +865,18 @@
 					</Button>
 				{/if}
 				{#if canCancel}
-					<Button
-						variant="outline"
-						class="senly-customer-portal__danger-text"
+					<HoldToConfirm
+						class="senly-customer-portal__danger"
+						tone="destructive"
+						label={labels.cancelPlan}
+						holdLabel={labels.holdToCancel}
+						hint={labels.holdHint}
+						undoLabel={labels.undo}
+						pendingAnnouncement={labels.cancelPending}
 						disabled={isPending("cancel", subscriptionId)}
 						aria-busy={isPending("cancel", subscriptionId) || undefined}
-						onclick={() => cancelSubscription?.()}
-					>
-						{labels.cancelPlan}
-					</Button>
+						onConfirm={() => cancelSubscription?.()}
+					/>
 				{/if}
 			</div>
 		{:else if !subscription && canChangePlan}

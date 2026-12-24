@@ -826,8 +826,8 @@ describe("CustomerPortal for a stablecoin customer", () => {
 		]);
 	});
 
-	it("calls onCancelSubscription directly on click without hold-to-cancel", () => {
-		let canceled = 0;
+	it("cancels the plan only after a hold and the undo window", () => {
+		const onCancelSubscription = vi.fn();
 		const host = renderPortal(
 			<CustomerPortal
 				customer={customer}
@@ -837,18 +837,30 @@ describe("CustomerPortal for a stablecoin customer", () => {
 					amount: 2500,
 					interval: "month",
 				}}
-				onCancelSubscription={() => {
-					canceled += 1;
-				}}
+				onCancelSubscription={onCancelSubscription}
 			/>,
 		);
 		const cancelButton = Array.from(host.querySelectorAll("button")).find(
-			(el) => el.textContent?.trim() === "Cancel plan",
+			(el) => el.textContent?.includes("Cancel plan"),
 		);
-		expect(cancelButton).toBeDefined();
-		act(() => {
-			cancelButton?.click();
-		});
-		expect(canceled).toBe(1);
+		if (!cancelButton) throw new Error("Cancel plan button missing");
+		vi.useFakeTimers();
+		try {
+			act(() => cancelButton.click());
+			expect(onCancelSubscription).not.toHaveBeenCalled();
+			act(() => {
+				cancelButton.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+				);
+				vi.advanceTimersByTime(1200);
+			});
+			expect(onCancelSubscription).not.toHaveBeenCalled();
+			act(() => {
+				vi.advanceTimersByTime(4000);
+			});
+			expect(onCancelSubscription).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
