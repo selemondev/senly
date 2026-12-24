@@ -1,3 +1,8 @@
+export {
+	redisStore,
+	initializeRedisStore,
+	type RedisStoreOptions,
+} from "./redis-store";
 export type { QueueStats } from "./outbox";
 export { IngestionError, type IngestionErrorCode } from "./errors";
 export {

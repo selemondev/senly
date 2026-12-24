@@ -7,6 +7,7 @@ import {
 	CounterStrategy,
 	GaugeStrategy,
 	DeltaStrategy,
+	redisStore,
 	type StoredCheckpoint,
 	Ingestion,
 	type IngestionStore,
@@ -527,6 +528,68 @@ test.each(["counter", "gauge"])(
 		expect(fake.total("units")).toBe(kind === "counter" ? 2 : 11);
 	},
 );
+
+test.each(["missing value", "missing revision", "wrong type", "offline"])(
+	"Redis %s produces an actionable reading result",
+	async (mode) => {
+		const fake = fakeBilling();
+		const store = redisStore(
+			{
+				async eval() {
+					if (mode === "missing value") return [crypto.randomUUID(), null];
+					if (mode === "missing revision") return [null, "{}"];
+					throw new Error(
+						mode === "wrong type"
+							? "WRONGTYPE Operation against a key holding the wrong kind of value"
+							: "ECONNRESET",
+					);
+				},
+			},
+			{ storeId: crypto.randomUUID() },
+		);
+		const writer = open(store, fake.billing);
+		expect(await writer.client.record(4, { at: 0 })).toEqual(
+			mode === "offline"
+				? { status: "retry", reason: "STORE_FAILED" }
+				: { status: "rejected", reason: "INVALID_CHECKPOINT" },
+		);
+		await writer.ingestion.close();
+		expect(fake.calls).toHaveLength(0);
+	},
+);
+
+test("an invalid Redis key during a save stops the writer and frees pending capacity", async () => {
+	let invalid = false;
+	let claimed = false;
+	const store = redisStore(
+		{
+			async eval() {
+				if (invalid)
+					throw new Error(
+						"WRONGTYPE Operation against a key holding the wrong kind of value",
+					);
+				if (!claimed) {
+					claimed = true;
+					return [];
+				}
+				return 1;
+			},
+		},
+		{ storeId: crypto.randomUUID() },
+	);
+	const fake = fakeBilling();
+	const writer = open(store, fake.billing);
+	await writer.client.record(10, { at: 0 });
+	await writer.client.record(12, { at: 1 });
+	invalid = true;
+	expect(await writer.client.record(18, { at: 2 })).toEqual({
+		status: "rejected",
+		reason: "INVALID_CHECKPOINT",
+	});
+	await writer.ingestion.close();
+	expect(writer.ingestion.stats().pendingEvents).toBe(0);
+	expect(fake.calls).toHaveLength(0);
+});
 
 test("a missing durable checkpoint cannot establish a second baseline", async () => {
 	const db = new DatabaseSync(":memory:");
