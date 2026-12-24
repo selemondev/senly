@@ -1063,15 +1063,18 @@ function PortalContent({
 							</Button>
 						) : null}
 						{canCancel ? (
-							<Button
-								variant="outline"
-								className="senly-customer-portal__danger-text"
+							<HoldToConfirm
+								className="senly-customer-portal__danger"
+								tone="destructive"
+								label={labels.cancelPlan}
+								holdLabel={labels.holdToCancel}
+								hint={labels.holdHint}
+								undoLabel={labels.undo}
+								pendingAnnouncement={labels.cancelPending}
 								disabled={pending?.action === "cancel"}
 								aria-busy={pending?.action === "cancel" || undefined}
-								onClick={canCancel}
-							>
-								{labels.cancelPlan}
-							</Button>
+								onConfirm={canCancel}
+							/>
 						) : null}
 					</div>
 				) : !subscription && canChangePlan ? (
