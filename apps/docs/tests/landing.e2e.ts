@@ -18,6 +18,19 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	}
 });
 
+test("the setup links open Quickstart", async ({ app, screen, browser }) => {
+	await app.open("/");
+	await expect(
+		screen.getByRole("link", "Set up billing", { exact: true }),
+	).toHaveAttribute("href", "/docs");
+	await browser.evaluate(scrollToFrameworks);
+	await screen.getByRole("link", "Add Senly to your app").tap();
+	await expect(browser).toHaveURL("/docs");
+	await expect(
+		screen.getByRole("heading", "Quickstart", { level: 1 }),
+	).toBeVisible();
+});
+
 test("each industry opens its own billing example", async ({ app, screen }) => {
 	await app.open("/");
 	await screen.getByRole("link", "Use cases", { exact: true }).tap();

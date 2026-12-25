@@ -515,15 +515,17 @@ test("the API Reference lists the app's operations", async ({
 	).toBeVisible();
 });
 
-test("the home page links to the Studio page", async ({
+test("the home page links to the Studio guide", async ({
 	app,
 	screen,
 	browser,
 }) => {
 	await app.open("/");
 	await screen.getByRole("link", "Explore Studio").tap();
-	await expect(browser).toHaveURL(/\/studio\/?$/);
-	await expect(screen.getByRole("heading", HERO, { level: 1 })).toBeVisible();
+	await expect(browser).toHaveURL("/docs/studio");
+	await expect(
+		screen.getByRole("heading", "Studio", { level: 1 }),
+	).toBeVisible();
 });
 
 for (const [width, height] of VIEWPORTS) {
