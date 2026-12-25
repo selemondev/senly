@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png" />
       <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.png" />
-      <img src=".github/assets/banner-dark.png" alt="Senly" width="100%" />
+      <img src=".github/assets/banner-dark.png" alt="Senly. Billing Infrastructure For The Modern Era." width="100%" />
     </picture>
   </a>
 </h1>
