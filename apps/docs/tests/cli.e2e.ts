@@ -10,6 +10,10 @@ test("every CLI section renders", async ({ app, screen }) => {
 		"href",
 		"/docs/cli/dev",
 	);
+	await expect(screen.getByRole("link", "Read the quickstart")).toHaveAttribute(
+		"href",
+		"/docs/cli#quick-start",
+	);
 	for (const title of [
 		"Test clocks",
 		"Webhook forwarding",
@@ -76,7 +80,7 @@ test("each command finishes with its result inline", async ({
 	).toBe(5);
 	await expect(
 		screen.getByRole("link", "Explore Schema migrations"),
-	).toHaveAttribute("href", "/schema#migrations");
+	).toHaveAttribute("href", "/docs/schema/guides/migrations");
 });
 
 test("command categories expose copyable commands and matching guides", async ({
