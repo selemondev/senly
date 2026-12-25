@@ -98,18 +98,21 @@ const CHANGELOG_MENU_ITEM: LinkItemType = {
 };
 
 const MENU_LINKS: LinkItemType[] = [
-	...NAV_MENUS.map((menu) => ({
-		type: "menu" as const,
-		on: "menu" as const,
-		text: menu.text,
-		items: menu.groups.flatMap((group) =>
-			group.links.map(({ text, description, url }) => ({
-				text,
-				description,
-				url,
-			})),
-		),
-	})),
+	...NAV_MENUS.map((menu): LinkItemType => {
+		if ("url" in menu) return { on: "menu", text: menu.text, url: menu.url };
+		return {
+			type: "menu",
+			on: "menu",
+			text: menu.text,
+			items: menu.groups.flatMap((group) =>
+				group.links.map(({ text, description, url }) => ({
+					text,
+					description,
+					url,
+				})),
+			),
+		};
+	}),
 	CHANGELOG_MENU_ITEM,
 ];
 

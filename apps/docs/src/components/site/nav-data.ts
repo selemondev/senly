@@ -12,6 +12,9 @@ import {
 	KeyRound,
 	Layers,
 	Link2,
+	type LucideIcon,
+	Mail,
+	MemoryStick,
 	PanelsTopLeft,
 	Plug,
 	Puzzle,
@@ -19,11 +22,11 @@ import {
 	RefreshCw,
 	Rocket,
 	ScanSearch,
+	Server,
 	Settings2,
 	SquareTerminal,
 	UserRound,
 	Webhook,
-	type LucideIcon,
 } from "lucide-react";
 
 export interface NavLink {
@@ -34,12 +37,21 @@ export interface NavLink {
 }
 
 export interface NavMenuData {
-	id: "product" | "docs";
+	id: "product" | "integrations" | "docs";
 	text: string;
 	groups: { title: string; links: NavLink[] }[];
 }
 
-export const NAV_MENUS: NavMenuData[] = [
+const frameworks: NavLink = {
+	icon: Layers,
+	text: "Frameworks",
+	description: "Find setup code by framework",
+	url: "/#frameworks",
+};
+
+type NavItem = NavMenuData | { id: "use-cases"; text: string; url: string };
+
+export const NAV_MENUS: NavItem[] = [
 	{
 		id: "product",
 		text: "Product",
@@ -141,12 +153,7 @@ export const NAV_MENUS: NavMenuData[] = [
 						description: "Install Senly and test a payment",
 						url: "/docs",
 					},
-					{
-						icon: Layers,
-						text: "Frameworks",
-						description: "Find setup code by framework",
-						url: "/#frameworks",
-					},
+					frameworks,
 					{
 						icon: CreditCard,
 						text: "Checkout",
@@ -216,4 +223,64 @@ export const NAV_MENUS: NavMenuData[] = [
 			},
 		],
 	},
+	{
+		id: "integrations",
+		text: "Integrations",
+		groups: [
+			{
+				title: "Services",
+				links: [
+					{
+						icon: CreditCard,
+						text: "Payment providers",
+						description: "Accept mobile money or stablecoins",
+						url: "/docs/payments",
+					},
+					{
+						icon: Mail,
+						text: "Email providers",
+						description: "Send invoices and reminders",
+						url: "/docs/email",
+					},
+					{
+						icon: KeyRound,
+						text: "Better Auth",
+						description: "Link users to billing customers",
+						url: "/docs/plugins/built-in/better-auth",
+					},
+					{
+						icon: Puzzle,
+						text: "Plugins",
+						description: "Add event hooks and API endpoints",
+						url: "/docs/plugins",
+					},
+				],
+			},
+			{
+				title: "Application stack",
+				links: [
+					frameworks,
+					{
+						icon: Database,
+						text: "PostgreSQL",
+						description: "Store billing records with pg",
+						url: "/docs/database/postgresql",
+					},
+					{
+						icon: Server,
+						text: "MySQL",
+						description: "Store billing records with mysql2",
+						url: "/docs/database/mysql",
+					},
+					{
+						icon: MemoryStick,
+						text: "Redis",
+						description: "Run jobs and enforce rate limits",
+						url: "/docs/redis",
+					},
+				],
+			},
+		],
+	},
+	{ id: "use-cases", text: "Use cases", url: "/#industries" },
 ];
