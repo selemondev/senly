@@ -32,7 +32,7 @@ it("shows the first interactive welcome once even after an agent run", async () 
 		const panel = await firstWelcome(terminal(80), dir, env, "pnpm");
 		expect(panel).toContain(DEFAULT_VERSION);
 		expect(panel).toContain("pnpm");
-		expect(panel).toContain("https://beta.senly.dev/docs/cli");
+		expect(panel).toContain("https://senly.dev/docs/cli");
 		expect(panel).toMatch(/⣿.*Senly CLI/);
 		expect(await firstWelcome(terminal(80), dir, env)).toBeUndefined();
 	} finally {
@@ -57,7 +57,7 @@ it("offers command discovery in a terminal and keeps redirected help noninteract
 	});
 	expect(result.code).toBe(0);
 	expect(result.stdout).toContain("Global Options");
-	expect(result.stdout).toContain("https://beta.senly.dev/docs/cli");
+	expect(result.stdout).toContain("https://senly.dev/docs/cli");
 	expect((await runMain([], { prompts })).stdout).toContain("Global Options");
 	expect(asked).toHaveLength(1);
 });
