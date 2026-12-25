@@ -535,6 +535,7 @@ export default defineConfig({
 		rssPlugin({
 			path: "/changelog.xml",
 			title: "Senly Changelog",
+			limit: Number.POSITIVE_INFINITY,
 			getItem: () => undefined,
 			additionalItems() {
 				return releases.flatMap(({ version, unreleased, updates }) =>

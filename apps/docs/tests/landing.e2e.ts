@@ -64,6 +64,9 @@ test("the changelog filters updates and compares invoice states", async ({
 	await app.open("/");
 	await screen.getByRole("link", "Changelog").first().tap();
 	await expect(browser).toHaveURL("/changelog");
+	await expect(
+		screen.getByRole("heading", "v0.1.0", { level: 2 }),
+	).toBeVisible();
 	await screen.getByRole("tab", "After payment").tap();
 	await expect(screen.getByRole("img", /ACME-0042 is Paid/)).toBeVisible();
 	const search = screen.getByRole("searchbox", "Search updates");
@@ -83,7 +86,7 @@ test("the changelog filters updates and compares invoice states", async ({
 	await expect(
 		screen.getByRole("article", "PostgreSQL guarded table name limits"),
 	).toHaveCount(0);
-	await search.fill("v1.0.0");
+	await search.fill("v0.1.0");
 	await packageFilter.tap();
 	await screen.getByRole("option", "Schema", { exact: true }).tap();
 	await expect(
@@ -91,7 +94,12 @@ test("the changelog filters updates and compares invoice states", async ({
 	).toBeVisible();
 	await screen.getByRole("combobox", "Filter by change").tap();
 	await screen.getByRole("option", "Features").tap();
-	await expect(screen.getByRole("article")).toHaveCount(0);
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toHaveCount(0);
+	await expect(
+		screen.getByRole("article", "Standalone schema compiler"),
+	).toBeVisible();
 	await screen.getByRole("button", "Clear filters").tap();
 	await search.fill("Ed25519");
 	await expect(screen.getByRole("article")).toHaveCount(1);
