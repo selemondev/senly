@@ -6,6 +6,7 @@
 dist
 .source
 src/pages.gen.ts
+/public/changelog/commits.json
 /public/studio/app/
 /public/studio/reference/
 /public/studio/data/
