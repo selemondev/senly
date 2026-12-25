@@ -18,24 +18,19 @@
   <a href="https://senly.dev/cli">CLI</a>
 </p>
 
-## Introduction
+Senly is an open-source, programmable billing framework for TypeScript. Use it to accept payments, manage subscriptions, send invoices, and charge customers for what they use.
 
-Senly is an open-source, programmable billing framework for TypeScript. You can accept payments, manage subscriptions, and charge customers for what they use. Host Senly on your own infrastructure and keep control of your billing data.
+## Why Senly?
 
-## Features
+You host Senly on your own infrastructure. Your billing data stays in your database, and you collect payments with your own credentials. Senly takes no share of your revenue.
 
-- **[Billing](https://senly.dev/docs/subscriptions)** · Set prices, add checkout to your app, and send invoices for one-time purchases or subscriptions.
-- **[Payments](https://senly.dev/docs/payments)** · Accept mobile money through M-PESA and stablecoin payments in USDC and USDT. Use [x402](https://senly.dev/docs/x402) to charge per API request with USDC on Base.
-- **[Usage metering](https://senly.dev/docs/metering)** · Track API calls and let customers pay for usage with prepaid credits.
-- **[Entitlements](https://senly.dev/docs/benefits)** · Give subscribers access to features, downloads, and license keys.
-- **[Plugins](https://senly.dev/docs/plugins)** · Connect subscriptions to other services.
-- **[UI](https://senly.dev/docs/ui)** · Add pricing tables, checkout forms, and customer portals to React, Vue, and Svelte apps.
-- **[Studio](https://senly.dev/docs/studio)** · Look up customers and see the status of individual payments and invoices.
-- **[Sandbox](https://senly.dev/docs/sandbox)** · Simulate payments locally. Use a test clock to skip ahead to the next subscription renewal.
-- **[Agentic commerce](https://senly.dev/docs/agents)** · Set a limit on how much an agent can spend per order in each currency. A person must approve each order before payment.
-- **[Ownership](https://senly.dev/docs/introduction)** · Use your own database and payment credentials. Senly takes no share of your revenue.
+Accept mobile money through [M-PESA](https://senly.dev/docs/payments) or stablecoin payments in USDC and USDT. With [x402](https://senly.dev/docs/x402), you can charge for individual API requests.
+
+Use the [billing components](https://senly.dev/docs/ui) for React, Vue, and Svelte, or build your own checkout. Extend Senly with [plugins](https://senly.dev/docs/plugins) and test payments locally in the [sandbox](https://senly.dev/docs/sandbox).
 
 ## Getting Started
+
+### Installation
 
 Start in a project folder or an empty folder. Use Node.js 24 or later with npm, pnpm, or Yarn. For Bun, use the `bunx` command below.
 
@@ -52,12 +47,26 @@ npx @senlys/cli@next init
 
 </details>
 
-Read the [documentation](https://senly.dev/docs) to choose a framework or test your first payment. You do not need a live payment account for local tests.
+### Basic Usage
+
+Create a product on the server. This example uses `src/billing.ts` from [CLI setup](https://senly.dev/docs/cli/init).
+
+`src/product.ts`
+
+```ts
+import { billing } from "./billing";
+
+const product = await billing.products.create({ name: "Pro" });
+```
+
+Read the [basic usage guide](https://senly.dev/docs/basic-usage) to set a price and start a checkout.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or suggest a feature](https://github.com/selemondev/senly/issues), or [contribute code and documentation](CONTRIBUTING.md).
+
+[Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md)
 
 ## License
 
-[MIT](packages/senly/LICENSE) © 2026 Selemon Brahanu.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
