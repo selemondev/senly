@@ -2,7 +2,7 @@ import { ClosingField } from "@/components/landing/closing-field";
 import { InstallTabsView } from "@/components/landing/install-tabs-view";
 import { highlightRunCommands } from "@/components/landing/kit/highlight";
 
-import { STUDIO_PACKAGE } from "./hero";
+import { STUDIO_PACKAGE, STUDIO_SETUP_URL } from "./hero";
 
 export async function StudioClosing() {
 	const commands = await highlightRunCommands(STUDIO_PACKAGE);
@@ -35,7 +35,7 @@ export async function StudioClosing() {
 						Try the live Studio
 					</a>
 					<a
-						href="/docs/studio"
+						href={STUDIO_SETUP_URL}
 						className="inline-flex min-h-11 items-center rounded-lg border border-fd-border bg-fd-card/60 px-5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 					>
 						Read the setup guide
