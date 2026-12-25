@@ -23,3 +23,11 @@
 	--senly-color-raised: var(--senly-color-secondary);
 	--senly-color-border-strong: var(--senly-color-ring);
 }
+
+.commit-skeleton {
+	--senly-color-muted: color-mix(
+		in srgb,
+		var(--senly-color-foreground) 9%,
+		transparent
+	);
+}

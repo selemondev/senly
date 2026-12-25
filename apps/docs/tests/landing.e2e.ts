@@ -91,6 +91,47 @@ test("the changelog filters updates and compares invoice states", async ({
 	await expect(browser).toHaveURL("/changelog#schema-visualizer");
 });
 
+test("the changelog groups commits by area and finds older changes", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/changelog");
+	await screen.getByRole("tab", "Commits", { exact: true }).tap();
+	await expect(browser).toHaveURL("/changelog#commits");
+	await screen
+		.getByRole("button", "View all CLI commits", { exact: true })
+		.tap();
+	await screen.getByRole("button", "Older", { exact: true }).tap();
+	await expect(
+		screen.getByRole("button", "Newer", { exact: true }),
+	).toBeEnabled();
+	await screen.getByRole("combobox", "Filter by area").tap();
+	await screen.getByRole("option", "Webhooks", { exact: true }).tap();
+	const search = screen.getByRole("searchbox", "Search by subject or hash");
+	await search.fill("typed webhook event bodies");
+	await expect(screen.getByRole("link", /ca3f4a9a3/)).toBeVisible();
+	await expect(
+		screen.getByRole("link", /Merge pull request #2140/),
+	).toBeVisible();
+	await screen.getByRole("combobox", "Month", { exact: true }).tap();
+	await screen.getByRole("option", "August 2026").tap();
+	await expect(
+		screen.getByRole("heading", "No matching commits."),
+	).toBeVisible();
+	await screen.getByRole("button", "Clear filters").tap();
+	await search.fill("e010cdc0c");
+	await expect(
+		screen.getByRole("heading", "Repository", { exact: true }),
+	).toBeVisible();
+	await expect(
+		screen.getByRole("link", /start the repository from the Turborepo starter/),
+	).toHaveAttribute(
+		"href",
+		"https://github.com/selemondev/senly/commit/e010cdc0c7d3902efd62f02cad514945db580fa1",
+	);
+});
+
 test("the Integrations menu opens the payment providers guide", async ({
 	app,
 	screen,
