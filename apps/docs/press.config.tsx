@@ -71,7 +71,7 @@ import { docsOgProps, OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
-import { GITHUB_URL } from "./src/lib/site";
+import { GITHUB_URL, SITE_ORIGIN } from "./src/lib/site";
 import {
 	getSharedTwoslashTransformer,
 	POPUP_LANGUAGES,
@@ -355,10 +355,7 @@ export default defineConfig({
 	content: docs.toFumadocsSource(),
 	site: {
 		name: SITE_NAME,
-		baseUrl:
-			process.env.SENLY_DOCS_BETA === "1"
-				? "https://beta.senly.dev"
-				: "https://senly.dev",
+		baseUrl: SITE_ORIGIN,
 	},
 	meta: {
 		root() {

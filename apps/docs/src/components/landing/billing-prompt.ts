@@ -1,3 +1,4 @@
+import { SITE_ORIGIN } from "../../lib/site";
 import {
 	installCommand,
 	PACKAGE_MANAGERS,
@@ -92,14 +93,7 @@ const guides = [
 	"cli/trigger",
 ];
 
-function resolveSiteOrigin(hostname?: string): string {
-	const host =
-		hostname ?? (typeof window === "undefined" ? "" : window.location.hostname);
-	return host === "senly.dev" ? "https://senly.dev" : "https://beta.senly.dev";
-}
-
-export function billingSteps(hostname?: string): PromptStep[] {
-	const site = resolveSiteOrigin(hostname);
+export function billingSteps(): PromptStep[] {
 	return [
 		{
 			id: "choose-project",
@@ -206,15 +200,15 @@ export function billingSteps(hostname?: string): PromptStep[] {
 			shortLabel: "Guides",
 			title: "Senly guides",
 			kind: "guides",
-			lines: guides.map((path) => `- ${site}/docs/${path}.md`),
+			lines: guides.map((path) => `- ${SITE_ORIGIN}/docs/${path}.md`),
 		},
 	];
 }
 
-export function billingPrompt(hostname?: string): string {
+export function billingPrompt(): string {
 	return [
 		`${billingRequest}.`,
-		...billingSteps(hostname).map(({ title, lines }, index) =>
+		...billingSteps().map(({ title, lines }, index) =>
 			[`${index + 1}. ${title}`, ...lines].join("\n"),
 		),
 	].join("\n\n");

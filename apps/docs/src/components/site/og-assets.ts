@@ -350,7 +350,3 @@ export function ogShotForUrl(url: string): OgShotId | undefined {
 	if (url === "/docs/api" || url.startsWith("/docs/api/")) return "reference";
 	return undefined;
 }
-
-export function ogSiteHost(): string {
-	return process.env.SENLY_DOCS_BETA === "1" ? "beta.senly.dev" : "senly.dev";
-}
