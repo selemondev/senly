@@ -2,7 +2,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-import { siSolana } from "simple-icons";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { siModelcontextprotocol, siMqtt, siSolana } from "simple-icons";
+
+import { MPESA_LOGO } from "../../../packages/billing-core/src/networks";
+import {
+	STABLECOIN_ASSET_LOGOS,
+	STABLECOIN_NETWORK_LOGOS,
+} from "../../../packages/billing-core/src/stablecoin-networks";
+import { siBetterauthPath } from "../src/lib/brand-paths";
 
 interface IconSet {
 	width: number;
@@ -42,6 +51,11 @@ const COLOR_ICONIFY_SIDEBAR_ICONS = [
 	"react",
 	"vue",
 	"ethereum-color",
+	"opentelemetry-icon",
+	"openapi-icon",
+	"typescript-icon",
+	"github-icon",
+	"resend-icon",
 ] as const;
 
 const outDir = join(process.cwd(), "public/logos/sidebar");
@@ -63,7 +77,35 @@ for (const name of COLOR_ICONIFY_SIDEBAR_ICONS) {
 	writeFileSync(join(outDir, `${name}.svg`), svg);
 }
 
-writeFileSync(
-	join(outDir, "solana.svg"),
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#9945FF" d="${siSolana.path}"/></svg>\n`,
-);
+for (const [name, path, color] of [
+	["solana", siSolana.path, siSolana.hex],
+	["mqtt", siMqtt.path, siMqtt.hex],
+	["mcp", siModelcontextprotocol.path, siModelcontextprotocol.hex],
+	["better-auth", siBetterauthPath, "000000"],
+] as const) {
+	writeFileSync(
+		join(outDir, `${name}.svg`),
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#${color}" d="${path}"/></svg>\n`,
+	);
+}
+
+const { tron, base, arbitrum, optimism, polygon } = STABLECOIN_NETWORK_LOGOS;
+for (const [name, logo] of Object.entries({
+	tron,
+	base,
+	arbitrum,
+	optimism,
+	polygon,
+	mpesa: MPESA_LOGO,
+	...STABLECOIN_ASSET_LOGOS,
+})) {
+	const svg = createElement(
+		"svg",
+		{ xmlns: "http://www.w3.org/2000/svg", viewBox: logo.viewBox },
+		...logo.paths.map((path) => createElement("path", path)),
+	);
+	writeFileSync(
+		join(outDir, `${name.toLowerCase()}.svg`),
+		renderToStaticMarkup(svg),
+	);
+}
