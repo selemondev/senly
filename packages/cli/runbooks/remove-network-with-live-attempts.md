@@ -2,7 +2,7 @@
 
 ## Signal
 
-You want to remove a network, and it still has open payment attempts. `senly doctor` or the provider report names the network.
+You want to remove a network, and it still has open payment attempts. **`senly doctor`** or the provider report names the network.
 
 ## What Senly already did
 
@@ -15,4 +15,4 @@ Senly keeps watching a network while it has open attempts. It does not cancel an
 3. Wait until each open attempt settles or expires. Do not shorten the watch window.
 4. Resolve every held receipt for the network in the review queue.
 5. Remove the network's variables from the environment.
-6. Restart Senly and run `senly doctor`.
+6. Restart Senly and run **`senly doctor`**.

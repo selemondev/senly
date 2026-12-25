@@ -31,6 +31,7 @@ import cursor from "simple-icons/icons/cursor.svg?url";
 import copilot from "simple-icons/icons/githubcopilot.svg?url";
 import mcp from "simple-icons/icons/modelcontextprotocol.svg?url";
 
+import { isInlineCommand } from "../../lib/inline-command";
 import {
 	billingPrompt,
 	billingRequest,
@@ -54,7 +55,14 @@ function renderInlineTokens(text: string): ReactNode {
 		if (start > lastIndex) parts.push(text.slice(lastIndex, start));
 		const token = match[0];
 		parts.push(
-			<code key={`${start}-${token}`} className="agent-prompt__token">
+			<code
+				key={`${start}-${token}`}
+				className={
+					isInlineCommand(token)
+						? "agent-prompt__token inline-command"
+						: "agent-prompt__token"
+				}
+			>
 				{token}
 			</code>,
 		);

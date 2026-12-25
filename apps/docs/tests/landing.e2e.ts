@@ -166,6 +166,12 @@ test("the Integrations menu opens the payment providers guide", async ({
 	await screen.getByRole("button", "Integrations", { exact: true }).tap();
 	await screen.getByRole("link", /^Payment providers\b/).tap();
 	await expect(browser).toHaveURL("/docs/payments");
+	await expect(
+		browser.locator("#nd-page code.inline-command").first(),
+	).toContainText("npx @senlys/cli@next doctor");
+	await expect(browser.locator("#nd-page pre code.inline-command")).toHaveCount(
+		0,
+	);
 	await screen.getByRole("link", "Tron", { exact: true }).first().tap();
 	await expect(browser).toHaveURL("/docs/payments/tron");
 	await expect(
