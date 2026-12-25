@@ -1,39 +1,54 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly MCP</h1>
 
 <p align="center">
-  Expose documentation search, API discovery, error lookup, and policy-gated billing tools to code editors over the Model Context Protocol.
+  Connect Senly billing tools and docs to your code editor.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/mcp/installation"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/mcp/installation">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-MCP supports `stdio` and `http` transports with `read-only`, `dev`, and `operate` execution modes.
+## Introduction
 
-## Requirements
+Senly MCP connects editors that support the Model Context Protocol to Senly. Search the docs, find an API endpoint, or look up an error code without leaving your editor.
 
-MCP requires Node.js `24` or later, or Bun.
+## Features
 
-## Quick start
+- **[API discovery](https://senly.dev/docs/mcp/api-discovery)** · Discover Senly APIs and look up error details directly in your editor.
+- **[Documentation](https://senly.dev/docs/mcp/resources-and-prompts)** · Read guides and use prompts from the editor.
+- **[Streamable HTTP](https://senly.dev/docs/mcp/streamable-http)** · Use `stdio` by default or serve HTTP with `--transport` set to `http`.
+- **[Execution policy](https://senly.dev/docs/mcp/policy-and-proxy)** · Choose `read-only`, `dev`, or `operate` mode to control write access.
 
-| Package manager | Install                           | Run                   |
-| --------------- | --------------------------------- | --------------------- |
-| npm             | `npm install -D @senlys/mcp@next` | `npx senly-mcp`       |
-| pnpm            | `pnpm add -D @senlys/mcp@next`    | `pnpm exec senly-mcp` |
-| Yarn            | `yarn add -D @senlys/mcp@next`    | `yarn senly-mcp`      |
-| Bun             | `bun add -D @senlys/mcp@next`     | `bun run senly-mcp`   |
+## Getting Started
 
-Calling `senly-mcp` without flags starts the server over `stdio`.
+You need Node.js 24 or later, or Bun. Keep credentials, API keys, and database URLs out of editor configuration files.
 
-## Connect an editor client
+```sh
+npm install -D @senlys/mcp@next
+npx senly-mcp
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add -D @senlys/mcp@next && pnpm exec senly-mcp`
+- Yarn · `yarn add -D @senlys/mcp@next && yarn senly-mcp`
+- Bun · `bun add -D @senlys/mcp@next && bun run senly-mcp`
+
+</details>
+
+By default, the server communicates over standard input and output. See the [editor setup guide](https://senly.dev/docs/mcp/installation) to connect in read-only mode.
+
+<details>
+<summary>Connect an editor client</summary>
 
 Keep credentials, API keys, and database URLs out of workspace configuration files. Store only launch arguments in the editor configuration.
 
@@ -60,26 +75,12 @@ Register the server over `stdio` in `read-only` mode.
 
 The editor starts the local MCP process with documentation search, API discovery, and error lookup tools active. In `read-only` mode, the server rejects write operations.
 
-## Server flags
+</details>
 
-| Flag          | Values                           |
-| ------------- | -------------------------------- |
-| `--transport` | `stdio` (default) or `http`      |
-| `--mode`      | `read-only`, `dev`, or `operate` |
-| `--host`      | HTTP host, default `127.0.0.1`   |
-| `--port`      | HTTP port, default `3845`        |
-| `--path`      | HTTP path, default `/mcp`        |
+## Contributing
 
-If `--transport` is set to `http`, the server listens on `http://127.0.0.1:3845/mcp` unless `--host`, `--port`, or `--path` overrides the default.
-
-## Documentation
-
-- [Editor configuration](https://senly.dev/docs/mcp/installation)
-- [API discovery](https://senly.dev/docs/mcp/api-discovery)
-- [Resources and prompts](https://senly.dev/docs/mcp/resources-and-prompts)
-- [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http)
-- [Execution policy](https://senly.dev/docs/mcp/policy-and-proxy)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/mcp/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
