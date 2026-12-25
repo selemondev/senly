@@ -1,24 +1,34 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly State Machines</h1>
 
 <p align="center">
-  Control allowed state transitions for invoices, payments, and subscriptions across Senly packages.
+  Find out which billing status changes are allowed.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/invoices"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/machines">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/invoices">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/machines">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-The State Machines package is private to the Senly workspace and has no standalone install.
+## Introduction
 
-## Guard invoice state transitions
+Senly State Machines defines how invoices, subscriptions, and payments change status. For example, finalizing a draft invoice changes its status to `OPEN`.
+
+## Features
+
+- **[Invoice transitions](https://senly.dev/docs/invoices)** · Find out whether a draft invoice can be finalized.
+- **[Subscriptions](https://senly.dev/docs/subscriptions)** · Determine when a subscription can be canceled.
+- **[Checkout sessions](https://senly.dev/docs/checkout)** · Determine whether a checkout session can expire.
+
+## Getting Started
+
+This package is private to the Senly workspace. It has no separate install.
 
 Before saving an invoice state change, call `canTransitionInvoice` to see whether the invoice can change state, then call `transitionInvoice` to get the next state.
 
@@ -37,19 +47,12 @@ if (canTransitionInvoice(current, { type: "FINALIZE" })) {
 
 The example prints `OPEN` when `FINALIZE` moves the invoice from `DRAFT`. Disallowed transitions fail before database writes. Make sure that a transition is allowed before writing state changes.
 
-## Source files
+See the [invoice guide](https://senly.dev/docs/invoices) for the full billing cycle.
 
-- [`invoice/invoice.machine.ts`](./src/invoice/invoice.machine.ts)
-- [`invoice/invoice.transition.machine.ts`](./src/invoice/invoice.transition.machine.ts)
-- [`lifecycle.ts`](./src/lifecycle.ts)
-- [`registry.ts`](./src/registry.ts)
+## Contributing
 
-## Documentation
-
-- [Invoices](https://senly.dev/docs/invoices)
-- [Subscriptions](https://senly.dev/docs/subscriptions)
-- [Checkout sessions](https://senly.dev/docs/checkout)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/machines/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
