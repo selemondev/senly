@@ -7,55 +7,119 @@
 <h1 align="center">Senly Billing Core</h1>
 
 <p align="center">
-  Shared behavior for pricing, checkout, and account pages.
+  Framework-independent foundations for billing interfaces.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/ui/pricing-table">Documentation</a> ·
+  <a href="https://senly.dev/docs/ui">Documentation</a> ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a> ·
   <a href="https://senly.dev">Senly</a>
 </p>
 
 ## Introduction
 
-Senly Billing Core defines how pricing tables, checkout forms, and customer portals behave across React, Vue, and Svelte.
+Senly Billing Core provides the shared logic, state management,
+formatting, and styles that power Senly's billing components
+across React, Vue, and Svelte.
+
+It separates billing behavior from framework-specific rendering,
+allowing each integration to provide a consistent experience
+without duplicating the underlying implementation.
 
 ## Features
 
-- **[Pricing tables](https://senly.dev/docs/ui/pricing-table)** · Show monthly and yearly prices.
-- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Show whether an invoice is open or paid.
-- **[Checkout](https://senly.dev/docs/ui/checkout)** · Show the available payment methods and the total due.
+- **Framework-independent logic** — Shared behavior without
+  dependencies on a specific frontend framework.
+- **State management** — State-driven billing interactions
+  powered by XState.
+- **Pricing** — Billing intervals, plan selection, pricing
+  calculations, and currency presentation.
+- **Checkout** — Payment method selection, checkout state,
+  and payment interactions.
+- **Customer portal** — Shared presentation logic for
+  subscriptions, invoices, and account management.
+- **Wallet integrations** — EVM, WalletConnect, Solana,
+  and Tron.
+- **Data visualization** — Shared utilities for presenting
+  billing and usage data.
+- **Shared styles** — Consistent styling across framework
+  implementations.
+
+## Architecture
+
+Billing Core serves as the shared foundation for Senly's
+framework-specific billing components.
+
+```mermaid
+graph TD
+    A["@senly/react"] --> D["@senly/billing-core"]
+    B["@senly/vue"] --> D
+    C["@senly/svelte"] --> D
+
+    D --> E[State Management]
+    D --> F[Billing Logic]
+    D --> G[Formatting]
+    D --> H[Wallet Integrations]
+    D --> I[Shared Styles]
+```
+
+Each framework handles its own rendering and integration while
+Billing Core provides the underlying behavior.
 
 ## Getting Started
 
 ### Installation
 
-This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
+Billing Core is an internal package within the Senly workspace
+and is not published independently.
+
+For application development, use the corresponding
+[framework-specific billing components](https://senly.dev/docs/ui).
+
+For workspace development, follow the
+[project setup instructions](../../CONTRIBUTING.md#set-up-the-project).
 
 ### Basic Usage
 
-`pricing.ts`
+The following example demonstrates shared pricing logic used
+by framework-specific billing components.
 
 ```ts
 import { hasYearlyPricing } from "@senly/billing-core";
 
 const plans = [
-	{
-		id: "pro",
-		name: "Pro",
-		price: { monthly: "USD 20", yearly: "USD 200" },
-		features: ["Team access"],
-	},
+  {
+    id: "pro",
+    name: "Pro",
+    price: {
+      monthly: "USD 20",
+      yearly: "USD 200",
+    },
+    features: ["Team access"],
+  },
 ];
 
 const showYearly = hasYearlyPricing(plans);
 ```
 
+## Related Packages
+
+| Package | Description |
+| --- | --- |
+| [React](../react) | React billing components. |
+| [Vue](../vue) | Vue billing components. |
+| [Svelte](../svelte) | Svelte billing components. |
+| [UI](../ui) | Accessible interface primitives. |
+| [Shared](../shared) | Common contracts and utilities. |
+| [Core](../senly) | Senly's billing engine. |
+
 ## Contributing
 
-Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
 
-To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
