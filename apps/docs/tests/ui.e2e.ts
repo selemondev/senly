@@ -19,14 +19,17 @@ test("the UI page switches screens from its tabs", async ({ app, screen }) => {
 	}
 });
 
-test("Get started on the UI page opens the docs", async ({
+test("Get started on the UI page opens the installation guide", async ({
 	app,
 	screen,
 	browser,
 }) => {
 	await app.open("/ui");
 	await screen.getByRole("link", "Get started").first().tap();
-	await expect(browser).toHaveURL("/docs");
+	await expect(browser).toHaveURL("/docs/ui/installation");
+	await expect(
+		screen.getByRole("heading", "Installation", { level: 1 }),
+	).toBeVisible();
 });
 
 test("the Product menu links UI to its page", async ({
