@@ -7,7 +7,7 @@
 <h1 align="center">Senly Svelte</h1>
 
 <p align="center">
-  Add checkout and customer billing pages to Svelte 5 apps.
+  Billing components for Svelte 5.
 </p>
 
 <p align="center">
@@ -18,16 +18,18 @@
 
 ## Introduction
 
-Senly Svelte gives customers a place to compare prices, pay for a plan, and review usage in a Svelte app.
+Senly Svelte includes pricing tables, checkout forms, and usage reports for Svelte apps.
 
 ## Features
 
-- **[Plan selection](https://senly.dev/docs/ui/pricing-table)** · Use `bind:interval` to keep monthly and yearly prices in sync with the selected interval.
-- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Let customers review subscriptions and invoices.
-- **[Usage](https://senly.dev/docs/metering)** · Show customers how much they have used during the billing period.
-- **[Wallets](https://senly.dev/docs/ui/wallets)** · Add wallet buttons for stablecoin payments.
+- **[Plans](https://senly.dev/docs/ui/pricing-table)** · Show monthly and yearly prices for each plan.
+- **[Invoices](https://senly.dev/docs/ui/customer-portal)** · Review individual charges on an invoice.
+- **[Usage alerts](https://senly.dev/docs/usage-limits)** · Customers can choose when to receive a warning by email or text.
+- **[Checkout](https://senly.dev/docs/ui/checkout)** · Display the payment status while customers wait for confirmation.
 
 ## Getting Started
+
+### Installation
 
 Use Svelte 5.57 or later and a build tool that supports CSS imports.
 
@@ -44,53 +46,28 @@ npm install @senlys/svelte@next
 
 </details>
 
-Import the stylesheet once in `src/routes/+layout.ts` or `src/routes/+layout.svelte`.
+### Basic Usage
 
-`src/routes/+layout.ts`
-
-```ts
-import "@senlys/svelte/styles.css";
-```
-
-Keep each pricing table in one currency. Follow the [checkout guide](https://senly.dev/docs/ui/checkout) to create a checkout session on your server.
-
-<details>
-<summary>Select a billing plan</summary>
-
-`src/lib/Plans.svelte`
+`src/lib/Usage.svelte`
 
 ```svelte
 <script lang="ts">
-	import { PricingTable, type PricingInterval, type PricingPlan } from "@senlys/svelte";
+	import "@senlys/svelte/styles.css";
+	import { UsageMeters } from "@senlys/svelte";
 
-	let interval = $state<PricingInterval>("yearly");
-	const plans: PricingPlan[] = [
-		{
-			id: "starter-usd",
-			name: "Starter",
-			price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-			features: ["Hosted checkout", "Customer portal"],
-		},
-		{
-			id: "pro-usd",
-			name: "Pro",
-			price: { monthly: "USD 49 / month", yearly: "USD 490 / year" },
-			features: ["Usage billing", "Prepaid credits"],
-		},
+	const meters = [
+		{ id: "storage", name: "Storage", used: 4, limit: 10, unit: "GB" },
 	];
-	const onSelect = (planId: string, selectedInterval: PricingInterval) => console.log({ planId, interval: selectedInterval });
 </script>
 
-<PricingTable {plans} bind:interval yearlyBadge="2 months free" {onSelect} />
+<UsageMeters {meters} />
 ```
-
-Keep each pricing table in one ISO currency. When a customer switches between monthly and yearly, `PricingTable` updates `interval` through `bind:interval` and updates the displayed prices. When a customer selects a plan, the `onSelect` callback receives `planId` and `interval` and logs both values. Send `planId` and `interval` to the backend. The server looks up the stored minor-unit price and currency for that plan and creates a checkout session. For mounted checkout screens, follow the [Checkout guide](https://senly.dev/docs/ui/checkout).
-
-</details>
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
