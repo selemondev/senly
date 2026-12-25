@@ -50,7 +50,7 @@ export async function UiClosing() {
 					action={
 						<div className="flex flex-wrap items-center justify-center gap-3">
 							<a
-								href="/docs"
+								href="/docs/ui/installation"
 								className="btn-ember inline-flex min-h-11 items-center px-5 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 							>
 								Get started
