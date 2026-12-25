@@ -1,34 +1,53 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Schema</h1>
 
 <p align="center">
-  Define typed portable database tables and generate SQL migrations for PostgreSQL and MySQL.
+  Write portable TypeScript schemas for PostgreSQL and MySQL.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/schema"><strong>Documentation</strong></a> · <a href="https://github.com/selemondev/senly/tree/dev/packages/schema">Source</a> · <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/schema">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/schema">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Requirements
+## Introduction
 
-| Requirement      | Supported version     |
-| ---------------- | --------------------- |
-| Node.js          | `24` or later, or Bun |
-| Database targets | PostgreSQL and MySQL  |
+Senly Schema models database tables in TypeScript for PostgreSQL and MySQL. You declare columns and constraints once, infer select and insert types, and generate SQL migrations.
 
-## Install
+## Features
 
-| Package manager | Command                           |
-| --------------- | --------------------------------- |
-| npm             | `npm install @senlys/schema@next` |
-| pnpm            | `pnpm add @senlys/schema@next`    |
-| Yarn            | `yarn add @senlys/schema@next`    |
-| Bun             | `bun add @senlys/schema@next`     |
+- **[Table definitions](https://senly.dev/docs/schema/tables/define-table)** · Define columns, keys, and constraints for a table.
+- **[Typed columns](https://senly.dev/docs/schema/columns)** · Infer select and insert row types from your column definitions.
+- **[SQL generation](https://senly.dev/docs/schema/engine)** · Generate SQL for PostgreSQL or MySQL without connecting to a database.
+- **[Database migrations](https://senly.dev/docs/database/migrations)** · Compare the current database with the new table definitions to plan a migration.
 
-## Define a portable table
+## Getting Started
+
+Use Node.js 24 or later, or Bun. Senly Schema targets PostgreSQL and MySQL.
+
+```sh
+npm install @senlys/schema@next
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/schema@next`
+- Yarn · `yarn add @senlys/schema@next`
+- Bun · `bun add @senlys/schema@next`
+
+</details>
+
+Follow the [Schema quick start](https://senly.dev/docs/schema/quickstart) to define a table and print the SQL to create it.
+
+<details>
+<summary>Define a portable table</summary>
 
 Declare a `workspaces` table in `schema.ts` with `defineTable` and infer its TypeScript row types.
 
@@ -59,7 +78,10 @@ export type NewWorkspace = InferInsert<typeof workspaces>;
 
 `Workspace` resolves to `{ id: string; slug: string; createdAt: Date }`. `NewWorkspace` marks `id` and `createdAt` optional through `runtimeDefaultUuidV7()` and `defaultNow()`. Every column except `column.id()` starts nullable until the definition chains `.notNull()` or `.primaryKey()`.
 
-## Generate SQL
+</details>
+
+<details>
+<summary>Generate SQL</summary>
 
 Compile `workspaces` once in `generate-sql.ts` with `buildSchema` and generate DDL for PostgreSQL and MySQL.
 
@@ -80,23 +102,12 @@ console.log(mysql.sql.join("\n"));
 
 Executing `generate-sql.ts` prints PostgreSQL and MySQL DDL for the `workspaces` table and the `workspaces_slug_key` unique index on `slug`. Neither `buildSchema` nor `generateSQL` opens a database connection.
 
-## Entry points
+</details>
 
-| Module                  | Exports                                                                                                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@senlys/schema`        | `column`, `defineTable`, `definePlugin`, constraints, expressions, mutation guards, and row inference types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`, `InferPhysicalInsert`) |
-| `@senlys/schema/engine` | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `SchemaError`, `RenameError`, and `registrySQL`                                            |
+## Contributing
 
-## Documentation
-
-- [Schema overview](https://senly.dev/docs/schema)
-- [Schema quick start](https://senly.dev/docs/schema/quickstart)
-- [Column types](https://senly.dev/docs/schema/columns)
-- [Tables and constraints](https://senly.dev/docs/schema/tables/define-table)
-- [Schema engine](https://senly.dev/docs/schema/engine)
-- [Organize tables](https://senly.dev/docs/schema/project-structure)
-- [Database migrations](https://senly.dev/docs/database/migrations)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/schema/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
