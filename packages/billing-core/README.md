@@ -7,7 +7,7 @@
 <h1 align="center">Senly Billing Core</h1>
 
 <p align="center">
-  Keep pricing tables, checkout, and customer portals consistent.
+  Shared behavior for pricing, checkout, and account pages.
 </p>
 
 <p align="center">
@@ -18,50 +18,44 @@
 
 ## Introduction
 
-Senly Billing Core gives the React, Vue, and Svelte components the same rules for displaying plans and payment options.
+Senly Billing Core defines how pricing tables, checkout forms, and customer portals behave across React, Vue, and Svelte.
 
 ## Features
 
-- **[Yearly pricing](https://senly.dev/docs/ui/pricing-table)** · Show the yearly option only when a plan has a yearly price.
-- **[Portal labels](https://senly.dev/docs/ui/customer-portal)** · Use the same invoice and subscription labels in each customer portal.
-- **[Checkout labels](https://senly.dev/docs/ui/checkout)** · Use the same labels for payment methods across frameworks.
+- **[Pricing tables](https://senly.dev/docs/ui/pricing-table)** · Show monthly and yearly prices.
+- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Show whether an invoice is open or paid.
+- **[Checkout](https://senly.dev/docs/ui/checkout)** · Show the available payment methods and the total due.
 
 ## Getting Started
 
-This package is private to the Senly workspace. The pricing example works without any wallet libraries.
+### Installation
 
-Call `hasYearlyPricing` to inspect whether any plan includes a yearly price.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`pricing-toggle.ts`
+### Basic Usage
+
+`pricing.ts`
 
 ```ts
 import { hasYearlyPricing } from "@senly/billing-core";
 
 const plans = [
 	{
-		id: "starter-usd",
-		name: "Starter (USD)",
-		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-		features: ["Usage reports", "Team access"],
-	},
-	{
-		id: "pro-kes",
-		name: "Pro (KES)",
-		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
-		features: ["Usage reports", "Team access"],
+		id: "pro",
+		name: "Pro",
+		price: { monthly: "USD 20", yearly: "USD 200" },
+		features: ["Team access"],
 	},
 ];
 
-console.log(hasYearlyPricing(plans));
+const showYearly = hasYearlyPricing(plans);
 ```
-
-The example prints `true`. When every plan omits a `yearly` price, `hasYearlyPricing` returns `false`. Use the boolean result to show or hide a billing interval toggle.
-
-See the [pricing table guide](https://senly.dev/docs/ui/pricing-table) for a complete plan selector.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
