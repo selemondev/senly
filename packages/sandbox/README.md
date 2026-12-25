@@ -7,7 +7,7 @@
 <h1 align="center">Senly Sandbox</h1>
 
 <p align="center">
-  Simulate Daraja mobile money and stablecoin payments locally.
+  Test M-PESA and stablecoin payments locally.
 </p>
 
 <p align="center">
@@ -18,63 +18,56 @@
 
 ## Introduction
 
-Senly Sandbox lets you test payments without moving real money. Simulate M-PESA prompts, USDC transfers on EVM networks and Solana, or USDT transfers on Tron.
+Senly Sandbox simulates M-PESA and stablecoin payments without moving money.
 
 ## Features
 
-- **[Daraja prompts](https://senly.dev/docs/sandbox)** · Simulate mobile money prompts, payouts, and reversals with test phone numbers.
-- **[Stablecoin transfers](https://senly.dev/docs/sandbox)** · Create simulated USDC and USDT transfers and advance blocks or slots.
-- **[Callback controls](https://senly.dev/docs/cli/local-webhooks)** · Inspect requests and callback retries, approve prompts, or reset state.
-- **[In-memory tests](https://senly.dev/docs/sandbox)** · Start an in-memory instance with `createSandbox` without binding a port.
+- **[M-PESA](https://senly.dev/docs/sandbox)** · Test successful payments, cancellations, and insufficient funds.
+- **[Stablecoins](https://senly.dev/docs/sandbox)** · Simulate USDC payments on EVM networks and Solana, or USDT payments on Tron.
+- **[Notifications](https://senly.dev/docs/sandbox#test-phone-numbers)** · Simulate duplicate or missing payment notifications.
+- **[Automated tests](https://senly.dev/docs/sandbox)** · Test payments in memory without starting a separate server.
 
 ## Getting Started
 
-Use Node.js 24 or later, or Bun. Keep the server on `127.0.0.1`. Its control API does not require authentication.
+### Installation
+
+Use Node.js 24 or later, or Bun. Keep the sandbox on `127.0.0.1`. Anyone who can reach it can control the test payments.
 
 ```sh
 npm install -D @senlys/sandbox@next
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add -D @senlys/sandbox@next`
+- Yarn · `yarn add -D @senlys/sandbox@next`
+- Bun · `bun add -D @senlys/sandbox@next`
+
+</details>
+
+### Basic Usage
+
+```sh
 npx senly-sandbox
 ```
 
 <details>
 <summary>pnpm, Yarn, or Bun</summary>
 
-- pnpm · `pnpm add -D @senlys/sandbox@next && pnpm exec senly-sandbox`
-- Yarn · `yarn add -D @senlys/sandbox@next && yarn senly-sandbox`
-- Bun · `bun add -D @senlys/sandbox@next && bun run senly-sandbox`
+- pnpm · `pnpm exec senly-sandbox`
+- Yarn · `yarn senly-sandbox`
+- Bun · `bun run senly-sandbox`
 
 </details>
 
-The server listens at `http://127.0.0.1:8989` and prints test credentials for Daraja. Use the [sandbox guide](https://senly.dev/docs/sandbox) to find the right address for each network.
-
-<details>
-<summary>In-memory tests</summary>
-
-Call `createSandbox` to start an in-memory instance without binding a port. Wait for `callbacksSettled` before calling `close`.
-
-`sandbox.test.ts`
-
-```ts
-import { createSandbox } from "@senlys/sandbox";
-
-const sandbox = createSandbox();
-try {
-	const request = new Request("http://sandbox/sandbox/test-phone-numbers");
-	const response = await sandbox.fetch(request);
-	console.log(await response.json());
-	await sandbox.callbacksSettled();
-} finally {
-	sandbox.close();
-}
-```
-
-The script prints the JSON test phone scenarios from the in-memory sandbox, drains pending callbacks, and closes the instance.
-
-</details>
+Open the [sandbox guide](https://senly.dev/docs/sandbox) for test numbers and network addresses.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
