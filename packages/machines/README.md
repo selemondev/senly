@@ -1,26 +1,28 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly State Machines</h1>
 
 <p align="center">
-  Private workspace package defining XState lifecycle rules for invoices, payments, and subscriptions.
+  Control allowed state transitions for invoices, payments, and subscriptions across Senly packages.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/invoices"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/invoices"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/machines">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-This private workspace package is bundled into public Senly packages and is not published to npm.
+The State Machines package is private to the Senly workspace and has no standalone install.
 
 ## Guard invoice state transitions
 
-Inspect transition eligibility with `canTransitionInvoice` before moving an invoice to the next state.
+Before saving an invoice state change, call `canTransitionInvoice` to see whether the invoice can change state, then call `transitionInvoice` to get the next state.
+
+`finalize-invoice.ts`
 
 ```ts
 import { canTransitionInvoice, transitionInvoice } from "@senly/machines";
@@ -33,7 +35,7 @@ if (canTransitionInvoice(current, { type: "FINALIZE" })) {
 }
 ```
 
-Allowed transitions return the next state, and disallowed transitions fail before persistence. Make sure that a transition is allowed before writing state changes. When a lifecycle rule changes, test both allowed and rejected transitions and keep all rules inside these machines.
+The example prints `OPEN` when `FINALIZE` moves the invoice from `DRAFT`. Disallowed transitions fail before database writes. Make sure that a transition is allowed before writing state changes.
 
 ## Source files
 
@@ -44,9 +46,9 @@ Allowed transitions return the next state, and disallowed transitions fail befor
 
 ## Documentation
 
-- [Invoices](https://beta.senly.dev/docs/invoices)
-- [Subscriptions](https://beta.senly.dev/docs/subscriptions)
-- [Checkout sessions](https://beta.senly.dev/docs/checkout)
+- [Invoices](https://senly.dev/docs/invoices)
+- [Subscriptions](https://senly.dev/docs/subscriptions)
+- [Checkout sessions](https://senly.dev/docs/checkout)
 
 ## License
 
