@@ -7,7 +7,7 @@
 <h1 align="center">Senly Shared</h1>
 
 <p align="center">
-  Keep each amount with its currency.
+  Money, customer benefits, and usage limits.
 </p>
 
 <p align="center">
@@ -18,41 +18,35 @@
 
 ## Introduction
 
-Senly Shared gives Senly packages common types for money, customer benefits, and usage limits.
+Senly Shared defines money, customer benefits, and usage limits across Senly packages.
 
 ## Features
 
-- **[Amounts](https://senly.dev/docs/concepts/money)** · Record amounts in the smallest unit of each currency, such as cents for USD.
-- **[Per-currency totals](https://senly.dev/docs/concepts/money)** · Group money values into separate totals for each currency without converting amounts.
-- **[Customer records](https://senly.dev/docs/concepts/customers)** · Describe a customer’s benefits and remaining usage limits.
+- **[Amounts](https://senly.dev/docs/concepts/money)** · Record each amount in minor units with its currency.
+- **[Totals](https://senly.dev/docs/concepts/money)** · Keep balances in their original currencies.
+- **[Customer limits](https://senly.dev/docs/concepts/customers)** · Record each customer’s allowance, usage, and remaining balance.
 
 ## Getting Started
 
-This package is private to the Senly workspace. In an application, import `shared` from Senly Core.
+### Installation
 
-Pass minor-unit amounts created with `money` to `totalsByCurrency` to compute separate per-currency totals.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`currency-totals.ts`
+### Basic Usage
+
+`total.ts`
 
 ```ts
-import { money, totalsByCurrency } from "@senly/shared";
+import { addMoney, money } from "@senly/shared";
 
-const totals = totalsByCurrency([
-	money(150000, "KES"),
-	money(2500, "USD"),
-	money(5000, "KES"),
-]);
-
-console.log(totals.get("KES"), totals.get("USD"));
+const total = addMoney(money(1500, "USD"), money(500, "USD"));
 ```
-
-The example prints separate totals of `155000` minor units for `KES` and `2500` minor units for `USD`. Pair every minor-unit amount with its currency, and never sum or convert across currencies.
-
-See [money and currencies](https://senly.dev/docs/concepts/money) for more examples.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
