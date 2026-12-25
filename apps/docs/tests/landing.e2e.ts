@@ -20,6 +20,7 @@ test("every landing chapter renders", async ({ app, screen }) => {
 
 test("each industry opens its own billing example", async ({ app, screen }) => {
 	await app.open("/");
+	await screen.getByRole("link", "Use cases", { exact: true }).tap();
 	await expect(
 		screen.getByRole("button", /^See billing example for /),
 	).toHaveCount(9);
@@ -88,6 +89,17 @@ test("the changelog filters updates and compares invoice states", async ({
 	await expect(search).toHaveValue("");
 	await screen.getByRole("link", "Schema visualizer in Studio").tap();
 	await expect(browser).toHaveURL("/changelog#schema-visualizer");
+});
+
+test("the Integrations menu opens the payment providers guide", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/");
+	await screen.getByRole("button", "Integrations", { exact: true }).tap();
+	await screen.getByRole("link", /^Payment providers\b/).tap();
+	await expect(browser).toHaveURL("/docs/payments");
 });
 
 test("the Docs menu opens the API reference", async ({
