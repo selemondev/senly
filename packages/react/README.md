@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly React</h1>
@@ -9,76 +9,97 @@
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ui/react"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/react">Source</a>
-  ·
+  <a href="https://senly.dev/docs/ui/react"><strong>Documentation</strong></a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/react">Source</a> ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
+## Requirements
+
+| Requirement | Supported version                                               |
+| ----------- | --------------------------------------------------------------- |
+| React       | `>=18.2.0` (interactive components include `"use client"`)      |
+| CSS bundler | Vite, Next.js, or another bundler that processes `.css` imports |
+
 ## Quick start
 
-React billing components require React 18.2 or later.
-
-| Package manager | Install                          |
+| Package manager | Command                          |
 | --------------- | -------------------------------- |
-| `npm`           | `npm install @senlys/react@next` |
-| `pnpm`          | `pnpm add @senlys/react@next`    |
-| `Yarn`          | `yarn add @senlys/react@next`    |
-| `Bun`           | `bun add @senlys/react@next`     |
+| npm             | `npm install @senlys/react@next` |
+| pnpm            | `pnpm add @senlys/react@next`    |
+| Yarn            | `yarn add @senlys/react@next`    |
+| Bun             | `bun add @senlys/react@next`     |
+
+Import the stylesheet once in the root client entry (`src/main.tsx` in Vite or `app/layout.tsx` in Next.js).
+
+`src/main.tsx`
+
+```ts
+import "@senlys/react/styles.css";
+```
 
 ## Render a pricing table
 
-Import the stylesheet once at startup, then render `PricingTable` with plans and a selection callback.
+`src/plans.tsx`
 
 ```tsx
 "use client";
 
-import { PricingTable } from "@senlys/react";
+import {
+	PricingTable,
+	type PricingInterval,
+	type PricingPlan,
+} from "@senlys/react";
 
-import "@senlys/react/styles.css";
-
-const plans = [
+const plans: PricingPlan[] = [
 	{
 		id: "starter-usd",
-		name: "Starter (USD)",
+		name: "Starter",
 		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-		features: ["Usage reports", "Team access"],
+		features: ["Hosted checkout", "Customer portal"],
 	},
 	{
-		id: "pro-kes",
-		name: "Pro (KES)",
-		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
-		features: ["Usage reports", "Team access"],
+		id: "pro-usd",
+		name: "Pro",
+		price: { monthly: "USD 49 / month", yearly: "USD 490 / year" },
+		features: ["Usage billing", "Prepaid credits"],
 	},
 ];
 
 export function Plans() {
+	const onSelect = (planId: string, interval: PricingInterval) =>
+		console.log({ planId, interval });
 	return (
 		<PricingTable
 			plans={plans}
-			onSelect={(id, interval) => console.log(id, interval)}
+			defaultInterval="yearly"
+			yearlyBadge="2 months free"
+			onSelect={onSelect}
 		/>
 	);
 }
 ```
 
-Selecting a tier passes the plan ID and billing interval. Send only those two values to a server checkout route. Make sure that the server resolves plan prices before creating a checkout session.
+Keep each pricing table in one ISO currency. When a customer switches between monthly and yearly, `PricingTable` updates the displayed prices. When a customer selects a plan, the `onSelect` prop receives `planId` and `interval` and logs both values. Send `planId` and `interval` to the backend. The server looks up the stored minor-unit price and currency for that plan and creates a checkout session. For mounted checkout screens, follow the [Checkout guide](https://senly.dev/docs/ui/checkout).
 
 ## Billing components
 
-| Component        | Guide                                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `PricingTable`   | [Plan selection and billing intervals](https://beta.senly.dev/docs/ui/pricing-table)         |
-| `Checkout`       | [Checkout sessions and payment methods](https://beta.senly.dev/docs/ui/checkout)             |
-| `CustomerPortal` | [Customer billing details and subscriptions](https://beta.senly.dev/docs/ui/customer-portal) |
-| `UsageChart`     | [Usage meters and events](https://beta.senly.dev/docs/metering)                              |
+| Category            | Exports                                                                                                                          | Guide                                                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Checkout and plans  | `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `createCheckoutClient`, `createHttpCheckoutTransport`                 | [Checkout](https://senly.dev/docs/ui/checkout), [Pricing table](https://senly.dev/docs/ui/pricing-table)                   |
+| Portal and invoices | `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `createCustomerPortalClient`                                                   | [Customer portal](https://senly.dev/docs/ui/customer-portal), [Portal sessions](https://senly.dev/docs/ui/portal-sessions) |
+| Usage               | `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`                                      | [Usage-based billing](https://senly.dev/docs/metering)                                                                     |
+| Building blocks     | `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`                                                                              | [React setup](https://senly.dev/docs/ui/react)                                                                             |
+| Wallet subpaths     | `@senlys/react/wallets/evm`, `@senlys/react/wallets/solana`, `@senlys/react/wallets/tron`, `@senlys/react/wallets/walletconnect` | [Wallet buttons](https://senly.dev/docs/ui/wallets)                                                                        |
 
 ## Documentation
 
-- [React setup](https://beta.senly.dev/docs/ui/react)
-- [Stylesheets](https://beta.senly.dev/docs/ui/styles)
-- [Server rendering](https://beta.senly.dev/docs/ui/server-rendering)
+- [React setup](https://senly.dev/docs/ui/react)
+- [Stylesheets](https://senly.dev/docs/ui/styles)
+- [Theming](https://senly.dev/docs/ui/theming)
+- [Server rendering](https://senly.dev/docs/ui/server-rendering)
+- [Wallet buttons](https://senly.dev/docs/ui/wallets)
+- [Content Security Policy](https://senly.dev/docs/ui/content-security-policy)
 
 ## License
 
