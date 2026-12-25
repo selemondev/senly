@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Webhooks</h1>
@@ -9,27 +9,33 @@
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/webhooks"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/webhooks"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/webhooks">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-## Quick start
+Webhooks builds signed delivery headers, verifies incoming signatures against raw request bodies, matches delivery IDs against a receipt store, and checks destination URLs before dispatch.
 
-Webhooks supports Node.js 24 or later and Bun. Deno is not supported.
+## Requirements
+
+Webhooks requires Node.js `24` or later, or Bun.
+
+## Quick start
 
 | Package manager | Install                             |
 | --------------- | ----------------------------------- |
-| `npm`           | `npm install @senlys/webhooks@next` |
-| `pnpm`          | `pnpm add @senlys/webhooks@next`    |
-| `Yarn`          | `yarn add @senlys/webhooks@next`    |
-| `Bun`           | `bun add @senlys/webhooks@next`     |
+| npm             | `npm install @senlys/webhooks@next` |
+| pnpm            | `pnpm add @senlys/webhooks@next`    |
+| Yarn            | `yarn add @senlys/webhooks@next`    |
+| Bun             | `bun add @senlys/webhooks@next`     |
 
 ## Inspect a webhook request
 
-Pass the unmodified `Request` and endpoint secret to `verifyWebhookFromRequest`.
+Signature inspection reads the raw request body. Pass the unmodified `Request` and the endpoint secret to `verifyWebhookFromRequest`.
+
+`webhook.ts`
 
 ```ts
 import { verifyWebhookFromRequest } from "@senlys/webhooks";
@@ -47,7 +53,7 @@ export async function receive(
 }
 ```
 
-Signature inspection reads the raw request body. If `result.ok` is `false`, reject the request before processing the event. Deduplicate deliveries with `result.id` before updating account state.
+If `result.ok` is `false`, `receive` returns HTTP `401` and stops before processing the event. If `result.ok` is `true`, `receive` passes `result.id` and `result.event` to `processOnce` and returns HTTP `204`. Store `result.id` to deduplicate retried deliveries before updating account state.
 
 ## Delivery helpers
 
@@ -60,9 +66,9 @@ Signature inspection reads the raw request body. If `result.ok` is `false`, reje
 
 ## Documentation
 
-- [Webhook deliveries](https://beta.senly.dev/docs/webhooks)
-- [Local webhook testing](https://beta.senly.dev/docs/cli/local-webhooks)
-- [Idempotency](https://beta.senly.dev/docs/concepts/idempotency)
+- [Webhook deliveries](https://senly.dev/docs/webhooks)
+- [Local webhook testing](https://senly.dev/docs/cli/local-webhooks)
+- [Idempotency](https://senly.dev/docs/concepts/idempotency)
 
 ## License
 
