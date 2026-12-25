@@ -1,26 +1,28 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Environment</h1>
 
 <p align="center">
-  Private workspace package with environment variable, runtime detection, terminal, and logging helpers.
+  Read environment variables, detect runtimes, and share terminal and logging helpers across Senly packages.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/configuration"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/configuration"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/std-env">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-This private workspace package is bundled into public Senly packages and is not published to npm.
+The Environment package is private to the Senly workspace and has no standalone install.
 
 ## Read an environment variable
 
 Read an optional environment variable across runtimes with `getEnvVar`.
+
+`read-env.ts`
 
 ```ts
 import { getEnvVar } from "@senly/std-env";
@@ -29,7 +31,7 @@ const environment = getEnvVar("NODE_ENV");
 console.log(environment);
 ```
 
-The helper returns the variable value when present or `undefined` when missing. Enforce required configuration in the calling package. Share runtime and terminal detection across internal workspaces through these helpers, and never print secrets or credentials to logs or terminal output.
+The example prints the value of `NODE_ENV` when set, or `undefined` when the variable is absent. Enforce required environment variables in the calling package, and never print secrets or credentials to logs or terminal output.
 
 ## Source files
 
@@ -40,8 +42,8 @@ The helper returns the variable value when present or `undefined` when missing. 
 
 ## Documentation
 
-- [Environments](https://beta.senly.dev/docs/concepts/environments)
-- [CLI environment variables](https://beta.senly.dev/docs/cli/environment-variables)
+- [Environments](https://senly.dev/docs/concepts/environments)
+- [CLI environment variables](https://senly.dev/docs/cli/environment-variables)
 
 ## License
 
