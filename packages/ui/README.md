@@ -1,39 +1,48 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly UI</h1>
 
 <p align="center">
-  Render accessible interface primitives with shared CSS custom properties in React, Vue, and Svelte 5 applications.
+  Build forms and dialogs for React, Vue, and Svelte.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/senly-ui"><strong>Documentation</strong></a> ·
+  <a href="https://senly.dev/docs/senly-ui">Documentation</a> ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/ui">Source</a> ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Requirements
+## Introduction
 
-| Framework | Minimum version | Core peer dependency        |
-| --------- | --------------- | --------------------------- |
-| React     | `18.2.0`        | `@base-ui/react` (`^1.9.0`) |
-| Vue       | `3.5.0`         | `reka-ui` (`^2.11.0`)       |
-| Svelte    | `5.57.0`        | `bits-ui` (`^2.20.6`)       |
+Senly UI provides reusable controls for React, Vue, and Svelte. Use the same colors, typography, and spacing across your app.
 
-Each framework peer dependency is optional. Install only the library for the active framework. Use a bundler or runtime that processes `.css` imports, such as Vite, Next.js, Nuxt, SvelteKit, Astro, or Bun.
+## Features
 
-## Quick start
+- **[Buttons](https://senly.dev/docs/senly-ui)** · Show progress and prevent repeat submissions while a form saves.
+- **[Design tokens](https://senly.dev/docs/senly-ui/tokens)** · Load light and dark `--senly-*` tokens and `Inter Variable`.
+- **[Theme overrides](https://senly.dev/docs/senly-ui/theming)** · Override `--senly-*` properties and switch dark mode with `.dark` or `data-senly-theme="dark"`.
+- **[Standalone CSS](https://senly.dev/docs/senly-ui/installation)** · Load standalone component stylesheets without JavaScript.
 
-Install Senly UI with the primitive library for React. Replace `@base-ui/react` with `reka-ui` for Vue or `bits-ui` for Svelte.
+## Getting Started
 
-| Package manager | Command                                      |
-| --------------- | -------------------------------------------- |
-| npm             | `npm install @senlys/ui@next @base-ui/react` |
-| pnpm            | `pnpm add @senlys/ui@next @base-ui/react`    |
-| Yarn            | `yarn add @senlys/ui@next @base-ui/react`    |
-| Bun             | `bun add @senlys/ui@next @base-ui/react`     |
+Use React 18.2 or later, Vue 3.5 or later, or Svelte 5.57 or later with a build tool that supports CSS imports. The example uses React. For Vue, replace `@base-ui/react` with `reka-ui`. For Svelte, use `bits-ui`.
+
+```sh
+npm install @senlys/ui@next @base-ui/react
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/ui@next @base-ui/react`
+- Yarn · `yarn add @senlys/ui@next @base-ui/react`
+- Bun · `bun add @senlys/ui@next @base-ui/react`
+
+</details>
 
 Import the design tokens stylesheet once at the application root (`src/main.tsx`, `app/layout.tsx`, `src/main.ts`, or `src/routes/+layout.ts`) to load `Inter Variable` and light and dark `--senly-*` tokens.
 
@@ -43,7 +52,10 @@ Import the design tokens stylesheet once at the application root (`src/main.tsx`
 import "@senlys/ui/tokens.css";
 ```
 
-## Render a button
+Choose the component import for your framework in the [installation guide](https://senly.dev/docs/senly-ui/installation).
+
+<details>
+<summary>Render a button</summary>
 
 Import each component from the matching framework subpath. Render `SaveButton` inside a `<form>` element.
 
@@ -65,44 +77,12 @@ Inside a `<form>`, when a customer activates the button while `saving` is `false
 
 Import only the entry point that matches the active framework. For Vite server-side rendering configuration, follow the [Server rendering guide](https://senly.dev/docs/senly-ui/guides/server-rendering).
 
-## Framework entry points
+</details>
 
-| Entry point                                               | Framework or purpose                                               |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `@senlys/ui/react/<component>`                            | React component subpath such as `@senlys/ui/react/button`          |
-| `@senlys/ui/vue/<component>`                              | Vue component subpath such as `@senlys/ui/vue/button`              |
-| `@senlys/ui/svelte/<component>`                           | Svelte 5 component subpath such as `@senlys/ui/svelte/button`      |
-| `@senlys/ui/react`, `@senlys/ui/vue`, `@senlys/ui/svelte` | `cn` class-merging helper for each framework                       |
-| `@senlys/ui/tokens.css`                                   | Light and dark `--senly-*` design tokens and `Inter Variable` font |
-| `@senlys/ui/css/<component>.css`                          | Standalone component stylesheet without JavaScript                 |
+## Contributing
 
-## Theme overrides
-
-Import the tokens stylesheet first, then override `--senly-*` custom properties globally or on a container. Add `.dark` or `data-senly-theme="dark"` on `<html>` or a wrapper element to activate dark mode.
-
-`src/app.css`
-
-```css
-@import "@senlys/ui/tokens.css";
-
-.billing-form {
-	--senly-radius-control: 0.75rem;
-	--senly-color-primary: #0f766e;
-	--senly-color-primary-foreground: #ffffff;
-}
-```
-
-Components inside `.billing-form` that read `--senly-color-primary`, `--senly-color-primary-foreground`, and `--senly-radius-control` render with the updated primary color and control radius.
-
-## Documentation
-
-- [Senly UI overview](https://senly.dev/docs/senly-ui)
-- [Installation](https://senly.dev/docs/senly-ui/installation)
-- [Theming](https://senly.dev/docs/senly-ui/theming)
-- [Tokens](https://senly.dev/docs/senly-ui/tokens)
-- [Server rendering](https://senly.dev/docs/senly-ui/guides/server-rendering)
-- [Use with billing components](https://senly.dev/docs/senly-ui/guides/with-billing-components)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/ui/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
