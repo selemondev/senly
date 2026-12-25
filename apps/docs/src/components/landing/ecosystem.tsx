@@ -89,8 +89,8 @@ export function Ecosystem() {
 					<ChapterHeader
 						id="ecosystem-email"
 						label="Email"
-						title="Send through your own email provider"
-						lede="Deliver invoices, renewal reminders, and failed-payment notices with Resend, Postmark, SendGrid, Amazon SES, MailerSend, or Nodemailer."
+						title="Configure your email provider"
+						lede="Send invoices, renewal reminders, and notifications of failed payments."
 						action={{ label: "Configure email", href: "/docs/email" }}
 					/>
 					<TileGrid label="Email providers" tiles={EMAIL_PROVIDERS} />

@@ -11,7 +11,7 @@ test("every landing chapter renders", async ({ app, screen }) => {
 		"Inspect customers, webhooks, and SQL in one workspace",
 		"Built for the TypeScript stack you already use",
 		"Extend billing with plugins",
-		"Send through your own email provider",
+		"Configure your email provider",
 		"Set up billing in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
