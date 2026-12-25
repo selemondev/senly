@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Core</h1>
@@ -9,27 +9,37 @@
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/manual-setup"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/manual-setup"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/senly">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-## Quick start
+Core exports `createSenly` to build a versioned `billing` instance with checkout sessions, subscriptions, invoices, and a Fetch API request handler. Set payment provider credentials in environment variables to activate mobile money and stablecoin providers instead of passing provider keys to `createSenly`.
 
-Core requires Node.js 24 or later (or Bun), PostgreSQL or MySQL, and Redis. Deno is not supported.
+## Requirements
 
-| Package manager | Install                         |
+| Requirement | Supported version or service          |
+| ----------- | ------------------------------------- |
+| Node.js     | `24` or later (or Bun)                |
+| Database    | PostgreSQL (`pg`) or MySQL (`mysql2`) |
+| Redis       | `ioredis` or Upstash Redis            |
+
+## Install
+
+| Package manager | Command                         |
 | --------------- | ------------------------------- |
-| `npm`           | `npm install @senlys/core@next` |
-| `pnpm`          | `pnpm add @senlys/core@next`    |
-| `Yarn`          | `yarn add @senlys/core@next`    |
-| `Bun`           | `bun add @senlys/core@next`     |
+| npm             | `npm install @senlys/core@next` |
+| pnpm            | `pnpm add @senlys/core@next`    |
+| Yarn            | `yarn add @senlys/core@next`    |
+| Bun             | `bun add @senlys/core@next`     |
 
 ## Serve billing requests
 
-Every `createSenly` call requires an explicit supported API version such as `"2026-11-26"`. Senly rejects missing or unsupported versions at startup. Payment providers activate only from environment variables, and `createSenly` never accepts secrets or credentials in code.
+Every `createSenly` call requires an explicit supported API version such as `"2026-11-26"`. Senly rejects missing or unsupported versions at startup.
+
+`src/billing.ts`
 
 ```ts
 import { createSenly, type SenlyOptions } from "@senlys/core";
@@ -40,9 +50,13 @@ export function billingHandler(options: Omit<SenlyOptions, "version">) {
 }
 ```
 
+`billingHandler` returns the Fetch API handler to mount on an application route.
+
 ## Group per-currency amounts
 
-Store every amount as an integer in minor units paired with its 3-letter ISO currency code. Senly treats `USDC` and `USDT` as `USD` at 1:1 and never converts between currencies.
+Store every amount as an integer in minor units paired with its 3-letter ISO currency code. Senly treats `USDC` on EVM and Solana and `USDT` on Tron as `USD` one to one, and never converts between currencies or mixes totals across currencies.
+
+`src/totals.ts`
 
 ```ts
 import { shared } from "@senlys/core";
@@ -62,7 +76,7 @@ if (kesTotal && usdTotal) {
 }
 ```
 
-The call returns `155000` `KES` minor units and `2000` `USD` minor units separately. Call `shared.addMoney` when adding two amounts in the same currency.
+`totalsByCurrency` returns `155000` `KES` minor units and `2000` `USD` minor units in separate entries without converting between currencies. Call `shared.addMoney` when adding two amounts that share one currency.
 
 ## Package entry points
 
@@ -76,12 +90,12 @@ The call returns `155000` `KES` minor units and `2000` `USD` minor units separat
 
 ## Documentation
 
-- [Manual setup](https://beta.senly.dev/docs/manual-setup)
-- [Billing configuration](https://beta.senly.dev/docs/configuration)
-- [Money and currencies](https://beta.senly.dev/docs/concepts/money)
-- [Checkout](https://beta.senly.dev/docs/checkout)
-- [Subscriptions](https://beta.senly.dev/docs/subscriptions)
-- [Usage metering](https://beta.senly.dev/docs/metering)
+- [Manual setup](https://senly.dev/docs/manual-setup)
+- [Billing configuration](https://senly.dev/docs/configuration)
+- [Money and currencies](https://senly.dev/docs/concepts/money)
+- [Checkout](https://senly.dev/docs/checkout)
+- [Subscriptions](https://senly.dev/docs/subscriptions)
+- [Usage metering](https://senly.dev/docs/metering)
 
 ## License
 
