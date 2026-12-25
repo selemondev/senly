@@ -7,7 +7,7 @@
 <h1 align="center">Senly React</h1>
 
 <p align="center">
-  Add checkout and customer billing pages to React apps.
+  Pricing tables, checkout forms, and customer portals for React.
 </p>
 
 <p align="center">
@@ -18,16 +18,18 @@
 
 ## Introduction
 
-Senly React gives you ready-made billing components. Customers can compare plans, pay for a subscription, and review invoices inside your React app.
+Senly React adds checkout and subscription management to React apps.
 
 ## Features
 
-- **[Plan selection](https://senly.dev/docs/ui/pricing-table)** · Use `onSelect` to get the plan ID and billing interval a customer chose.
-- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Let customers review subscriptions and invoices.
-- **[Usage](https://senly.dev/docs/metering)** · Show customers how much they have used during the billing period.
-- **[Wallets](https://senly.dev/docs/ui/wallets)** · Add wallet buttons for stablecoin payments.
+- **[Pricing](https://senly.dev/docs/ui/pricing-table)** · Compare plans side by side at monthly or yearly prices.
+- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Subscribers can change plans, cancel a subscription, and view past invoices.
+- **[Prepaid credits](https://senly.dev/docs/ui)** · Show customers how much credit they have left.
+- **[Wallets](https://senly.dev/docs/ui/wallets)** · Accept USDC payments from a connected wallet.
 
 ## Getting Started
+
+### Installation
 
 Use React 18.2 or later and a build tool that supports CSS imports.
 
@@ -44,66 +46,28 @@ npm install @senlys/react@next
 
 </details>
 
-Import the stylesheet once in the root client entry (`src/main.tsx` in Vite or `app/layout.tsx` in Next.js).
+### Basic Usage
 
-`src/main.tsx`
+Use the [checkout guide](https://senly.dev/docs/ui/checkout) to connect a checkout session.
 
-```ts
-import "@senlys/react/styles.css";
-```
-
-Keep each pricing table in one currency. Follow the [checkout guide](https://senly.dev/docs/ui/checkout) to create a checkout session on your server.
-
-<details>
-<summary>Render a pricing table</summary>
-
-`src/plans.tsx`
+`src/checkout.tsx`
 
 ```tsx
 "use client";
 
-import {
-	PricingTable,
-	type PricingInterval,
-	type PricingPlan,
-} from "@senlys/react";
+import "@senlys/react/styles.css";
+import { Checkout, type CheckoutClient } from "@senlys/react";
 
-const plans: PricingPlan[] = [
-	{
-		id: "starter-usd",
-		name: "Starter",
-		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-		features: ["Hosted checkout", "Customer portal"],
-	},
-	{
-		id: "pro-usd",
-		name: "Pro",
-		price: { monthly: "USD 49 / month", yearly: "USD 490 / year" },
-		features: ["Usage billing", "Prepaid credits"],
-	},
-];
-
-export function Plans() {
-	const onSelect = (planId: string, interval: PricingInterval) =>
-		console.log({ planId, interval });
-	return (
-		<PricingTable
-			plans={plans}
-			defaultInterval="yearly"
-			yearlyBadge="2 months free"
-			onSelect={onSelect}
-		/>
-	);
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} merchant={{ name: "Acme" }} />;
 }
 ```
 
-Keep each pricing table in one ISO currency. When a customer switches between monthly and yearly, `PricingTable` updates the displayed prices. When a customer selects a plan, the `onSelect` prop receives `planId` and `interval` and logs both values. Send `planId` and `interval` to the backend. The server looks up the stored minor-unit price and currency for that plan and creates a checkout session. For mounted checkout screens, follow the [Checkout guide](https://senly.dev/docs/ui/checkout).
-
-</details>
-
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
