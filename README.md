@@ -28,7 +28,7 @@ Senly is an open-source, programmable billing framework for TypeScript. You can 
 - **[Payments](https://senly.dev/docs/payments)** · Accept mobile money through M-PESA and stablecoin payments in USDC and USDT. Use [x402](https://senly.dev/docs/x402) to charge per API request with USDC on Base.
 - **[Usage metering](https://senly.dev/docs/metering)** · Track API calls and let customers pay for usage with prepaid credits.
 - **[Entitlements](https://senly.dev/docs/benefits)** · Give subscribers access to features, downloads, and license keys.
-- **[Plugins](https://senly.dev/docs/plugins)** · Connect subscriptions to other services. The Discord plugin assigns roles to subscribers.
+- **[Plugins](https://senly.dev/docs/plugins)** · Connect subscriptions to other services.
 - **[UI](https://senly.dev/docs/ui)** · Add pricing tables, checkout forms, and customer portals to React, Vue, and Svelte apps.
 - **[Studio](https://senly.dev/docs/studio)** · Look up customers and see the status of individual payments and invoices.
 - **[Sandbox](https://senly.dev/docs/sandbox)** · Simulate payments locally. Use a test clock to skip ahead to the next subscription renewal.
@@ -37,7 +37,7 @@ Senly is an open-source, programmable billing framework for TypeScript. You can 
 
 ## Getting Started
 
-Start in your project folder or an empty folder. Use Node.js 24 or later with npm, pnpm, or Yarn. For Bun, use the `bunx` command below.
+Start in a project folder or an empty folder. Use Node.js 24 or later with npm, pnpm, or Yarn. For Bun, use the `bunx` command below.
 
 ```sh
 npx @senlys/cli@next init
