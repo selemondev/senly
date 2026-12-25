@@ -1,14 +1,12 @@
-<p align="center">
+<h1 align="center">
   <a href="https://senly.dev">
-    <img src="apps/docs/public/logo-mark.svg" alt="Senly" width="88" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png" />
+      <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.png" />
+      <img src=".github/assets/banner-dark.png" alt="Senly" width="100%" />
+    </picture>
   </a>
-</p>
-
-<h1 align="center">Senly</h1>
-
-<p align="center">
-  Billing Infrastructure For The Modern Era.
-</p>
+</h1>
 
 <p align="center">
   <a href="https://senly.dev/docs">Documentation</a> ·
