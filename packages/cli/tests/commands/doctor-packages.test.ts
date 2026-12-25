@@ -96,7 +96,7 @@ describe("checkPackages", () => {
 			id: "packages",
 			status: "warn",
 			message: "Not official Senly packages: @senly/cor, senly-core",
-			fix: "remove @senly/cor, senly-core, then install the packages listed at https://beta.senly.dev/docs/manual-setup#install",
+			fix: "remove @senly/cor, senly-core, then install the packages listed at https://senly.dev/docs/manual-setup#install",
 		});
 	});
 
@@ -121,7 +121,7 @@ describe("checkPackages", () => {
 			status: "warn",
 			message:
 				"Not official Senly packages: senly-core. Close to a Senly package name: sunly",
-			fix: "remove senly-core, then install the packages listed at https://beta.senly.dev/docs/manual-setup#install; check sunly is the package intended",
+			fix: "remove senly-core, then install the packages listed at https://senly.dev/docs/manual-setup#install; check sunly is the package intended",
 		});
 	});
 
