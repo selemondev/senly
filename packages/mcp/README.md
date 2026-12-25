@@ -7,7 +7,7 @@
 <h1 align="center">Senly MCP</h1>
 
 <p align="center">
-  Connect Senly billing tools and docs to your code editor.
+  Senly documentation and billing tools in your code editor.
 </p>
 
 <p align="center">
@@ -18,68 +18,56 @@
 
 ## Introduction
 
-Senly MCP connects editors that support the Model Context Protocol to Senly. Search the docs, find an API endpoint, or look up an error code without leaving your editor.
+Senly MCP brings billing documentation and tools to editors that support the Model Context Protocol.
 
 ## Features
 
-- **[API discovery](https://senly.dev/docs/mcp/api-discovery)** · Discover Senly APIs and look up error details directly in your editor.
-- **[Documentation](https://senly.dev/docs/mcp/resources-and-prompts)** · Read guides and use prompts from the editor.
-- **[Streamable HTTP](https://senly.dev/docs/mcp/streamable-http)** · Use `stdio` by default or serve HTTP with `--transport` set to `http`.
-- **[Execution policy](https://senly.dev/docs/mcp/policy-and-proxy)** · Choose `read-only`, `dev`, or `operate` mode to control write access.
+- **[API search](https://senly.dev/docs/mcp/api-discovery)** · Find billing operations by name or topic.
+- **[Documentation](https://senly.dev/docs/mcp/resources-and-prompts)** · Read setup guides and look up error codes in the editor.
+- **[Connections](https://senly.dev/docs/mcp/streamable-http)** · Use a local server or connect over HTTP.
+- **[Permissions](https://senly.dev/docs/mcp/policy-and-proxy)** · Limit access to read-only tasks or allow changes.
 
 ## Getting Started
 
-You need Node.js 24 or later, or Bun. Keep credentials, API keys, and database URLs out of editor configuration files.
+### Installation
+
+Use Node.js 24 or later, or Bun. Keep credentials and database URLs out of editor configuration.
 
 ```sh
 npm install -D @senlys/mcp@next
-npx senly-mcp
 ```
 
 <details>
 <summary>pnpm, Yarn, or Bun</summary>
 
-- pnpm · `pnpm add -D @senlys/mcp@next && pnpm exec senly-mcp`
-- Yarn · `yarn add -D @senlys/mcp@next && yarn senly-mcp`
-- Bun · `bun add -D @senlys/mcp@next && bun run senly-mcp`
+- pnpm · `pnpm add -D @senlys/mcp@next`
+- Yarn · `yarn add -D @senlys/mcp@next`
+- Bun · `bun add -D @senlys/mcp@next`
 
 </details>
 
-By default, the server communicates over standard input and output. See the [editor setup guide](https://senly.dev/docs/mcp/installation) to connect in read-only mode.
+### Basic Usage
 
-<details>
-<summary>Connect an editor client</summary>
+Start the server in read-only mode.
 
-Keep credentials, API keys, and database URLs out of workspace configuration files. Store only launch arguments in the editor configuration.
-
-Register the server over `stdio` in `read-only` mode.
-
-`mcp.json`
-
-```json
-{
-	"mcpServers": {
-		"senly": {
-			"command": "node",
-			"args": [
-				"./node_modules/@senlys/mcp/dist/cli.js",
-				"--transport",
-				"stdio",
-				"--mode",
-				"read-only"
-			]
-		}
-	}
-}
+```sh
+npx senly-mcp --mode read-only
 ```
 
-The editor starts the local MCP process with documentation search, API discovery, and error lookup tools active. In `read-only` mode, the server rejects write operations.
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm exec senly-mcp --mode read-only`
+- Yarn · `yarn senly-mcp --mode read-only`
+- Bun · `bun run senly-mcp --mode read-only`
 
 </details>
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
