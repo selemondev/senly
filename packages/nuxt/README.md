@@ -1,42 +1,52 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Nuxt</h1>
 
 <p align="center">
-  Add Senly billing routes, hosted checkout and customer portal pages, and Vue billing components to Nuxt 4.7+ applications.
+  Add checkout and customer portal pages to Nuxt apps.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/frameworks/nuxt"><strong>Documentation</strong></a> ·
+  <a href="https://senly.dev/docs/frameworks/nuxt">Documentation</a> ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/nuxt">Source</a> ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Requirements
+## Introduction
 
-| Requirement | Supported version                        |
-| ----------- | ---------------------------------------- |
-| Node.js     | `24` or later                            |
-| Nuxt        | `^4.7.0`                                 |
-| PostgreSQL  | Required through `DATABASE_URL`          |
-| Redis       | Standalone `ioredis` through `REDIS_URL` |
+Senly Nuxt adds billing routes and Vue components to a Nuxt app. Customers can pay for a plan and manage their subscriptions in the app.
 
-For MySQL, Upstash Redis, or Nuxt versions earlier than `4.7`, follow the manual setup in the [Nuxt guide](https://senly.dev/docs/frameworks/nuxt#manual-setup).
+## Features
 
-## Quick start
+- **[Billing routes](https://senly.dev/docs/frameworks/nuxt)** · Create checkout sessions in Nuxt server routes.
+- **[Hosted pages](https://senly.dev/docs/checkout)** · Give customers a checkout page and a portal to manage their subscriptions.
+- **[Vue components](https://senly.dev/docs/ui/vue)** · Use checkout, portal, credit, and usage components without importing them individually.
 
-Install Senly Nuxt in a Nuxt 4.7 or later project.
+## Getting Started
 
-| Package manager | Command                         |
-| --------------- | ------------------------------- |
-| npm             | `npm install @senlys/nuxt@next` |
-| pnpm            | `pnpm add @senlys/nuxt@next`    |
-| Yarn            | `yarn add @senlys/nuxt@next`    |
-| Bun             | `bun add @senlys/nuxt@next`     |
+The module requires Node.js 24 or later, Nuxt 4.7 or later in the 4.x series, PostgreSQL, and standalone Redis. If the module is unavailable on npm, or if you use MySQL or Upstash Redis, follow the [manual setup guide](https://senly.dev/docs/frameworks/nuxt#manual-setup). Use the commands below when the module is available under the `next` tag.
 
-## Configure billing
+```sh
+npm install @senlys/nuxt@next
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/nuxt@next`
+- Yarn · `yarn add @senlys/nuxt@next`
+- Bun · `bun add @senlys/nuxt@next`
+
+</details>
+
+Register the module in `nuxt.config.ts` and set a supported API version in `billing.ts`. Keep secrets and database URLs in environment variables. Follow the [Nuxt guide](https://senly.dev/docs/frameworks/nuxt) to create the billing tables.
+
+<details>
+<summary>Configure billing</summary>
 
 Create `billing.ts` at the project root with `defineSenlyConfig` and pin a supported API version such as `"2026-11-26"`. Startup stops when `version` is missing or unsupported.
 
@@ -78,18 +88,27 @@ SENLY_URL=http://localhost:3000
 
 Apply the billing database tables with the CLI before starting the server.
 
-| Package manager | Command                             |
-| --------------- | ----------------------------------- |
-| npm             | `npx @senlys/cli@next migrate`      |
-| pnpm            | `pnpm dlx @senlys/cli@next migrate` |
-| Yarn            | `yarn dlx @senlys/cli@next migrate` |
-| Bun             | `bunx @senlys/cli@next migrate`     |
+```sh
+npx @senlys/cli@next migrate
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm dlx @senlys/cli@next migrate`
+- Yarn · `yarn dlx @senlys/cli@next migrate`
+- Bun · `bunx @senlys/cli@next migrate`
+
+</details>
 
 When Nuxt starts, the module mounts `/api/billing/**`, registers `/checkout/:token` and `/portal/:token` pages, and auto-imports nine Vue components (`SenlyCheckout`, `SenlyCustomerPortal`, `SenlyPrepaidCredits`, `SenlyUsageChart`, `SenlyUsageSummary`, `SenlyUsageMeters`, `SenlyUsageEvents`, `SenlyUsageAlerts`, and `SenlyUsageBreakdown`). Make sure that `app.vue` renders `<NuxtPage />` to display the hosted pages. Disable hosted pages through `senly.pages` in `nuxt.config.ts` (`false`, `{ checkout: false }`, or `{ portal: false }`).
 
 If a custom `basePath` is configured, use the exact same path in both `billing.ts` and `nuxt.config.ts`. If a custom `redisMount` is configured, connect it to a single standalone `ioredis` instance without `keyPrefix`.
 
-## Call Senly from server routes
+</details>
+
+<details>
+<summary>Call Senly from server routes</summary>
 
 Before calling this helper from a server route, authenticate the active user session, resolve the authorized `customerId` for that user, and look up the stored `priceId` on the server. Generate a stable `attemptId` per checkout attempt and reuse the same `attemptId` when retrying the request.
 
@@ -132,20 +151,12 @@ export async function createCheckoutUrl({
 
 The helper returns the hosted checkout URL on success and throws an error if `session.url` is `null`. A repeated `attemptId` with the same `customerId` and `priceId` reuses the same idempotency key. When a customer opens the URL, the hosted checkout page displays totals in the chosen currency.
 
-## Package entry points
+</details>
 
-| Entry point           | Exports                                                                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@senlys/nuxt`        | Nuxt 4.7+ module, `/api/billing/**` handler, `useSenly()`, `Senly`-prefixed Vue components, and `/checkout/:token` and `/portal/:token` pages |
-| `@senlys/nuxt/config` | `defineSenlyConfig`, `SenlyConfig`, and `SenlyDefinition` for root `billing.ts`                                                               |
+## Contributing
 
-## Documentation
-
-- [Nuxt guide](https://senly.dev/docs/frameworks/nuxt)
-- [Checkout sessions](https://senly.dev/docs/checkout)
-- [Vue billing components](https://senly.dev/docs/ui/vue)
-- [Redis setup](https://senly.dev/docs/redis)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/nuxt/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
