@@ -7,7 +7,7 @@
 <h1 align="center">Senly Telemetry</h1>
 
 <p align="center">
-  Find out whether the CLI sends usage reports.
+  Anonymous usage reports for Senly.
 </p>
 
 <p align="center">
@@ -18,36 +18,36 @@
 
 ## Introduction
 
-Senly Telemetry tells the CLI whether to send anonymous usage reports and which setting determined the result.
+Senly Telemetry collects anonymous usage reports from the CLI, Studio, and Senly Core.
 
 ## Features
 
-- **[Reporting status](https://senly.dev/docs/telemetry)** · Read the active setting and the reason for it.
-- **[Opt out](https://senly.dev/docs/cli/environment-variables)** · Set `SENLY_TELEMETRY=0` to turn off reporting.
-- **[Offline preview](https://senly.dev/docs/telemetry)** · Inspect settings without sending a network request.
+- **[Privacy](https://senly.dev/docs/telemetry)** · Reports exclude customer records, payment data, and configuration values.
+- **[Opt out](https://senly.dev/docs/cli/environment-variables)** · Turn off reporting for Senly tools.
+- **[Local preview](https://senly.dev/docs/telemetry)** · Review a report on your computer without sending it.
 
 ## Getting Started
 
-This package is private to the Senly workspace. It has no separate install.
+### Installation
 
-Call `resolveTelemetryConfig` with `enabled` set to `false` to inspect the active status and disable reason without making network requests.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`telemetry-config.ts`
+### Basic Usage
+
+`telemetry.ts`
 
 ```ts
 import { resolveTelemetryConfig } from "@senly/telemetry";
 
-const configuration = await resolveTelemetryConfig({ enabled: false });
-console.log(configuration.enabled, configuration.reason);
+const { enabled, reason } = await resolveTelemetryConfig();
+console.log(enabled, reason);
 ```
-
-The example prints `false` and `option-disabled` by default.
-
-If both variables are set, `DO_NOT_TRACK=1` takes priority over `SENLY_TELEMETRY=0`. See the [telemetry guide](https://senly.dev/docs/telemetry).
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
