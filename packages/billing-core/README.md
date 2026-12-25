@@ -1,26 +1,42 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Billing Core</h1>
 
 <p align="center">
-  Private workspace package with framework-independent checkout logic, price formatting, and labels for React, Vue, and Svelte.
+  Format prices, inspect billing plans, and share checkout labels across the React, Vue, and Svelte packages.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ui/pricing-table"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/ui/pricing-table"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-This private workspace package is bundled into the public React, Vue, and Svelte packages and is not published to npm.
+The Billing Core package is private to the Senly workspace and has no standalone install.
+
+## Requirements
+
+The peer dependencies below are optional and apply only to specific wallet flows. Yearly pricing helpers require none of these dependencies.
+
+| Peer dependency                         | Supported version |
+| --------------------------------------- | ----------------- |
+| `@solana-mobile/wallet-standard-mobile` | `^0.7.1`          |
+| `@solana-program/token`                 | `^0.18.0`         |
+| `@solana/kit`                           | `^8.6.0`          |
+| `@solana/wallet-standard-features`      | `^1.5.0`          |
+| `@wallet-standard/app`                  | `^1.1.1`          |
+| `@walletconnect/universal-provider`     | `^2.26.0`         |
+| `viem`                                  | `^2.58.0`         |
 
 ## Detect yearly pricing
 
-Inspect whether any plan includes a yearly price with `hasYearlyPricing`.
+Call `hasYearlyPricing` to inspect whether any plan includes a yearly price.
+
+`pricing-toggle.ts`
 
 ```ts
 import { hasYearlyPricing } from "@senly/billing-core";
@@ -39,10 +55,11 @@ const plans = [
 		features: ["Usage reports", "Team access"],
 	},
 ];
+
 console.log(hasYearlyPricing(plans));
 ```
 
-The helper returns `true` when any plan includes yearly pricing and `false` otherwise. Use the boolean to show or hide an interval toggle. Keep DOM rendering, state, and events inside the framework packages.
+The example prints `true`. When every plan omits a `yearly` price, `hasYearlyPricing` returns `false`. Use the boolean result to show or hide a billing interval toggle.
 
 ## Source files
 
@@ -53,9 +70,9 @@ The helper returns `true` when any plan includes yearly pricing and `false` othe
 
 ## Documentation
 
-- [Checkout](https://beta.senly.dev/docs/ui/checkout)
-- [Pricing tables](https://beta.senly.dev/docs/ui/pricing-table)
-- [Customer portal](https://beta.senly.dev/docs/ui/customer-portal)
+- [Checkout](https://senly.dev/docs/ui/checkout)
+- [Pricing tables](https://senly.dev/docs/ui/pricing-table)
+- [Customer portal](https://senly.dev/docs/ui/customer-portal)
 
 ## License
 
