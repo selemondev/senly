@@ -1,37 +1,53 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Webhooks</h1>
 
 <p align="center">
-  Sign outgoing webhook deliveries and inspect incoming webhook signatures.
+  Sign webhook deliveries and detect repeat requests.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/webhooks"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/webhooks">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/webhooks">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/webhooks">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-Webhooks builds signed delivery headers, verifies incoming signatures against raw request bodies, matches delivery IDs against a receipt store, and checks destination URLs before dispatch.
+## Introduction
 
-## Requirements
+Senly Webhooks helps you tell whether a webhook came from the expected sender and whether you have already processed it.
 
-Webhooks requires Node.js `24` or later, or Bun.
+## Features
 
-## Quick start
+- **[Outgoing signatures](https://senly.dev/docs/webhooks)** · Sign the request body and add the signature to the delivery headers.
+- **[Signature inspection](https://senly.dev/docs/webhooks)** · Compare the signature with one calculated from the original request body and the endpoint secret.
+- **[Retries](https://senly.dev/docs/concepts/idempotency)** · Store each delivery ID to avoid processing the same delivery twice.
+- **[Destination URLs](https://senly.dev/docs/webhooks)** · Inspect each destination URL before your app sends a webhook request.
 
-| Package manager | Install                             |
-| --------------- | ----------------------------------- |
-| npm             | `npm install @senlys/webhooks@next` |
-| pnpm            | `pnpm add @senlys/webhooks@next`    |
-| Yarn            | `yarn add @senlys/webhooks@next`    |
-| Bun             | `bun add @senlys/webhooks@next`     |
+## Getting Started
 
-## Inspect a webhook request
+Use Node.js 24 or later, or Bun. Keep the endpoint secret on the server.
+
+```sh
+npm install @senlys/webhooks@next
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/webhooks@next`
+- Yarn · `yarn add @senlys/webhooks@next`
+- Bun · `bun add @senlys/webhooks@next`
+
+</details>
+
+Pass the original request to `verifyWebhookFromRequest` before reading the body. See the [webhook guide](https://senly.dev/docs/webhooks) for signing and delivery options.
+
+<details>
+<summary>Inspect a webhook request</summary>
 
 Signature inspection reads the raw request body. Pass the unmodified `Request` and the endpoint secret to `verifyWebhookFromRequest`.
 
@@ -55,21 +71,12 @@ export async function receive(
 
 If `result.ok` is `false`, `receive` returns HTTP `401` and stops before processing the event. If `result.ok` is `true`, `receive` passes `result.id` and `result.event` to `processOnce` and returns HTTP `204`. Store `result.id` to deduplicate retried deliveries before updating account state.
 
-## Delivery helpers
+</details>
 
-| Function                        | Purpose                                            |
-| ------------------------------- | -------------------------------------------------- |
-| `signPayload`                   | Sign a payload for delivery                        |
-| `webhookDeliveryHeaders`        | Build delivery and signature headers               |
-| `processWebhookOnce`            | Match a delivery against a receipt store           |
-| `validateWebhookDestinationUrl` | Inspect a destination URL before sending a request |
+## Contributing
 
-## Documentation
-
-- [Webhook deliveries](https://senly.dev/docs/webhooks)
-- [Local webhook testing](https://senly.dev/docs/cli/local-webhooks)
-- [Idempotency](https://senly.dev/docs/concepts/idempotency)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/webhooks/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
