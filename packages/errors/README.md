@@ -1,26 +1,28 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Errors</h1>
 
 <p align="center">
-  Private workspace package defining typed API errors and provider error codes.
+  Create typed API errors and provider error codes across Senly packages.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/errors"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/errors"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/errors">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-This private workspace package is bundled into public Senly packages and is not published to npm.
+The Errors package is private to the Senly workspace and has no standalone install.
 
 ## Create a typed API error
 
-Construct an `ApiError` for a missing customer with a stable error code and HTTP status.
+Construct an `ApiError` with a message, a stable error code, an HTTP status, and non-sensitive diagnostic context.
+
+`customer-not-found.ts`
 
 ```ts
 import { ApiError } from "@senly/errors";
@@ -32,7 +34,7 @@ export function customerNotFound(customerId: string) {
 }
 ```
 
-The error carries a machine-readable code and HTTP status for route handlers. Keep published error codes stable without renaming them. Omit API keys, tokens, passwords, and credentials from error context, and attach only non-sensitive diagnostic IDs.
+`customerNotFound` returns an `ApiError` with the message `Customer not found`, code `CUSTOMER_NOT_FOUND`, HTTP status `404`, and the `customerId` value. Omit API keys, tokens, passwords, and credentials from error context.
 
 ## Source files
 
@@ -42,8 +44,8 @@ The error carries a machine-readable code and HTTP status for route handlers. Ke
 
 ## Documentation
 
-- [Error catalog](https://beta.senly.dev/docs/errors)
-- [Logging and errors](https://beta.senly.dev/docs/logging-and-errors)
+- [Error catalog](https://senly.dev/docs/errors)
+- [Logging and errors](https://senly.dev/docs/logging-and-errors)
 
 ## License
 
