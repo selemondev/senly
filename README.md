@@ -55,18 +55,18 @@ without prescribing the product or business model you build on top of it.
 Senly is composed of interoperable packages covering the development,
 operation, and extension of billing systems.
 
-| Package | Description |
-| --- | --- |
-| [Core](https://senly.dev/docs) | Billing engine, subscriptions, invoices, checkout, entitlements, and payments. |
-| [Schema](https://senly.dev/schema) | Type-safe schema definitions, extensible data models, and SQL generation for PostgreSQL and MySQL. |
+| Package                                       | Description                                                                                        |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Core](https://senly.dev/docs)                | Billing engine, subscriptions, invoices, checkout, entitlements, and payments.                     |
+| [Schema](https://senly.dev/schema)            | Type-safe schema definitions, extensible data models, and SQL generation for PostgreSQL and MySQL. |
 | [Ingestion](https://senly.dev/docs/ingestion) | Transform application activity, streams, timers, and hardware readings into billable usage events. |
-| [UI](https://senly.dev/ui) | Accessible interface primitives and billing components for React, Vue, and Svelte. |
-| [Studio](https://senly.dev/studio) | Inspect billing records, webhook deliveries, background jobs, and test clocks. |
-| [CLI](https://senly.dev/cli) | Project initialization, migrations, diagnostics, and local payment testing. |
-| [Sandbox](https://senly.dev/docs/sandbox) | Simulate mobile money and stablecoin networks without moving real funds. |
-| [Webhooks](https://senly.dev/docs/webhooks) | Webhook signing, verification, and event deduplication. |
-| [Email](https://senly.dev/docs/email) | Transactional email infrastructure with configurable providers. |
-| [MCP](https://senly.dev/docs/mcp) | Billing documentation and developer tooling accessible to AI agents. |
+| [UI](https://senly.dev/ui)                    | Accessible interface primitives and billing components for React, Vue, and Svelte.                 |
+| [Studio](https://senly.dev/studio)            | Inspect billing records, webhook deliveries, background jobs, and test clocks.                     |
+| [CLI](https://senly.dev/cli)                  | Project initialization, migrations, diagnostics, and local payment testing.                        |
+| [Sandbox](https://senly.dev/docs/sandbox)     | Simulate mobile money and stablecoin networks without moving real funds.                           |
+| [Webhooks](https://senly.dev/docs/webhooks)   | Webhook signing, verification, and event deduplication.                                            |
+| [Email](https://senly.dev/docs/email)         | Transactional email infrastructure with configurable providers.                                    |
+| [MCP](https://senly.dev/docs/mcp)             | Billing documentation and developer tooling accessible to AI agents.                               |
 
 ## Payments
 
