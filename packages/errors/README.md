@@ -7,7 +7,7 @@
 <h1 align="center">Senly Errors</h1>
 
 <p align="center">
-  Give each API error a code and an HTTP status.
+  Error codes and messages for Senly.
 </p>
 
 <p align="center">
@@ -18,21 +18,23 @@
 
 ## Introduction
 
-Senly Errors helps developers distinguish common failures, such as a missing customer or a failed payment, without matching the text of an error message.
+Senly Errors defines error codes and messages for billing, payments, and refunds.
 
 ## Features
 
-- **[Typed API errors](https://senly.dev/docs/errors)** · Pair an error message with a code and an HTTP status.
-- **[Error messages](https://senly.dev/docs/logging-and-errors)** · Look up the default message for a Senly error code.
-- **[Context](https://senly.dev/docs/logging-and-errors)** · Include a customer ID to identify the affected record.
+- **[Payment failures](https://senly.dev/docs/errors)** · Distinguish a failed payment from a failed refund.
+- **[Messages](https://senly.dev/docs/logging-and-errors)** · Find the default message for an error code.
+- **[Context](https://senly.dev/docs/logging-and-errors)** · Identify the customer affected by a failed request.
 
 ## Getting Started
 
-This package is private to the Senly workspace. It has no separate install.
+### Installation
 
-Construct an `ApiError` with a message, a stable error code, an HTTP status, and non-sensitive diagnostic context.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`customer-not-found.ts`
+### Basic Usage
+
+`customer.ts`
 
 ```ts
 import { ApiError } from "@senly/errors";
@@ -44,13 +46,11 @@ export function customerNotFound(customerId: string) {
 }
 ```
 
-`customerNotFound` returns an `ApiError` with the message `Customer not found`, code `CUSTOMER_NOT_FOUND`, HTTP status `404`, and the `customerId` value. Omit API keys, tokens, passwords, and credentials from error context.
-
-See the [error catalog](https://senly.dev/docs/errors) for payment and refund errors.
-
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
