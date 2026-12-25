@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { senlyCommandInText } from "../../lib/inline-command";
 import { type Brand, renderBrandText } from "../site/brand-label";
 import { CommitHistory } from "./commit-history";
 import { ChangelogSearch } from "./search";
@@ -93,6 +94,20 @@ function InvoiceComparison() {
 	);
 }
 
+const commandParts = new RegExp(`(${senlyCommandInText.source})`);
+
+function entryText(text: string, brands: Set<Brand>) {
+	return text.split(commandParts).map((part, index) =>
+		index % 2 === 1 ? (
+			<code key={index} className="inline-command text-fd-foreground">
+				{part}
+			</code>
+		) : (
+			renderBrandText(part, brands)
+		),
+	);
+}
+
 function Entry({ entry }: { entry: Update }) {
 	const { slug, title, date, summary, details, href, category } = entry;
 	const brands = new Set<Brand>();
@@ -141,7 +156,7 @@ function Entry({ entry }: { entry: Update }) {
 				</a>
 			</h3>
 			<p className="mt-3 max-w-[64ch] wrap-anywhere text-base leading-relaxed text-pretty text-fd-muted-foreground">
-				{renderBrandText(summary, brands)}
+				{entryText(summary, brands)}
 			</p>
 			{slug === "portal-invoices" && <InvoiceComparison />}
 			{slug === "schema-visualizer" && (
@@ -165,7 +180,7 @@ function Entry({ entry }: { entry: Update }) {
 			<ul className="mt-5 list-disc space-y-1.5 pl-5 wrap-anywhere text-[0.9375rem] leading-relaxed text-pretty marker:text-fd-muted-foreground">
 				{details.map((item) => (
 					<li key={item} className="pl-1">
-						{renderBrandText(item, brands)}
+						{entryText(item, brands)}
 					</li>
 				))}
 			</ul>

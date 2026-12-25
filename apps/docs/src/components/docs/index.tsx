@@ -1,6 +1,9 @@
 import { ArrowRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { z } from "zod";
 
+import { isInlineCommand, senlyCommandInText } from "../../lib/inline-command";
+import { cn } from "../landing/kit/cn";
 import {
 	type Brand,
 	BrandLogo,
@@ -11,12 +14,50 @@ import {
 const INLINE_CONTENT_CLASS =
 	"[&_a]:font-medium [&_a]:text-fd-foreground [&_a]:underline [&_a]:decoration-brand-text/60 [&_a]:underline-offset-4 [&_a]:transition-[text-decoration-color,text-decoration-thickness] [&_a:hover]:decoration-brand-text [&_a:hover]:decoration-2 [&_code]:rounded [&_code]:bg-fd-foreground/5 [&_code]:px-1.25 [&_code]:font-mono [&_code]:text-[0.875em] [&_code]:text-fd-foreground";
 
+const codeText = z.string();
+
+export function DocsCode({
+	children,
+	className,
+	cliPage,
+	...props
+}: ComponentProps<"code"> & { cliPage: boolean }) {
+	const text = codeText.safeParse(children).data;
+	return (
+		<code
+			{...props}
+			className={cn(
+				className,
+				text && isInlineCommand(text, cliPage) && "inline-command",
+			)}
+		>
+			{children}
+		</code>
+	);
+}
+
+export function withInlineCommands(description: ReactNode): ReactNode {
+	if (!description) return description;
+	const text = codeText.safeParse(description).data;
+	if (!text) return description;
+	if (text.includes("`")) return <InlineText text={text} />;
+	if (!senlyCommandInText.test(text)) return description;
+	return (
+		<InlineText
+			text={text.replaceAll(new RegExp(senlyCommandInText, "g"), "`$&`")}
+		/>
+	);
+}
+
 function InlineText({ text }: { text: string }) {
 	return text.split("`").map((part, index) =>
 		index % 2 === 1 ? (
 			<code
 				key={index}
-				className="rounded border border-fd-border/70 bg-fd-foreground/5 px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-fd-foreground"
+				className={cn(
+					"rounded border border-fd-border/70 bg-fd-foreground/5 px-1.5 py-0.5 font-mono text-[0.875em] text-fd-foreground",
+					isInlineCommand(part) ? "inline-command" : "font-medium",
+				)}
 			>
 				{part}
 			</code>

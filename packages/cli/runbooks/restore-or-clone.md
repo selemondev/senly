@@ -11,7 +11,7 @@ Before the first confirm on a restored or cloned database, Senly starts in intak
 ## Steps
 
 1. Start Senly on the restored or cloned database and confirm `/ready` returns `intake`.
-2. Run `senly doctor` and fix every failing check.
+2. Run **`senly doctor`** and fix every failing check.
 3. Check that the receiving accounts in the environment match the pinned accounts.
 4. Wait until the quarantine ends. The quarantine lasts the longest watch window of any active network.
 5. Restart Senly without intake mode and confirm `/ready` returns `ready`.

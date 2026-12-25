@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { type Brand, BrandLogo } from "../site/brand-label";
 import { FolderName } from "./folder-name";
 import { FRAMEWORK_SIDEBAR_MARKS } from "./framework-picker";
+import { withInlineCommands } from "./index";
 import type { DocsSection } from "./section-nav";
 
 const guideBrands = new Map<string, Brand>([
@@ -78,7 +79,11 @@ function withIcons(nodes: PageTree.Node[]): PageTree.Node[] {
 	return nodes.map((node) => {
 		if (node.type === "separator") return node;
 		if (node.type === "page") {
-			return { ...node, icon: node.icon ?? iconFor(node.url) };
+			return {
+				...node,
+				description: withInlineCommands(node.description),
+				icon: node.icon ?? iconFor(node.url),
+			};
 		}
 		const icon = node.icon ?? iconFor(node.index?.url);
 		return {

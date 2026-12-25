@@ -14,5 +14,5 @@ Senly keeps watching every open payment attempt until it settles or expires. It 
 2. Keep the old deployment running.
 3. Wait until the old deployment has no open attempts and no pending webhooks. Check both in Studio.
 4. Resolve every held receipt in the review queue.
-5. Run `senly doctor` on the old deployment and confirm the `receipts` check passes.
+5. Run **`senly doctor`** on the old deployment and confirm the `receipts` check passes.
 6. Switch traffic to the new deployment, then shut down the old one.
