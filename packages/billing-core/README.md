@@ -1,38 +1,34 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Billing Core</h1>
 
 <p align="center">
-  Format prices, inspect billing plans, and share checkout labels across the React, Vue, and Svelte packages.
+  Keep pricing tables, checkout, and customer portals consistent.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/ui/pricing-table"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/ui/pricing-table">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-The Billing Core package is private to the Senly workspace and has no standalone install.
+## Introduction
 
-## Requirements
+Senly Billing Core gives the React, Vue, and Svelte components the same rules for displaying plans and payment options.
 
-The peer dependencies below are optional and apply only to specific wallet flows. Yearly pricing helpers require none of these dependencies.
+## Features
 
-| Peer dependency                         | Supported version |
-| --------------------------------------- | ----------------- |
-| `@solana-mobile/wallet-standard-mobile` | `^0.7.1`          |
-| `@solana-program/token`                 | `^0.18.0`         |
-| `@solana/kit`                           | `^8.6.0`          |
-| `@solana/wallet-standard-features`      | `^1.5.0`          |
-| `@wallet-standard/app`                  | `^1.1.1`          |
-| `@walletconnect/universal-provider`     | `^2.26.0`         |
-| `viem`                                  | `^2.58.0`         |
+- **[Yearly pricing](https://senly.dev/docs/ui/pricing-table)** · Show the yearly option only when a plan has a yearly price.
+- **[Portal labels](https://senly.dev/docs/ui/customer-portal)** · Use the same invoice and subscription labels in each customer portal.
+- **[Checkout labels](https://senly.dev/docs/ui/checkout)** · Use the same labels for payment methods across frameworks.
 
-## Detect yearly pricing
+## Getting Started
+
+This package is private to the Senly workspace. The pricing example works without any wallet libraries.
 
 Call `hasYearlyPricing` to inspect whether any plan includes a yearly price.
 
@@ -61,19 +57,12 @@ console.log(hasYearlyPricing(plans));
 
 The example prints `true`. When every plan omits a `yearly` price, `hasYearlyPricing` returns `false`. Use the boolean result to show or hide a billing interval toggle.
 
-## Source files
+See the [pricing table guide](https://senly.dev/docs/ui/pricing-table) for a complete plan selector.
 
-- [`checkout-client.ts`](./src/checkout-client.ts)
-- [`pricing-table.ts`](./src/pricing-table.ts)
-- [`customer-portal.ts`](./src/customer-portal.ts)
-- [`format.ts`](./src/format.ts)
+## Contributing
 
-## Documentation
-
-- [Checkout](https://senly.dev/docs/ui/checkout)
-- [Pricing tables](https://senly.dev/docs/ui/pricing-table)
-- [Customer portal](https://senly.dev/docs/ui/customer-portal)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/billing-core/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
