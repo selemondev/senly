@@ -39,6 +39,7 @@ import remarkMdx from "remark-mdx";
 import { packageName, releases } from "./src/components/changelog/updates";
 import {
 	ArchitectureFlow,
+	BrandCell,
 	DocsHero,
 	FeatureGrid,
 	FeatureTile,
@@ -518,6 +519,7 @@ export default defineConfig({
 					CodeBlockTabsList,
 					CodeBlockTabsTrigger: CodeTabTrigger,
 					a: createRelativeLink(loader, page),
+					td: BrandCell,
 					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
 					table: (props: ComponentProps<"table">) => (
 						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">

@@ -101,6 +101,10 @@ test("the changelog filters updates and compares invoice states", async ({
 		screen.getByRole("article", "Standalone schema compiler"),
 	).toBeVisible();
 	await screen.getByRole("button", "Clear filters").tap();
+	await search.fill("Tron");
+	await expect(
+		browser.locator('#payment-networks img[src$="/tron.svg"]'),
+	).toBeVisible();
 	await search.fill("Ed25519");
 	await expect(screen.getByRole("article")).toHaveCount(1);
 	await packageFilter.tap();
@@ -162,6 +166,14 @@ test("the Integrations menu opens the payment providers guide", async ({
 	await screen.getByRole("button", "Integrations", { exact: true }).tap();
 	await screen.getByRole("link", /^Payment providers\b/).tap();
 	await expect(browser).toHaveURL("/docs/payments");
+	await screen.getByRole("link", "Tron", { exact: true }).first().tap();
+	await expect(browser).toHaveURL("/docs/payments/tron");
+	await expect(
+		browser.locator('#nd-sidebar a[href="/docs/payments/tron"] img'),
+	).toBeVisible();
+	await expect(
+		browser.locator('td img[src$="/tron.svg"]').first(),
+	).toBeVisible();
 });
 
 test("the Docs menu opens the API reference", async ({
