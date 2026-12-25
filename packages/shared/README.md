@@ -1,26 +1,28 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Shared</h1>
 
 <p align="center">
-  Private workspace package with shared minor-unit money helpers and types for Senly packages.
+  Use minor-unit money helpers and shared billing types across Senly packages.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/concepts/money"><strong>Documentation</strong></a>
+  <a href="https://senly.dev/docs/concepts/money"><strong>Documentation</strong></a>
   ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/shared">Source</a>
   ·
   <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-This private workspace package is bundled into public Senly packages and is not published to npm. External applications import `shared` from Core.
+The Shared package is private to the Senly workspace and has no standalone install. External applications import `shared` from Core.
 
 ## Group totals by currency
 
-Pass minor-unit amounts from multiple currencies to compute separate per-currency totals.
+Pass minor-unit amounts created with `money` to `totalsByCurrency` to compute separate per-currency totals.
+
+`currency-totals.ts`
 
 ```ts
 import { money, totalsByCurrency } from "@senly/shared";
@@ -34,7 +36,7 @@ const totals = totalsByCurrency([
 console.log(totals.get("KES"), totals.get("USD"));
 ```
 
-Each currency receives its own integer total with no exchange rates or cross-currency sums. Keep every calculation scoped to one currency.
+The example prints separate totals of `155000` minor units for `KES` and `2500` minor units for `USD`. Pair every minor-unit amount with its currency, and never sum or convert across currencies.
 
 ## Source files
 
@@ -45,8 +47,8 @@ Each currency receives its own integer total with no exchange rates or cross-cur
 
 ## Documentation
 
-- [Money and currencies](https://beta.senly.dev/docs/concepts/money)
-- [Customer records](https://beta.senly.dev/docs/concepts/customers)
+- [Money and currencies](https://senly.dev/docs/concepts/money)
+- [Customer records](https://senly.dev/docs/concepts/customers)
 
 ## License
 
