@@ -78,15 +78,34 @@ export function NavMenu() {
 			<NavigationMenu closeDelay={120}>
 				<NavigationMenuList>
 					{NAV_MENUS.map((menu) => (
-						<NavigationMenuItem key={menu.id} value={menu.id}>
-							<NavigationMenuTrigger className="site-nav-item">
-								{menu.text}
-							</NavigationMenuTrigger>
-							<NavigationMenuContent>
-								<div className="max-h-[calc(100dvh-6rem)] w-[min(39rem,calc(100vw-4rem))] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-									<MenuGroups menu={menu} />
-								</div>
-							</NavigationMenuContent>
+						<NavigationMenuItem
+							key={menu.id}
+							value={menu.id}
+							className={
+								menu.id === "use-cases" || menu.id === "integrations"
+									? "max-md:hidden"
+									: undefined
+							}
+						>
+							{"url" in menu ? (
+								<NavigationMenuLink
+									className="site-nav-item whitespace-nowrap"
+									href={menu.url}
+								>
+									{menu.text}
+								</NavigationMenuLink>
+							) : (
+								<>
+									<NavigationMenuTrigger className="site-nav-item">
+										{menu.text}
+									</NavigationMenuTrigger>
+									<NavigationMenuContent>
+										<div className="max-h-[calc(100dvh-6rem)] w-[min(39rem,calc(100vw-4rem))] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+											<MenuGroups menu={menu} />
+										</div>
+									</NavigationMenuContent>
+								</>
+							)}
 						</NavigationMenuItem>
 					))}
 				</NavigationMenuList>
@@ -102,14 +121,26 @@ export function MobileNavMenu() {
 				if (event.key === "Escape") closeMobileMenu();
 			}}
 		>
-			{NAV_MENUS.map((menu) => (
-				<AccordionItem key={menu.id} value={menu.id}>
-					<AccordionTrigger>{menu.text}</AccordionTrigger>
-					<AccordionContent>
-						<MenuGroups menu={menu} mobile />
-					</AccordionContent>
-				</AccordionItem>
-			))}
+			{NAV_MENUS.map((menu) =>
+				"url" in menu ? (
+					<div key={menu.id} className="senly-accordion__item">
+						<a
+							href={menu.url}
+							onClick={closeMobileMenu}
+							className="senly-accordion__trigger"
+						>
+							{menu.text}
+						</a>
+					</div>
+				) : (
+					<AccordionItem key={menu.id} value={menu.id}>
+						<AccordionTrigger>{menu.text}</AccordionTrigger>
+						<AccordionContent>
+							<MenuGroups menu={menu} mobile />
+						</AccordionContent>
+					</AccordionItem>
+				),
+			)}
 		</Accordion>
 	);
 }
