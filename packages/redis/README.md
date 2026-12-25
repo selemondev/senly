@@ -7,7 +7,7 @@
 <h1 align="center">Senly Redis</h1>
 
 <p align="center">
-  Cache billing data and limit requests with Redis.
+  Caching and rate limits for Senly.
 </p>
 
 <p align="center">
@@ -18,18 +18,20 @@
 
 ## Introduction
 
-Senly Redis connects Senly Core to Redis through ioredis or Upstash. Use it to cache frequently read values and count requests over a period of time.
+Senly Redis caches data and tracks request limits across servers.
 
 ## Features
 
-- **[Key caching](https://senly.dev/docs/redis)** · Set how long a cached value lasts in milliseconds.
-- **[Rate limits](https://senly.dev/docs/concepts/rate-limits)** · Count requests within a sliding time window and find out how many remain.
-- **[TCP client](https://senly.dev/docs/redis/ioredis)** · Use an ioredis client for caching and background jobs.
-- **[Upstash client](https://senly.dev/docs/redis/upstash)** · Connect to Upstash over HTTP and use a separate TCP connection for the job queue.
+- **[Caching](https://senly.dev/docs/redis)** · Choose how long to keep frequently requested data.
+- **[Rate limits](https://senly.dev/docs/concepts/rate-limits)** · Track how many requests remain for each client.
+- **[ioredis](https://senly.dev/docs/redis/ioredis)** · Use Redis over TCP for caching and background jobs.
+- **[Upstash](https://senly.dev/docs/redis/upstash)** · Use HTTP for caching and a separate TCP connection to the same database for background jobs.
 
 ## Getting Started
 
-Use Node.js 24 or later, or Bun, with ioredis `^6.2.0` for Core. Production requires standalone or Sentinel Redis with `maxmemory-policy noeviction` and `appendonly yes` or RDB `save` rules. Redis Cluster is not supported.
+### Installation
+
+Use Node.js 24 or later, or Bun, with ioredis `^6.2.0`. Senly supports standalone Redis and Sentinel. It does not support Redis Cluster.
 
 ```sh
 npm install @senlys/redis@next ioredis
@@ -44,39 +46,34 @@ npm install @senlys/redis@next ioredis
 
 </details>
 
-Reuse one adapter across requests. If you use Upstash, pass a `rediss://` TCP queue connection for the same database to Core. Read the [ioredis guide](https://senly.dev/docs/redis/ioredis) to finish setup.
+In production, turn on persistence and turn off key eviction. Follow the [ioredis guide](https://senly.dev/docs/redis/ioredis) for the required Redis configuration.
 
-<details>
-<summary>Cache values in Redis</summary>
+### Basic Usage
 
-In `cache.ts`, wrap an `ioredis` client with `ioRedisAdapter` to cache an entry for `60` seconds with a `60000` millisecond TTL. Call `consume` to take one of `100` requests in a `60` second window.
+Set `REDIS_URL` to the address of your local Redis server.
 
-`cache.ts`
+`src/cache.ts`
 
 ```ts
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
-const client = new Redis("redis://127.0.0.1:6379");
+const client = new Redis(process.env.REDIS_URL!);
 const cache = ioRedisAdapter({ client });
 
 try {
-	await cache.set("example:plan", { id: "pro" }, 60_000);
-	const plan = await cache.get<{ id: string }>("example:plan");
-	const rate = await cache.consume("api:client_1", 100, 60);
-	console.log(plan?.id, rate.admitted, rate.remaining);
+	await cache.set("customer:1:plan", "pro", 60_000);
+	console.log(await cache.get("customer:1:plan"));
 } finally {
 	client.disconnect();
 }
 ```
 
-Executing `cache.ts` against an empty bucket prints `pro true 99`. Missing or expired keys return `null`. Every key uses the default `senly:` prefix. Reuse one adapter instance across requests. If Redis cannot evaluate a rate limit during an HTTP request, Core returns HTTP `503`.
-
-</details>
-
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
