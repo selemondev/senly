@@ -90,7 +90,7 @@ export function Platform() {
 					lede="Every payment is recorded once in your own database, with invoices, refunds, dunning emails, webhooks, and entitlements included."
 					action={{
 						label: "Set up billing",
-						href: "/docs/manual-setup#create-billing",
+						href: "/docs",
 					}}
 				/>
 				<PlatformGrid className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
