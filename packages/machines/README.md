@@ -7,7 +7,7 @@
 <h1 align="center">Senly State Machines</h1>
 
 <p align="center">
-  Find out which billing status changes are allowed.
+  Rules for invoice, payment, and subscription status changes.
 </p>
 
 <p align="center">
@@ -18,40 +18,36 @@
 
 ## Introduction
 
-Senly State Machines defines how invoices, subscriptions, and payments change status. For example, finalizing a draft invoice changes its status to `OPEN`.
+Senly State Machines defines valid status changes for payments, invoices, and subscriptions.
 
 ## Features
 
-- **[Invoice transitions](https://senly.dev/docs/invoices)** · Find out whether a draft invoice can be finalized.
-- **[Subscriptions](https://senly.dev/docs/subscriptions)** · Determine when a subscription can be canceled.
-- **[Checkout sessions](https://senly.dev/docs/checkout)** · Determine whether a checkout session can expire.
+- **[Invoices](https://senly.dev/docs/invoices)** · Determine when an invoice can be finalized or paid.
+- **[Subscriptions](https://senly.dev/docs/subscriptions)** · Determine when a subscription can pause, resume, or end.
+- **[Checkout](https://senly.dev/docs/checkout)** · Determine when a checkout session can expire or close.
 
 ## Getting Started
 
-This package is private to the Senly workspace. It has no separate install.
+### Installation
 
-Before saving an invoice state change, call `canTransitionInvoice` to see whether the invoice can change state, then call `transitionInvoice` to get the next state.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`finalize-invoice.ts`
+### Basic Usage
+
+`invoice.ts`
 
 ```ts
-import { canTransitionInvoice, transitionInvoice } from "@senly/machines";
+import { transitionInvoice } from "@senly/machines";
 import { InvoiceStatus } from "@senly/shared";
 
-const current = InvoiceStatus.DRAFT;
-if (canTransitionInvoice(current, { type: "FINALIZE" })) {
-	const next = transitionInvoice(current, { type: "FINALIZE" });
-	console.log(next);
-}
+const status = transitionInvoice(InvoiceStatus.DRAFT, { type: "FINALIZE" });
 ```
-
-The example prints `OPEN` when `FINALIZE` moves the invoice from `DRAFT`. Disallowed transitions fail before database writes. Make sure that a transition is allowed before writing state changes.
-
-See the [invoice guide](https://senly.dev/docs/invoices) for the full billing cycle.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
