@@ -1,34 +1,53 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Email</h1>
 
 <p align="center">
-  Send transactional billing emails through SMTP or provider SDK adapters.
+  Send invoices and payment reminders through your email provider.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/email">Documentation</a> · <a href="https://senly.dev/docs/email/nodemailer">SMTP guide</a> · <a href="https://github.com/selemondev/senly/tree/dev/packages/email">Source</a> · <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/email">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/email">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Requirements
+## Introduction
 
-| Requirement             | Supported version     |
-| ----------------------- | --------------------- |
-| Node.js                 | `24` or later, or Bun |
-| `nodemailer` (for SMTP) | `^9.0.6` or `^10.0.0` |
+Senly Email sends billing messages through SMTP or a supported email service. You can also capture messages in tests without sending them to customers.
 
-## Install
+## Features
 
-| Package manager | Command                                     |
-| --------------- | ------------------------------------------- |
-| npm             | `npm install @senlys/email@next nodemailer` |
-| pnpm            | `pnpm add @senlys/email@next nodemailer`    |
-| Yarn            | `yarn add @senlys/email@next nodemailer`    |
-| Bun             | `bun add @senlys/email@next nodemailer`     |
+- **[SMTP delivery](https://senly.dev/docs/email/nodemailer)** · Send billing emails through an SMTP server with Nodemailer.
+- **[Provider adapters](https://senly.dev/docs/email)** · Connect Amazon SES, MailerSend, Postmark, Resend, or SendGrid.
+- **[Custom branding](https://senly.dev/docs/configuration)** · Set a sender address, reply-to address, HTTPS logo URL, and custom templates.
+- **[Test capture](https://senly.dev/docs/email)** · Record outgoing messages in memory during local tests without sending external mail.
 
-## Quick start
+## Getting Started
+
+Use Node.js 24 or later, or Bun, with Nodemailer `^9.0.6` or `^10.0.0` for SMTP. Keep SMTP passwords, API keys, and tokens in server environment variables.
+
+```sh
+npm install @senlys/email@next nodemailer
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/email@next nodemailer`
+- Yarn · `yarn add @senlys/email@next nodemailer`
+- Bun · `bun add @senlys/email@next nodemailer`
+
+</details>
+
+Add your SMTP credentials to `.env`, create an adapter, and pass it to Core. Read the [Nodemailer SMTP guide](https://senly.dev/docs/email/nodemailer) to test locally or connect a production provider.
+
+<details>
+<summary>SMTP with Nodemailer</summary>
 
 Add SMTP credentials and the sender address to `.env`. For local testing, copy credentials from the [Mailtrap Email Sandbox](https://senly.dev/docs/email/nodemailer#1-set-up-mailtrap-sandbox).
 
@@ -67,20 +86,10 @@ export const email = nodemailerAdapter({
 
 `email` exports an SMTP adapter with the Acme Ltd header and `support@acme.example` as the default reply-to address. Pass `email` to the `email` option in `createSenly` with `version` set to `"2026-11-26"`. See [Billing configuration](https://senly.dev/docs/configuration) for Core setup. If a required field is empty or `brand.logoUrl` is not an absolute `https` URL, startup throws `SenlyError`. For production credentials, follow the [Nodemailer SMTP guide](https://senly.dev/docs/email/nodemailer) and [production SMTP providers](https://senly.dev/docs/email/nodemailer#production-smtp-providers).
 
-## Delivery adapters
+</details>
 
-| Provider                                              | Import                             | Peer SDK                | Supported version     |
-| ----------------------------------------------------- | ---------------------------------- | ----------------------- | --------------------- |
-| [Amazon SES](https://senly.dev/docs/email/aws-ses)    | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` | `^3.1147.0`           |
-| [MailerSend](https://senly.dev/docs/email/mailersend) | `@senlys/email/mailersend-adapter` | `mailersend`            | `^3.7.0`              |
-| [Nodemailer](https://senly.dev/docs/email/nodemailer) | `@senlys/email/nodemailer-adapter` | `nodemailer`            | `^9.0.6` or `^10.0.0` |
-| [Postmark](https://senly.dev/docs/email/postmark)     | `@senlys/email/postmark-adapter`   | `postmark`              | `^5.1.0`              |
-| [Resend](https://senly.dev/docs/email/resend)         | `@senlys/email/resend-adapter`     | `resend`                | `^6.32.1`             |
-| [SendGrid](https://senly.dev/docs/email/sendgrid)     | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        | `^8.1.6`              |
-
-Every built-in adapter accepts `from`, optional `replyTo`, and optional `brand`. Keep SMTP passwords, API keys, and tokens in server environment variables. Custom HTML and plain text templates connect through `emailWriters` in Core with engines such as [Mailemon](https://mailemon.senly.dev/).
-
-## Capture messages in tests
+<details>
+<summary>Capture messages in tests</summary>
 
 Define an in-memory adapter with `defineEmailAdapter` to record outgoing messages during local tests.
 
@@ -124,13 +133,12 @@ console.log(result.provider, inbox[0]?.subject);
 
 Executing `src/memory-email.ts` prints `memory Invoice INV-0001 paid` and sends no external mail. For permanent provider failures, throw `EmailDeliveryError` with `retryable` set to `false`.
 
-## Documentation
+</details>
 
-- [Email overview](https://senly.dev/docs/email)
-- [Nodemailer SMTP guide](https://senly.dev/docs/email/nodemailer)
-- [Billing configuration](https://senly.dev/docs/configuration)
-- [Mailemon email templates](https://mailemon.senly.dev/)
+## Contributing
+
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/email/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
