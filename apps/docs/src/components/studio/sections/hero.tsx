@@ -6,10 +6,11 @@ import { LiveDemo } from "@/components/studio/live-demo";
 import { ArrowLink } from "@/components/studio/window";
 
 export const STUDIO_PACKAGE = "@senlys/studio@next";
+export const STUDIO_SETUP_URL = "/docs/studio/launch";
 
 function SetupGuideLink() {
 	return (
-		<ArrowLink href="/docs/studio" className="px-2">
+		<ArrowLink href={STUDIO_SETUP_URL} className="px-2">
 			Read the setup guide
 		</ArrowLink>
 	);
