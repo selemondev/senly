@@ -5,9 +5,9 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	await app.open("/");
 	for (const title of [
 		"Five billing models, one SDK",
+		"If you can measure it, you can bill for it.",
 		"Prebuilt billing components for React, Vue, and Svelte",
 		"Complete billing, not just a checkout button",
-		"Keep your revenue, your data, and your code",
 		"Inspect customers, webhooks, and SQL in one workspace",
 		"Built for the TypeScript stack you already use",
 		"Extend billing with plugins",
@@ -16,6 +16,30 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
+});
+
+test("each industry opens its own billing example", async ({ app, screen }) => {
+	await app.open("/");
+	await expect(
+		screen.getByRole("button", /^See billing example for /),
+	).toHaveCount(9);
+	await screen
+		.getByRole("button", "See billing example for Solar energy")
+		.tap();
+	await expect(screen.getByRole("dialog", "Solar energy")).toBeVisible();
+	await expect(screen.getByText("solar.output", { exact: true })).toBeVisible();
+	await expect(screen.getByRole("link", "CounterStrategy")).toHaveAttribute(
+		"href",
+		"/docs/ingestion/hardware#counter",
+	);
+	await screen.getByRole("button", "Close", { exact: true }).tap();
+
+	await screen
+		.getByRole("button", "See billing example for Cloud infrastructure")
+		.tap();
+	await expect(screen.getByText("Meter · MAX", { exact: true })).toBeVisible();
+	await expect(screen.getByText("storage.size", { exact: true })).toBeVisible();
+	await expect(screen.getByText("$0.02 / GB", { exact: true })).toBeVisible();
 });
 
 test("the changelog filters updates and compares invoice states", async ({
