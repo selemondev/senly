@@ -1,34 +1,48 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Vue</h1>
 
 <p align="center">
-  Render pricing tables, checkout screens, customer portals, invoices, and usage charts in Vue applications.
+  Add checkout and customer billing pages to Vue apps.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/ui/vue"><strong>Documentation</strong></a> ·
+  <a href="https://senly.dev/docs/ui/vue">Documentation</a> ·
   <a href="https://github.com/selemondev/senly/tree/dev/packages/vue">Source</a> ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Requirements
+## Introduction
 
-| Requirement | Supported version                                            |
-| ----------- | ------------------------------------------------------------ |
-| Vue         | `>=3.5.0`                                                    |
-| CSS bundler | Vite, Nuxt, or another bundler that processes `.css` imports |
+Senly Vue gives you billing components for Vue and Nuxt. Customers can compare plans, pay for a subscription, and view invoices in your app.
 
-## Quick start
+## Features
 
-| Package manager | Command                        |
-| --------------- | ------------------------------ |
-| npm             | `npm install @senlys/vue@next` |
-| pnpm            | `pnpm add @senlys/vue@next`    |
-| Yarn            | `yarn add @senlys/vue@next`    |
-| Bun             | `bun add @senlys/vue@next`     |
+- **[Plan selection](https://senly.dev/docs/ui/pricing-table)** · Use `v-model:interval` to switch between monthly and yearly prices.
+- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** · Let customers review subscriptions and invoices.
+- **[Usage](https://senly.dev/docs/metering)** · Show customers how much they have used during the billing period.
+- **[Wallets](https://senly.dev/docs/ui/wallets)** · Add wallet buttons for stablecoin payments.
+
+## Getting Started
+
+Use Vue 3.5 or later and a build tool that supports CSS imports.
+
+```sh
+npm install @senlys/vue@next
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+- pnpm · `pnpm add @senlys/vue@next`
+- Yarn · `yarn add @senlys/vue@next`
+- Bun · `bun add @senlys/vue@next`
+
+</details>
 
 Import the stylesheet once in `src/main.ts`. In Nuxt, add the stylesheet path to `css` in `nuxt.config.ts`.
 
@@ -38,7 +52,10 @@ Import the stylesheet once in `src/main.ts`. In Nuxt, add the stylesheet path to
 import "@senlys/vue/styles.css";
 ```
 
-## Bind billing intervals
+Keep each pricing table in one currency. Follow the [checkout guide](https://senly.dev/docs/ui/checkout) to create a checkout session on your server.
+
+<details>
+<summary>Bind billing intervals</summary>
 
 `src/components/Plans.vue`
 
@@ -81,25 +98,12 @@ const onSelect = (planId: string, selectedInterval: PricingInterval) =>
 
 Keep each pricing table in one ISO currency. When a customer switches between monthly and yearly, `PricingTable` updates `interval` through `v-model:interval` and updates the displayed prices. When a customer selects a plan, `PricingTable` emits `planId` and `interval` to `@select`, and `onSelect` logs both values. Send `planId` and `interval` to the backend. The server looks up the stored minor-unit price and currency for that plan and creates a checkout session. For mounted checkout screens, follow the [Checkout guide](https://senly.dev/docs/ui/checkout).
 
-## Billing components
+</details>
 
-| Category            | Exports                                                                                                                                     | Guide                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Checkout and plans  | `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `createCheckoutClient`, `createHttpCheckoutTransport` | [Checkout](https://senly.dev/docs/ui/checkout), [Pricing table](https://senly.dev/docs/ui/pricing-table)                   |
-| Portal and invoices | `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `createCustomerPortalClient`                                                              | [Customer portal](https://senly.dev/docs/ui/customer-portal), [Portal sessions](https://senly.dev/docs/ui/portal-sessions) |
-| Usage               | `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`                                                 | [Usage-based billing](https://senly.dev/docs/metering)                                                                     |
-| Building blocks     | `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`                                                                                         | [Vue setup](https://senly.dev/docs/ui/vue)                                                                                 |
-| Wallet subpaths     | `@senlys/vue/wallets/evm`, `@senlys/vue/wallets/solana`, `@senlys/vue/wallets/tron`, `@senlys/vue/wallets/walletconnect`                    | [Wallet buttons](https://senly.dev/docs/ui/wallets)                                                                        |
+## Contributing
 
-## Documentation
-
-- [Vue setup](https://senly.dev/docs/ui/vue)
-- [Stylesheets](https://senly.dev/docs/ui/styles)
-- [Theming](https://senly.dev/docs/ui/theming)
-- [Server rendering](https://senly.dev/docs/ui/server-rendering)
-- [Wallet buttons](https://senly.dev/docs/ui/wallets)
-- [Content Security Policy](https://senly.dev/docs/ui/content-security-policy)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/vue/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
