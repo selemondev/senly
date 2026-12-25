@@ -1,24 +1,34 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Telemetry</h1>
 
 <p align="center">
-  Resolve configuration for anonymous CLI usage reporting from caller inputs and environment variables.
+  Find out whether the CLI sends usage reports.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/telemetry"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/telemetry">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/telemetry">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/telemetry">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-The Telemetry package is private to the Senly workspace and has no standalone install.
+## Introduction
 
-## Inspect resolved configuration
+Senly Telemetry tells the CLI whether to send anonymous usage reports and which setting determined the result.
+
+## Features
+
+- **[Reporting status](https://senly.dev/docs/telemetry)** · Read the active setting and the reason for it.
+- **[Opt out](https://senly.dev/docs/cli/environment-variables)** · Set `SENLY_TELEMETRY=0` to turn off reporting.
+- **[Offline preview](https://senly.dev/docs/telemetry)** · Inspect settings without sending a network request.
+
+## Getting Started
+
+This package is private to the Senly workspace. It has no separate install.
 
 Call `resolveTelemetryConfig` with `enabled` set to `false` to inspect the active status and disable reason without making network requests.
 
@@ -31,28 +41,14 @@ const configuration = await resolveTelemetryConfig({ enabled: false });
 console.log(configuration.enabled, configuration.reason);
 ```
 
-The example prints `false` and `option-disabled` by default. When `DO_NOT_TRACK=1` or `SENLY_TELEMETRY=0` is set, the environment variable overrides that reason as documented in the table.
+The example prints `false` and `option-disabled` by default.
 
-## Opt-out controls
+If both variables are set, `DO_NOT_TRACK=1` takes priority over `SENLY_TELEMETRY=0`. See the [telemetry guide](https://senly.dev/docs/telemetry).
 
-| Control                  | Effect                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `DO_NOT_TRACK=1`         | Overrides all other flags and disables reporting                                        |
-| `SENLY_TELEMETRY=0`      | Disables reporting and takes priority over `enabled` set to `false`                     |
-| `enabled` set to `false` | Disables reporting with reason `option-disabled` when no environment override is active |
+## Contributing
 
-## Source files
-
-- [`config.ts`](./src/config.ts)
-- [`client.ts`](./src/client.ts)
-- [`schema.ts`](./src/schema.ts)
-- [`store.ts`](./src/store.ts)
-
-## Documentation
-
-- [Telemetry settings](https://senly.dev/docs/telemetry)
-- [CLI environment variables](https://senly.dev/docs/cli/environment-variables)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/telemetry/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
