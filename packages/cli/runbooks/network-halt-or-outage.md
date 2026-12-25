@@ -15,4 +15,4 @@ Senly marked the network unhealthy in `provider_network_health`. It stopped offe
 3. If the chain halted, wait. Do not change the watch cursor.
 4. When blocks move again, confirm the network health returns to healthy.
 5. Check the review queue for transfers that arrived during the outage.
-6. Run `senly doctor` and confirm the `receipts` check passes.
+6. Run **`senly doctor`** and confirm the `receipts` check passes.

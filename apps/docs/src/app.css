@@ -1346,6 +1346,14 @@ html:has(#nd-nav) {
 	color: var(--color-fd-foreground);
 }
 
+code.inline-command,
+#nd-page .prose code.inline-command {
+	display: inline-block;
+	max-width: 100%;
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
 #nd-page figure.shiki:not([role="tabpanel"] > *),
 #nd-page
 	div[data-orientation]:has(> [role="tablist"]):has(

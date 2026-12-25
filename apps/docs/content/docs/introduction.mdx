@@ -269,13 +269,13 @@ Senly supports independently configured payment rails.
 Applications can activate one or combine multiple supported
 payment integrations within the same deployment.
 
-| Payment rail | Network | Asset or currency |
-| --- | --- | --- |
-| Mobile money | M-PESA through Daraja | KES |
-| Stablecoins | EVM networks | USDC |
-| Stablecoins | Solana | USDC |
-| Stablecoins | Tron | USDT |
-| HTTP payments | x402 | Supported facilitator configurations |
+| Payment rail  | Network               | Asset or currency                    |
+| ------------- | --------------------- | ------------------------------------ |
+| Mobile money  | M-PESA through Daraja | KES                                  |
+| Stablecoins   | EVM networks          | USDC                                 |
+| Stablecoins   | Solana                | USDC                                 |
+| Stablecoins   | Tron                  | USDT                                 |
+| HTTP payments | x402                  | Supported facilitator configurations |
 
 Payment credentials remain within your application's server-side
 infrastructure. Senly does not take custody of funds or charge a
@@ -291,11 +291,11 @@ and supported payment integrations.
 
 The following requirements apply when running the Senly billing engine.
 
-| Requirement | Purpose |
-| --- | --- |
-| Node.js 24+ or Bun | Runtime for your TypeScript application. |
+| Requirement         | Purpose                                               |
+| ------------------- | ----------------------------------------------------- |
+| Node.js 24+ or Bun  | Runtime for your TypeScript application.              |
 | PostgreSQL or MySQL | Database for billing resources and financial records. |
-| Redis | Caching, rate limiting, and background processing. |
+| Redis               | Caching, rate limiting, and background processing.    |
 
 Senly supports database integrations through Drizzle, Kysely,
 and supported database driver pools.
@@ -345,36 +345,31 @@ billing into an existing application.
 
 <StepRail>
 	<StepItem number="01" title="Install & migrate">
-		Run <code>npx @senlys/cli init</code> to configure your billing
-		instance, mount its HTTP handler, and generate the database tables.
+		Run <code className="inline-command">npx @senlys/cli init</code> to
+		configure your billing instance, mount its HTTP handler, and generate the
+		database tables.
 	</StepItem>
-
 	<StepItem number="02" title="Define what you sell">
-		Create a <a href="/docs/catalog">Product and Price</a>, such as
-		a recurring subscription, a usage-based service, or a one-time top-up.
+		Create a <a href="/docs/catalog">Product and Price</a>, such as a recurring
+		subscription, a usage-based service, or a one-time top-up.
 	</StepItem>
-
 	<StepItem number="03" title="Integrate checkout">
-		Call <code>billing.checkout.sessions.create(...)</code> from your
-		server and redirect the customer to the checkout URL, or integrate{" "}
+		Call <code>billing.checkout.sessions.create(...)</code> from your server and
+		redirect the customer to the checkout URL, or integrate{" "}
 		<a href="/docs/ui">Senly's billing components</a> into your application.
 	</StepItem>
-
 	<StepItem number="04" title="Integrate entitlements">
-
-Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`)
-within your application. Attach [plugins](/docs/plugins) or process
-[webhooks](/docs/webhooks) when an invoice settles to grant access
-and execute application-specific workflows.
-
+		Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`)
+		within your application. Attach [plugins](/docs/plugins) or process
+		[webhooks](/docs/webhooks) when an invoice settles to grant access and
+		execute application-specific workflows.
 	</StepItem>
-
 	<StepItem number="05" title="Configure live payment providers">
 		After validating your billing workflows locally, add your{" "}
 		<a href="/docs/payments">payment provider</a> credentials to{" "}
 		<code>.env</code> and run{" "}
-		<code>npx @senlys/cli doctor</code> to inspect your configuration
-		before deploying.
+		<code className="inline-command">npx @senlys/cli doctor</code> to inspect
+		your configuration before deploying.
 	</StepItem>
 </StepRail>
 

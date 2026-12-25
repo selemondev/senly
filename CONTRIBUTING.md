@@ -82,11 +82,11 @@ vulnerabilities privately.
 
 ### Requirements
 
-| Tool | Version |
-| --- | --- |
-| Node.js | 24 or later |
-| Bun | 1.5.0 |
-| Git | A supported recent version |
+| Tool    | Version                    |
+| ------- | -------------------------- |
+| Node.js | 24 or later                |
+| Bun     | 1.5.0                      |
+| Git     | A supported recent version |
 
 Individual packages may require additional infrastructure,
 including PostgreSQL, MySQL, Redis, or Docker.
@@ -188,18 +188,18 @@ modifying its implementation.
 
 Run these commands from the repository root.
 
-| Command | Description |
-| --- | --- |
-| `bun run build` | Build packages and documentation. |
-| `bun run dev` | Start workspace development tasks. |
-| `bun run docs` | Start the documentation development server. |
-| `bun run check` | Run workspace type checks. |
-| `bun run check:fast` | Run incremental TypeScript checks. |
-| `bun run lint` | Run linting and package metadata checks. |
-| `bun run fmt` | Format the source code. |
-| `bun run fmt:check` | Check source formatting. |
-| `bun run test` | Run the workspace test suite. |
-| `bun run test:e2e` | Run end-to-end tests. |
+| Command                  | Description                                 |
+| ------------------------ | ------------------------------------------- |
+| **`bun run build`**      | Build packages and documentation.           |
+| **`bun run dev`**        | Start workspace development tasks.          |
+| **`bun run docs`**       | Start the documentation development server. |
+| **`bun run check`**      | Run workspace type checks.                  |
+| **`bun run check:fast`** | Run incremental TypeScript checks.          |
+| **`bun run lint`**       | Run linting and package metadata checks.    |
+| **`bun run fmt`**        | Format the source code.                     |
+| **`bun run fmt:check`**  | Check source formatting.                    |
+| **`bun run test`**       | Run the workspace test suite.               |
+| **`bun run test:e2e`**   | Run end-to-end tests.                       |
 
 For package-specific development, consult the corresponding
 `package.json` and package documentation.
@@ -379,17 +379,17 @@ where reasonably possible.
 
 Depending on the affected package, consider:
 
-| Test category | Purpose |
-| --- | --- |
-| Unit tests | Validate isolated logic and domain rules. |
-| Integration tests | Validate interactions between packages and infrastructure. |
-| Property-based tests | Exercise invariants across generated inputs. |
-| Regression tests | Prevent previously identified failures from recurring. |
-| End-to-end tests | Validate complete application and billing workflows. |
-| Failure-path tests | Exercise retries, interruptions, and error conditions. |
-| Concurrency tests | Validate behavior under competing operations. |
-| Compatibility tests | Validate supported frameworks, runtimes, and databases. |
-| Packaging tests | Verify behavior of distributed package artifacts. |
+| Test category        | Purpose                                                    |
+| -------------------- | ---------------------------------------------------------- |
+| Unit tests           | Validate isolated logic and domain rules.                  |
+| Integration tests    | Validate interactions between packages and infrastructure. |
+| Property-based tests | Exercise invariants across generated inputs.               |
+| Regression tests     | Prevent previously identified failures from recurring.     |
+| End-to-end tests     | Validate complete application and billing workflows.       |
+| Failure-path tests   | Exercise retries, interruptions, and error conditions.     |
+| Concurrency tests    | Validate behavior under competing operations.              |
+| Compatibility tests  | Validate supported frameworks, runtimes, and databases.    |
+| Packaging tests      | Verify behavior of distributed package artifacts.          |
 
 Not every change requires every category of testing.
 Choose tests according to the behavior and risk involved.

@@ -37,7 +37,7 @@ description: Activate payment providers on demand with environment variables, or
 	<FeatureTile
 		icon="terminal"
 		title="One-command diagnostics"
-		description="Run npx @senlys/cli@next doctor against your application to inspect every active provider, callback URL, and missing variable."
+		description="Run `npx @senlys/cli@next doctor` against your application to inspect every active provider, callback URL, and missing variable."
 		href="/docs/cli"
 	/>
 </FeatureGrid>
@@ -90,14 +90,15 @@ Activate one provider or combine several in the same application. Senly keeps ev
 		with <a href="/docs/secrets">Secrets</a>.
 	</StepItem>
 	<StepItem number="02" title="Set your public HTTPS URL">
-		For local callbacks, run <code>npx @senlys/cli@next init --tunnel</code> and{" "}
-		<code>npx @senlys/cli@next listen</code>. In production, set{" "}
-		<code>SENLY_URL</code> to your <code>https://</code> domain.
+		For local callbacks, run{" "}
+		<code className="inline-command">npx @senlys/cli@next init --tunnel</code>{" "}
+		and <code className="inline-command">npx @senlys/cli@next listen</code>. In
+		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
 	</StepItem>
 	<StepItem number="03" title="Inspect setup with doctor">
-		Run <code>npx @senlys/cli@next doctor</code> to inspect credentials,
-		callback URLs, webhook secrets, and database mode before accepting live
-		traffic.
+		Run <code className="inline-command">npx @senlys/cli@next doctor</code> to
+		inspect credentials, callback URLs, webhook secrets, and database mode
+		before accepting live traffic.
 	</StepItem>
 </StepRail>
 

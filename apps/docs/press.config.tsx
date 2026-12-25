@@ -40,6 +40,7 @@ import { packageName, releases } from "./src/components/changelog/updates";
 import {
 	ArchitectureFlow,
 	BrandCell,
+	DocsCode,
 	DocsHero,
 	FeatureGrid,
 	FeatureTile,
@@ -47,6 +48,7 @@ import {
 	RailCardGrid,
 	StepItem,
 	StepRail,
+	withInlineCommands,
 } from "./src/components/docs";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
@@ -72,6 +74,7 @@ import { docsOgProps, OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
+import { isInlineCommand, senlyCommandInText } from "./src/lib/inline-command";
 import { GITHUB_URL, SITE_ORIGIN } from "./src/lib/site";
 import {
 	getSharedTwoslashTransformer,
@@ -152,6 +155,7 @@ function withSiteName(node: ReactNode): ReactNode {
 const DESCRIPTION_CODE = new RegExp(
 	[
 		String.raw`(?<![\w./@-])(`,
+		senlyCommandInText.source + "|",
 		String.raw`[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)`,
 		String.raw`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[a-z][a-z0-9_]*)*`,
 		String.raw`|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`,
@@ -169,7 +173,14 @@ function withCodeBadges(text: string): ReactNode {
 		index % 2 === 0 ? (
 			part
 		) : (
-			<code key={part + index} className="docs-description-code">
+			<code
+				key={part + index}
+				className={
+					isInlineCommand(part)
+						? "docs-description-code inline-command"
+						: "docs-description-code"
+				}
+			>
 				{part}
 			</code>
 		),
@@ -520,6 +531,20 @@ export default defineConfig({
 					CodeBlockTabsTrigger: CodeTabTrigger,
 					a: createRelativeLink(loader, page),
 					td: BrandCell,
+					code: (props: ComponentProps<"code">) => (
+						<DocsCode
+							{...props}
+							cliPage={
+								page.url === "/docs/cli" || page.url.startsWith("/docs/cli/")
+							}
+						/>
+					),
+					Card: (props: ComponentProps<typeof defaultMdxComponents.Card>) => (
+						<defaultMdxComponents.Card
+							{...props}
+							description={withInlineCommands(props.description)}
+						/>
+					),
 					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
 					table: (props: ComponentProps<"table">) => (
 						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">

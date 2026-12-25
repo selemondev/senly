@@ -126,13 +126,13 @@ npx senly doctor
 
 ## Commands
 
-| Command | Description |
-| --- | --- |
-| [`init`](https://senly.dev/docs/cli/init) | Initialize Senly in a new or existing project. |
-| [`migrate`](https://senly.dev/docs/cli/migrate) | Manage database schema migrations. |
-| [`doctor`](https://senly.dev/docs/cli/doctor) | Diagnose configuration and connectivity issues. |
-| [`listen`](https://senly.dev/docs/cli/listen) | Forward webhook events to local applications. |
-| [`trigger`](https://senly.dev/docs/cli/trigger) | Simulate payment events and billing workflows. |
+| Command                                             | Description                                     |
+| --------------------------------------------------- | ----------------------------------------------- |
+| [**`init`**](https://senly.dev/docs/cli/init)       | Initialize Senly in a new or existing project.  |
+| [**`migrate`**](https://senly.dev/docs/cli/migrate) | Manage database schema migrations.              |
+| [**`doctor`**](https://senly.dev/docs/cli/doctor)   | Diagnose configuration and connectivity issues. |
+| [**`listen`**](https://senly.dev/docs/cli/listen)   | Forward webhook events to local applications.   |
+| [**`trigger`**](https://senly.dev/docs/cli/trigger) | Simulate payment events and billing workflows.  |
 
 Run the following command to explore available commands and options:
 
@@ -151,13 +151,13 @@ live payment provider credentials.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and application integration. |
-| [Schema](../schema) | Schema definitions, SQL generation, and database migrations. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
-| [Studio](../studio) | Browser-based inspection of billing infrastructure. |
-| [Webhooks](../webhooks) | Webhook signing, verification, and deduplication. |
+| Package                 | Description                                                  |
+| ----------------------- | ------------------------------------------------------------ |
+| [Core](../senly)        | Programmable billing engine and application integration.     |
+| [Schema](../schema)     | Schema definitions, SQL generation, and database migrations. |
+| [Sandbox](../sandbox)   | Local financial network simulation.                          |
+| [Studio](../studio)     | Browser-based inspection of billing infrastructure.          |
+| [Webhooks](../webhooks) | Webhook signing, verification, and deduplication.            |
 
 ## Documentation
 
