@@ -1,35 +1,38 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
 </p>
 
 <h1 align="center">Senly Ingestion</h1>
 
 <p align="center">
-  Convert raw usage readings into structured meter events for billing.
+  Convert software activity and hardware readings into idempotent Senly meter events.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ingestion"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/ingestion">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/ingestion"><strong>Documentation</strong></a> · <a href="https://github.com/selemondev/senly/tree/dev/packages/ingestion">Source</a> · <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
 </p>
 
-## Quick start
+## Requirements
 
-Ingestion requires Node.js 24 or later (or Bun). Deno is not supported.
+| Requirement      | Supported version                                                   |
+| ---------------- | ------------------------------------------------------------------- |
+| Node.js          | `24` or later, or Bun                                               |
+| Redis (optional) | Dedicated standalone primary with `ioredis` for durable checkpoints |
 
-| Package manager | Install                              |
+## Install
+
+| Package manager | Command                              |
 | --------------- | ------------------------------------ |
-| `npm`           | `npm install @senlys/ingestion@next` |
-| `pnpm`          | `pnpm add @senlys/ingestion@next`    |
-| `Yarn`          | `yarn add @senlys/ingestion@next`    |
-| `Bun`           | `bun add @senlys/ingestion@next`     |
+| npm             | `npm install @senlys/ingestion@next` |
+| pnpm            | `pnpm add @senlys/ingestion@next`    |
+| Yarn            | `yarn add @senlys/ingestion@next`    |
+| Bun             | `bun add @senlys/ingestion@next`     |
 
 ## Track cumulative counter deltas
 
-Record two cumulative byte readings with `CounterStrategy` to compute the delta.
+Create `counter.ts` to record two cumulative byte readings with `CounterStrategy` and print the emitted meter event properties.
+
+`counter.ts`
 
 ```ts
 import { CounterStrategy, Ingestion } from "@senlys/ingestion";
@@ -44,29 +47,52 @@ const usage = Ingestion({
 		},
 	},
 });
-
 const counter = usage
 	.strategy(new CounterStrategy({ property: "bytes" }))
 	.ingest("network_traffic")
 	.client({ externalCustomerId: "customer_1", device: "router_1" });
-
 const now = Date.now();
 await counter.record(100, { at: now - 1000 });
 await counter.record(145, { at: now });
 await usage.close();
 ```
 
-The first reading sets the `100` byte baseline, and the second emits a `45` byte meter event. Before process exit, call `usage.close()` to flush buffered events. Counter state stays in process memory by default, and a persistent store keeps baselines across restarts. `CounterStrategy` and `GaugeStrategy` reject incompatible client or checkpoint configuration for the same customer, event, and device before recording usage.
+The first reading sets the `100` byte baseline, and the `145` byte reading yields `45` bytes. During `await usage.close()`, the batch callback prints `[{ bytes: 45, device: "router_1", strategy: "counter" }]`. Before process exit, stop producers, await outstanding readings, and call `await usage.close()`. Counter and gauge state stays in process memory by default through `memoryStore()`.
 
-`DeltaStrategy` splits readings above `2,147,483,647` across multiple events with opaque idempotency keys. Split keys stay stable only when you pass `device` and a stable `id` and retry with the same timestamp and value. Without `id`, every `record()` call creates fresh keys. Drain outstanding split-reading retries before upgrading.
+`DeltaStrategy` splits readings above `2,147,483,647`. To preserve retry keys, pass `device` and a stable `id` with the same timestamp and value. Without `id`, each call creates fresh keys. Before an upgrade, drain outstanding split-reading retries.
 
 ## Redis checkpoints
 
-1. Use one dedicated standalone Redis primary that never expires, evicts, or rolls back acknowledged writes.
-2. Call `initializeRedisStore(redis)` once on a fresh Redis database to create the catalog.
-3. Save the returned `storeId` outside Redis, for example in `INGESTION_STORE_ID`.
+| Package manager | Command                                      |
+| --------------- | -------------------------------------------- |
+| npm             | `npm install @senlys/ingestion@next ioredis` |
+| pnpm            | `pnpm add @senlys/ingestion@next ioredis`    |
+| Yarn            | `yarn add @senlys/ingestion@next ioredis`    |
+| Bun             | `bun add @senlys/ingestion@next ioredis`     |
 
-Never call `initializeRedisStore(redis)` on startup or after data loss.
+1. Use one dedicated standalone Redis primary with persistence turned on and eviction and key expiry turned off.
+2. Stop all ingestion writers and execute `provision-ingestion.ts` once against a fresh Redis database. Never call `initializeRedisStore(redis)` on startup, after data loss, or after a lost reply. If the catalog exists, the call throws an error.
+3. Save the printed `storeId` outside Redis in `INGESTION_STORE_ID` and start writers through `ingestion.ts`.
+
+`provision-ingestion.ts`
+
+```ts
+import { initializeRedisStore } from "@senlys/ingestion";
+import { Redis } from "ioredis";
+
+const url = process.env.INGESTION_REDIS_URL;
+if (!url) throw new Error("Set INGESTION_REDIS_URL");
+const redis = new Redis(url);
+try {
+	console.log(`INGESTION_STORE_ID=${await initializeRedisStore(redis)}`);
+} finally {
+	redis.disconnect();
+}
+```
+
+Executing `provision-ingestion.ts` creates the Redis catalog and prints `INGESTION_STORE_ID=<uuid>`. In `ingestion.ts`, `./billing` is the configured Core module exporting `billing`.
+
+`ingestion.ts`
 
 ```ts
 import { Ingestion, redisStore } from "@senlys/ingestion";
@@ -76,16 +102,13 @@ import { billing } from "./billing";
 
 const url = process.env.INGESTION_REDIS_URL;
 const storeId = process.env.INGESTION_STORE_ID;
-if (!url || !storeId) {
+if (!url || !storeId)
 	throw new Error("Set INGESTION_REDIS_URL and INGESTION_STORE_ID");
-}
-
 const redis = new Redis(url);
 export const ingestion = Ingestion({
 	billing,
 	store: redisStore(redis, { storeId }),
 });
-
 export async function closeIngestion() {
 	try {
 		await ingestion.close();
@@ -96,28 +119,34 @@ export async function closeIngestion() {
 }
 ```
 
-`durable` controls whether `record` returns `persisted` after a checkpoint commit. Set `durable: true` on `redisStore` only when acknowledged Redis writes survive restarts and failover. `interval` controls batching on the strategy. Set `interval: 0` on a strategy to attempt a checkpoint save on each reading.
+`closeIngestion()` attempts a final send of buffered readings, disconnects Redis, and closes Core. That final send cannot guarantee delivery. Ingestion rejects counter and gauge configuration conflicts on the same customer, event, and device before recording and on an incompatible checkpoint after a restart.
 
-If another writer holds the Redis lease, direct `record` calls return `retry` with reason `SERIES_BUSY` without automatic retries. The caller must retry refused readings in order, while the MQTT subscriber retries `SERIES_BUSY` results only. If a writer loses its lease or detects a write conflict, `record` returns `conflict` and stops that stale writer. Replay unsaved readings in order on the active writer. If the primary checkpoint key is missing, `redisStore` recovers only from the exact latest catalog copy and never rolls back to a previous version. If the catalog is missing, `storeId` does not match, or a checkpoint is invalid, `record` rejects with `INVALID_CHECKPOINT` and reports `STORE_FAILED`.
+## Operational constraints
 
-Keep an external backup of Redis. Senly cannot detect a full rollback of the whole store. On custom stores without leases, keep one writer per series. For prerelease version 1 checkpoints, follow the [version 1 migration guide](https://beta.senly.dev/docs/ingestion#version-1-migration).
+| Topic               | Requirement                                                                                                                                                                                                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Retries             | Ingestion retries failed batch sends on transient network, `408`, `425`, `429`, and `5xx` errors. Ingestion isolates failing `4xx` events through `EVENT_REJECTED` and reports unsent events during `close()` through `SEND_FAILED`. An isolated `422` response on a counter or gauge stops that writer for the series.                                   |
+| Durability          | `durable` defaults to `false` on `redisStore`. Set `durable: true` only when acknowledged Redis writes survive restarts and failover. Set `interval: 0` on a strategy to save a checkpoint on each reading.                                                                                                                                               |
+| Series conflicts    | If another writer owns the lease, `record()` returns `{ status: "retry", reason: "SERIES_BUSY" }` and the caller must retry readings in time order. On lease loss or write conflict, `record()` returns `{ status: "conflict" }`, reports `CHECKPOINT_CONFLICT`, and stops that stale writer. Replay unsaved readings in time order on the active writer. |
+| Backups             | Keep an external Redis backup and retain source readings until billing accepts each event. Missing catalogs, mismatched `storeId`, or invalid checkpoints return `{ status: "rejected", reason: "INVALID_CHECKPOINT" }` and report `STORE_FAILED`.                                                                                                        |
+| Version 1 migration | Version 1 checkpoints do not convert to version 2. Stop producers, call `await ingestion.close()`, reconcile source readings, provision a clean version 2 store, and follow the [version 1 migration guide](https://senly.dev/docs/ingestion#version-1-migration).                                                                                        |
+
+See the [Ingestion overview](https://senly.dev/docs/ingestion) for configuration validation, queue capacity, and custom store contracts.
 
 ## Usage sources
 
-| Module                            | Input                                            |
-| --------------------------------- | ------------------------------------------------ |
-| `@senlys/ingestion`               | Counters, gauges, elapsed time, and byte streams |
-| `@senlys/ingestion/llm`           | Token usage                                      |
-| `@senlys/ingestion/s3`            | S3 uploads                                       |
-| `@senlys/ingestion/opentelemetry` | OpenTelemetry spans                              |
-| `@senlys/ingestion/mqtt`          | Device readings                                  |
+| Module                            | Guide                                                                                                                                     | Client package                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `@senlys/ingestion`               | [Hardware readings](https://senly.dev/docs/ingestion/hardware), [Streams and timers](https://senly.dev/docs/ingestion/streams-and-timers) | None                                                   |
+| `@senlys/ingestion/llm`           | [Token usage](https://senly.dev/docs/ingestion/llm)                                                                                       | `ai`, `openai`, `@anthropic-ai/sdk`, or `@tanstack/ai` |
+| `@senlys/ingestion/s3`            | [S3 uploads](https://senly.dev/docs/ingestion/s3)                                                                                         | `@aws-sdk/client-s3` (`^3.0.0`)                        |
+| `@senlys/ingestion/opentelemetry` | [OpenTelemetry](https://senly.dev/docs/ingestion/opentelemetry)                                                                           | `@opentelemetry/api`, `@opentelemetry/sdk-trace-base`  |
+| `@senlys/ingestion/mqtt`          | [MQTT devices](https://senly.dev/docs/ingestion/mqtt)                                                                                     | `mqtt`                                                 |
 
 ## Documentation
 
-- [Meters and aggregation](https://beta.senly.dev/docs/metering)
-- [Hardware readings](https://beta.senly.dev/docs/ingestion/hardware)
-- [Streams and timers](https://beta.senly.dev/docs/ingestion/streams-and-timers)
-- [Token usage](https://beta.senly.dev/docs/ingestion/llm)
+- [Ingestion overview](https://senly.dev/docs/ingestion)
+- [Meters and aggregation](https://senly.dev/docs/metering)
 
 ## License
 
