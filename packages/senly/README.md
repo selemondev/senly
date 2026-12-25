@@ -7,7 +7,7 @@
 <h1 align="center">Senly Core</h1>
 
 <p align="center">
-  Add checkout, subscriptions, and usage billing to TypeScript apps.
+  Server-side billing for TypeScript apps.
 </p>
 
 <p align="center">
@@ -18,18 +18,20 @@
 
 ## Introduction
 
-Senly Core is the billing library for Senly. Use it to accept payments, send invoices, and charge customers for what they use.
+Senly Core manages payments, subscriptions, and invoices in TypeScript applications.
 
 ## Features
 
-- **[Checkout sessions](https://senly.dev/docs/checkout)** · Create a checkout session for a one-time purchase or a subscription.
-- **[Subscriptions](https://senly.dev/docs/subscriptions)** · Bill customers each month or year and send renewal invoices.
-- **[Usage metering](https://senly.dev/docs/metering)** · Record usage events, such as API calls, and bill for the total.
-- **[Per-currency totals](https://senly.dev/docs/concepts/money)** · Keep amounts in minor units and calculate a separate total for each currency.
+- **[Checkout](https://senly.dev/docs/checkout)** · Accept a one-time payment or start a subscription.
+- **[Subscriptions](https://senly.dev/docs/subscriptions)** · Send invoices when a plan renews each month or year.
+- **[Usage billing](https://senly.dev/docs/metering)** · Apply prepaid credits before charging for extra usage.
+- **[Currencies](https://senly.dev/docs/concepts/money)** · Keep separate balances and invoice totals for each currency.
 
 ## Getting Started
 
-Use Node.js 24 or later, or Bun. Connect to PostgreSQL or MySQL and provide a Redis connection.
+### Installation
+
+Use Node.js 24 or later, or Bun. Senly needs Redis and either PostgreSQL or MySQL.
 
 ```sh
 npm install @senlys/core@next
@@ -44,60 +46,23 @@ npm install @senlys/core@next
 
 </details>
 
-Set a supported API version in `createSenly` and keep payment credentials in environment variables. Follow the [manual setup guide](https://senly.dev/docs/manual-setup) to connect the billing route.
+### Basic Usage
 
-<details>
-<summary>Serve billing requests</summary>
+Follow the [setup guide](https://senly.dev/docs/manual-setup) to create `src/billing.ts`. Keep payment credentials on the server.
 
-Every `createSenly` call requires an explicit supported API version such as `"2026-11-26"`. Senly rejects missing or unsupported versions at startup.
-
-`src/billing.ts`
+`src/customers.ts`
 
 ```ts
-import { createSenly, type SenlyOptions } from "@senlys/core";
+import { billing } from "./billing";
 
-export function billingHandler(options: Omit<SenlyOptions, "version">) {
-	const billing = createSenly({ ...options, version: "2026-11-26" });
-	return billing.handler;
-}
+const { data: customers } = await billing.customers.list({ limit: 10 });
 ```
-
-`billingHandler` returns the Fetch API handler to mount on an application route.
-
-</details>
-
-<details>
-<summary>Group per-currency amounts</summary>
-
-Store every amount as an integer in minor units paired with its 3-letter ISO currency code. Senly treats `USDC` on EVM and Solana and `USDT` on Tron as `USD` one to one, and never converts between currencies or mixes totals across currencies.
-
-`src/totals.ts`
-
-```ts
-import { shared } from "@senlys/core";
-
-const totals = shared.totalsByCurrency([
-	shared.money(150000, "KES"),
-	shared.money(5000, "KES"),
-	shared.money(1500, "USD"),
-	shared.money(500, "USD"),
-]);
-
-const kesTotal = totals.get("KES");
-const usdTotal = totals.get("USD");
-
-if (kesTotal && usdTotal) {
-	console.log(shared.formatMoney(kesTotal), shared.formatMoney(usdTotal));
-}
-```
-
-`totalsByCurrency` returns `155000` `KES` minor units and `2000` `USD` minor units in separate entries without converting between currencies. Call `shared.addMoney` when adding two amounts that share one currency.
-
-</details>
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
