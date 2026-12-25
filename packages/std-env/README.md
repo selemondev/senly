@@ -7,7 +7,7 @@
 <h1 align="center">Senly Environment</h1>
 
 <p align="center">
-  Read environment settings in Senly packages.
+  Environment configuration for Senly tools.
 </p>
 
 <p align="center">
@@ -18,36 +18,35 @@
 
 ## Introduction
 
-Senly Environment helps Senly packages read settings and distinguish development, test, and production environments.
+Senly Environment detects whether an app is in development, testing, or production.
 
 ## Features
 
-- **[Environment variables](https://senly.dev/docs/cli/environment-variables)** · Read a setting by name and detect when it is missing.
-- **[Environment mode](https://senly.dev/docs/concepts/environments)** · Tell whether the app is in development, test, or production.
-- **[Boolean settings](https://senly.dev/docs/cli/environment-variables)** · Read a flag as a true or false value.
+- **[Configuration](https://senly.dev/docs/cli/environment-variables)** · Read environment variables in Node.js and Bun.
+- **[Studio](https://senly.dev/docs/concepts/environments)** · Detect when Studio starts a billing instance.
+- **[Terminal colors](https://senly.dev/docs/cli/environment-variables)** · Match the log colors to the terminal’s color support.
 
 ## Getting Started
 
-This package is private to the Senly workspace. It has no separate install.
+### Installation
 
-Read an optional environment variable across runtimes with `getEnvVar`.
+This package is private to the Senly workspace. Follow the [project setup instructions](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md#set-up-the-project) to install the dependencies.
 
-`read-env.ts`
+### Basic Usage
+
+`env.ts`
 
 ```ts
 import { getEnvVar } from "@senly/std-env";
 
 const environment = getEnvVar("NODE_ENV");
-console.log(environment);
 ```
-
-The example prints the value of `NODE_ENV` when set, or `undefined` when the variable is absent. Enforce required environment variables in the calling package, and never print secrets or credentials to logs or terminal output.
-
-See the [CLI environment variables](https://senly.dev/docs/cli/environment-variables) for supported settings.
 
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
