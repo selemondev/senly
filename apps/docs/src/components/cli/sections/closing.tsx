@@ -34,7 +34,7 @@ export async function CliClosing() {
 						Read the CLI reference
 					</a>
 					<a
-						href="/docs"
+						href={`${CLI_DOCS_URL}#quick-start`}
 						className="inline-flex min-h-11 items-center rounded-lg border border-fd-border bg-fd-card/60 px-5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 					>
 						Read the quickstart

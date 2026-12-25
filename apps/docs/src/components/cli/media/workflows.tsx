@@ -29,7 +29,7 @@ const workflows = [
 		id: "migrations",
 		title: "Safe migrations",
 		link: "Explore Schema migrations",
-		href: "/schema#migrations",
+		href: "/docs/schema/guides/migrations",
 		group: "Database",
 	},
 	{
