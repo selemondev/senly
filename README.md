@@ -81,57 +81,6 @@ to choose how they collect and settle payments.
 
 Use one payment rail or combine multiple rails within the same application.
 
-## Getting Started
-
-### Installation
-
-Run the following command in an existing project or an empty directory.
-
-Requires Node.js 24 or later, or Bun.
-
-```sh
-npx @senlys/cli@next init
-```
-
-<details>
-<summary>pnpm, Yarn, or Bun</summary>
-
-```sh
-# pnpm
-pnpm dlx @senlys/cli@next init
-
-# Yarn
-yarn dlx @senlys/cli@next init
-
-# Bun
-bunx @senlys/cli@next init
-```
-
-</details>
-
-### Basic Usage
-
-Interact with your billing instance directly from your application.
-
-```ts
-import { billing } from "./billing";
-
-const product = await billing.products.create({
-  name: "Pro",
-});
-```
-
-Read the [basic usage guide](https://senly.dev/docs/basic-usage) to
-configure pricing, create checkout sessions, and explore the billing API.
-
-For manual configuration, refer to the
-[manual setup guide](https://senly.dev/docs/manual-setup).
-
-## Documentation
-
-Visit [senly.dev/docs](https://senly.dev/docs) to explore the framework,
-its APIs, packages, integrations, and extension points.
-
 ## Contributing
 
 Senly is free and open-source software. Contributions to the framework,
