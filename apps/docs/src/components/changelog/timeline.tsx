@@ -4,32 +4,29 @@ import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { CopyButton } from "@senly/ui/react/copy-button";
 import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@senly/ui/react/input-group";
-import {
 	Select,
 	SelectContent,
 	SelectGroup,
-	SelectLabel,
 	SelectItem,
+	SelectLabel,
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/react/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import {
 	ArrowUpRight,
+	FileText,
+	GitCommitHorizontal,
 	ListFilter,
 	Package,
 	Rss,
-	Search,
 	Tag,
 	X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { CommitHistory } from "./commit-history";
+import { ChangelogSearch } from "./search";
 import { packageName, releases, type Update } from "./updates";
 
 import "./theme.css";
@@ -192,6 +189,56 @@ function Entry({ entry }: { entry: Update }) {
 }
 
 export function Timeline() {
+	const [view, setView] = useState("notes");
+	useEffect(() => {
+		function syncView() {
+			setView(window.location.hash === "#commits" ? "commits" : "notes");
+		}
+		syncView();
+		window.addEventListener("hashchange", syncView);
+		return () => window.removeEventListener("hashchange", syncView);
+	}, []);
+	return (
+		<Tabs
+			className="mx-auto max-w-5xl min-w-0 gap-0! pt-5"
+			value={view}
+			onValueChange={(value) => {
+				const url = new URL(window.location.href);
+				url.hash = value === "commits" ? "commits" : "";
+				window.history.replaceState(window.history.state, "", url);
+				setView(String(value));
+			}}
+		>
+			<TabsList
+				className="grid! w-full! grid-cols-[1.2fr_1fr] sm:w-64!"
+				aria-label="Changelog views"
+			>
+				<TabsTrigger className="group" value="notes">
+					<FileText
+						aria-hidden="true"
+						className="size-4 group-data-[active]:text-brand-text group-hover:text-brand-text"
+					/>
+					Release notes
+				</TabsTrigger>
+				<TabsTrigger className="group" value="commits">
+					<GitCommitHorizontal
+						aria-hidden="true"
+						className="size-4 group-data-[active]:text-brand-text group-hover:text-brand-text"
+					/>
+					Commits
+				</TabsTrigger>
+			</TabsList>
+			<TabsContent value="notes" keepMounted>
+				<ReleaseNotes />
+			</TabsContent>
+			<TabsContent value="commits">
+				<CommitHistory />
+			</TabsContent>
+		</Tabs>
+	);
+}
+
+function ReleaseNotes() {
 	const [query, setQuery] = useState("");
 	const [change, setChange] = useState("All changes");
 	const [selected, setSelected] = useState("All packages");
@@ -203,16 +250,16 @@ export function Timeline() {
 			element.scrollIntoView({ block: "start" });
 	}
 
-	function clearSearch() {
-		setQuery("");
-		search.current?.focus({ preventScroll: true });
+	function changeQuery(value: string) {
+		setQuery(value);
 		showResults();
 	}
 
 	function clearFilters() {
 		setSelected("All packages");
 		setChange("All changes");
-		clearSearch();
+		changeQuery("");
+		search.current?.focus({ preventScroll: true });
 	}
 
 	const term = query.trim().toLowerCase();
@@ -264,54 +311,16 @@ export function Timeline() {
 		count > 0 && (selected !== "All packages" || change !== "All changes");
 	return (
 		<div ref={timeline} className="mx-auto max-w-5xl">
-			<div
-				role="search"
+			<search
 				aria-label="Filter updates"
 				className="changelog-accent sticky top-14 z-10 grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-x-3 gap-y-2 border-b border-fd-border bg-fd-background py-4 md:grid-cols-[minmax(10rem,16rem)_22rem_minmax(5.25rem,1fr)] md:gap-x-4 md:py-5"
 			>
-				<InputGroup className="group/search">
-					<InputGroupAddon>
-						<Search
-							aria-hidden="true"
-							className="size-4 group-focus-within/search:text-brand-text"
-						/>
-					</InputGroupAddon>
-					<InputGroupInput
-						ref={search}
-						role="searchbox"
-						inputMode="search"
-						autoComplete="off"
-						spellCheck={false}
-						onKeyDown={(event) => {
-							if (
-								event.key === "Escape" &&
-								query &&
-								!event.nativeEvent.isComposing
-							) {
-								event.preventDefault();
-								clearSearch();
-							}
-						}}
-						placeholder="Search updates"
-						aria-label="Search updates"
-						value={query}
-						onChange={(event) => {
-							setQuery(event.target.value);
-							showResults();
-						}}
-					/>
-					{query && (
-						<InputGroupAddon align="inline-end">
-							<InputGroupButton
-								size="icon-xs"
-								aria-label="Clear search"
-								onClick={clearSearch}
-							>
-								<X aria-hidden="true" />
-							</InputGroupButton>
-						</InputGroupAddon>
-					)}
-				</InputGroup>
+				<ChangelogSearch
+					search={search}
+					label="Search updates"
+					query={query}
+					onChange={changeQuery}
+				/>
 
 				<div className="col-span-full row-start-2 grid grid-cols-2 gap-2 md:col-span-1 md:row-start-auto md:gap-3">
 					<Select
@@ -413,7 +422,7 @@ export function Timeline() {
 						</span>
 					</a>
 				</div>
-			</div>
+			</search>
 			<span role="status" className="sr-only">
 				{count} {count === 1 ? "update" : "updates"}
 			</span>
