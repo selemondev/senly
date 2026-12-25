@@ -1,4 +1,5 @@
-export const description = "New features and fixes across Senly.";
+export const description =
+	"Latest changes, improvements, and fixes across the Senly ecosystem.";
 
 export type Update = {
 	slug: string;
