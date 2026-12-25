@@ -7,7 +7,7 @@
 <h1 align="center">Senly Webhooks</h1>
 
 <p align="center">
-  Sign webhook deliveries and detect repeat requests.
+  Signed webhook deliveries for Senly.
 </p>
 
 <p align="center">
@@ -18,18 +18,20 @@
 
 ## Introduction
 
-Senly Webhooks helps you tell whether a webhook came from the expected sender and whether you have already processed it.
+Senly Webhooks signs outgoing notifications and authenticates incoming ones.
 
 ## Features
 
-- **[Outgoing signatures](https://senly.dev/docs/webhooks)** · Sign the request body and add the signature to the delivery headers.
-- **[Signature inspection](https://senly.dev/docs/webhooks)** · Compare the signature with one calculated from the original request body and the endpoint secret.
-- **[Retries](https://senly.dev/docs/concepts/idempotency)** · Store each delivery ID to avoid processing the same delivery twice.
-- **[Destination URLs](https://senly.dev/docs/webhooks)** · Inspect each destination URL before your app sends a webhook request.
+- **[Signatures](https://senly.dev/docs/webhooks)** · Detect changes to a notification after the sender signed it.
+- **[Delivery times](https://senly.dev/docs/webhooks)** · Reject notifications that arrive outside the allowed time window.
+- **[Retries](https://senly.dev/docs/concepts/idempotency)** · Identify repeated deliveries of the same notification.
+- **[Destinations](https://senly.dev/docs/webhooks)** · Reject webhook addresses that point to private networks.
 
 ## Getting Started
 
-Use Node.js 24 or later, or Bun. Keep the endpoint secret on the server.
+### Installation
+
+Use Node.js 24 or later, or Bun. Keep signing secrets on the server.
 
 ```sh
 npm install @senlys/webhooks@next
@@ -44,38 +46,25 @@ npm install @senlys/webhooks@next
 
 </details>
 
-Pass the original request to `verifyWebhookFromRequest` before reading the body. See the [webhook guide](https://senly.dev/docs/webhooks) for signing and delivery options.
+### Basic Usage
 
-<details>
-<summary>Inspect a webhook request</summary>
-
-Signature inspection reads the raw request body. Pass the unmodified `Request` and the endpoint secret to `verifyWebhookFromRequest`.
-
-`webhook.ts`
+`src/webhook.ts`
 
 ```ts
 import { verifyWebhookFromRequest } from "@senlys/webhooks";
 
-export async function receive(
-	request: Request,
-	secret: string,
-	processOnce: (id: string, event: unknown) => Promise<void>,
-) {
+export async function readEvent(request: Request, secret: string) {
 	const result = await verifyWebhookFromRequest(request, { secret });
-	if (!result.ok) return new Response("Invalid signature", { status: 401 });
-
-	await processOnce(result.id, result.event);
-	return new Response(null, { status: 204 });
+	if (!result.ok) throw new Error("Invalid webhook");
+	return result.event;
 }
 ```
 
-If `result.ok` is `false`, `receive` returns HTTP `401` and stops before processing the event. If `result.ok` is `true`, `receive` passes `result.id` and `result.event` to `processOnce` and returns HTTP `204`. Store `result.id` to deduplicate retried deliveries before updating account state.
-
-</details>
-
 ## Contributing
 
-Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
+Contributions are welcome. [Report a bug or request a feature](https://github.com/selemondev/senly/issues).
+
+To change code or docs, follow the [contributing guide](https://github.com/selemondev/senly/blob/dev/CONTRIBUTING.md) and open a pull request against `dev`.
 
 ## License
 
