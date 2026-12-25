@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { type Brand, renderBrandText } from "../site/brand-label";
 import { CommitHistory } from "./commit-history";
 import { ChangelogSearch } from "./search";
 import { packageName, releases, type Update } from "./updates";
@@ -94,6 +95,7 @@ function InvoiceComparison() {
 
 function Entry({ entry }: { entry: Update }) {
 	const { slug, title, date, summary, details, href, category } = entry;
+	const brands = new Set<Brand>();
 	return (
 		<article
 			id={slug}
@@ -139,7 +141,7 @@ function Entry({ entry }: { entry: Update }) {
 				</a>
 			</h3>
 			<p className="mt-3 max-w-[64ch] wrap-anywhere text-base leading-relaxed text-pretty text-fd-muted-foreground">
-				{summary}
+				{renderBrandText(summary, brands)}
 			</p>
 			{slug === "portal-invoices" && <InvoiceComparison />}
 			{slug === "schema-visualizer" && (
@@ -160,10 +162,10 @@ function Entry({ entry }: { entry: Update }) {
 					/>
 				</picture>
 			)}
-			<ul className="mt-5 list-disc space-y-1.5 pl-5 text-[0.9375rem] leading-relaxed text-pretty marker:text-fd-muted-foreground">
+			<ul className="mt-5 list-disc space-y-1.5 pl-5 wrap-anywhere text-[0.9375rem] leading-relaxed text-pretty marker:text-fd-muted-foreground">
 				{details.map((item) => (
 					<li key={item} className="pl-1">
-						{item}
+						{renderBrandText(item, brands)}
 					</li>
 				))}
 			</ul>
