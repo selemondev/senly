@@ -1,24 +1,34 @@
 <p align="center">
-  <a href="https://senly.dev"><img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Environment</h1>
 
 <p align="center">
-  Read environment variables, detect runtimes, and share terminal and logging helpers across Senly packages.
+  Read environment settings in Senly packages.
 </p>
 
 <p align="center">
-  <a href="https://senly.dev/docs/configuration"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/std-env">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/configuration">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/std-env">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-The Environment package is private to the Senly workspace and has no standalone install.
+## Introduction
 
-## Read an environment variable
+Senly Environment helps Senly packages read settings and distinguish development, test, and production environments.
+
+## Features
+
+- **[Environment variables](https://senly.dev/docs/cli/environment-variables)** · Read a setting by name and detect when it is missing.
+- **[Environment mode](https://senly.dev/docs/concepts/environments)** · Tell whether the app is in development, test, or production.
+- **[Boolean settings](https://senly.dev/docs/cli/environment-variables)** · Read a flag as a true or false value.
+
+## Getting Started
+
+This package is private to the Senly workspace. It has no separate install.
 
 Read an optional environment variable across runtimes with `getEnvVar`.
 
@@ -33,18 +43,12 @@ console.log(environment);
 
 The example prints the value of `NODE_ENV` when set, or `undefined` when the variable is absent. Enforce required environment variables in the calling package, and never print secrets or credentials to logs or terminal output.
 
-## Source files
+See the [CLI environment variables](https://senly.dev/docs/cli/environment-variables) for supported settings.
 
-- [`env.ts`](./src/env.ts)
-- [`errors.ts`](./src/errors.ts)
-- [`logger.ts`](./src/logger.ts)
-- [`color-depth.ts`](./src/color-depth.ts)
+## Contributing
 
-## Documentation
-
-- [Environments](https://senly.dev/docs/concepts/environments)
-- [CLI environment variables](https://senly.dev/docs/cli/environment-variables)
+Open an [issue](https://github.com/selemondev/senly/issues) to report a bug or request a feature.
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/std-env/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.
