@@ -320,6 +320,11 @@ html:has(#nd-nav) {
 	font-size: var(--text-base);
 }
 
+#industries,
+#frameworks {
+	@apply max-md:scroll-mt-14;
+}
+
 [role="dialog"] div[data-search-header] {
 	border-top-left-radius: calc(0.75rem - 1px);
 	border-top-right-radius: calc(0.75rem - 1px);

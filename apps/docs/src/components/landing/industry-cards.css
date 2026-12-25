@@ -1,0 +1,429 @@
+.industry-card,
+.industry-dialog {
+	--accent: var(--senly-color-brand);
+	--flare: color-mix(
+		in oklch,
+		var(--senly-color-brand) 70%,
+		var(--senly-color-info)
+	);
+	--shade: var(--senly-color-brand-emphasis);
+	--tint: var(--senly-color-warning);
+	--surface: var(--senly-color-card);
+}
+.industry-card {
+	--space: clamp(1.25rem, 2.1vw, 2rem);
+	position: relative;
+	min-width: 0;
+	isolation: isolate;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	width: 100%;
+	overflow: clip;
+	padding: var(--space);
+	background: var(--surface);
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-surface);
+	color: var(--senly-color-foreground);
+	font-variant-numeric: tabular-nums;
+}
+:is(.industry-card, .industry-dialog):is(
+	[data-art="solar"],
+	[data-art="storage"],
+	[data-art="sim"]
+) {
+	--accent: var(--senly-color-info);
+	--flare: color-mix(
+		in oklch,
+		var(--senly-color-info) 80%,
+		var(--senly-color-brand)
+	);
+	--shade: var(--senly-color-info-subtle-foreground);
+	--tint: color-mix(in srgb, var(--senly-color-info) 30%, var(--surface));
+}
+:is(.industry-card, .industry-dialog):is(
+	[data-art="sensor"],
+	[data-art="charger"],
+	[data-art="api"]
+) {
+	--flare: var(--senly-color-warning);
+	--shade: color-mix(
+		in srgb,
+		var(--senly-color-brand) 60%,
+		var(--senly-color-destructive)
+	);
+	--tint: color-mix(in srgb, var(--senly-color-brand) 28%, var(--surface));
+}
+.industry-card header {
+	min-height: 7rem;
+}
+.industry-art {
+	display: grid;
+	place-items: center;
+	position: relative;
+	z-index: -1;
+	margin: 0 calc(-1 * var(--space));
+}
+.industry-art::before {
+	content: "";
+	position: absolute;
+	inset: -18% -12%;
+	background:
+		linear-gradient(
+			158deg,
+			transparent 36%,
+			color-mix(in srgb, var(--surface) 60%, transparent) 38%,
+			transparent 39%
+		),
+		linear-gradient(
+			160deg,
+			transparent 19%,
+			var(--tint) 38%,
+			var(--accent) 48%,
+			var(--surface) 52%,
+			var(--accent) 53%,
+			var(--flare) 58%,
+			var(--tint) 66%,
+			transparent 74%
+		);
+	mask-image: linear-gradient(transparent, black 38%, black 62%, transparent);
+	filter: blur(5px);
+	opacity: 0.38;
+}
+.industry-art::after {
+	content: "";
+	position: absolute;
+	inset: -8% 0;
+	background: url("/home/grain.png");
+	opacity: 0.045;
+	mix-blend-mode: multiply;
+	mask-image: linear-gradient(transparent, black 22%, black 78%, transparent);
+}
+.industry-art svg {
+	width: 100%;
+	max-width: 28rem;
+	filter: drop-shadow(0 12px 12px var(--senly-color-input));
+}
+.industry-flow {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	margin-top: 1.25rem;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+}
+.industry-flow > :last-child {
+	font-size: var(--senly-text-lg);
+	font-weight: 600;
+}
+.industry-path {
+	flex: 1;
+	overflow: hidden;
+	background: linear-gradient(
+			var(--senly-color-input),
+			var(--senly-color-input)
+		)
+		center / 100% 1px no-repeat;
+}
+.industry-path span {
+	display: block;
+	height: 3px;
+	background: linear-gradient(
+			90deg,
+			transparent,
+			var(--senly-color-brand) 48%,
+			transparent 50%
+		)
+		left center / 2rem 100% no-repeat;
+	animation: usage-event 6s linear infinite both paused;
+}
+.industry-card:nth-child(3n + 2) .industry-path span {
+	animation-delay: 2s;
+}
+.industry-card:nth-child(3n + 3) .industry-path span {
+	animation-delay: 4s;
+}
+.industries[data-playing="true"]:not(:has([data-open="true"]))
+	.industry-card[data-visible][data-open="false"]:not(:hover, :focus-within)
+	.industry-path
+	span {
+	animation-play-state: running;
+}
+@keyframes usage-event {
+	0%,
+	70% {
+		transform: translateX(-1rem);
+	}
+	100% {
+		transform: translateX(100%);
+	}
+}
+.industry-dialog .industry-art {
+	--space: 1.5rem;
+	margin-block: calc(-1 * var(--space)) 0.75rem;
+	height: clamp(6rem, 20dvh, 10rem);
+	overflow: clip;
+}
+.industry-dialog .industry-art svg {
+	position: absolute;
+	height: 90%;
+}
+.industry-dialog .industry-art::before,
+.industry-dialog .industry-art::after {
+	inset-block: -10% 0;
+}
+.industry-breakdown {
+	font-variant-numeric: tabular-nums;
+}
+.industry-breakdown > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-height: 2.25rem;
+}
+.industry-breakdown dt {
+	color: var(--senly-color-muted-foreground);
+}
+.industry-breakdown dd {
+	text-align: right;
+	font-weight: 500;
+}
+.industry-breakdown a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
+	gap: 0.25rem;
+}
+.industry-breakdown a:is(:hover, :focus-visible) {
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.industry-total {
+	border-block: 1px solid var(--senly-color-border);
+	padding-block: 1rem;
+	margin-block: 0.5rem;
+}
+.industry-total dd {
+	font-size: var(--senly-text-xl);
+}
+@media (prefers-reduced-motion: reduce) {
+	.industry-path span {
+		animation: none;
+	}
+}
+
+@media (min-width: 40rem) {
+	.industry-card {
+		container: industry / inline-size;
+	}
+	.industry-card[data-art="chip"] {
+		grid-column: span 2;
+		min-height: 19rem;
+	}
+	.industry-art svg {
+		max-width: 17rem;
+	}
+}
+
+@media (min-width: 64rem) {
+	.industry-card:is([data-art="sim"], [data-art="agent"]) {
+		grid-column: span 2;
+	}
+}
+
+@container industry (min-width: 30rem) {
+	.industry-card header {
+		min-height: 0;
+		margin-block: auto 0;
+	}
+	.industry-card h3 {
+		font-size: var(--senly-text-xl);
+	}
+	.industry-card header p,
+	.industry-card .industry-flow {
+		width: 43%;
+	}
+	.industry-card header button {
+		position: absolute;
+		right: var(--space);
+		top: var(--space);
+	}
+	.industry-card .industry-flow {
+		margin-block: 2rem auto;
+	}
+	.industry-card .industry-art {
+		position: absolute;
+		inset: 0 0 0 40%;
+		margin: 0;
+		mask-image: linear-gradient(to right, transparent, black 30%);
+	}
+	.industry-card .industry-art svg {
+		max-width: none;
+		width: 94%;
+		height: 100%;
+		position: absolute;
+	}
+}
+
+.charge-level {
+	transform-origin: 131px 168px;
+	transform: scaleX(0.28);
+}
+.radio-waves path:not(:first-child),
+.signal-bars path:nth-child(n + 3) {
+	opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.industry-art
+		:is(
+			.chip-face,
+			.panel-face,
+			.square-face,
+			.chip-mark path,
+			.server-tray,
+			.server-front,
+			.server-lid,
+			.thermostat-knob,
+			.jaw-left,
+			.jaw-right,
+			.charge-level
+		) {
+		transition: transform 460ms var(--senly-ease-surface);
+	}
+	.chip-pins {
+		transition: stroke-width 400ms var(--senly-ease-surface);
+	}
+	.panel-reflection {
+		transition: transform 600ms var(--senly-ease-surface);
+	}
+	.thermostat-arc {
+		transition: stroke-dasharray 460ms var(--senly-ease-surface);
+	}
+	.thermostat-idle,
+	.thermostat-active,
+	.signal-bars path,
+	.radio-waves path {
+		transition: opacity 150ms var(--senly-ease-control);
+	}
+	.jaw-left {
+		transform-origin: 240px 146px;
+	}
+	.jaw-right {
+		transform-origin: 264px 146px;
+	}
+	.package-face {
+		transition:
+			transform 460ms var(--senly-ease-surface) 80ms,
+			opacity 180ms ease-out 160ms;
+	}
+	.sdk-module {
+		transition: transform 320ms var(--senly-ease-surface);
+	}
+	.package-mark,
+	.module-symbol {
+		transition: opacity 150ms ease-out;
+	}
+	.package-mark {
+		transition-delay: 200ms;
+	}
+	.industry-card:is(:hover, :focus-within) {
+		& :is(.square-face, .panel-face, .server-front) {
+			transform: none;
+		}
+		& .chip-face {
+			transform: scale(1.08);
+		}
+		& .chip-pins {
+			stroke-width: 20;
+		}
+		& .chip-mark path:first-child {
+			transform: translateX(9px);
+		}
+		& .chip-mark path:last-child {
+			transform: translateX(-9px);
+		}
+		& .panel-reflection {
+			transform: translateX(330px);
+		}
+		& .thermostat-knob {
+			transform: rotate(47deg);
+		}
+		& .thermostat-arc {
+			stroke-dasharray: 91 100;
+		}
+		& .thermostat-idle {
+			opacity: 0;
+		}
+		& .thermostat-active {
+			opacity: 1;
+		}
+		& .server-tray {
+			transform: translateY(-36.25px);
+		}
+		& .server-tray[data-level="-46"] {
+			transform: translateY(-64.25px);
+		}
+		& .server-tray[data-level="46"] {
+			transform: translateY(-8.25px);
+		}
+		& .server-lid {
+			transform: scaleY(0);
+		}
+		& .jaw-left {
+			transform: rotate(24deg);
+		}
+		& .jaw-right {
+			transform: rotate(-24deg);
+		}
+		& .charge-level {
+			transform: scaleX(1);
+			transition-duration: 800ms;
+		}
+		& :is(.signal-bars, .radio-waves) path {
+			opacity: 1;
+		}
+		& :is(.signal-bars, .radio-waves) path:nth-child(3) {
+			transition-delay: 120ms;
+		}
+		& .signal-bars path:nth-child(4) {
+			transition-delay: 240ms;
+		}
+		& .package-face {
+			transition-delay: 0ms;
+			transform: none;
+		}
+		& [data-side="top"] {
+			transform: matrix(1, 0, 0, 0.01, 0, -77);
+			opacity: 0;
+		}
+		& [data-side="right"] {
+			transform: matrix(0.01, 0, 0, 1, 77, 0);
+			opacity: 0;
+		}
+		& .package-mark {
+			opacity: 0;
+			transition-delay: 0ms;
+		}
+		& .module-symbol {
+			opacity: 1;
+			transition-delay: 180ms;
+		}
+		& .sdk-module {
+			transition-delay: 140ms;
+		}
+		& .package-face > g:first-child > .sdk-module {
+			transform: translate(-10px, -10px);
+		}
+		& .package-face > g:nth-child(2) > .sdk-module {
+			transform: translate(10px, -10px);
+		}
+		& .package-face > g:nth-child(3) > .sdk-module {
+			transform: translate(-10px, 10px);
+		}
+		& .package-face > g:nth-child(4) > .sdk-module {
+			transform: translate(10px, 10px);
+		}
+	}
+}
