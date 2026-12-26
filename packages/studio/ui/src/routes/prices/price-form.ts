@@ -517,7 +517,8 @@ const issueErrors = (
 				errors.trialDays ??= TRIAL_DAYS;
 				break;
 			case "usage_aggregation":
-				errors.aggregation ??= issue.message;
+				if (values.billing === "METERED") errors.meterId ??= issue.message;
+				else errors.aggregation ??= issue.message;
 				break;
 			case "transform_quantity":
 				if (part === "round") errors.rounding ??= issue.message;
