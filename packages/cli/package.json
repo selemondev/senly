@@ -56,7 +56,8 @@
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
     "cross-spawn": "^7.1.2",
-    "jiti": "^2.7.0"
+    "jiti": "^2.7.0",
+    "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.0",
