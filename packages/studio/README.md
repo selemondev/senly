@@ -150,13 +150,13 @@ npx @senlys/cli init
 
 ## Launch Options
 
-| Option | Description |
-| --- | --- |
-| `--instance <path>` | Path to the configured billing instance module. |
-| `--read-only` | Restrict the session to inspection without mutations. |
-| `--no-open` | Print the local URL without automatically opening a browser. |
-| `--port <number>` | Select a port between 4983 and 4993. |
-| `--help` | Display available launch options. |
+| Option              | Description                                                  |
+| ------------------- | ------------------------------------------------------------ |
+| `--instance <path>` | Path to the configured billing instance module.              |
+| `--read-only`       | Restrict the session to inspection without mutations.        |
+| `--no-open`         | Print the local URL without automatically opening a browser. |
+| `--port <number>`   | Select a port between 4983 and 4993.                         |
+| `--help`            | Display available launch options.                            |
 
 ## Development Workflow
 
@@ -223,17 +223,17 @@ for configuration and operational boundaries.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and financial operations. |
-| [CLI](../cli) | Project initialization, migrations, diagnostics, and event simulation. |
-| [Sandbox](../sandbox) | Local mobile money and stablecoin network simulation. |
-| [Schema](../schema) | Extensible database definitions and SQL compilation. |
-| [Webhooks](../webhooks) | Webhook signing, verification, and event deduplication. |
-| [Ingestion](../ingestion) | Usage collection and consumption measurement. |
-| [Logger](../logger) | Structured logging and contextual event records. |
-| [UI](../ui) | Accessible interface primitives. |
-| [MCP](../mcp) | Agent-accessible documentation and billing tools. |
+| Package                   | Description                                                            |
+| ------------------------- | ---------------------------------------------------------------------- |
+| [Core](../senly)          | Programmable billing engine and financial operations.                  |
+| [CLI](../cli)             | Project initialization, migrations, diagnostics, and event simulation. |
+| [Sandbox](../sandbox)     | Local mobile money and stablecoin network simulation.                  |
+| [Schema](../schema)       | Extensible database definitions and SQL compilation.                   |
+| [Webhooks](../webhooks)   | Webhook signing, verification, and event deduplication.                |
+| [Ingestion](../ingestion) | Usage collection and consumption measurement.                          |
+| [Logger](../logger)       | Structured logging and contextual event records.                       |
+| [UI](../ui)               | Accessible interface primitives.                                       |
+| [MCP](../mcp)             | Agent-accessible documentation and billing tools.                      |
 
 ## Documentation
 

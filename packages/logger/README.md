@@ -102,13 +102,13 @@ an application logger.
 
 ```ts
 import {
-  createAppLogger,
-  createConsoleDrain,
-  initRuntimeLogger,
+	createAppLogger,
+	createConsoleDrain,
+	initRuntimeLogger,
 } from "@senlys/logger";
 
 await initRuntimeLogger("billing", {
-  drain: createConsoleDrain(),
+	drain: createConsoleDrain(),
 });
 
 const log = createAppLogger();
@@ -141,13 +141,13 @@ than replace them.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing engine and financial operations. |
-| [Errors](../errors) | Structured error contracts and contextual error information. |
-| [Telemetry](../telemetry) | Application telemetry infrastructure. |
-| [Shared](../shared) | Common contracts, types, and utilities. |
-| [Studio](../studio) | Inspection and diagnostics for billing infrastructure. |
+| Package                   | Description                                                  |
+| ------------------------- | ------------------------------------------------------------ |
+| [Core](../senly)          | Billing engine and financial operations.                     |
+| [Errors](../errors)       | Structured error contracts and contextual error information. |
+| [Telemetry](../telemetry) | Application telemetry infrastructure.                        |
+| [Shared](../shared)       | Common contracts, types, and utilities.                      |
+| [Studio](../studio)       | Inspection and diagnostics for billing infrastructure.       |
 
 ## Documentation
 

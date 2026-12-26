@@ -151,13 +151,13 @@ and exposed to their users.
 
 ### Requirements
 
-| Requirement | Supported configuration |
-| --- | --- |
-| Runtime | Node.js 24 or later, or Bun |
-| Language | TypeScript |
-| Database | PostgreSQL or MySQL |
-| Redis | Supported ioredis or Upstash configuration |
-| Payment credentials | Required for live payment integrations |
+| Requirement         | Supported configuration                    |
+| ------------------- | ------------------------------------------ |
+| Runtime             | Node.js 24 or later, or Bun                |
+| Language            | TypeScript                                 |
+| Database            | PostgreSQL or MySQL                        |
+| Redis               | Supported ioredis or Upstash configuration |
+| Payment credentials | Required for live payment integrations     |
 
 Live payment credentials are not required for local payment simulation.
 
@@ -199,18 +199,13 @@ Senly exposes `createSenly` as the entry point for constructing
 a configured billing instance.
 
 ```ts
-import {
-  createSenly,
-  type SenlyOptions,
-} from "@senlys/core";
+import { createSenly, type SenlyOptions } from "@senlys/core";
 
-export function createBilling(
-  options: Omit<SenlyOptions, "version">,
-) {
-  return createSenly({
-    ...options,
-    version: "2026-11-26",
-  });
+export function createBilling(options: Omit<SenlyOptions, "version">) {
+	return createSenly({
+		...options,
+		version: "2026-11-26",
+	});
 }
 ```
 
@@ -231,7 +226,7 @@ application code.
 import { billing } from "./billing";
 
 const product = await billing.products.create({
-  name: "Pro",
+	name: "Pro",
 });
 ```
 
@@ -241,7 +236,7 @@ const product = await billing.products.create({
 import { billing } from "./billing";
 
 const { data: customers } = await billing.customers.list({
-  limit: 10,
+	limit: 10,
 });
 ```
 
@@ -254,34 +249,33 @@ by your application.
 import { billing } from "./billing";
 
 export async function startCheckout(
-  customerId: string,
-  priceId: string,
-  attemptId: string,
+	customerId: string,
+	priceId: string,
+	attemptId: string,
 ) {
-  const checkout = await billing.checkout.sessions.create(
-    {
-      mode: "SUBSCRIPTION",
-      customer_id: customerId,
-      line_items: [
-        {
-          price_id: priceId,
-          quantity: 1,
-        },
-      ],
-      success_url: "/welcome",
-      cancel_url: "/pricing",
-    },
-    {
-      idempotencyKey:
-        `checkout-${customerId}-${priceId}-${attemptId}`,
-    },
-  );
+	const checkout = await billing.checkout.sessions.create(
+		{
+			mode: "SUBSCRIPTION",
+			customer_id: customerId,
+			line_items: [
+				{
+					price_id: priceId,
+					quantity: 1,
+				},
+			],
+			success_url: "/welcome",
+			cancel_url: "/pricing",
+		},
+		{
+			idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}`,
+		},
+	);
 
-  if (checkout.url === null) {
-    throw new Error("Checkout URL unavailable");
-  }
+	if (checkout.url === null) {
+		throw new Error("Checkout URL unavailable");
+	}
 
-  return checkout.url;
+	return checkout.url;
 }
 ```
 
@@ -298,23 +292,23 @@ for session configuration and payment workflows.
 Core exposes programmable resources that can be composed
 into application-specific billing workflows.
 
-| Resource | Responsibility |
-| --- | --- |
-| Customers | Customer identities and billing relationships. |
-| Products | Billable products and services. |
-| Prices | Pricing models and billing intervals. |
-| Subscriptions | Recurring billing agreements and lifecycles. |
-| Invoices | Financial obligations and payment records. |
-| Checkout sessions | Customer-facing payment workflows. |
-| Payment intents | Payment initiation and confirmation. |
-| Payment receipts | Recorded incoming payments and their resolution. |
-| Meters | Definitions of billable consumption. |
-| Meter events | Recorded resource consumption. |
-| Credits | Prepaid consumption and applicable balances. |
-| Entitlements | Feature access, benefits, and usage allowances. |
-| Credit notes | Adjustments to invoiced amounts. |
-| Refunds | Payment reversal workflows. |
-| Webhooks | Event-driven application integrations. |
+| Resource          | Responsibility                                   |
+| ----------------- | ------------------------------------------------ |
+| Customers         | Customer identities and billing relationships.   |
+| Products          | Billable products and services.                  |
+| Prices            | Pricing models and billing intervals.            |
+| Subscriptions     | Recurring billing agreements and lifecycles.     |
+| Invoices          | Financial obligations and payment records.       |
+| Checkout sessions | Customer-facing payment workflows.               |
+| Payment intents   | Payment initiation and confirmation.             |
+| Payment receipts  | Recorded incoming payments and their resolution. |
+| Meters            | Definitions of billable consumption.             |
+| Meter events      | Recorded resource consumption.                   |
+| Credits           | Prepaid consumption and applicable balances.     |
+| Entitlements      | Feature access, benefits, and usage allowances.  |
+| Credit notes      | Adjustments to invoiced amounts.                 |
+| Refunds           | Payment reversal workflows.                      |
+| Webhooks          | Event-driven application integrations.           |
 
 Refer to the [API reference](https://senly.dev/docs/api)
 for resource contracts and supported operations.
@@ -331,18 +325,18 @@ into a single monetary total.
 import { shared } from "@senlys/core";
 
 const totals = shared.totalsByCurrency([
-  shared.money(150_000, "KES"),
-  shared.money(5_000, "KES"),
-  shared.money(1_500, "USD"),
-  shared.money(500, "USD"),
+	shared.money(150_000, "KES"),
+	shared.money(5_000, "KES"),
+	shared.money(1_500, "USD"),
+	shared.money(500, "USD"),
 ]);
 
 const kesTotal = totals.get("KES");
 const usdTotal = totals.get("USD");
 
 if (kesTotal && usdTotal) {
-  console.log(shared.formatMoney(kesTotal));
-  console.log(shared.formatMoney(usdTotal));
+	console.log(shared.formatMoney(kesTotal));
+	console.log(shared.formatMoney(usdTotal));
 }
 ```
 
@@ -359,13 +353,13 @@ for monetary representation, currency isolation, and arithmetic.
 
 Senly Core supports independently configured payment networks.
 
-| Payment rail | Network | Asset or currency |
-| --- | --- | --- |
-| Mobile money | M-PESA / Daraja | KES |
-| Stablecoins | EVM | USDC |
-| Stablecoins | Solana | USDC |
-| Stablecoins | Tron | USDT |
-| HTTP payments | x402 | Supported facilitator configurations |
+| Payment rail  | Network         | Asset or currency                    |
+| ------------- | --------------- | ------------------------------------ |
+| Mobile money  | M-PESA / Daraja | KES                                  |
+| Stablecoins   | EVM             | USDC                                 |
+| Stablecoins   | Solana          | USDC                                 |
+| Stablecoins   | Tron            | USDT                                 |
+| HTTP payments | x402            | Supported facilitator configurations |
 
 Applications can configure one or multiple supported payment
 rails according to their business requirements.
@@ -454,19 +448,19 @@ real funds or requiring live payment provider credentials.
 Core exposes dedicated entry points for server-side integration
 and supporting functionality.
 
-| Entry point | Responsibility |
-| --- | --- |
-| `@senlys/core` | Billing instance, resource contracts, initialization, and shared utilities. |
-| `@senlys/core/plugins` | Built-in billing plugins. |
-| `@senlys/core/schemas` | Request and response schemas. |
-| `@senlys/core/errors` | Structured error contracts. |
-| `@senlys/core/storage` | Storage adapters. |
-| `@senlys/core/redis` | Redis integration utilities. |
-| `@senlys/core/logger` | Logging infrastructure. |
-| `@senlys/core/openapi` | OpenAPI generation. |
-| `@senlys/core/security` | Security-related utilities. |
-| `@senlys/core/daraja` | Daraja PayBill URL registration utilities. |
-| `@senlys/core/dev-chains` | Local blockchain development utilities. |
+| Entry point               | Responsibility                                                              |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `@senlys/core`            | Billing instance, resource contracts, initialization, and shared utilities. |
+| `@senlys/core/plugins`    | Built-in billing plugins.                                                   |
+| `@senlys/core/schemas`    | Request and response schemas.                                               |
+| `@senlys/core/errors`     | Structured error contracts.                                                 |
+| `@senlys/core/storage`    | Storage adapters.                                                           |
+| `@senlys/core/redis`      | Redis integration utilities.                                                |
+| `@senlys/core/logger`     | Logging infrastructure.                                                     |
+| `@senlys/core/openapi`    | OpenAPI generation.                                                         |
+| `@senlys/core/security`   | Security-related utilities.                                                 |
+| `@senlys/core/daraja`     | Daraja PayBill URL registration utilities.                                  |
+| `@senlys/core/dev-chains` | Local blockchain development utilities.                                     |
 
 ## Use Cases
 
@@ -509,27 +503,27 @@ Report security vulnerabilities through the
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Schema](../schema) | Type-safe schema definitions, composition, and SQL compilation. |
-| [Ingestion](../ingestion) | Transform raw consumption into billable usage events. |
-| [State Machines](../machines) | Financial resource lifecycle and transition rules. |
-| [Shared](../shared) | Common contracts, monetary utilities, and resource types. |
-| [Redis](../redis) | Redis adapters and caching infrastructure. |
-| [Webhooks](../webhooks) | Webhook signing, verification, and event deduplication. |
-| [Email](../email) | Provider-agnostic transactional email delivery. |
-| [Logger](../logger) | Structured logging and contextual event records. |
-| [Errors](../errors) | Shared error codes and structured error contracts. |
-| [Billing Core](../billing-core) | Framework-independent billing interface behavior. |
-| [UI](../ui) | Accessible interface primitives. |
-| [React](../react) | Billing components for React. |
-| [Vue](../vue) | Billing components for Vue. |
-| [Svelte](../svelte) | Billing components for Svelte. |
-| [Nuxt](../nuxt) | Native Nuxt integration. |
-| [CLI](../cli) | Development and operational tooling. |
-| [Sandbox](../sandbox) | Local payment network simulation. |
-| [Studio](../studio) | Inspection and administration of billing infrastructure. |
-| [MCP](../mcp) | Agent-accessible documentation and billing tools. |
+| Package                         | Description                                                     |
+| ------------------------------- | --------------------------------------------------------------- |
+| [Schema](../schema)             | Type-safe schema definitions, composition, and SQL compilation. |
+| [Ingestion](../ingestion)       | Transform raw consumption into billable usage events.           |
+| [State Machines](../machines)   | Financial resource lifecycle and transition rules.              |
+| [Shared](../shared)             | Common contracts, monetary utilities, and resource types.       |
+| [Redis](../redis)               | Redis adapters and caching infrastructure.                      |
+| [Webhooks](../webhooks)         | Webhook signing, verification, and event deduplication.         |
+| [Email](../email)               | Provider-agnostic transactional email delivery.                 |
+| [Logger](../logger)             | Structured logging and contextual event records.                |
+| [Errors](../errors)             | Shared error codes and structured error contracts.              |
+| [Billing Core](../billing-core) | Framework-independent billing interface behavior.               |
+| [UI](../ui)                     | Accessible interface primitives.                                |
+| [React](../react)               | Billing components for React.                                   |
+| [Vue](../vue)                   | Billing components for Vue.                                     |
+| [Svelte](../svelte)             | Billing components for Svelte.                                  |
+| [Nuxt](../nuxt)                 | Native Nuxt integration.                                        |
+| [CLI](../cli)                   | Development and operational tooling.                            |
+| [Sandbox](../sandbox)           | Local payment network simulation.                               |
+| [Studio](../studio)             | Inspection and administration of billing infrastructure.        |
+| [MCP](../mcp)                   | Agent-accessible documentation and billing tools.               |
 
 ## Documentation
 

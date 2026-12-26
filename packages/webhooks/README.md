@@ -136,16 +136,16 @@ Create a signed webhook payload using a shared signing secret.
 import { signPayload } from "@senlys/webhooks";
 
 const body = JSON.stringify({
-  type: "resource.created",
-  data: {
-    id: "resource_123",
-  },
+	type: "resource.created",
+	data: {
+		id: "resource_123",
+	},
 });
 
 const headers = await signPayload(
-  "delivery_123",
-  body,
-  process.env.WEBHOOK_SECRET!,
+	"delivery_123",
+	body,
+	process.env.WEBHOOK_SECRET!,
 );
 ```
 
@@ -167,12 +167,10 @@ to between 24 and 64 bytes.
 ```ts
 import { findWebhookSecretProblem } from "@senlys/webhooks";
 
-const problem = findWebhookSecretProblem(
-  process.env.WEBHOOK_SECRET!,
-);
+const problem = findWebhookSecretProblem(process.env.WEBHOOK_SECRET!);
 
 if (problem) {
-  throw new Error(problem);
+	throw new Error(problem);
 }
 ```
 
@@ -193,19 +191,16 @@ and signature headers.
 ```ts
 import { verifyWebhookFromRequest } from "@senlys/webhooks";
 
-export async function readEvent(
-  request: Request,
-  secret: string,
-) {
-  const result = await verifyWebhookFromRequest(request, {
-    secret,
-  });
+export async function readEvent(request: Request, secret: string) {
+	const result = await verifyWebhookFromRequest(request, {
+		secret,
+	});
 
-  if (!result.ok) {
-    throw result.error;
-  }
+	if (!result.ok) {
+		throw result.error;
+	}
 
-  return result.event;
+	return result.event;
 }
 ```
 
@@ -217,15 +212,15 @@ preserving the caller's ability to access its body.
 
 A successful result contains:
 
-| Property | Description |
-| --- | --- |
-| `ok` | Indicates successful verification. |
-| `id` | Authenticated webhook delivery identifier. |
-| `timestamp` | Authenticated Unix timestamp. |
-| `signature` | Received signature header. |
-| `body` | Original signed request body. |
-| `event` | Parsed JSON payload. |
-| `headers` | Required webhook signature headers. |
+| Property    | Description                                |
+| ----------- | ------------------------------------------ |
+| `ok`        | Indicates successful verification.         |
+| `id`        | Authenticated webhook delivery identifier. |
+| `timestamp` | Authenticated Unix timestamp.              |
+| `signature` | Received signature header.                 |
+| `body`      | Original signed request body.              |
+| `event`     | Parsed JSON payload.                       |
+| `headers`   | Required webhook signature headers.        |
 
 Signature verification authenticates the payload but does
 not validate its application-specific structure.
@@ -237,10 +232,10 @@ before executing business logic.
 
 Senly Webhooks supports two signature schemes.
 
-| Algorithm | Signature version | Verification material |
-| --- | --- | --- |
-| HMAC-SHA256 | `v1` | Shared signing secret |
-| Ed25519 | `v2a` | Trusted public key and endpoint identity |
+| Algorithm   | Signature version | Verification material                    |
+| ----------- | ----------------- | ---------------------------------------- |
+| HMAC-SHA256 | `v1`              | Shared signing secret                    |
+| Ed25519     | `v2a`             | Trusted public key and endpoint identity |
 
 ### HMAC-SHA256
 
@@ -283,15 +278,14 @@ other Ed25519 webhook signature formats.
 ```ts
 import { generateSigningKeyPair } from "@senlys/webhooks";
 
-const { privateKey, publicKey } =
-  await generateSigningKeyPair();
+const { privateKey, publicKey } = await generateSigningKeyPair();
 ```
 
 Generated keys use the following representations:
 
-| Prefix | Purpose |
-| --- | --- |
-| `whsk_` | Ed25519 private signing key. |
+| Prefix  | Purpose                          |
+| ------- | -------------------------------- |
+| `whsk_` | Ed25519 private signing key.     |
 | `whpk_` | Ed25519 public verification key. |
 
 Store the private key securely on the sender.
@@ -301,27 +295,22 @@ receivers through an authenticated configuration channel.
 ### Sign with a Private Key
 
 ```ts
-import {
-  importSigningKey,
-  signAsymmetric,
-} from "@senlys/webhooks";
+import { importSigningKey, signAsymmetric } from "@senlys/webhooks";
 
-const key = await importSigningKey(
-  process.env.WEBHOOK_PRIVATE_KEY!,
-);
+const key = await importSigningKey(process.env.WEBHOOK_PRIVATE_KEY!);
 
 const body = JSON.stringify({
-  type: "resource.created",
+	type: "resource.created",
 });
 
 const timestamp = Math.floor(Date.now() / 1000);
 
 const signature = await signAsymmetric(
-  "endpoint_123",
-  "delivery_123",
-  timestamp,
-  body,
-  key,
+	"endpoint_123",
+	"delivery_123",
+	timestamp,
+	body,
+	key,
 );
 ```
 
@@ -331,16 +320,16 @@ const signature = await signAsymmetric(
 import { verifyWebhookFromRequest } from "@senlys/webhooks";
 
 export async function readEvent(request: Request) {
-  const result = await verifyWebhookFromRequest(request, {
-    endpointId: "endpoint_123",
-    publicKeys: [process.env.WEBHOOK_PUBLIC_KEY!],
-  });
+	const result = await verifyWebhookFromRequest(request, {
+		endpointId: "endpoint_123",
+		publicKeys: [process.env.WEBHOOK_PUBLIC_KEY!],
+	});
 
-  if (!result.ok) {
-    throw result.error;
-  }
+	if (!result.ok) {
+		throw result.error;
+	}
 
-  return result.event;
+	return result.event;
 }
 ```
 
@@ -351,10 +340,10 @@ trusted configuration, not from unverified request headers.
 
 ### Standard Headers
 
-| Header | Responsibility |
-| --- | --- |
-| `webhook-id` | Unique delivery identifier. |
-| `webhook-timestamp` | Unix timestamp in seconds. |
+| Header              | Responsibility                          |
+| ------------------- | --------------------------------------- |
+| `webhook-id`        | Unique delivery identifier.             |
+| `webhook-timestamp` | Unix timestamp in seconds.              |
 | `webhook-signature` | One or more space-separated signatures. |
 
 ### Senly Delivery Headers
@@ -362,12 +351,12 @@ trusted configuration, not from unverified request headers.
 Senly also provides delivery metadata for its event
 delivery infrastructure.
 
-| Header | Responsibility |
-| --- | --- |
-| `senly-event-type` | Event classification. |
-| `senly-version` | API version associated with the event. |
-| `senly-trigger` | Event trigger classification. |
-| `senly-attempt` | Delivery attempt number. |
+| Header              | Responsibility                                                 |
+| ------------------- | -------------------------------------------------------------- |
+| `senly-event-type`  | Event classification.                                          |
+| `senly-version`     | API version associated with the event.                         |
+| `senly-trigger`     | Event trigger classification.                                  |
+| `senly-attempt`     | Delivery attempt number.                                       |
 | `senly-endpoint-id` | Endpoint identifier for deliveries without asymmetric signing. |
 
 The `webhookDeliveryHeaders` utility constructs standard
@@ -433,8 +422,8 @@ The tolerance can be configured per verification operation.
 
 ```ts
 const result = await verifyWebhookFromRequest(request, {
-  secret: process.env.WEBHOOK_SECRET!,
-  tolerance: 120,
+	secret: process.env.WEBHOOK_SECRET!,
+	tolerance: 120,
 });
 ```
 
@@ -455,55 +444,55 @@ processing leases.
 
 ```ts
 import {
-  processWebhookOnce,
-  verifyWebhookFromRequest,
-  type WebhookReceiptStore,
+	processWebhookOnce,
+	verifyWebhookFromRequest,
+	type WebhookReceiptStore,
 } from "@senlys/webhooks";
 
 export async function handleWebhook(
-  request: Request,
-  store: WebhookReceiptStore,
-  secret: string,
-  handle: (event: unknown) => Promise<void>,
+	request: Request,
+	store: WebhookReceiptStore,
+	secret: string,
+	handle: (event: unknown) => Promise<void>,
 ) {
-  const result = await verifyWebhookFromRequest(request, {
-    secret,
-  });
+	const result = await verifyWebhookFromRequest(request, {
+		secret,
+	});
 
-  if (!result.ok) {
-    return new Response("Invalid webhook", {
-      status: 400,
-    });
-  }
+	if (!result.ok) {
+		return new Response("Invalid webhook", {
+			status: 400,
+		});
+	}
 
-  const outcome = await processWebhookOnce(
-    result,
-    {
-      store,
-      scope: "billing-events",
-      retentionMs: 30 * 86_400_000,
-      leaseMs: 60_000,
-    },
-    handle,
-  );
+	const outcome = await processWebhookOnce(
+		result,
+		{
+			store,
+			scope: "billing-events",
+			retentionMs: 30 * 86_400_000,
+			leaseMs: 60_000,
+		},
+		handle,
+	);
 
-  if (outcome === "busy") {
-    return new Response("Delivery is being processed", {
-      status: 503,
-    });
-  }
+	if (outcome === "busy") {
+		return new Response("Delivery is being processed", {
+			status: 503,
+		});
+	}
 
-  return new Response(null, { status: 204 });
+	return new Response(null, { status: 204 });
 }
 ```
 
 ### Processing Outcomes
 
-| Outcome | Description |
-| --- | --- |
+| Outcome     | Description                                                      |
+| ----------- | ---------------------------------------------------------------- |
 | `processed` | The event handler completed and receipt recording was attempted. |
-| `duplicate` | An existing processing receipt was found. |
-| `busy` | Another processing attempt currently holds the delivery lease. |
+| `duplicate` | An existing processing receipt was found.                        |
+| `busy`      | Another processing attempt currently holds the delivery lease.   |
 
 A busy delivery should be retried rather than acknowledged
 as successfully processed.
@@ -513,11 +502,11 @@ as successfully processed.
 The receipt store must provide atomic operations for
 lease acquisition and conditional lease release.
 
-| Operation | Responsibility |
-| --- | --- |
-| `get` | Retrieve an existing processing receipt. |
+| Operation     | Responsibility                                           |
+| ------------- | -------------------------------------------------------- |
+| `get`         | Retrieve an existing processing receipt.                 |
 | `setIfAbsent` | Atomically create a lease or receipt with an expiration. |
-| `delIfValue` | Release a lease only when its ownership token matches. |
+| `delIfValue`  | Release a lease only when its ownership token matches.   |
 
 Processing receipts are isolated by the configured scope
 and authenticated delivery identifier.
@@ -569,22 +558,18 @@ Destination validation includes:
 
 ```ts
 import { lookup } from "node:dns/promises";
-import {
-  validateWebhookDestinationUrl,
-} from "@senlys/webhooks";
 
-await validateWebhookDestinationUrl(
-  "https://example.com/webhooks",
-  {
-    resolveHostname: async (hostname) => {
-      const records = await lookup(hostname, {
-        all: true,
-      });
+import { validateWebhookDestinationUrl } from "@senlys/webhooks";
 
-      return records.map((record) => record.address);
-    },
-  },
-);
+await validateWebhookDestinationUrl("https://example.com/webhooks", {
+	resolveHostname: async (hostname) => {
+		const records = await lookup(hostname, {
+			all: true,
+		});
+
+		return records.map((record) => record.address);
+	},
+});
 ```
 
 Hostname-based destinations require a resolver.
@@ -592,12 +577,12 @@ Every returned IP address must satisfy the destination rules.
 
 ### Destination Utilities
 
-| Export | Responsibility |
-| --- | --- |
-| `findWebhookUrlProblem` | Inspect URL syntax and static destination restrictions without DNS resolution. |
-| `assertAllowedWebhookAddress` | Validate an individual IPv4 or IPv6 address. |
-| `resolveAllowedWebhookAddresses` | Resolve a hostname and validate all returned addresses. |
-| `validateWebhookDestinationUrl` | Validate destination URLs and resolved addresses. |
+| Export                           | Responsibility                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `findWebhookUrlProblem`          | Inspect URL syntax and static destination restrictions without DNS resolution. |
+| `assertAllowedWebhookAddress`    | Validate an individual IPv4 or IPv6 address.                                   |
+| `resolveAllowedWebhookAddresses` | Resolve a hostname and validate all returned addresses.                        |
+| `validateWebhookDestinationUrl`  | Validate destination URLs and resolved addresses.                              |
 
 ### Transport Responsibilities
 
@@ -620,17 +605,17 @@ all SSRF attacks.
 Webhook verification returns structured errors that allow
 applications to distinguish authentication and payload failures.
 
-| Error code | Description |
-| --- | --- |
-| `MISSING_HEADERS` | Required signature headers are missing. |
-| `INVALID_TIMESTAMP` | Timestamp or tolerance configuration is invalid. |
-| `TIMESTAMP_TOO_OLD` | Timestamp exceeds the allowed age. |
-| `TIMESTAMP_TOO_NEW` | Timestamp exceeds the permitted future tolerance. |
-| `INVALID_SECRET` | Signing or verification material is invalid. |
-| `SIGNATURE_MISMATCH` | No acceptable signature could be verified. |
-| `BODY_UNREADABLE` | The request body could not be read. |
-| `INVALID_JSON` | The authenticated body is not valid JSON. |
-| `VERIFICATION_FAILED` | Verification could not be completed. |
+| Error code            | Description                                       |
+| --------------------- | ------------------------------------------------- |
+| `MISSING_HEADERS`     | Required signature headers are missing.           |
+| `INVALID_TIMESTAMP`   | Timestamp or tolerance configuration is invalid.  |
+| `TIMESTAMP_TOO_OLD`   | Timestamp exceeds the allowed age.                |
+| `TIMESTAMP_TOO_NEW`   | Timestamp exceeds the permitted future tolerance. |
+| `INVALID_SECRET`      | Signing or verification material is invalid.      |
+| `SIGNATURE_MISMATCH`  | No acceptable signature could be verified.        |
+| `BODY_UNREADABLE`     | The request body could not be read.               |
+| `INVALID_JSON`        | The authenticated body is not valid JSON.         |
+| `VERIFICATION_FAILED` | Verification could not be completed.              |
 
 Verification failures should not result in the execution
 of application event handlers.
@@ -643,54 +628,54 @@ responses to external callers.
 
 ### Signing
 
-| Export | Responsibility |
-| --- | --- |
-| `sign` | Generate an HMAC-SHA256 signature using an explicit timestamp. |
-| `signPayload` | Generate standard symmetric signature headers. |
-| `webhookDeliveryHeaders` | Construct signed webhook delivery headers. |
-| `generateSigningKeyPair` | Generate an Ed25519 signing key pair. |
-| `importSigningKey` | Import an encoded Ed25519 private key. |
-| `signAsymmetric` | Generate an endpoint-bound Ed25519 signature. |
-| `extractKey` | Decode a symmetric signing secret. |
-| `findWebhookSecretProblem` | Validate signing secret encoding and length. |
+| Export                     | Responsibility                                                 |
+| -------------------------- | -------------------------------------------------------------- |
+| `sign`                     | Generate an HMAC-SHA256 signature using an explicit timestamp. |
+| `signPayload`              | Generate standard symmetric signature headers.                 |
+| `webhookDeliveryHeaders`   | Construct signed webhook delivery headers.                     |
+| `generateSigningKeyPair`   | Generate an Ed25519 signing key pair.                          |
+| `importSigningKey`         | Import an encoded Ed25519 private key.                         |
+| `signAsymmetric`           | Generate an endpoint-bound Ed25519 signature.                  |
+| `extractKey`               | Decode a symmetric signing secret.                             |
+| `findWebhookSecretProblem` | Validate signing secret encoding and length.                   |
 
 ### Verification
 
-| Export | Responsibility |
-| --- | --- |
-| `verify` | Verify a symmetric webhook signature. |
-| `verifyWithOptions` | Verify a symmetric or asymmetric signature. |
+| Export                     | Responsibility                                                    |
+| -------------------------- | ----------------------------------------------------------------- |
+| `verify`                   | Verify a symmetric webhook signature.                             |
+| `verifyWithOptions`        | Verify a symmetric or asymmetric signature.                       |
 | `verifyWebhookFromRequest` | Verify a Fetch API request and parse its authenticated JSON body. |
-| `WebhookVerificationError` | Structured webhook verification error. |
+| `WebhookVerificationError` | Structured webhook verification error.                            |
 
 ### Processing
 
-| Export | Responsibility |
-| --- | --- |
-| `processWebhookOnce` | Coordinate deduplicated webhook processing. |
-| `WebhookReceiptStore` | Storage contract for processing receipts and leases. |
-| `WebhookProcessingOptions` | Scope, retention, storage, and lease configuration. |
+| Export                     | Responsibility                                       |
+| -------------------------- | ---------------------------------------------------- |
+| `processWebhookOnce`       | Coordinate deduplicated webhook processing.          |
+| `WebhookReceiptStore`      | Storage contract for processing receipts and leases. |
+| `WebhookProcessingOptions` | Scope, retention, storage, and lease configuration.  |
 
 ### Destination Validation
 
-| Export | Responsibility |
-| --- | --- |
-| `findWebhookUrlProblem` | Perform static destination URL inspection. |
-| `assertAllowedWebhookAddress` | Validate a resolved network address. |
+| Export                           | Responsibility                              |
+| -------------------------------- | ------------------------------------------- |
+| `findWebhookUrlProblem`          | Perform static destination URL inspection.  |
+| `assertAllowedWebhookAddress`    | Validate a resolved network address.        |
 | `resolveAllowedWebhookAddresses` | Resolve and validate destination addresses. |
-| `validateWebhookDestinationUrl` | Validate webhook destinations. |
-| `HostnameResolver` | Hostname resolution contract. |
+| `validateWebhookDestinationUrl`  | Validate webhook destinations.              |
+| `HostnameResolver`               | Hostname resolution contract.               |
 
 ### Constants
 
-| Export | Value or responsibility |
-| --- | --- |
-| `STANDARD_HEADERS` | Standard webhook signature header names. |
-| `SENLY_HEADERS` | Senly delivery metadata header names. |
-| `SECRET_PREFIX` | `whsec_` |
-| `TOLERANCE_SECONDS` | `300` |
-| `WEBHOOK_SECRET_MIN_BYTES` | `24` |
-| `WEBHOOK_SECRET_MAX_BYTES` | `64` |
+| Export                     | Value or responsibility                  |
+| -------------------------- | ---------------------------------------- |
+| `STANDARD_HEADERS`         | Standard webhook signature header names. |
+| `SENLY_HEADERS`            | Senly delivery metadata header names.    |
+| `SECRET_PREFIX`            | `whsec_`                                 |
+| `TOLERANCE_SECONDS`        | `300`                                    |
+| `WEBHOOK_SECRET_MIN_BYTES` | `24`                                     |
+| `WEBHOOK_SECRET_MAX_BYTES` | `64`                                     |
 
 ## Design Principles
 
@@ -771,15 +756,15 @@ Report security vulnerabilities privately through the
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing events, webhook scheduling, delivery, and retry orchestration. |
-| [Redis](../redis) | Redis-backed caching and storage integration. |
-| [Errors](../errors) | Structured verification and delivery error contracts. |
-| [Shared](../shared) | Shared domain contracts and resource definitions. |
-| [CLI](../cli) | Local webhook testing and development tooling. |
-| [Studio](../studio) | Inspection of webhook deliveries and billing resources. |
-| [Sandbox](../sandbox) | Local simulation of financial network callbacks. |
+| Package               | Description                                                            |
+| --------------------- | ---------------------------------------------------------------------- |
+| [Core](../senly)      | Billing events, webhook scheduling, delivery, and retry orchestration. |
+| [Redis](../redis)     | Redis-backed caching and storage integration.                          |
+| [Errors](../errors)   | Structured verification and delivery error contracts.                  |
+| [Shared](../shared)   | Shared domain contracts and resource definitions.                      |
+| [CLI](../cli)         | Local webhook testing and development tooling.                         |
+| [Studio](../studio)   | Inspection of webhook deliveries and billing resources.                |
+| [Sandbox](../sandbox) | Local simulation of financial network callbacks.                       |
 
 ## Documentation
 

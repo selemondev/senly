@@ -97,10 +97,7 @@ currency.
 ```ts
 import { addMoney, money } from "@senly/shared";
 
-const total = addMoney(
-  money(1500, "USD"),
-  money(500, "USD"),
-);
+const total = addMoney(money(1500, "USD"), money(500, "USD"));
 ```
 
 The resulting amount represents 2,000 USD minor units,
@@ -119,8 +116,8 @@ npm install @senlys/core
 import { shared } from "@senlys/core";
 
 const total = shared.addMoney(
-  shared.money(1500, "USD"),
-  shared.money(500, "USD"),
+	shared.money(1500, "USD"),
+	shared.money(500, "USD"),
 );
 
 console.log(shared.formatMoney(total));
@@ -136,10 +133,10 @@ monetary operations without relying on floating-point
 decimal arithmetic for financial amounts.
 
 | Currency | Minor units | Monetary value |
-| --- | ---: | ---: |
-| USD | 1500 | USD 15.00 |
-| KES | 150000 | KES 1,500.00 |
-| JPY | 1500 | JPY 1,500 |
+| -------- | ----------: | -------------: |
+| USD      |        1500 |      USD 15.00 |
+| KES      |      150000 |   KES 1,500.00 |
+| JPY      |        1500 |      JPY 1,500 |
 
 The relationship between minor units and monetary values
 depends on the currency.
@@ -153,18 +150,18 @@ independent unless an explicit currency conversion occurs.
 import { shared } from "@senlys/core";
 
 const totals = shared.totalsByCurrency([
-  shared.money(1500, "USD"),
-  shared.money(500, "USD"),
-  shared.money(150_000, "KES"),
-  shared.money(5_000, "KES"),
+	shared.money(1500, "USD"),
+	shared.money(500, "USD"),
+	shared.money(150_000, "KES"),
+	shared.money(5_000, "KES"),
 ]);
 
 const usd = totals.get("USD");
 const kes = totals.get("KES");
 
 if (usd && kes) {
-  console.log(shared.formatMoney(usd));
-  console.log(shared.formatMoney(kes));
+	console.log(shared.formatMoney(usd));
+	console.log(shared.formatMoney(kes));
 }
 ```
 
@@ -189,26 +186,26 @@ These contracts provide a consistent representation of
 customer state across server-side billing operations
 and customer-facing interfaces.
 
-| Contract | Responsibility |
-| --- | --- |
-| `CustomerState` | Customer billing and entitlement state. |
-| `CustomerStateBenefit` | Benefits associated with customer access. |
-| `CustomerStateGrant` | Granted entitlements and allowances. |
-| `CustomerStateLimit` | Customer-specific limits. |
-| `CustomerStateUsageLimit` | Usage allowances and consumption limits. |
-| `BrowserCustomerState` | Customer state intended for browser consumption. |
+| Contract                  | Responsibility                                   |
+| ------------------------- | ------------------------------------------------ |
+| `CustomerState`           | Customer billing and entitlement state.          |
+| `CustomerStateBenefit`    | Benefits associated with customer access.        |
+| `CustomerStateGrant`      | Granted entitlements and allowances.             |
+| `CustomerStateLimit`      | Customer-specific limits.                        |
+| `CustomerStateUsageLimit` | Usage allowances and consumption limits.         |
+| `BrowserCustomerState`    | Customer state intended for browser consumption. |
 
 ## Entitlement Utilities
 
 Shared entitlement utilities allow applications to evaluate
 customer access and usage against their current customer state.
 
-| Utility | Responsibility |
-| --- | --- |
-| `check` | Evaluate customer entitlements. |
-| `checkFlag` | Evaluate feature flag access. |
-| `checkUsage` | Evaluate usage-based access. |
-| `limit` | Resolve customer limit information. |
+| Utility          | Responsibility                                          |
+| ---------------- | ------------------------------------------------------- |
+| `check`          | Evaluate customer entitlements.                         |
+| `checkFlag`      | Evaluate feature flag access.                           |
+| `checkUsage`     | Evaluate usage-based access.                            |
+| `limit`          | Resolve customer limit information.                     |
 | `toBrowserState` | Convert customer state into its browser representation. |
 
 These utilities separate entitlement evaluation from
@@ -245,14 +242,14 @@ their respective packages.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and financial operations. |
-| [State Machines](../machines) | Financial resource lifecycle and transition rules. |
-| [Billing Core](../billing-core) | Framework-independent billing interface behavior. |
-| [Errors](../errors) | Structured error contracts and error codes. |
-| [Schema](../schema) | Extensible database definitions and SQL compilation. |
-| [Ingestion](../ingestion) | Usage collection and consumption measurement. |
+| Package                         | Description                                           |
+| ------------------------------- | ----------------------------------------------------- |
+| [Core](../senly)                | Programmable billing engine and financial operations. |
+| [State Machines](../machines)   | Financial resource lifecycle and transition rules.    |
+| [Billing Core](../billing-core) | Framework-independent billing interface behavior.     |
+| [Errors](../errors)             | Structured error contracts and error codes.           |
+| [Schema](../schema)             | Extensible database definitions and SQL compilation.  |
+| [Ingestion](../ingestion)       | Usage collection and consumption measurement.         |
 
 ## Documentation
 

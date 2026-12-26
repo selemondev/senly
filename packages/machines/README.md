@@ -46,12 +46,12 @@ Senly centralizes transition rules into reusable state machines.
 
 ## State Machines
 
-| Domain | Responsibility |
-| --- | --- |
-| [Invoices](https://senly.dev/docs/invoices) | Invoice finalization, payment, and lifecycle transitions. |
+| Domain                                                | Responsibility                                                 |
+| ----------------------------------------------------- | -------------------------------------------------------------- |
+| [Invoices](https://senly.dev/docs/invoices)           | Invoice finalization, payment, and lifecycle transitions.      |
 | [Subscriptions](https://senly.dev/docs/subscriptions) | Subscription activation, pausing, resumption, and termination. |
-| [Payments](https://senly.dev/docs/payments) | Payment lifecycle and status transitions. |
-| [Checkout](https://senly.dev/docs/checkout) | Checkout session completion, expiration, and closure. |
+| [Payments](https://senly.dev/docs/payments)           | Payment lifecycle and status transitions.                      |
+| [Checkout](https://senly.dev/docs/checkout)           | Checkout session completion, expiration, and closure.          |
 
 ## Architecture
 
@@ -94,7 +94,7 @@ import { transitionInvoice } from "@senly/machines";
 import { InvoiceStatus } from "@senly/shared";
 
 const status = transitionInvoice(InvoiceStatus.DRAFT, {
-  type: "FINALIZE",
+	type: "FINALIZE",
 });
 ```
 
@@ -114,13 +114,13 @@ the invoice's current state and determines the resulting state.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing engine, financial operations, and lifecycle orchestration. |
-| [Shared](../shared) | Resource states, shared contracts, types, and utilities. |
-| [Errors](../errors) | Structured error contracts. |
-| [Schema](../schema) | Database definitions and persistence infrastructure. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
+| Package               | Description                                                        |
+| --------------------- | ------------------------------------------------------------------ |
+| [Core](../senly)      | Billing engine, financial operations, and lifecycle orchestration. |
+| [Shared](../shared)   | Resource states, shared contracts, types, and utilities.           |
+| [Errors](../errors)   | Structured error contracts.                                        |
+| [Schema](../schema)   | Database definitions and persistence infrastructure.               |
+| [Sandbox](../sandbox) | Local financial network simulation.                                |
 
 ## Documentation
 

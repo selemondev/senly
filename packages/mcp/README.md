@@ -73,14 +73,14 @@ are permitted to perform.
 
 ## Use Cases
 
-| Use Case | Description |
-| --- | --- |
-| Integration | Discover the APIs and configuration required to integrate Senly into an application. |
-| Development | Retrieve implementation guidance while building billing functionality. |
-| Diagnostics | Interpret error codes and investigate billing-related issues. |
-| API exploration | Discover available operations and their contracts. |
-| Agent workflows | Interact with billing infrastructure through explicitly permitted tools. |
-| Knowledge discovery | Retrieve framework-specific documentation and conventions. |
+| Use Case            | Description                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| Integration         | Discover the APIs and configuration required to integrate Senly into an application. |
+| Development         | Retrieve implementation guidance while building billing functionality.               |
+| Diagnostics         | Interpret error codes and investigate billing-related issues.                        |
+| API exploration     | Discover available operations and their contracts.                                   |
+| Agent workflows     | Interact with billing infrastructure through explicitly permitted tools.             |
+| Knowledge discovery | Retrieve framework-specific documentation and conventions.                           |
 
 ## Getting Started
 
@@ -139,10 +139,10 @@ Connect your MCP-compatible client by following the
 
 Senly MCP supports local and remote communication.
 
-| Transport | Description |
-| --- | --- |
-| Standard I/O | Local communication with editors and MCP clients. |
-| [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http) | Remote communication over HTTP. |
+| Transport                                                     | Description                                       |
+| ------------------------------------------------------------- | ------------------------------------------------- |
+| Standard I/O                                                  | Local communication with editors and MCP clients. |
+| [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http) | Remote communication over HTTP.                   |
 
 Choose the transport appropriate for your development environment
 and deployment requirements.
@@ -166,14 +166,14 @@ for access configuration and operational boundaries.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and API contracts. |
-| [CLI](../cli) | Project initialization, migrations, and diagnostics. |
-| [Schema](../schema) | Extensible database definitions and SQL generation. |
-| [Studio](../studio) | Browser-based inspection of billing infrastructure. |
-| [Errors](../errors) | Structured error contracts and error references. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
+| Package               | Description                                          |
+| --------------------- | ---------------------------------------------------- |
+| [Core](../senly)      | Programmable billing engine and API contracts.       |
+| [CLI](../cli)         | Project initialization, migrations, and diagnostics. |
+| [Schema](../schema)   | Extensible database definitions and SQL generation.  |
+| [Studio](../studio)   | Browser-based inspection of billing infrastructure.  |
+| [Errors](../errors)   | Structured error contracts and error references.     |
+| [Sandbox](../sandbox) | Local financial network simulation.                  |
 
 ## Documentation
 

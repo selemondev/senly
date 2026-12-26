@@ -48,14 +48,14 @@ the delivery layer for billing-related communications.
 
 ## Providers
 
-| Provider | Description |
-| --- | --- |
-| [Amazon SES](https://senly.dev/docs/email) | Email delivery through AWS infrastructure. |
-| [MailerSend](https://senly.dev/docs/email) | Transactional email delivery. |
-| [Postmark](https://senly.dev/docs/email) | Transactional email infrastructure. |
-| [Resend](https://senly.dev/docs/email) | Developer-focused email delivery. |
-| [SendGrid](https://senly.dev/docs/email) | Email delivery through SendGrid. |
-| [Nodemailer](https://senly.dev/docs/email/nodemailer) | SMTP-based email delivery. |
+| Provider                                              | Description                                |
+| ----------------------------------------------------- | ------------------------------------------ |
+| [Amazon SES](https://senly.dev/docs/email)            | Email delivery through AWS infrastructure. |
+| [MailerSend](https://senly.dev/docs/email)            | Transactional email delivery.              |
+| [Postmark](https://senly.dev/docs/email)              | Transactional email infrastructure.        |
+| [Resend](https://senly.dev/docs/email)                | Developer-focused email delivery.          |
+| [SendGrid](https://senly.dev/docs/email)              | Email delivery through SendGrid.           |
+| [Nodemailer](https://senly.dev/docs/email/nodemailer) | SMTP-based email delivery.                 |
 
 ## Architecture
 
@@ -121,13 +121,13 @@ Configure an email adapter using your own SMTP credentials.
 import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
 
 export const email = nodemailerAdapter({
-  host: process.env.SMTP_HOST!,
-  port: Number(process.env.SMTP_PORT),
-  auth: {
-    user: process.env.SMTP_USER!,
-    pass: process.env.SMTP_PASS!,
-  },
-  from: process.env.EMAIL_FROM!,
+	host: process.env.SMTP_HOST!,
+	port: Number(process.env.SMTP_PORT),
+	auth: {
+		user: process.env.SMTP_USER!,
+		pass: process.env.SMTP_PASS!,
+	},
+	from: process.env.EMAIL_FROM!,
 });
 ```
 
@@ -147,12 +147,12 @@ of local development and automated tests.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing engine and transactional email integration. |
-| [Webhooks](../webhooks) | Event-driven communication infrastructure. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
-| [CLI](../cli) | Development tooling and billing workflow testing. |
+| Package                 | Description                                         |
+| ----------------------- | --------------------------------------------------- |
+| [Core](../senly)        | Billing engine and transactional email integration. |
+| [Webhooks](../webhooks) | Event-driven communication infrastructure.          |
+| [Sandbox](../sandbox)   | Local financial network simulation.                 |
+| [CLI](../cli)           | Development tooling and billing workflow testing.   |
 
 ## Documentation
 

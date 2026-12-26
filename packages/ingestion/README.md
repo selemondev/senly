@@ -59,13 +59,13 @@ foundation for consumption-based billing systems.
 Senly Ingestion provides composable strategies for different
 consumption models.
 
-| Strategy | Description | Example |
-| --- | --- | --- |
-| `DeltaStrategy` | Record individual increments in consumption. | API requests, tokens, transactions. |
-| `CounterStrategy` | Calculate consumption from cumulative readings. | Electricity meters, network traffic. |
-| `GaugeStrategy` | Measure changing values over time. | Resource utilization, storage usage. |
-| `DeltaTimeStrategy` | Measure elapsed time. | Compute sessions, machine usage. |
-| `StreamStrategy` | Process consumption from streamed activity. | Streaming responses and continuous data. |
+| Strategy            | Description                                     | Example                                  |
+| ------------------- | ----------------------------------------------- | ---------------------------------------- |
+| `DeltaStrategy`     | Record individual increments in consumption.    | API requests, tokens, transactions.      |
+| `CounterStrategy`   | Calculate consumption from cumulative readings. | Electricity meters, network traffic.     |
+| `GaugeStrategy`     | Measure changing values over time.              | Resource utilization, storage usage.     |
+| `DeltaTimeStrategy` | Measure elapsed time.                           | Compute sessions, machine usage.         |
+| `StreamStrategy`    | Process consumption from streamed activity.     | Streaming responses and continuous data. |
 
 Strategies determine how readings become usage events, independently
 of how those events are ultimately priced or billed.
@@ -93,15 +93,15 @@ remain the responsibility of the downstream billing system.
 
 ## Use Cases
 
-| Domain | Billable consumption |
-| --- | --- |
+| Domain                  | Billable consumption                         |
+| ----------------------- | -------------------------------------------- |
 | Artificial intelligence | Input tokens, output tokens, model requests. |
-| Cloud infrastructure | Compute time, storage, resource utilization. |
-| Telecommunications | Bandwidth and network traffic. |
-| Internet of Things | Device activity and sensor readings. |
-| Energy infrastructure | Electricity and resource consumption. |
-| API infrastructure | Requests and individual operations. |
-| Software applications | Feature usage and customer activity. |
+| Cloud infrastructure    | Compute time, storage, resource utilization. |
+| Telecommunications      | Bandwidth and network traffic.               |
+| Internet of Things      | Device activity and sensor readings.         |
+| Energy infrastructure   | Electricity and resource consumption.        |
+| API infrastructure      | Requests and individual operations.          |
+| Software applications   | Feature usage and customer activity.         |
 
 ## Getting Started
 
@@ -144,9 +144,9 @@ import { billing } from "./billing";
 const usage = Ingestion({ billing });
 
 const requests = usage
-  .strategy(new DeltaStrategy({ property: "requests" }))
-  .ingest("api_request")
-  .client({ externalCustomerId: "customer_1" });
+	.strategy(new DeltaStrategy({ property: "requests" }))
+	.ingest("api_request")
+	.client({ externalCustomerId: "customer_1" });
 
 await requests.record(1);
 await usage.close();
@@ -171,12 +171,12 @@ import { billing } from "./billing";
 const usage = Ingestion({ billing });
 
 const network = usage
-  .strategy(new CounterStrategy({ property: "bytes" }))
-  .ingest("network_traffic")
-  .client({
-    externalCustomerId: "customer_1",
-    device: "router_1",
-  });
+	.strategy(new CounterStrategy({ property: "bytes" }))
+	.ingest("network_traffic")
+	.client({
+		externalCustomerId: "customer_1",
+		device: "router_1",
+	});
 
 const now = Date.now();
 
@@ -209,13 +209,13 @@ and recovery procedures.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Meter events, pricing, and billing operations. |
-| [Redis](../redis) | Redis integration and caching infrastructure. |
-| [Shared](../shared) | Shared contracts, types, and utilities. |
-| [Studio](../studio) | Inspect billing records and usage data. |
-| [CLI](../cli) | Development and operational tooling. |
+| Package             | Description                                    |
+| ------------------- | ---------------------------------------------- |
+| [Core](../senly)    | Meter events, pricing, and billing operations. |
+| [Redis](../redis)   | Redis integration and caching infrastructure.  |
+| [Shared](../shared) | Shared contracts, types, and utilities.        |
+| [Studio](../studio) | Inspect billing records and usage data.        |
+| [CLI](../cli)       | Development and operational tooling.           |
 
 ## Documentation
 

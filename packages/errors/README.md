@@ -67,12 +67,9 @@ HTTP status, and contextual information.
 import { ApiError } from "@senly/errors";
 
 export function customerNotFound(customerId: string) {
-  return new ApiError(
-    "Customer not found",
-    "CUSTOMER_NOT_FOUND",
-    404,
-    { customerId },
-  );
+	return new ApiError("Customer not found", "CUSTOMER_NOT_FOUND", 404, {
+		customerId,
+	});
 }
 ```
 
@@ -85,11 +82,11 @@ information in error messages and contextual metadata.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing engine, API endpoints, and payment operations. |
-| [Shared](../shared) | Common contracts, types, and utilities. |
-| [Logger](../logger) | Structured logging and application diagnostics. |
+| Package             | Description                                            |
+| ------------------- | ------------------------------------------------------ |
+| [Core](../senly)    | Billing engine, API endpoints, and payment operations. |
+| [Shared](../shared) | Common contracts, types, and utilities.                |
+| [Logger](../logger) | Structured logging and application diagnostics.        |
 
 ## Documentation
 

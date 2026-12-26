@@ -31,17 +31,17 @@ interaction behavior, anchored by Senly's signature orange (`#ff5800`).
 
 ## Visual Identity
 
-| Property | Value |
-| --- | --- |
-| Brand | `#ff5800` |
-| Typeface | Inter Variable |
-| Palette | Cool neutrals with semantic accents |
-| Control density | 32px |
-| Reference typography | 14px |
-| Borders | Alpha-based hairline edges |
-| Radii | Restrained, role-based rounding |
-| Motion | Controlled cubic-bezier transitions |
-| Appearance | Light and dark |
+| Property             | Value                               |
+| -------------------- | ----------------------------------- |
+| Brand                | `#ff5800`                           |
+| Typeface             | Inter Variable                      |
+| Palette              | Cool neutrals with semantic accents |
+| Control density      | 32px                                |
+| Reference typography | 14px                                |
+| Borders              | Alpha-based hairline edges          |
+| Radii                | Restrained, role-based rounding     |
+| Motion               | Controlled cubic-bezier transitions |
+| Appearance           | Light and dark                      |
 
 Typography follows the reference product's visual direction,
 with Inter Variable serving as the substitute for its licensed
@@ -82,11 +82,11 @@ of the framework responsible for rendering a component.
 
 ## Source Files
 
-| File | Responsibility |
-| --- | --- |
-| [`../src/styles/tokens.css`](../src/styles/tokens.css) | Shared CSS design tokens. |
-| [`../.shadcn/theme.css`](../.shadcn/theme.css) | Corresponding shadcn theme definitions. |
-| [`senly-branding.json`](senly-branding.json) | Reference branding profile captured from a live DOM. |
+| File                                                   | Responsibility                                       |
+| ------------------------------------------------------ | ---------------------------------------------------- |
+| [`../src/styles/tokens.css`](../src/styles/tokens.css) | Shared CSS design tokens.                            |
+| [`../.shadcn/theme.css`](../.shadcn/theme.css)         | Corresponding shadcn theme definitions.              |
+| [`senly-branding.json`](senly-branding.json)           | Reference branding profile captured from a live DOM. |
 
 The branding profile is reference material used by the
 playground's swatch panel. It is not a runtime dependency
@@ -103,11 +103,11 @@ The full visual standard is defined in:
 Brand identity and interactive fills are represented by
 separate tokens.
 
-| Token | Light | Purpose |
-| --- | --- | --- |
-| `--senly-color-brand` | `#ff5800` | Brand accents, links, focus rings, badges, and charts. |
-| `--senly-color-primary` | `#d14800` | Primary interactive fill with white foreground text. |
-| `--senly-color-primary-hover` | `#bc4100` | Hovered primary interactive fill. |
+| Token                         | Light     | Purpose                                                |
+| ----------------------------- | --------- | ------------------------------------------------------ |
+| `--senly-color-brand`         | `#ff5800` | Brand accents, links, focus rings, badges, and charts. |
+| `--senly-color-primary`       | `#d14800` | Primary interactive fill with white foreground text.   |
+| `--senly-color-primary-hover` | `#bc4100` | Hovered primary interactive fill.                      |
 
 The brand hue is not applied indiscriminately to every
 interactive surface.
@@ -117,25 +117,25 @@ contrast against white foreground text.
 
 ### Neutral Palette
 
-| Token | Light | Purpose |
-| --- | --- | --- |
-| `--senly-color-foreground` | `#131316` | Primary text and foreground content. |
+| Token                            | Light     | Purpose                                    |
+| -------------------------------- | --------- | ------------------------------------------ |
+| `--senly-color-foreground`       | `#131316` | Primary text and foreground content.       |
 | `--senly-color-muted-foreground` | `#5f5f6f` | Secondary text and supporting information. |
-| `--senly-color-background` | `#f7f7f8` | Application canvas. |
-| `--senly-color-card` | `#ffffff` | Cards and content surfaces. |
-| `--senly-color-muted` | `#f0f0f2` | Quiet surfaces and hover states. |
-| `--senly-color-raised` | `#e6e6ea` | Selected and pressed surfaces. |
+| `--senly-color-background`       | `#f7f7f8` | Application canvas.                        |
+| `--senly-color-card`             | `#ffffff` | Cards and content surfaces.                |
+| `--senly-color-muted`            | `#f0f0f2` | Quiet surfaces and hover states.           |
+| `--senly-color-raised`           | `#e6e6ea` | Selected and pressed surfaces.             |
 
 Neutral colors establish visual hierarchy without competing
 with meaningful semantic accents.
 
 ### Borders
 
-| Token | Light | Purpose |
-| --- | --- | --- |
-| `--senly-color-border` | `rgb(19 19 22 / 8%)` | Static surface boundaries. |
-| `--senly-color-input` | `rgb(19 19 22 / 12%)` | Subtle interactive control boundaries. |
-| `--senly-color-border-strong` | `#82828a` | Controls requiring a distinguishable boundary. |
+| Token                         | Light                 | Purpose                                        |
+| ----------------------------- | --------------------- | ---------------------------------------------- |
+| `--senly-color-border`        | `rgb(19 19 22 / 8%)`  | Static surface boundaries.                     |
+| `--senly-color-input`         | `rgb(19 19 22 / 12%)` | Subtle interactive control boundaries.         |
+| `--senly-color-border-strong` | `#82828a`             | Controls requiring a distinguishable boundary. |
 
 Strong borders are used for text fields, selects, number
 fields, date pickers, OTP inputs, checkboxes, radio buttons,
@@ -147,11 +147,11 @@ every background.
 
 ### Semantic Colors
 
-| Token | Purpose |
-| --- | --- |
-| `--senly-color-destructive` | Destructive actions, errors, and invalid states. |
-| `--senly-color-{tone}-subtle` | Tinted semantic backgrounds. |
-| `--senly-color-{tone}-subtle-foreground` | Foreground text for tinted semantic surfaces. |
+| Token                                    | Purpose                                          |
+| ---------------------------------------- | ------------------------------------------------ |
+| `--senly-color-destructive`              | Destructive actions, errors, and invalid states. |
+| `--senly-color-{tone}-subtle`            | Tinted semantic backgrounds.                     |
+| `--senly-color-{tone}-subtle-foreground` | Foreground text for tinted semantic surfaces.    |
 
 The light destructive color is `#d02334`.
 
@@ -162,33 +162,33 @@ not be used solely as decorative accents.
 
 Senly uses Inter Variable with a restrained typography scale.
 
-| Token | Size | Purpose |
-| --- | --- | --- |
-| `--senly-text-sm` | `12px` | Supporting information, labels, and metadata. |
-| `--senly-text-base` | `13px` | Standard interface text. |
-| `--senly-text-lg` | `16px` | Prominent interface text and section hierarchy. |
+| Token               | Size   | Purpose                                         |
+| ------------------- | ------ | ----------------------------------------------- |
+| `--senly-text-sm`   | `12px` | Supporting information, labels, and metadata.   |
+| `--senly-text-base` | `13px` | Standard interface text.                        |
+| `--senly-text-lg`   | `16px` | Prominent interface text and section hierarchy. |
 
 Typography should establish hierarchy through size, weight,
 contrast, and spacing rather than excessive variation.
 
 ### Radii
 
-| Token | Value | Purpose |
-| --- | --- | --- |
-| `--senly-radius-control` | `6px` | Buttons, inputs, and interactive controls. |
-| `--senly-radius-large` | `8px` | Cards and popovers. |
-| `--senly-radius-surface` | `12px` | Dialogs and prominent surfaces. |
+| Token                    | Value  | Purpose                                    |
+| ------------------------ | ------ | ------------------------------------------ |
+| `--senly-radius-control` | `6px`  | Buttons, inputs, and interactive controls. |
+| `--senly-radius-large`   | `8px`  | Cards and popovers.                        |
+| `--senly-radius-surface` | `12px` | Dialogs and prominent surfaces.            |
 
 Radius values correspond to the role of an element rather
 than arbitrary aesthetic preferences.
 
 ### Elevation
 
-| Token | Purpose |
-| --- | --- |
-| `--senly-shadow-raised` | Subtle elevation for filled surfaces. |
+| Token                     | Purpose                                   |
+| ------------------------- | ----------------------------------------- |
+| `--senly-shadow-raised`   | Subtle elevation for filled surfaces.     |
 | `--senly-shadow-floating` | Popovers, menus, and floating interfaces. |
-| `--senly-shadow-modal` | Dialogs and modal surfaces. |
+| `--senly-shadow-modal`    | Dialogs and modal surfaces.               |
 
 Elevation communicates surface separation and layering.
 
@@ -214,15 +214,15 @@ Components should respect reduced-motion preferences.
 Every interactive component follows a consistent visual
 state model.
 
-| State | Visual treatment |
-| --- | --- |
-| Rest | A single border or elevation treatment. |
-| Hover | Background advances one step along the neutral ramp. |
-| Focus | A soft 3px focus halo using the ring color at 24% opacity. |
-| Pressed | Raised background treatment. |
-| Selected | Raised background with medium font weight (`500`). |
-| Disabled | Reduced opacity (`0.5`) without changing the underlying fill. |
-| Invalid | Destructive border and, for text fields, an additional 1px destructive ring. |
+| State    | Visual treatment                                                             |
+| -------- | ---------------------------------------------------------------------------- |
+| Rest     | A single border or elevation treatment.                                      |
+| Hover    | Background advances one step along the neutral ramp.                         |
+| Focus    | A soft 3px focus halo using the ring color at 24% opacity.                   |
+| Pressed  | Raised background treatment.                                                 |
+| Selected | Raised background with medium font weight (`500`).                           |
+| Disabled | Reduced opacity (`0.5`) without changing the underlying fill.                |
+| Invalid  | Destructive border and, for text fields, an additional 1px destructive ring. |
 
 ### Rest
 
@@ -311,11 +311,11 @@ rather than hardcoding visual values.
 
 ```css
 .billing-card {
-  color: var(--senly-color-foreground);
-  background: var(--senly-color-card);
-  border: 1px solid var(--senly-color-border);
-  border-radius: var(--senly-radius-large);
-  font-size: var(--senly-text-base);
+	color: var(--senly-color-foreground);
+	background: var(--senly-color-card);
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	font-size: var(--senly-text-base);
 }
 ```
 
@@ -324,18 +324,18 @@ and interaction tokens.
 
 ```css
 .billing-action {
-  color: white;
-  background: var(--senly-color-primary);
-  border-radius: var(--senly-radius-control);
-  transition: background 150ms var(--senly-ease-control);
+	color: white;
+	background: var(--senly-color-primary);
+	border-radius: var(--senly-radius-control);
+	transition: background 150ms var(--senly-ease-control);
 }
 
 .billing-action:hover {
-  background: var(--senly-color-primary-hover);
+	background: var(--senly-color-primary-hover);
 }
 
 .billing-action:disabled {
-  opacity: 0.5;
+	opacity: 0.5;
 }
 ```
 
@@ -390,14 +390,14 @@ primitive can express the same intent.
 
 ## Related Packages
 
-| Package | Responsibility |
-| --- | --- |
-| Senly UI | Shared accessible interface primitives. |
-| Billing Core | Framework-independent billing behavior and presentation. |
-| React | React billing components. |
-| Vue | Vue billing components. |
-| Svelte | Svelte billing components. |
-| Studio | Interactive development and billing inspection environment. |
+| Package      | Responsibility                                              |
+| ------------ | ----------------------------------------------------------- |
+| Senly UI     | Shared accessible interface primitives.                     |
+| Billing Core | Framework-independent billing behavior and presentation.    |
+| React        | React billing components.                                   |
+| Vue          | Vue billing components.                                     |
+| Svelte       | Svelte billing components.                                  |
+| Studio       | Interactive development and billing inspection environment. |
 
 ## License
 
