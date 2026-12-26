@@ -134,19 +134,19 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_0192a7c4-5b1e-7
 `senly clocks` connects to the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns `READY` or `FAILED` (up to `--timeout`).
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+npx @senlys/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+pnpm dlx @senlys/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+yarn dlx @senlys/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
+bunx @senlys/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 | Subcommand     | Arguments and flags                                                                                   |

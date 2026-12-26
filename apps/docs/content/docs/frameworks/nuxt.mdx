@@ -10,37 +10,37 @@ The `@senlys/nuxt` module adds Senly billing to Nuxt 4.7 or later on Node.js wit
 Run the CLI in a fresh Nuxt 4.7 or later application to set up the module. The CLI installs dependencies, creates `billing.ts` at the project root, registers `@senlys/nuxt` in `nuxt.config.ts`, and populates `.env`. To skip framework detection, pass `--framework nuxt`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework nuxt
+npx @senlys/cli init --framework nuxt
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --framework nuxt
+pnpm dlx @senlys/cli init --framework nuxt
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --framework nuxt
+yarn dlx @senlys/cli init --framework nuxt
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --framework nuxt
+bunx @senlys/cli init --framework nuxt
 ```
 
 To install the Nuxt module manually instead, add `@senlys/nuxt`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/nuxt@next
+npm install @senlys/nuxt
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/nuxt@next
+pnpm add @senlys/nuxt
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/nuxt@next
+yarn add @senlys/nuxt
 ```
 
 ```bash tab="bun"
-bun add @senlys/nuxt@next
+bun add @senlys/nuxt
 ```
 
 By default, the CLI configures PostgreSQL and `ioredis` with the Nuxt module on Nuxt 4.7 or later. If you pass `--dialect mysql` or `--redis upstash`, the CLI configures the [manual setup](#manual-setup) instead. The CLI also uses manual setup on Nuxt versions before 4.7 or when an existing billing route is present. See [CLI](/docs/cli/init) for all flags.
@@ -184,19 +184,19 @@ The Nuxt dev server sets `NODE_ENV=development` automatically. Startup behavior 
 After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 ## Call Senly from server code
@@ -245,22 +245,22 @@ Use manual setup for Nuxt versions before 4.7, existing catch-all billing instal
 Install the packages that the billing configuration and Vue pages import:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/vue@next
+npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/vue
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/vue@next
+pnpm add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/vue
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/vue@next
+yarn add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/vue
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/vue@next
+bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/vue
 bun add -d @types/pg
 ```
 

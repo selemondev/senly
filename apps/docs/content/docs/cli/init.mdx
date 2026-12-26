@@ -8,19 +8,19 @@ description: "Set up Senly billing, API routes, checkout and portal pages, envir
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init
+npx @senlys/cli init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init
+pnpm dlx @senlys/cli init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init
+yarn dlx @senlys/cli init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init
+bunx @senlys/cli init
 ```
 
 Run `init <dir>` from any directory (or run `init` inside an empty directory without a `package.json`) to scaffold a new application and install dependencies automatically. Read [Start a new application](/docs/cli/new-app). `init` also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
@@ -114,19 +114,19 @@ With `--yes`, `init` applies detected values and defaults to PostgreSQL and `ior
 Pass every required choice alongside `--yes` when you run `init` from a script or CI pipeline:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+npx @senlys/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+pnpm dlx @senlys/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+yarn dlx @senlys/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
+bunx @senlys/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 Common failure codes:
@@ -200,7 +200,7 @@ With `--json`, the output includes `framework`, `database`, `redis`, `billing`, 
 		"empty": []
 	},
 	"install": {
-		"command": "pnpm add @senlys/core@next @senlys/schema@next bullmq pg ioredis @senlys/react@next && pnpm add -D @types/pg",
+		"command": "pnpm add @senlys/core @senlys/schema bullmq pg ioredis @senlys/react && pnpm add -D @types/pg",
 		"ran": true
 	},
 	"agents": ["CLAUDE.md", ".claude/skills/senly/SKILL.md", "senly.json"],

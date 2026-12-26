@@ -10,19 +10,19 @@ The `trigger` command creates test billing objects in a local dev server and wai
 Before triggering this M-PESA `invoice.paid` example, check [Configure Local Email](/docs#configure-local-email) and start your development server with `NODE_ENV=development`. This M-PESA example requires `--phone` and does not prompt interactively. Stablecoin transfers require no `--phone` flag.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 The command marks the first invoice `PAID`, emits `invoice.paid`, advances the test clock, and leaves the renewal invoice `OPEN` awaiting payment.
@@ -30,19 +30,19 @@ The command marks the first invoice `PAID`, emits `invoice.paid`, advances the t
 In an interactive terminal, omit the event name to open a searchable list of all 22 events (`Which test event do you want to send?`). The picker labels API fixtures as `Create test records` and direct payment flows as `Payment through the tunnel`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next trigger
+npx @senlys/cli trigger
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next trigger
+pnpm dlx @senlys/cli trigger
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next trigger
+yarn dlx @senlys/cli trigger
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next trigger
+bunx @senlys/cli trigger
 ```
 
 In non-interactive mode, scripts, or CI (`--json`, `--non-interactive`, or piped output), pass the event name explicitly. Omitting it exits `2` (`invalid_arguments`).
@@ -96,19 +96,19 @@ With `--json`, `trigger` prints the recorded event summary and `accepted` outcom
 The `payment.succeeded`, `payment.failed`, and `payment.cancelled` events execute a `100` minor-unit test payment in your selected currency through the payment provider and dev tunnel:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
+npx @senlys/cli trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
+pnpm dlx @senlys/cli trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
+yarn dlx @senlys/cli trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next trigger payment.cancelled --currency USD --network base-sepolia
+bunx @senlys/cli trigger payment.cancelled --currency USD --network base-sepolia
 ```
 
 | Event               | Behavior                                                                                                        |

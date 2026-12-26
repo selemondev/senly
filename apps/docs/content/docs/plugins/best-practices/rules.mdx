@@ -353,19 +353,19 @@ export const erpSync = defineSenlyPlugin({
 - Apply migrations whenever a plugin adds or changes tables:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 `SenlyPlugin.schema` bridges `tables` only. Read [Store plugin data in tables](/docs/plugins/guides/plugin-tables) and the Schema plugin guides for details:

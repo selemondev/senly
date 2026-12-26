@@ -28,7 +28,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## 2. Database and migrations
 
-- Apply migrations in CI/CD before deploying. Run `npx @senlys/cli@next migrate --dry-run` on pull requests. Run `npx @senlys/cli@next migrate` during deployment so schema changes apply before new application containers receive traffic.
+- Apply migrations in CI/CD before deploying. Run `npx @senlys/cli migrate --dry-run` on pull requests. Run `npx @senlys/cli migrate` during deployment so schema changes apply before new application containers receive traffic.
 - Inspect the database mode lock. Production databases lock to `live` mode so sandbox credentials can never write into live tables. See [Environments](/docs/concepts/environments).
 - Turn on Redis persistence and TLS. Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
 
@@ -50,19 +50,19 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 Before opening traffic, run `doctor` with your production environment injected:
 
 ```bash tab="npm" tab-group="senly-pm"
-infisical run --env=prod -- npx @senlys/cli@next doctor
+infisical run --env=prod -- npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-infisical run --env=prod -- pnpm dlx @senlys/cli@next doctor
+infisical run --env=prod -- pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-infisical run --env=prod -- yarn dlx @senlys/cli@next doctor
+infisical run --env=prod -- yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-infisical run --env=prod -- bunx @senlys/cli@next doctor
+infisical run --env=prod -- bunx @senlys/cli doctor
 ```
 
 Make sure that every item exits `0`:
@@ -74,7 +74,7 @@ Make sure that every item exits `0`:
 - Zero `plaintext_secret_tracked` or `dockerignore_missing_keys` findings
 
 <Callout type="info">
-	Add `npx @senlys/cli@next doctor --json` to your deployment smoke test so
+	Add `npx @senlys/cli doctor --json` to your deployment smoke test so
 	misconfigured environment variables fail the release before routing user
 	traffic.
 </Callout>

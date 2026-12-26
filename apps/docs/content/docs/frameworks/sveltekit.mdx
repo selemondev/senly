@@ -10,40 +10,40 @@ Senly mounts in a SvelteKit application as a single catch-all `+server` endpoint
 Run the CLI to install dependencies, generate the billing configuration, server route, and Svelte checkout page, and populate `.env`. To skip framework detection, pass `--framework sveltekit`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework sveltekit
+npx @senlys/cli init --framework sveltekit
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --framework sveltekit
+pnpm dlx @senlys/cli init --framework sveltekit
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --framework sveltekit
+yarn dlx @senlys/cli init --framework sveltekit
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --framework sveltekit
+bunx @senlys/cli init --framework sveltekit
 ```
 
 To install manually instead, add the packages that the billing configuration and checkout page import:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
+npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/svelte
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
+pnpm add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/svelte
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
+yarn add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/svelte
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/svelte@next
+bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/svelte
 bun add -d @types/pg
 ```
 

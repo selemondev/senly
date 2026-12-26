@@ -20,19 +20,19 @@ The `cloudflare` plugin assigns your local application a public HTTPS hostname o
 Run `init --tunnel` to register the plugin in your billing file and add the required variables to `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --tunnel
+npx @senlys/cli init --tunnel
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --tunnel
+pnpm dlx @senlys/cli init --tunnel
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --tunnel
+yarn dlx @senlys/cli init --tunnel
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --tunnel
+bunx @senlys/cli init --tunnel
 ```
 
 To add the plugin manually, pass `cloudflare()` to the `plugins` array. It takes no options.

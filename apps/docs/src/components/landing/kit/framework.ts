@@ -12,9 +12,9 @@ export const FRAMEWORK_LABELS: Record<Framework, string> = {
 };
 
 export const FRAMEWORK_PACKAGES: Record<Framework, string> = {
-	react: "@senlys/react@next",
-	vue: "@senlys/vue@next",
-	svelte: "@senlys/svelte@next",
+	react: "@senlys/react",
+	vue: "@senlys/vue",
+	svelte: "@senlys/svelte",
 };
 
 export const FRAMEWORK_COLORS: Record<

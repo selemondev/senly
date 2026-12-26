@@ -60,7 +60,7 @@ export type CliCaptures = {
 	initFiles: { name: string; code: string }[];
 };
 
-const NPX = "npx @senlys/cli@next";
+const NPX = "npx @senlys/cli";
 const APP = "ai-token-aggregator";
 const AI_TASK = "add a yearly plan";
 const TEST_EVENT = "payment_intent.succeeded";
@@ -377,7 +377,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		latest_attempt: null,
 		next_action: null,
 		idempotency_key: null,
-		description: `Test ${TEST_EVENT} from npx @senlys/cli@next trigger`,
+		description: `Test ${TEST_EVENT} from npx @senlys/cli trigger`,
 		subscription_id: null,
 		invoice_id: null,
 		mode: "test",
