@@ -38,6 +38,11 @@ import {
 } from "../agents/targets";
 import { applyPlan, migrationSteps } from "../migrate";
 import { countChanges, summarizePlan, withMigrationPlan } from "../migration";
+import {
+	isDependencyFile,
+	planDependencyOverrides,
+	replaceDependencyFile,
+} from "./dependency-overrides";
 import { detectDatabase, detectRedis } from "./detect-stack";
 import { databaseUrlPlaceholder, type EnvAnswers, maskEnv } from "./env";
 import { installDependencies } from "./install";
@@ -47,6 +52,7 @@ import {
 	inspectBilling,
 	mergeManifestPackages,
 	planInit,
+	projectChanged,
 	readDependencies,
 	renderTree,
 	RUNTIME_ONLY_PACKAGES,
@@ -717,12 +723,23 @@ export default defineCommand({
 			manifestBefore !== null
 				? await readDependencies(cwd, manifestBefore)
 				: {};
+		const hasDependencyRules =
+			!!dependencies.nuxt ||
+			!!dependencies["@senly/nuxt"] ||
+			!!dependencies["@walletconnect/universal-provider"];
 		if (
 			ask &&
 			opts.install &&
 			!opts["dry-run"] &&
 			dependencies["@senly/core"] &&
-			!(await resolvable(cwd, "@senly/core"))
+			!(await resolvable(cwd, "@senly/core")) &&
+			manifestBefore !== null &&
+			!(await planDependencyOverrides(
+				cwd,
+				packageManager,
+				manifestBefore,
+				new Set(Object.keys(dependencies)),
+			))
 		) {
 			if (!flaggedPm && !detectedPm) packageManager = await askPackageManager();
 			const action = await prompts.select({
@@ -749,6 +766,7 @@ export default defineCommand({
 					interactive: true,
 					packageCount: 0,
 					starter: true,
+					fixedManager: hasDependencyRules,
 					prompts,
 					output,
 				});
@@ -1162,8 +1180,17 @@ export default defineCommand({
 			virtualFiles: pendingScaffold?.starter.files,
 			virtualDirs: pendingScaffold?.starter.dirs,
 		});
+		if (pendingScaffold) {
+			const pkg = plan.files.find(
+				(file) => file.path === "package.json" && file.status === "update",
+			);
+			if (pkg) pendingScaffold.starter.files.set(pkg.path, pkg.after);
+		}
 		const writes = plan.files.filter(
-			(file) => file.status === "create" || file.status === "update",
+			(file) =>
+				file.status === "create" ||
+				(file.status === "update" &&
+					!(pendingScaffold && file.path === "package.json")),
 		);
 		const manual = plan.files.filter((file) => file.status === "manual");
 		const envChanged = plan.env.after !== plan.env.before;
@@ -1200,6 +1227,8 @@ export default defineCommand({
 			if (pendingScaffold)
 				output.rows([["Target", plain(pendingScaffold.dir)]]);
 			output.note(renderTree(treeEntries), "Plan");
+			for (const file of plan.files)
+				if (file.preview) output.note(file.preview, file.path);
 		};
 		if (pendingScaffold !== null) {
 			const rawManifest = pendingScaffold.starter.files.get("package.json");
@@ -1255,7 +1284,9 @@ export default defineCommand({
 			for (const file of manual) {
 				warnings.push({
 					reason: "manual_edit_needed",
-					message: `${file.path} exists, so add billing to it by hand.`,
+					message: isDependencyFile(file.path)
+						? file.manual
+						: `${file.path} exists, so add billing to it by hand.`,
 				});
 				output.note(file.manual, file.path);
 			}
@@ -1465,7 +1496,7 @@ export default defineCommand({
 			return { next: steps, warnings };
 		};
 
-		if (writes.length === 0 && !envChanged && install.length === 0) {
+		if (writes.length === 0 && !envChanged && !willInstall) {
 			showPlan();
 			showManual();
 			remind();
@@ -1492,8 +1523,9 @@ export default defineCommand({
 			pendingScaffold === null &&
 			(!mode.interactive || opts["dry-run"] || mode.debug)
 		) {
-			for (const file of writes)
-				output.diff(file.path, file.before, file.after);
+			for (const file of writes) {
+				if (!file.preview) output.diff(file.path, file.before, file.after);
+			}
 			if (envChanged) {
 				output.diff(
 					plan.env.path,
@@ -1519,14 +1551,14 @@ export default defineCommand({
 				pendingScaffold !== null
 					? treeEntries.length
 					: writes.length + (envChanged ? 1 : 0);
-			const question = `Write ${count(fileCount, "file")}${install.length > 0 ? ` and install ${count(install.length, "package")}` : ""}?`;
+			const question = `Write ${count(fileCount, "file")}${install.length > 0 ? ` and install ${count(install.length, "package")}` : willInstall ? ` and run ${command}` : ""}?`;
 			if (!mode.interactive) {
 				throw new CliError({
 					reason: "confirmation_required",
 					message: "Can't write files without --yes in non-interactive mode.",
 					rows: [
 						["Files", String(fileCount)],
-						["Install", install.length > 0 ? command : "none"],
+						["Install", willInstall ? command : "none"],
 					],
 					fix: {
 						text: "Pass --yes, then run:",
@@ -1549,7 +1581,7 @@ export default defineCommand({
 										]
 									: []),
 							],
-							install: install.length > 0 ? command : null,
+							install: willInstall ? command : null,
 						},
 					},
 				});
@@ -1600,9 +1632,12 @@ export default defineCommand({
 		for (const file of writes) {
 			const path = join(cwd, file.path);
 			await mkdir(dirname(path), { recursive: true });
-			await writeFile(path, file.after, {
-				flag: file.before === null ? "wx" : "w",
-			});
+			if (isDependencyFile(file.path) && file.before !== null)
+				await replaceDependencyFile(cwd, file, () => projectChanged(file.path));
+			else
+				await writeFile(path, file.after, {
+					flag: file.before === null ? "wx" : "w",
+				});
 			written.push(file.path);
 			if (!quietReceipts) {
 				output.receipt(
@@ -1661,6 +1696,9 @@ export default defineCommand({
 				interactive: ask,
 				packageCount: install.length,
 				starter: scaffolded !== null,
+				fixedManager:
+					hasDependencyRules ||
+					plan.files.some((file) => isDependencyFile(file.path)),
 				prompts,
 				output,
 			});

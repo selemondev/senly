@@ -18,6 +18,7 @@ import {
 	type FileChange,
 	planAgentFiles,
 } from "../agents/targets";
+import { planDependencyOverrides } from "./dependency-overrides";
 import {
 	appendEnv,
 	fillDatabaseUrl,
@@ -53,6 +54,7 @@ export interface PlannedFile {
 	after: string;
 	status: FileStatus;
 	manual: string;
+	preview?: string;
 }
 
 export interface InitPlan {
@@ -78,7 +80,7 @@ const CORE_PACKAGES = [
 	...RUNTIME_ONLY_PACKAGES,
 ];
 
-const projectChanged = (path: string) =>
+export const projectChanged = (path: string) =>
 	new CliError({
 		reason: "project_changed",
 		message:
@@ -543,16 +545,23 @@ export const planInit = async (input: {
 		}),
 	);
 
-	const pkg = await readManifest(
-		join(cwd, "package.json"),
-		virtualFiles !== undefined
-			? (virtualFiles.get("package.json") ?? null)
-			: undefined,
-	);
+	const manifest = await readProjectFile("package.json");
+	const pkg = await readManifest(join(cwd, "package.json"), manifest);
 	const installed = new Set([
 		...Object.keys(pkg.dependencies ?? {}),
 		...Object.keys(pkg.devDependencies ?? {}),
 	]);
+	const overrides = manifest
+		? await planDependencyOverrides(
+				cwd,
+				project.packageManager,
+				manifest,
+				new Set([...installed, ...dependencies]),
+			)
+		: undefined;
+	if (overrides) files.push(overrides);
+	const refresh =
+		overrides?.status === "create" || overrides?.status === "update";
 	const wanted = [...new Set(dependencies)];
 	const packages = wanted.filter((name) => !installed.has(name));
 	const devPackages =
@@ -575,6 +584,9 @@ export const planInit = async (input: {
 			packages,
 			devPackages,
 			commands: [
+				...(refresh && !packages.length && !devPackages.length
+					? [[project.packageManager, "install"]]
+					: []),
 				...(packages.length === 0
 					? []
 					: [installCommand(project.packageManager, packages)]),
