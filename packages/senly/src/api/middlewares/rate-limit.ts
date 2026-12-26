@@ -11,7 +11,6 @@ import {
 	isReplayedCallbackRequest,
 	resolveTrustedIpHeaders,
 } from "@/core/utils/request-ip";
-import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentMiddleware } from "./middleware";
 
@@ -49,9 +48,9 @@ export const formatRateLimitMessage = (
 	`Rate limit exceeded. Maximum ${maxRequests} requests per ${describeWindow(windowSeconds)}.`;
 
 export const computeRateLimitRetryAfter = (
-	resetSeconds: number,
-	nowSeconds: number,
-): number => Math.max(1, resetSeconds - nowSeconds);
+	resetMs: number,
+	nowMs: number,
+): number => Math.max(1, Math.ceil((resetMs - nowMs) / 1000));
 
 export type RateLimitResult = {
 	rateLimit?: {
@@ -115,8 +114,8 @@ export const createSlidingWindowRateLimitMiddleware = (
 		};
 
 		if (!admitted) {
-			const now = getCurrentUnixTimestamp();
-			const retryAfter = computeRateLimitRetryAfter(resetSeconds, now);
+			const nowMs = realClock.now().getTime();
+			const retryAfter = computeRateLimitRetryAfter(reset, nowMs);
 			const error = new ApiError(
 				formatRateLimitMessage(maxRequests, windowSeconds),
 				"RATE_LIMIT_EXCEEDED",
@@ -129,7 +128,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 					category: key,
 				},
 				ctx.context.requestId,
-				realClock.now().getTime(),
+				nowMs,
 			);
 			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
 			error.guidance = rateLimitGuidance(retryAfter);

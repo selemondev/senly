@@ -35,16 +35,18 @@ describe("formatRateLimitMessage", () => {
 });
 
 describe("computeRateLimitRetryAfter", () => {
-	it("returns the full remaining wait when far from reset", () => {
-		expect(computeRateLimitRetryAfter(100, 0)).toBe(100);
+	it("rounds up the remaining interval once, even across a second boundary", () => {
+		expect(computeRateLimitRetryAfter(60_100, 950)).toBe(60);
+		expect(computeRateLimitRetryAfter(60_100, 100)).toBe(60);
+		expect(computeRateLimitRetryAfter(60_100, 99)).toBe(61);
 	});
 
 	it("floors at one second instead of zero", () => {
-		expect(computeRateLimitRetryAfter(100, 99)).toBe(1);
-		expect(computeRateLimitRetryAfter(100, 100)).toBe(1);
+		expect(computeRateLimitRetryAfter(100_000, 99_000)).toBe(1);
+		expect(computeRateLimitRetryAfter(100_000, 100_000)).toBe(1);
 	});
 
 	it("never returns a negative retry", () => {
-		expect(computeRateLimitRetryAfter(100, 150)).toBe(1);
+		expect(computeRateLimitRetryAfter(100_000, 150_000)).toBe(1);
 	});
 });

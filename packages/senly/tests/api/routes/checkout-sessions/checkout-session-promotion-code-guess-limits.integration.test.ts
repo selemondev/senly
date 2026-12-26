@@ -259,7 +259,7 @@ describe.skipIf(unavailable !== null)(
 				retryAfter: Number(refused.retryAfter),
 			});
 			expect(Number(refused.retryAfter)).toBeGreaterThan(0);
-			expect(Number(refused.retryAfter)).toBeLessThanOrEqual(601);
+			expect(Number(refused.retryAfter)).toBeLessThanOrEqual(600);
 		}, 120_000);
 
 		it("keeps one IP's count when each attempt carries a different X-Forwarded-For that is not a trusted header", async () => {

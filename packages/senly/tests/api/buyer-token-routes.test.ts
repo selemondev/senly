@@ -992,6 +992,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		expect(limited.headers.get("X-RateLimit-Remaining")).toBe("0");
 		expect(Number(limited.headers.get("X-RateLimit-Reset"))).toBeGreaterThan(0);
 		expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+		expect(Number(limited.headers.get("Retry-After"))).toBeLessThanOrEqual(60);
 	});
 
 	test("report_transaction ignores PUSH_PROMPT attempts, mutates only PAYER_TRANSFER attempts, clears hint_checked_at, never leaks raw tokens to Redis, and keeps one monotonic bucket", async () => {
@@ -1193,6 +1194,9 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			0,
 		);
 		expect(Number(throttled.headers.get("Retry-After"))).toBeGreaterThan(0);
+		expect(Number(throttled.headers.get("Retry-After"))).toBeLessThanOrEqual(
+			60,
+		);
 	});
 
 	test("GET /pay/:token/attempt respects the invoice test clock for server_time and expires_at", async () => {
