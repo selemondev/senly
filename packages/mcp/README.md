@@ -89,7 +89,7 @@ are permitted to perform.
 Requires Node.js 24 or later, or Bun.
 
 ```sh
-npm install -D @senlys/mcp@next
+npm install -D @senlys/mcp
 ```
 
 <details>
@@ -97,13 +97,13 @@ npm install -D @senlys/mcp@next
 
 ```sh
 # pnpm
-pnpm add -D @senlys/mcp@next
+pnpm add -D @senlys/mcp
 
 # Yarn
-yarn add -D @senlys/mcp@next
+yarn add -D @senlys/mcp
 
 # Bun
-bun add -D @senlys/mcp@next
+bun add -D @senlys/mcp
 ```
 
 </details>

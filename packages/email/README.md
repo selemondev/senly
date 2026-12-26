@@ -92,7 +92,7 @@ The following example uses Nodemailer for SMTP delivery.
 Nodemailer requires version `^9.0.6` or `^10.0.0`.
 
 ```sh
-npm install @senlys/email@next nodemailer
+npm install @senlys/email nodemailer
 ```
 
 <details>
@@ -100,13 +100,13 @@ npm install @senlys/email@next nodemailer
 
 ```sh
 # pnpm
-pnpm add @senlys/email@next nodemailer
+pnpm add @senlys/email nodemailer
 
 # Yarn
-yarn add @senlys/email@next nodemailer
+yarn add @senlys/email nodemailer
 
 # Bun
-bun add @senlys/email@next nodemailer
+bun add @senlys/email nodemailer
 ```
 
 </details>
