@@ -110,7 +110,7 @@ remain the responsibility of the downstream billing system.
 Requires Node.js 24 or later, or Bun.
 
 ```sh
-npm install @senlys/ingestion@next
+npm install @senlys/ingestion
 ```
 
 <details>
@@ -118,13 +118,13 @@ npm install @senlys/ingestion@next
 
 ```sh
 # pnpm
-pnpm add @senlys/ingestion@next
+pnpm add @senlys/ingestion
 
 # Yarn
-yarn add @senlys/ingestion@next
+yarn add @senlys/ingestion
 
 # Bun
-bun add @senlys/ingestion@next
+bun add @senlys/ingestion
 ```
 
 </details>

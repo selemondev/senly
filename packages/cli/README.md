@@ -62,7 +62,7 @@ Requires Node.js 24 or later, or Bun.
 Initialize Senly directly in a new or existing project:
 
 ```sh
-npx @senlys/cli@next init
+npx @senlys/cli init
 ```
 
 <details>
@@ -70,13 +70,13 @@ npx @senlys/cli@next init
 
 ```sh
 # pnpm
-pnpm dlx @senlys/cli@next init
+pnpm dlx @senlys/cli init
 
 # Yarn
-yarn dlx @senlys/cli@next init
+yarn dlx @senlys/cli init
 
 # Bun
-bunx @senlys/cli@next init
+bunx @senlys/cli init
 ```
 
 </details>
@@ -84,7 +84,7 @@ bunx @senlys/cli@next init
 Alternatively, install the CLI as a project dependency:
 
 ```sh
-npm install -D @senlys/cli@next
+npm install -D @senlys/cli
 ```
 
 <details>
@@ -92,13 +92,13 @@ npm install -D @senlys/cli@next
 
 ```sh
 # pnpm
-pnpm add -D @senlys/cli@next
+pnpm add -D @senlys/cli
 
 # Yarn
-yarn add -D @senlys/cli@next
+yarn add -D @senlys/cli
 
 # Bun
-bun add -D @senlys/cli@next
+bun add -D @senlys/cli
 ```
 
 </details>

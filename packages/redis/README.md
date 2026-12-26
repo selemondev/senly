@@ -97,7 +97,7 @@ Install Senly Redis alongside your chosen Redis client.
 The following example uses ioredis.
 
 ```sh
-npm install @senlys/redis@next ioredis
+npm install @senlys/redis ioredis
 ```
 
 <details>
@@ -105,13 +105,13 @@ npm install @senlys/redis@next ioredis
 
 ```sh
 # pnpm
-pnpm add @senlys/redis@next ioredis
+pnpm add @senlys/redis ioredis
 
 # Yarn
-yarn add @senlys/redis@next ioredis
+yarn add @senlys/redis ioredis
 
 # Bun
-bun add @senlys/redis@next ioredis
+bun add @senlys/redis ioredis
 ```
 
 </details>

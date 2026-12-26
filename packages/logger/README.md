@@ -74,7 +74,7 @@ observability infrastructure.
 Requires Node.js 24 or later, or Bun.
 
 ```sh
-npm install @senlys/logger@next
+npm install @senlys/logger
 ```
 
 <details>
@@ -82,13 +82,13 @@ npm install @senlys/logger@next
 
 ```sh
 # pnpm
-pnpm add @senlys/logger@next
+pnpm add @senlys/logger
 
 # Yarn
-yarn add @senlys/logger@next
+yarn add @senlys/logger
 
 # Bun
-bun add @senlys/logger@next
+bun add @senlys/logger
 ```
 
 </details>
