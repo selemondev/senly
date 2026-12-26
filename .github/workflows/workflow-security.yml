@@ -1,0 +1,45 @@
+name: Workflow security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Workflow security
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify and install workflow scanners
+        id: scanners
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --proto '=https' --retry 3 -o actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSL --proto '=https' --retry 3 -o shellcheck.tar.xz \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          curl -fsSL --proto '=https' --retry 3 -o zizmor.tar.gz \
+            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          sha256sum --check --strict <<'SUMS'
+          8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz
+          28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  shellcheck.tar.xz
+          3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz
+          SUMS
+          tar -xzf actionlint.tar.gz actionlint
+          tar -xJf shellcheck.tar.xz --strip-components=1 shellcheck-v0.12.0/shellcheck
+          tar -xzf zizmor.tar.gz zizmor
+
+      - name: Check workflow syntax and shell scripts
+        run: '"$RUNNER_TEMP/actionlint" -shellcheck "$RUNNER_TEMP/shellcheck"'
+
+      - name: Audit workflows and local actions
+        if: ${{ !cancelled() && steps.scanners.outcome == 'success' }}
+        run: '"$RUNNER_TEMP/zizmor" --offline --strict-collection --min-severity medium --format github .github'
