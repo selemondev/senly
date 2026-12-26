@@ -30,6 +30,20 @@ describe("validateEmail", () => {
 			validateEmail("  ada@example.com ", "required", "invalid"),
 		).toBeNull();
 	});
+
+	it("requires text on both sides of the at sign and the domain dot", () => {
+		for (const email of ["@a.b", "a@.b", "a@b.", "a@b.c@d.e"]) {
+			expect(validateEmail(email, "required", "invalid")).toBe("invalid");
+		}
+		expect(validateEmail("a@b.c", "required", "invalid")).toBeNull();
+		expect(validateEmail("a@b.c.d", "required", "invalid")).toBeNull();
+		expect(validateEmail("a@b..c", "required", "invalid")).toBeNull();
+	});
+
+	it("rejects an internal space after 100,000 domain dots", () => {
+		const email = `ada@${"a.".repeat(100_000)}example com`;
+		expect(validateEmail(email, "required", "invalid")).toBe("invalid");
+	});
 });
 
 describe("validatePhone", () => {
