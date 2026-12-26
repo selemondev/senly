@@ -1,6 +1,6 @@
 {
   "name": "@senly/logger",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Structured runtime logging with enrichment, redaction, sampling, and event streams for Senly.",
   "keywords": [
     "logger",

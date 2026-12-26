@@ -1,6 +1,6 @@
 {
   "name": "@senly/ingestion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ingestion strategies that turn LLM tokens, S3 uploads, OpenTelemetry spans, elapsed time, streamed bytes and hardware readings (energy meters, Wi-Fi counters, MQTT topics) into Senly meter events.",
   "keywords": [
     "iot",
