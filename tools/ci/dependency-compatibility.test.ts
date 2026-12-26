@@ -1,0 +1,88 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
+import {
+	documentsPeerChange,
+	installationProblems,
+	peerChanges,
+} from "./dependency-compatibility.ts";
+
+it("requires an exact peer name in a changed migration section", () => {
+	const section = (name: string) =>
+		`## Upgrade \`${name}\`\nBefore\n\`\`\`\nold\n\`\`\`\nAfter\n\`\`\`\nnew\n\`\`\``;
+	const previous = "# Upgrading to 0.2.0\n" + section("react-dom");
+	const current = previous + "\n\n" + section("@scope/vue");
+	expect(documentsPeerChange("", previous, "pg")).toBe(false);
+	expect(documentsPeerChange("", previous, "react")).toBe(false);
+	expect(documentsPeerChange(previous, current, "react-dom")).toBe(false);
+	expect(documentsPeerChange(previous, current, "@scope/vue")).toBe(true);
+	expect(documentsPeerChange("", "## Upgrade `pg`", "pg")).toBe(false);
+});
+
+it("protects older consumers even when the current development version fits the new range", () => {
+	const previous = {
+		name: "@senly/email",
+		peerDependencies: { mailersend: "^3.7.0", nodemailer: "^9.0.6 || ^10.0.0" },
+	};
+	expect([
+		...peerChanges(previous, {
+			peerDependencies: {
+				mailersend: "^3.9.0",
+				nodemailer: "^9.0.6 || ^10.0.0 || ^11.0.0",
+			},
+		}).keys(),
+	]).toEqual(["mailersend"]);
+});
+
+it("flags removed peers and new installation requirements", () => {
+	const changes = peerChanges(
+		{
+			name: "@senly/core",
+			peerDependencies: { mysql2: "^3.25.0", pg: "^8.23.1" },
+			optionalPeers: ["mysql2", "pg"],
+		},
+		{
+			peerDependencies: { mysql2: "^3.25.0", bullmq: "^6", ioredis: "^6" },
+			peerDependenciesMeta: { ioredis: { optional: true } },
+		},
+	);
+	expect([...changes.keys()].sort()).toEqual(["bullmq", "mysql2", "pg"]);
+});
+
+it("checks installed peers and the compiler used to load bundled docs, while allowing absent optional peers", () => {
+	const dir = mkdtempSync(join(tmpdir(), "senly-deps-"));
+	try {
+		for (const [name, pkg] of Object.entries({
+			typescript: { version: "7.1.0-beta" },
+			"fumadocs-twoslash": {
+				version: "4.0.8",
+				dependencies: { typescript: "^7.1.2" },
+			},
+			"@solana-program/token": { version: "0.19.0" },
+		})) {
+			const path = join(dir, "node_modules", name);
+			mkdirSync(path, { recursive: true });
+			writeFileSync(join(path, "package.json"), JSON.stringify(pkg));
+		}
+		const problems = installationProblems(dir, {
+			devDependencies: {
+				"@solana-program/token": "0.19.0",
+				typescript: "7.1.0-beta",
+			},
+			peerDependencies: { "@solana-program/token": "^0.18.0", pg: "^8" },
+			peerDependenciesMeta: { pg: { optional: true } },
+		});
+		expect(problems).toHaveLength(2);
+		expect(problems).toContainEqual(
+			expect.stringContaining("@solana-program/token@^0.18.0"),
+		);
+		expect(problems).toContainEqual(
+			expect.stringContaining("fumadocs-twoslash needs TypeScript ^7.1.2"),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
