@@ -164,9 +164,7 @@ describe("captureCli", () => {
 
 	it("records the agent edit, diagnostics and type check in CLI order", () => {
 		const shown = rows(captures.ai);
-		expect(captures.ai.command).toBe(
-			'npx @senlys/cli@next ai "add a yearly plan"',
-		);
+		expect(captures.ai.command).toBe('npx @senlys/cli ai "add a yearly plan"');
 		const expected = [
 			"Claude Code is working…",
 			"1 file changed, 1 insertion(+)",

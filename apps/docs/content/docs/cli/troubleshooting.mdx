@@ -6,19 +6,19 @@ description: "Common Senly CLI error codes, root causes, and the exact commands 
 Every Senly CLI error prints what failed, why it stopped, and a suggested fix command. When multiple diagnostics fail or the root cause is unclear, start with [`doctor`](/docs/cli/doctor):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 ## Billing file and environment errors
@@ -62,19 +62,19 @@ Without interactive prompts, `install_failed` exits with code `1` and prints a r
 If `@senlys/core` is listed in `package.json` but missing from `node_modules` after a failed, canceled, or deferred install, run `init` again interactively in the project folder and pick `Resume installation` to keep all project files intact and finish installing:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init
+npx @senlys/cli init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init
+pnpm dlx @senlys/cli init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init
+yarn dlx @senlys/cli init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init
+bunx @senlys/cli init
 ```
 
 ## Migration and database errors

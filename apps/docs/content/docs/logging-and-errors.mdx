@@ -195,9 +195,9 @@ Webhook endpoints and deliveries add these codes:
 
 Missing tables or columns (typically before `senly migrate` applies a schema change) return `SCHEMA_NOT_MIGRATED` instead of `INTERNAL_SERVER_ERROR`. The server log records the underlying driver error.
 
-| Code                  | Status | Meaning                                                                                             | Fix                                                                               |
-| --------------------- | ------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `SCHEMA_NOT_MIGRATED` | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | Run `npx @senlys/cli@next migrate` against this database, then retry the request. |
+| Code                  | Status | Meaning                                                                                             | Fix                                                                          |
+| --------------------- | ------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `SCHEMA_NOT_MIGRATED` | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | Run `npx @senlys/cli migrate` against this database, then retry the request. |
 
 Paid x402 routes add these codes (see [x402 paid routes](/docs/x402)):
 

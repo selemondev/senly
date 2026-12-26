@@ -120,7 +120,7 @@ export function Commands({
 					{groups[group].map(([args, description, doc]) => {
 						const command =
 							(doc === "studio" ? "NODE_ENV=development " : "") +
-							runCommand(manager, "@senlys/cli@next", args);
+							runCommand(manager, "@senlys/cli", args);
 						return (
 							<li key={args} className="flex items-center gap-4 py-4">
 								<div className="min-w-0 flex-1">

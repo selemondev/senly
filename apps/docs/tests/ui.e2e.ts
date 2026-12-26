@@ -61,7 +61,7 @@ test("the framework tabs switch the install command and code, and survive a relo
 		"true",
 	);
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue"),
 	).toBeVisible();
 	await expect(
 		screen.getByRole("region", "Vue checkout example"),
@@ -74,6 +74,6 @@ test("the framework tabs switch the install command and code, and survive a relo
 			.getByRole("tab", "Vue", { exact: true }),
 	).toHaveAttribute("aria-selected", "true");
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue"),
 	).toBeVisible();
 });

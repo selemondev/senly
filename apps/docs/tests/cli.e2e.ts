@@ -106,7 +106,7 @@ test("command categories expose copyable commands and matching guides", async ({
 	await expect(
 		screen.getByRole(
 			"button",
-			"Copy command npx @senlys/cli@next migrate --dry-run",
+			"Copy command npx @senlys/cli migrate --dry-run",
 		),
 	).toBeVisible();
 	const picker = screen.getByRole(
@@ -125,7 +125,7 @@ test("command categories expose copyable commands and matching guides", async ({
 	await expect(
 		screen.getByRole(
 			"button",
-			"Copy command bunx @senlys/cli@next mcp --print-config cursor",
+			"Copy command bunx @senlys/cli mcp --print-config cursor",
 		),
 	).toBeVisible();
 	// Capture the clipboard boundary without requiring browser clipboard permissions.
@@ -143,14 +143,14 @@ test("command categories expose copyable commands and matching guides", async ({
 	await screen
 		.getByRole(
 			"button",
-			"Copy command bunx @senlys/cli@next mcp --print-config cursor",
+			"Copy command bunx @senlys/cli mcp --print-config cursor",
 		)
 		.tap();
 	expect(
 		await browser.evaluate(
 			() => document.documentElement.dataset.copied ?? null,
 		),
-	).toBe("bunx @senlys/cli@next mcp --print-config cursor");
+	).toBe("bunx @senlys/cli mcp --print-config cursor");
 	await expect(
 		screen
 			.getByRole("region", "Coding agents output")
@@ -160,7 +160,7 @@ test("command categories expose copyable commands and matching guides", async ({
 		await browser.evaluate(
 			() => document.querySelector("#cli-output code")?.textContent ?? null,
 		),
-	).toBe('bunx @senlys/cli@next ai "add a yearly plan"✗');
+	).toBe('bunx @senlys/cli ai "add a yearly plan"✗');
 	await screen.getByRole("tab", "Setup checks").tap();
 	await expect(
 		screen.getByRole("link", "doctor documentation"),

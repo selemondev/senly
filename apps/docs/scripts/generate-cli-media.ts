@@ -54,16 +54,10 @@ if (existsSync(OUT_FILE)) {
 }
 
 const captures = await captureCli();
-const output = JSON.stringify({ fingerprint, captures })
-	.replaceAll(
-		/(npx|bunx|pnpm dlx|yarn dlx) @senly\/([\w-]+)/g,
-		"$1 @senlys/$2@next",
-	)
-	.replaceAll('\\"npx\\",\\"@senly/cli\\"', '\\"npx\\",\\"@senlys/cli@next\\"')
-	.replaceAll(/(?:npm install|(?:bun|yarn|pnpm) add) [\w @/.-]+/g, (command) =>
-		command.replaceAll(/@senly\/([\w-]+)/g, "@senlys/$1@next"),
-	)
-	.replaceAll("@senly/", "@senlys/");
+const output = JSON.stringify({ fingerprint, captures }).replaceAll(
+	"@senly/",
+	"@senlys/",
+);
 writeFileSync(OUT_FILE, output, "utf8");
 console.log("Generated CLI captures.");
 process.exit(0);

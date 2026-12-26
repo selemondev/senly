@@ -10,40 +10,40 @@ Senly mounts in a Hono application as a single wildcard route. Other Hono routes
 Run the CLI to install dependencies, generate the billing configuration and route entry, and populate `.env`. To skip framework detection, pass `--framework hono`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework hono
+npx @senlys/cli init --framework hono
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --framework hono
+pnpm dlx @senlys/cli init --framework hono
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --framework hono
+yarn dlx @senlys/cli init --framework hono
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --framework hono
+bunx @senlys/cli init --framework hono
 ```
 
 To install manually instead, add the packages that the billing configuration imports:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+pnpm add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+yarn add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis
+bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis
 bun add -d @types/pg
 ```
 

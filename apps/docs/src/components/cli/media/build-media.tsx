@@ -40,7 +40,7 @@ export type CliMediaNodes = {
 	scripts: ReactNode;
 };
 
-const PREFIX = "npx @senlys/cli@next ";
+const PREFIX = "npx @senlys/cli ";
 
 // Keep the highlights tied to the captured CLI output, even when line numbers change.
 function demo(

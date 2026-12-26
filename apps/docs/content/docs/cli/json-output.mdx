@@ -10,19 +10,19 @@ Pass `--json` to any Senly CLI command to disable interactive prompts and emit s
 When a command finishes with `--json`, it prints one JSON object on stdout. Top-level keys depend on the command (such as `migration`, `checks`, `clock`, or `rehash`), along with optional `warnings` and `next` arrays:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate --json
+npx @senlys/cli migrate --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate --json
+pnpm dlx @senlys/cli migrate --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate --json
+yarn dlx @senlys/cli migrate --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate --json
+bunx @senlys/cli migrate --json
 ```
 
 ```json title="JSON output"
@@ -46,8 +46,8 @@ When present, `warnings` contains `{ reason, message }` objects and `next` conta
 {
 	"next": [
 		{
-			"command": "npx @senlys/cli@next migrate",
-			"argv": ["npx", "@senlys/cli@next", "migrate"],
+			"command": "npx @senlys/cli migrate",
+			"argv": ["npx", "@senlys/cli", "migrate"],
 			"when": "Create the billing tables"
 		}
 	]
@@ -67,8 +67,8 @@ When a command fails with `--json`, it writes one JSON error object to stderr:
 	"message": "Can't write files without --yes in non-interactive mode.",
 	"next": [
 		{
-			"command": "npx @senlys/cli@next init --yes",
-			"argv": ["npx", "@senlys/cli@next", "init", "--yes"],
+			"command": "npx @senlys/cli init --yes",
+			"argv": ["npx", "@senlys/cli", "init", "--yes"],
 			"when": "Pass --yes, then run:"
 		}
 	],
@@ -103,19 +103,19 @@ When an error originates from an active Senly server, the CLI forwards the serve
 `senly listen --json` stays connected and writes newline-delimited JSON (NDJSON) to stdout, one object per line:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next listen --json --timeout 30s
+npx @senlys/cli listen --json --timeout 30s
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next listen --json --timeout 30s
+pnpm dlx @senlys/cli listen --json --timeout 30s
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next listen --json --timeout 30s
+yarn dlx @senlys/cli listen --json --timeout 30s
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next listen --json --timeout 30s
+bunx @senlys/cli listen --json --timeout 30s
 ```
 
 ```json title="NDJSON stream"
@@ -131,19 +131,19 @@ With `--forward-to`, the initial line is `{"event":"listening","forwardTo":"..."
 Pass `--help --json` to inspect a command's arguments, options, examples, and JSON result schema:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate --help --json
+npx @senlys/cli migrate --help --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate --help --json
+pnpm dlx @senlys/cli migrate --help --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate --help --json
+yarn dlx @senlys/cli migrate --help --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate --help --json
+bunx @senlys/cli migrate --help --json
 ```
 
 Pass `--version --json` to print `{"version":"..."}`.

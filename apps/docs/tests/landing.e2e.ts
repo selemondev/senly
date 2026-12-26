@@ -168,7 +168,7 @@ test("the Integrations menu opens the payment providers guide", async ({
 	await expect(browser).toHaveURL("/docs/payments");
 	await expect(
 		browser.locator("#nd-page code.inline-command").first(),
-	).toContainText("npx @senlys/cli@next doctor");
+	).toContainText("npx @senlys/cli doctor");
 	await expect(browser.locator("#nd-page pre code.inline-command")).toHaveCount(
 		0,
 	);
@@ -373,6 +373,6 @@ test("the CLI terminal loads on approach and shows the selected command", async 
 	await expect(terminal).toBeVisible({ timeout: 15000 });
 	await screen.getByRole("button", "doctor").tap();
 	await expect(
-		browser.locator('#cli [aria-label="npx @senlys/cli@next doctor"]'),
+		browser.locator('#cli [aria-label="npx @senlys/cli doctor"]'),
 	).toBeVisible();
 });

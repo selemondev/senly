@@ -8,19 +8,19 @@ Senly's tables evolve with each release. Before you start the server, run `senly
 ## Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 `migrate` loads the database from your billing file and compares the live tables with the installed build. It lists each modified table with its change count and asks you to approve the changes. If no changes are needed, it prints `Already up to date`.
@@ -41,19 +41,19 @@ bunx @senlys/cli@next migrate
 If you apply database changes through an external migration tool, export SQL instead:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next generate --name add_invoices
+npx @senlys/cli generate --name add_invoices
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next generate --name add_invoices
+pnpm dlx @senlys/cli generate --name add_invoices
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next generate --name add_invoices
+yarn dlx @senlys/cli generate --name add_invoices
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next generate --name add_invoices
+bunx @senlys/cli generate --name add_invoices
 ```
 
 The command writes the generated file to `senly/migrations/<timestamp>_<name>.sql`. Use `--out` to choose another directory or file path. Execute the file from top to bottom on a single connection.

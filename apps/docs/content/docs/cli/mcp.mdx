@@ -8,19 +8,19 @@ Use `senly mcp` to launch `@senlys/mcp` with your project `baseURL` and workspac
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next mcp
+npx @senlys/cli mcp
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next mcp
+pnpm dlx @senlys/cli mcp
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next mcp
+yarn dlx @senlys/cli mcp
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next mcp
+bunx @senlys/cli mcp
 ```
 
 ## Print ready-to-paste editor configs
@@ -28,27 +28,27 @@ bunx @senlys/cli@next mcp
 Generate an editor configuration pre-filled with your project package manager and resolved `baseURL`. The `--print-config <zed|cursor|claude>` flag always emits a `read-only` `stdio` configuration regardless of `--mode` or `--transport`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next mcp --print-config zed
-npx @senlys/cli@next mcp --print-config cursor
-npx @senlys/cli@next mcp --print-config claude
+npx @senlys/cli mcp --print-config zed
+npx @senlys/cli mcp --print-config cursor
+npx @senlys/cli mcp --print-config claude
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next mcp --print-config zed
-pnpm dlx @senlys/cli@next mcp --print-config cursor
-pnpm dlx @senlys/cli@next mcp --print-config claude
+pnpm dlx @senlys/cli mcp --print-config zed
+pnpm dlx @senlys/cli mcp --print-config cursor
+pnpm dlx @senlys/cli mcp --print-config claude
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next mcp --print-config zed
-yarn dlx @senlys/cli@next mcp --print-config cursor
-yarn dlx @senlys/cli@next mcp --print-config claude
+yarn dlx @senlys/cli mcp --print-config zed
+yarn dlx @senlys/cli mcp --print-config cursor
+yarn dlx @senlys/cli mcp --print-config claude
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next mcp --print-config zed
-bunx @senlys/cli@next mcp --print-config cursor
-bunx @senlys/cli@next mcp --print-config claude
+bunx @senlys/cli mcp --print-config zed
+bunx @senlys/cli mcp --print-config cursor
+bunx @senlys/cli mcp --print-config claude
 ```
 
 ## Flags
@@ -76,7 +76,7 @@ With `--json`, `mcp` prints `{ mode, transport, baseUrl, config }`. When you pas
 	"mode": "read-only",
 	"transport": "stdio",
 	"baseUrl": "http://localhost:3000/api/billing",
-	"config": "{\n  \"mcpServers\": {\n    \"senly\": {\n      \"command\": \"npx\",\n      \"args\": [\"@senlys/mcp@next\", \"--mode\", \"read-only\", \"--base-url\", \"http://localhost:3000/api/billing\"]\n    }\n  }\n}\n"
+	"config": "{\n  \"mcpServers\": {\n    \"senly\": {\n      \"command\": \"npx\",\n      \"args\": [\"@senlys/mcp\", \"--mode\", \"read-only\", \"--base-url\", \"http://localhost:3000/api/billing\"]\n    }\n  }\n}\n"
 }
 ```
 

@@ -15,19 +15,19 @@ Run `init` with a folder name from any directory, or run `init` inside an empty 
 Run `init` interactively to pick options from prompts, or pass a folder name and `--framework`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init billing-app --framework next
+npx @senlys/cli init billing-app --framework next
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init billing-app --framework next
+pnpm dlx @senlys/cli init billing-app --framework next
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init billing-app --framework next
+yarn dlx @senlys/cli init billing-app --framework next
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init billing-app --framework next
+bunx @senlys/cli init billing-app --framework next
 ```
 
 Run `init .` (or accept `.` at the prompt) inside an empty directory to scaffold directly in place without creating a nested folder. If you omit both the folder argument and `--name` in non-interactive mode, the folder and package name default to `my-app`.
@@ -69,19 +69,19 @@ Once you confirm the setup, `init` creates the starter files and completes billi
 Pass `--dry-run` with a target directory and `--framework` to inspect the planned starter and Senly file tree before `package.json` exists:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init billing-app --framework hono --dry-run
+npx @senlys/cli init billing-app --framework hono --dry-run
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init billing-app --framework hono --dry-run
+pnpm dlx @senlys/cli init billing-app --framework hono --dry-run
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init billing-app --framework hono --dry-run
+yarn dlx @senlys/cli init billing-app --framework hono --dry-run
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init billing-app --framework hono --dry-run
+bunx @senlys/cli init billing-app --framework hono --dry-run
 ```
 
 `--dry-run` works in non-interactive mode without `--yes`. It prints the `Target` directory, the `Plan` file tree, and `Planned install: <manager> install`, then exits without creating the folder or writing files:
@@ -126,19 +126,19 @@ With `--json`, it returns `outcome: "planned"`, `scaffolded: null`, `files: []`,
 In scripts or CI, pass `--framework` and `--yes` together:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+npx @senlys/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+pnpm dlx @senlys/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+yarn dlx @senlys/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
+bunx @senlys/cli init --framework hono --name billing-app --dialect postgres --redis ioredis --yes --json
 ```
 
 With `--json`, the result includes a `scaffolded` object alongside the generated files:

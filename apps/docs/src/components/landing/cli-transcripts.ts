@@ -340,7 +340,7 @@ export type TranscriptId = (typeof TRANSCRIPT_IDS)[number];
 
 export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 	init: transcript(
-		"npx @senlys/cli@next init",
+		"npx @senlys/cli init",
 		[
 			intro("Set up Senly billing"),
 			select("Framework for the new app", NEW_APP_FRAMEWORKS, "Hono", 7),
@@ -387,7 +387,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 			),
 			prompt("confirm", "Apply these changes?", ["Yes", "No"], ["Yes"]),
 			spinner(
-				"bun add @senlys/core@next @senlys/schema@next @senlys/redis@next ioredis pg",
+				"bun add @senlys/core @senlys/schema @senlys/redis ioredis pg",
 				"Installed 5 packages with bun",
 			),
 			spinner("Applying 429 changes", "429 changes applied"),
@@ -396,7 +396,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		],
 		{ cwd: PROJECTS, cd: APP },
 	),
-	migrate: transcript("npx @senlys/cli@next migrate --yes", [
+	migrate: transcript("npx @senlys/cli migrate --yes", [
 		intro("Migrate the database"),
 		spinner("Reading the database", "Read the database"),
 		step("429 changes across 49 tables"),
@@ -410,7 +410,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		spinner("Applying 429 changes", "429 changes applied"),
 		outro("Database updated"),
 	]),
-	doctor: transcript("npx @senlys/cli@next doctor", [
+	doctor: transcript("npx @senlys/cli doctor", [
 		intro("Senly doctor"),
 		spinner("Checking the setup", "Ran 10 checks"),
 		success("Runtime: Node 26.8.1"),
@@ -434,7 +434,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		outro("1 warning"),
 	]),
 	listen: transcript(
-		"npx @senlys/cli@next listen",
+		"npx @senlys/cli listen",
 		[
 			intro("Payment events"),
 			spinner("Checking the tunnel", "Tunnel connected"),
@@ -449,7 +449,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		],
 		{ running: true },
 	),
-	ai: transcript(`npx @senlys/cli@next ai "add a Pro plan"`, [
+	ai: transcript(`npx @senlys/cli ai "add a Pro plan"`, [
 		intro("Hand a task to a coding agent"),
 		step("Claude Code is working"),
 		step("Checks"),

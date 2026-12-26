@@ -60,19 +60,19 @@ export const billing = createSenly({
 Run `senly migrate` after adding `splits()` and before starting upgraded workers. Existing installations need the new `split_refund_receipts` and `split_outbox` tables and the nullable `explicit_amount` flag on `split_payouts`. The migration leaves existing balances and payouts unchanged. It cannot reconstruct past zero offsets or missed jobs that left no record.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 ## Configuration options

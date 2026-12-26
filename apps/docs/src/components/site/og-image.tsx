@@ -547,7 +547,7 @@ function TerminalFrame({ command }: { command?: string }) {
 						color: COLOR.codeMuted,
 					}}
 				>
-					<span>@senlys/cli@next</span>
+					<span>@senlys/cli</span>
 					<span>--json · --yes</span>
 				</div>
 			</div>
@@ -733,7 +733,7 @@ function SchemaCodeFrame() {
 						color: COLOR.codeMuted,
 					}}
 				>
-					<span>@senlys/schema@next</span>
+					<span>@senlys/schema</span>
 					<span>InferSelect · InferInsert</span>
 				</div>
 			</div>

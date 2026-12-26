@@ -38,7 +38,7 @@ const OUT_FILE = join(
 	"src/components/schema/media/generated-runs.json",
 );
 
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 
 function computeFingerprint(): string {
 	const hash = createHash("sha256").update(CACHE_VERSION);
@@ -158,16 +158,16 @@ try {
 
 	const migrations = [
 		{
-			command: "npx @senlys/cli@next migrate --dry-run",
-			transcript: transcript("npx @senlys/cli@next migrate --dry-run", [
+			command: "npx @senlys/cli migrate --dry-run",
+			transcript: transcript("npx @senlys/cli migrate --dry-run", [
 				...MIGRATE_INTRO,
 				...planEntries(dryRun),
 				outro("Dry run: nothing was changed."),
 			]),
 		},
 		{
-			command: "npx @senlys/cli@next migrate",
-			transcript: transcript("npx @senlys/cli@next migrate", [
+			command: "npx @senlys/cli migrate",
+			transcript: transcript("npx @senlys/cli migrate", [
 				...MIGRATE_INTRO,
 				step("Held back"),
 				...dropped.refusals.map(({ table, column, reason }) =>
@@ -177,7 +177,7 @@ try {
 				info(
 					`${dropped.refusals.length === 1 ? "This change" : "These changes"} can lose data: ${what}. Nothing was changed.`,
 				),
-				info("fix: npx @senlys/cli@next migrate --accept-data-loss"),
+				info("fix: npx @senlys/cli migrate --accept-data-loss"),
 			]),
 		},
 	];
@@ -200,8 +200,8 @@ try {
 	const changes = count(countChanges(plan), "change");
 
 	const liveDiff = {
-		command: "npx @senlys/cli@next migrate",
-		transcript: transcript("npx @senlys/cli@next migrate", [
+		command: "npx @senlys/cli migrate",
+		transcript: transcript("npx @senlys/cli migrate", [
 			...MIGRATE_INTRO,
 			...planEntries(plan),
 			prompt("confirm", `Apply ${changes}?`, ["Yes", "No"], ["Yes"]),
