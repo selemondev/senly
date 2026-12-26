@@ -8,7 +8,11 @@ import {
 	GUIDE_FOLDER,
 	guideProblems,
 } from "../release/check-breaking-changes.ts";
-import { type Manifest, workspacePackages } from "../release/packages.ts";
+import {
+	type Manifest,
+	publicScope,
+	workspacePackages,
+} from "../release/packages.ts";
 
 interface BaseLock {
 	workspaces: Record<string, LockedWorkspace>;
@@ -114,7 +118,8 @@ export function installationProblems(
 export function documentsPeerChange(
 	previous: string,
 	current: string,
-	name: string,
+	workspace: string,
+	peer: string,
 ) {
 	if (guideProblems(current, 1).length) return false;
 	const sections = (guide: string) =>
@@ -124,53 +129,64 @@ export function documentsPeerChange(
 			.map((section) => section.trim());
 	const existing = new Set(sections(previous));
 	return sections(current).some(
-		(section) => !existing.has(section) && section.includes(`\`${name}\``),
+		(section) =>
+			!existing.has(section) &&
+			section.includes(`\`${peer}\``) &&
+			(section.includes(`\`${workspace}\``) ||
+				section.includes(`\`${publicScope(workspace)}\``)),
 	);
 }
 
+export function comparisonBase(sha: string | undefined): string {
+	if (!sha || !/^[a-f0-9]{40}$/.test(sha) || /^0+$/.test(sha)) {
+		throw new Error(
+			"Set BASE_SHA to the commit before the push or the base of the pull request.",
+		);
+	}
+	return sha;
+}
+
 function check() {
+	const base = comparisonBase(process.env.BASE_SHA);
 	const packages = workspacePackages();
 	const problems = packages.flatMap(({ dir, manifest }) =>
 		installationProblems(dir, manifest),
 	);
-	const base = process.env.BASE_SHA;
-	if (base) {
-		if (!/^[a-f0-9]{40}$/.test(base)) throw new Error("Invalid PR base SHA");
-		const git = (...args: string[]) =>
-			execFileSync("git", args, {
-				encoding: "utf8",
-				maxBuffer: 16 * 1024 * 1024,
-			});
-		// SAFETY: Bun records workspace dependencies and optional peers in bun.lock.
-		const lock = Bun.JSONC.parse(git("show", `${base}:bun.lock`)) as BaseLock;
-		const previous = new Map(
-			Object.values(lock.workspaces).map((workspace) => [
-				workspace.name,
-				workspace,
-			]),
-		);
-		const version = packages.find(({ dir }) => dir === ".")?.manifest.version;
-		if (!valid(version)) throw new Error("Invalid release version");
-		const guide = join(GUIDE_FOLDER, `${version}.md`);
-		const migration = existsSync(guide) ? readFileSync(guide, "utf8") : "";
-		const priorGuide =
-			migration && git("ls-tree", base, "--", guide)
-				? git("show", `${base}:${guide}`)
-				: "";
-		for (const { dir, manifest } of packages) {
-			const old = manifest.name && previous.get(manifest.name);
-			if (!old) continue;
-			for (const [name, change] of peerChanges(old, manifest)) {
-				if (documentsPeerChange(priorGuide, migration, name)) continue;
-				problems.push(
-					`${dir}: ${name} ${change}. Keep existing peer support or document the change to \`${name}\` in a new or updated section of ${guide}.`,
-				);
-			}
+	const git = (...args: string[]) =>
+		execFileSync("git", args, {
+			encoding: "utf8",
+			maxBuffer: 16 * 1024 * 1024,
+		});
+	// SAFETY: Bun records workspace dependencies and optional peers in bun.lock.
+	const lock = Bun.JSONC.parse(git("show", `${base}:bun.lock`)) as BaseLock;
+	const previous = new Map(
+		Object.values(lock.workspaces).map((workspace) => [
+			workspace.name,
+			workspace,
+		]),
+	);
+	const version = packages.find(({ dir }) => dir === ".")?.manifest.version;
+	if (!valid(version)) throw new Error("Invalid release version");
+	const guide = join(GUIDE_FOLDER, `${version}.md`);
+	const migration = existsSync(guide) ? readFileSync(guide, "utf8") : "";
+	const priorGuide =
+		migration && git("ls-tree", base, "--", guide)
+			? git("show", `${base}:${guide}`)
+			: "";
+	for (const { dir, manifest } of packages) {
+		const old = manifest.name && previous.get(manifest.name);
+		if (!old) continue;
+		for (const [name, change] of peerChanges(old, manifest)) {
+			if (documentsPeerChange(priorGuide, migration, old.name, name)) continue;
+			const workspace = manifest.private ? old.name : publicScope(old.name);
+			problems.push(
+				`${dir}: ${name} ${change}. Keep existing peer support or name both \`${workspace}\` and \`${name}\` in a new or updated section of ${guide}.`,
+			);
 		}
 	}
 	if (problems.length) throw new Error(problems.join("\n"));
 	console.log(
-		`Checked installed dependencies and peer ranges across ${packages.length} workspaces.`,
+		`Checked installed dependencies across ${packages.length} workspaces and compared peer ranges against ${base}.`,
 	);
 }
 

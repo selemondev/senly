@@ -5,21 +5,45 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import {
+	comparisonBase,
 	documentsPeerChange,
 	installationProblems,
 	peerChanges,
 } from "./dependency-compatibility.ts";
 
-it("requires an exact peer name in a changed migration section", () => {
-	const section = (name: string) =>
-		`## Upgrade \`${name}\`\nBefore\n\`\`\`\nold\n\`\`\`\nAfter\n\`\`\`\nnew\n\`\`\``;
-	const previous = "# Upgrading to 0.2.0\n" + section("react-dom");
-	const current = previous + "\n\n" + section("@scope/vue");
-	expect(documentsPeerChange("", previous, "pg")).toBe(false);
-	expect(documentsPeerChange("", previous, "react")).toBe(false);
-	expect(documentsPeerChange(previous, current, "react-dom")).toBe(false);
-	expect(documentsPeerChange(previous, current, "@scope/vue")).toBe(true);
-	expect(documentsPeerChange("", "## Upgrade `pg`", "pg")).toBe(false);
+it("rejects a comparison without a real base commit ID", () => {
+	for (const sha of [undefined, "", "0".repeat(40), "HEAD^"]) {
+		expect(() => comparisonBase(sha)).toThrow("BASE_SHA");
+	}
+});
+
+it("requires the affected workspace and peer together in a changed migration section", () => {
+	const section = (workspace: string, name: string) =>
+		`## Upgrade \`${name}\` for \`${workspace}\`\nBefore\n\`\`\`\nold\n\`\`\`\nAfter\n\`\`\`\nnew\n\`\`\``;
+	const previous = "# Upgrading to 0.2.0\n" + section("@senly/ui", "react-dom");
+	const current = previous + "\n\n" + section("@senlys/react", "react");
+	expect(documentsPeerChange("", previous, "@senly/ui", "pg")).toBe(false);
+	expect(documentsPeerChange("", previous, "@senly/ui", "react")).toBe(false);
+	expect(documentsPeerChange("", previous, "@senly/ui", "react-dom")).toBe(
+		true,
+	);
+	expect(documentsPeerChange(previous, current, "@senly/ui", "react-dom")).toBe(
+		false,
+	);
+	expect(documentsPeerChange(previous, current, "@senly/ui", "react")).toBe(
+		false,
+	);
+	expect(documentsPeerChange(previous, current, "@senly/react", "react")).toBe(
+		true,
+	);
+	expect(
+		documentsPeerChange(
+			"",
+			"## Upgrade `pg` for `@senly/core`",
+			"@senly/core",
+			"pg",
+		),
+	).toBe(false);
 });
 
 it("protects older consumers even when the current development version fits the new range", () => {
