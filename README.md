@@ -30,7 +30,7 @@ framework, or building an entire billing platform, Senly provides the foundation
 
 Billing should be a programmable part of your application.
 
-Developers should have the freedom to define their own billing models, extend
+Engineers should have the freedom to define their own billing models, extend
 their data schemas, introduce new functionality, and decide how payments are
 collected and settled.
 
