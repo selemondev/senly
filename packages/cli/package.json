@@ -55,7 +55,7 @@
     "@senly/webhooks": "workspace:*",
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "jiti": "^2.7.0"
   },
   "devDependencies": {

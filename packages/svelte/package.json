@@ -127,7 +127,7 @@
     "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
     "svelte": ">=5.57.0",
-    "viem": "^2.58.0"
+    "viem": "^2.58.10"
   },
   "peerDependenciesMeta": {
     "@solana-mobile/wallet-standard-mobile": {
