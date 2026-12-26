@@ -241,6 +241,21 @@ const planText = (patch: Partial<StatementResult>): StatementResult =>
 	});
 
 describe("exportScopeLabel", () => {
+	it("ignores EXPLAIN inside a comment on a query with a QUERY PLAN alias", () => {
+		const sql = '-- explain\nselect 1 as "QUERY PLAN"';
+		expect(exportScopeLabel(planText({ sql }), 1)).toBe("Export 1 row");
+	});
+
+	it("recognizes a plan after nested comments", () => {
+		const sql = "/* nested /* note */ plan */ ExPlAiN select 1";
+		expect(exportScopeLabel(planText({ sql }), 1)).toBe("Export 1 plan line");
+	});
+
+	it("reads past a 90,000-character SQL divider", () => {
+		const sql = `${"-".repeat(90_000)}\nEXPLAIN select 1`;
+		expect(exportScopeLabel(planText({ sql }), 1)).toBe("Export 1 plan line");
+	});
+
 	it("names the file's own count and nothing else when the result is whole", () => {
 		expect(exportScopeLabel(statement({ rowCount: 12 }), 12)).toBe(
 			"Export 12 rows",
