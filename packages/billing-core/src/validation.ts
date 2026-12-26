@@ -2,7 +2,6 @@ import { toKenyanPhoneNumber } from "@senly/shared";
 
 import type { DefaultNetworkId } from "./networks";
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[+\d\s]+$/;
 
 /** Returns the message to show, or null when the email is acceptable. */
@@ -13,8 +12,11 @@ export function validateEmail(
 ): string | null {
 	const trimmed = value.trim();
 	if (!trimmed) return requiredMessage;
-	if (!EMAIL_PATTERN.test(trimmed)) return invalidMessage;
-	return null;
+	const at = trimmed.indexOf("@");
+	if (at < 1 || at !== trimmed.lastIndexOf("@") || /\s/.test(trimmed))
+		return invalidMessage;
+	const dot = trimmed.indexOf(".", at + 2);
+	return dot < 0 || dot === trimmed.length - 1 ? invalidMessage : null;
 }
 
 /** Returns the message to show, or null when the phone is acceptable. */

@@ -3,6 +3,7 @@ import type {
 	CellValue,
 	StatementResult,
 } from "../../../../../src/lanes/database/contract";
+import { scannerFor } from "../../../../../src/lanes/database/sql-scan";
 import { isCellBytes, isStructuredCell } from "../../../components/cell-text";
 import type {
 	DataGridColumn,
@@ -22,13 +23,10 @@ const BYTE_BUDGET = `${QUERY_BYTES_MAX / 1024 / 1024} MiB`;
 
 const PLAN_TEXT_COLUMN = "QUERY PLAN";
 
-const LEADING_EXPLAIN =
-	/^(?:\s|--[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*explain\b/i;
-
 const isPlanText = (statement: StatementResult): boolean =>
 	statement.columns.length === 1 &&
 	statement.columns[0] === PLAN_TEXT_COLUMN &&
-	LEADING_EXPLAIN.test(statement.sql);
+	scannerFor("postgres").leadingKeyword(statement.sql) === "EXPLAIN";
 
 export const consoleGridColumns = (
 	columns: string[],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -410,6 +411,87 @@ describe("Operational MCP tools", () => {
 		} finally {
 			await client.close();
 			await server.close();
+		}
+	});
+});
+
+describe("MCP HTTP CLI", () => {
+	const startCli = async () => {
+		const cwd = join(import.meta.dir, "..");
+		const bundle = await Bun.build({
+			entrypoints: [join(cwd, "src/cli.ts")],
+			target: "node",
+			packages: "external",
+		});
+		const [cli] = bundle.outputs;
+		if (!bundle.success || !cli) throw new AggregateError(bundle.logs);
+		for (let attempt = 1; ; attempt++) {
+			const probe = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch: () => new Response(null),
+			});
+			const port = String(probe.port);
+			const url = `http://127.0.0.1:${port}/mcp`;
+			await probe.stop(true);
+			const child = Bun.spawn(
+				[
+					"node",
+					"--input-type=module",
+					"-",
+					"--transport",
+					"http",
+					"--port",
+					port,
+				],
+				{
+					cwd,
+					stdin: cli,
+					stderr: "pipe",
+					timeout: 5000,
+					env: { PATH: process.env.PATH },
+				},
+			);
+			const decoder = new TextDecoder();
+			let stderr = "";
+			for await (const chunk of child.stderr) {
+				stderr += decoder.decode(chunk, { stream: true });
+				if (stderr.includes(`@senly/mcp listening on ${url}\n`))
+					return { child, url };
+			}
+			const code = await child.exited;
+			if (attempt === 3 || !stderr.includes("EADDRINUSE"))
+				throw new Error(`MCP CLI exited before startup (${code}): ${stderr}`);
+		}
+	};
+
+	it("returns public errors without exposing Node request failures", async () => {
+		const { child, url } = await startCli();
+		try {
+			const failure = await fetch(url, { method: "TRACE" });
+			expect(failure.status).toBe(500);
+			expect(await failure.json()).toEqual({
+				error: "An unexpected error occurred",
+			});
+
+			const bytes = new Uint8Array(4_194_305);
+			const chunked = new ReadableStream({
+				start(controller) {
+					controller.enqueue(bytes.subarray(0, -1));
+					controller.enqueue(bytes.subarray(-1));
+					controller.close();
+				},
+			});
+			for (const body of [bytes, chunked]) {
+				const oversized = await fetch(url, { method: "POST", body });
+				expect(oversized.status).toBe(413);
+				expect(await oversized.json()).toEqual({
+					error: "Request body exceeds 4194304 bytes.",
+				});
+			}
+		} finally {
+			child.kill();
+			await child.exited;
 		}
 	});
 });
