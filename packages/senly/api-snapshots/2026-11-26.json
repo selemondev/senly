@@ -77,7 +77,7 @@
 							"anyOf": [
 								{
 									"minLength": 1,
-									"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+									"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 									"type": "string"
 								},
 								{
@@ -320,7 +320,7 @@
 							"anyOf": [
 								{
 									"minLength": 1,
-									"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+									"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 									"type": "string"
 								},
 								{
@@ -468,7 +468,7 @@
 				"anyOf": [
 					{
 						"minLength": 1,
-						"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+						"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 						"type": "string"
 					},
 					{
@@ -806,7 +806,7 @@
 				"anyOf": [
 					{
 						"minLength": 1,
-						"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+						"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 						"type": "string"
 					},
 					{
@@ -922,7 +922,7 @@
 						"anyOf": [
 							{
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							{
@@ -1260,7 +1260,7 @@
 						"anyOf": [
 							{
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							{
@@ -1410,7 +1410,7 @@
 				"anyOf": [
 					{
 						"minLength": 1,
-						"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+						"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 						"type": "string"
 					},
 					{
@@ -1653,7 +1653,7 @@
 				"anyOf": [
 					{
 						"minLength": 1,
-						"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+						"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 						"type": "string"
 					},
 					{
@@ -15096,7 +15096,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -15339,7 +15339,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -15455,7 +15455,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -15698,7 +15698,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -15814,7 +15814,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -16057,7 +16057,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -16173,7 +16173,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -16416,7 +16416,7 @@
 								"anyOf": [
 									{
 										"minLength": 1,
-										"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+										"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 										"type": "string"
 									},
 									{
@@ -40576,7 +40576,7 @@
 							},
 							"cancel_url": {
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							"created_at": {
@@ -40663,7 +40663,7 @@
 							},
 							"success_url": {
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							"test_clock_id": {
@@ -40744,7 +40744,7 @@
 							},
 							"cancel_url": {
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							"created_at": {
@@ -40831,7 +40831,7 @@
 							},
 							"success_url": {
 								"minLength": 1,
-								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 								"type": "string"
 							},
 							"test_clock_id": {
@@ -73563,7 +73563,7 @@
 						},
 						"cancel_url": {
 							"minLength": 1,
-							"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+							"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 							"type": "string"
 						},
 						"created_at": {
@@ -73650,7 +73650,7 @@
 						},
 						"success_url": {
 							"minLength": 1,
-							"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+							"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 							"type": "string"
 						},
 						"test_clock_id": {
@@ -73919,7 +73919,7 @@
 			},
 			"cancel_url": {
 				"minLength": 1,
-				"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+				"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 				"type": "string"
 			},
 			"created_at": {
@@ -74006,7 +74006,7 @@
 			},
 			"success_url": {
 				"minLength": 1,
-				"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+				"pattern": "^\\/(?:[^/\\\\\\x00-\\x1f\\x7f-\\x9f][^\\\\\\x00-\\x1f\\x7f-\\x9f]*)?$",
 				"type": "string"
 			},
 			"test_clock_id": {
