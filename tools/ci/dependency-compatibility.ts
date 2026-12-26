@@ -24,6 +24,37 @@ interface LockedWorkspace {
 	optionalPeers?: string[];
 }
 
+function nextPrerelease(version: string) {
+	const child = valid(`${version}.0`);
+	if (child) return child;
+
+	const alphabet =
+		"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+	const start = version.indexOf("-") + 1;
+	const parts = version.slice(start).split(".");
+	while (parts.length) {
+		const id = parts.pop()!;
+		const prefix =
+			version.slice(0, start) + (parts.length ? parts.join(".") + "." : "");
+		if (/^\d+$/.test(id)) {
+			const value = Number(id);
+			let step = 1;
+			while (value + step === value) step *= 2;
+			return valid(`${prefix}${BigInt(value + step)}`) ?? `${prefix}-`;
+		}
+		const extended = valid(`${prefix}${id}-`);
+		if (extended) return extended;
+		for (let i = id.length - 1; i >= 0; i--) {
+			const next = alphabet[alphabet.indexOf(id[i]!) + 1];
+			if (!next) continue;
+			const candidate = id.slice(0, i) + next;
+			if (!/^\d+$/.test(candidate)) return prefix + candidate;
+			return valid(`${prefix}${candidate}-`) ?? prefix + id.slice(0, i) + "A";
+		}
+	}
+	return null;
+}
+
 function preservesSupport(previous: string, current: string) {
 	const before = new Range(previous);
 	const after = new Range(current);
@@ -35,7 +66,8 @@ function preservesSupport(previous: string, current: string) {
 		if (prerelease.length) {
 			const stable = `${major}.${minor}.${patch}`;
 			boundaries.add(`${stable}-0`);
-			boundaries.add(`${version}.0`);
+			const successor = nextPrerelease(version);
+			if (successor) boundaries.add(successor);
 			boundaries.add(stable);
 		} else {
 			boundaries.add(`${major}.${minor}.${patch + 1}`);
