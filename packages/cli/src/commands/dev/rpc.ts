@@ -450,12 +450,13 @@ export const sendTestUsdcTransfer = async (
 			opts,
 		)
 	).toLowerCase();
-	await rpcCall(rpcUrl, "anvil_mine", ["0x2"], opts);
+	await rpcCall(rpcUrl, "anvil_mine", ["0x1"], opts);
 	const receipt = await waitForTxReceipt(rpcUrl, txHash, opts);
 	const blockNumber =
 		receipt.blockNumber !== undefined &&
 		/^0x[0-9a-fA-F]+$/.test(receipt.blockNumber)
 			? BigInt(receipt.blockNumber)
 			: await readChainHeadNumber(rpcUrl, opts);
+	await rpcCall(rpcUrl, "anvil_mine", ["0x2"], opts);
 	return { txHash, blockNumber };
 };
