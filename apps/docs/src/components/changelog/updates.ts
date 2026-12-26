@@ -26,7 +26,7 @@ export const packageName = (name: string) => `@senlys/${name.toLowerCase()}`;
 export const releases: Release[] = [
 	{
 		version: "0.1.0",
-		unreleased: true,
+		unreleased: false,
 		updates: [
 			{
 				slug: "billing-framework",
