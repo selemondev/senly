@@ -12,7 +12,7 @@ import {
 	ProrationBehavior,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -530,62 +530,33 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("proration credit racing a line write on the same invoice", () => {
-			const waitForInvoiceLockWaiters = async (
-				holderPid: number,
-				count: number,
-			) => {
-				const deadline = Date.now() + 10_000;
-				for (;;) {
-					const { rows } = await kit.pool.query<{ waiting: number }>(
-						`with recursive blocked(pid) as (
-							select $1::int
-							union
-							select a.pid from pg_stat_activity a
-							join blocked b on b.pid = any(pg_blocking_pids(a.pid))
-							where a.datname = current_database() and a.wait_event_type = 'Lock'
-						)
-						select count(*)::int as waiting from blocked where pid <> $1`,
-						[holderPid],
-					);
-					if ((rows[0]?.waiting ?? 0) >= count) return;
-					if (Date.now() > deadline) {
-						throw new Error(`expected ${count} writers waiting on the invoice`);
-					}
-					await new Promise((resolve) => setTimeout(resolve, 20));
-				}
-			};
-
 			const creditBehindLineWrite = async <T>(
 				invoiceId: string,
 				credit: () => Promise<T>,
 			) => {
-				const holder = await kit.pool.connect();
-				try {
-					await holder.query("begin");
-					const {
-						rows: [holderSession],
-					} = await holder.query<{ pid: number }>(
-						"select pg_backend_pid() as pid",
-					);
-					await holder.query(
-						"update invoices set updated_at = now() where id = $1",
-						[invoiceId],
-					);
-					const lineWrite = kit.internalAdapter.createInvoiceItem({
+				const lineWritten = Promise.withResolvers<void>();
+				const lineWrite = runWithTransaction(kit.adapter, async () => {
+					await kit.internalAdapter.createInvoiceItem({
 						invoice_id: invoiceId,
 						description: "Extra seat",
 						quantity: 1,
 						unit_amount: 5_000,
 						currency: Currency.KES,
 					});
-					await waitForInvoiceLockWaiters(holderSession!.pid, 1);
-					const credited = credit();
-					await waitForInvoiceLockWaiters(holderSession!.pid, 2);
-					await holder.query("commit");
-					await Promise.all([lineWrite, credited]);
-				} finally {
-					holder.release();
-				}
+					lineWritten.resolve();
+					await vi.waitFor(
+						async () => {
+							const { rows } = await kit.pool.query(
+								`select pid from pg_stat_activity
+								 where datname = current_database() and wait_event_type = 'Lock'
+								 and query ilike '%invoices%' and cardinality(pg_blocking_pids(pid)) > 0`,
+							);
+							expect(rows).toHaveLength(1);
+						},
+						{ timeout: 5_000, interval: 20 },
+					);
+				});
+				await Promise.all([lineWrite, lineWritten.promise.then(credit)]);
 			};
 
 			const totalsAndLineSums = async (invoiceId: string) => {
