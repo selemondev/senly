@@ -83,25 +83,27 @@ const git = (cwd: string, ...args: string[]): string =>
 		stdio: ["ignore", "pipe", "pipe"],
 	}).trim();
 
+export const latestReleaseTag = (
+	cwd: string,
+	excludeVersion?: string,
+): string | null => {
+	const ref = git(
+		cwd,
+		"describe",
+		"--tags",
+		"--abbrev=0",
+		"--always",
+		"--match",
+		"v[0-9]*.[0-9]*.[0-9]*",
+		...(excludeVersion ? ["--exclude", `v${excludeVersion}`] : []),
+	);
+	return ref.startsWith("v") ? ref : null;
+};
+
 export const previousTag = (
 	version: string,
 	cwd = process.cwd(),
-): string | null => {
-	try {
-		return git(
-			cwd,
-			"describe",
-			"--tags",
-			"--abbrev=0",
-			"--match",
-			"v*",
-			"--exclude",
-			`v${version}`,
-		);
-	} catch {
-		return null;
-	}
-};
+): string | null => latestReleaseTag(cwd, version);
 
 const SEPARATOR = "\u001e";
 
