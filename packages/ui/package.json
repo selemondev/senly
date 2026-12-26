@@ -1,6 +1,6 @@
 {
   "name": "@senly/ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Accessible UI components for Senly applications, for React, Vue and Svelte.",
   "keywords": [
     "components",
