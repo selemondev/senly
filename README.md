@@ -36,7 +36,7 @@ framework, or building an entire billing platform, Senly provides the foundation
 
 ## Why Senly?
 
-Billing should be a programmable part of your application, engineers should have the freedom to define their own billing models, extend their data schemas, introduce new functionality, and decide how payments are collected and settled.
+Billing should be a programmable part of your application. If you're familiar with shadcn ui and how it gives developers the building blocks to create their own interfaces, think of Senly in a similar way, but for billing. The idea is to give developers the individual pieces that make up a billing system, think of them as Lego blocks that you could put together to monetize your SaaS, introduce billing into an existing application or even build an entire billing platform of your own.
 
 Senly brings the underlying infrastructure together in a modular ecosystem
 without prescribing the product or business model you build on top of it.
