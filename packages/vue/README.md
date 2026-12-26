@@ -87,16 +87,16 @@ billing infrastructure.
 
 ## Components
 
-| Component | Description |
-| --- | --- |
-| [Pricing Table](https://senly.dev/docs/ui/pricing-table) | Product pricing, plan comparisons, and billing intervals. |
-| [Checkout](https://senly.dev/docs/ui/checkout) | Payment selection, currency presentation, and checkout experiences. |
+| Component                                                    | Description                                                          |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [Pricing Table](https://senly.dev/docs/ui/pricing-table)     | Product pricing, plan comparisons, and billing intervals.            |
+| [Checkout](https://senly.dev/docs/ui/checkout)               | Payment selection, currency presentation, and checkout experiences.  |
 | [Customer Portal](https://senly.dev/docs/ui/customer-portal) | Subscription management, invoices, and customer billing information. |
-| Usage Meters | Visualization of resource consumption and usage allowances. |
-| Usage Charts | Historical consumption across billing periods. |
-| Credit Balances | Presentation of available prepaid credits. |
-| [Usage Alerts](https://senly.dev/docs/usage-limits) | Customer-configurable consumption thresholds and notifications. |
-| [Wallets](https://senly.dev/docs/ui/wallets) | Wallet connections and stablecoin payment interactions. |
+| Usage Meters                                                 | Visualization of resource consumption and usage allowances.          |
+| Usage Charts                                                 | Historical consumption across billing periods.                       |
+| Credit Balances                                              | Presentation of available prepaid credits.                           |
+| [Usage Alerts](https://senly.dev/docs/usage-limits)          | Customer-configurable consumption thresholds and notifications.      |
+| [Wallets](https://senly.dev/docs/ui/wallets)                 | Wallet connections and stablecoin payment interactions.              |
 
 Explore the [Vue documentation](https://senly.dev/docs/ui/vue)
 for available components, configuration, and usage examples.
@@ -141,19 +141,19 @@ import "@senlys/vue/styles.css";
 import { PricingTable } from "@senlys/vue";
 
 const plans = [
-  {
-    id: "pro",
-    name: "Pro",
-    price: {
-      monthly: "USD 20 / month",
-    },
-    features: ["Team access"],
-  },
+	{
+		id: "pro",
+		name: "Pro",
+		price: {
+			monthly: "USD 20 / month",
+		},
+		features: ["Team access"],
+	},
 ];
 </script>
 
 <template>
-  <PricingTable :plans="plans" @select="console.log" />
+	<PricingTable :plans="plans" @select="console.log" />
 </template>
 ```
 
@@ -246,17 +246,17 @@ billing rules.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
+| Package                         | Description                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------- |
 | [Billing Core](../billing-core) | Shared billing behavior, state management, formatting, and wallet integrations. |
-| [UI](../ui) | Accessible interface primitives and shared design tokens. |
-| [Core](../senly) | Programmable billing engine and financial operations. |
-| [Nuxt](../nuxt) | Native billing infrastructure for Nuxt applications. |
-| [React](../react) | Framework-specific billing components for React. |
-| [Svelte](../svelte) | Framework-specific billing components for Svelte. |
-| [Ingestion](../ingestion) | Transform resource consumption into billable usage events. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
-| [Studio](../studio) | Inspection and administration of billing infrastructure. |
+| [UI](../ui)                     | Accessible interface primitives and shared design tokens.                       |
+| [Core](../senly)                | Programmable billing engine and financial operations.                           |
+| [Nuxt](../nuxt)                 | Native billing infrastructure for Nuxt applications.                            |
+| [React](../react)               | Framework-specific billing components for React.                                |
+| [Svelte](../svelte)             | Framework-specific billing components for Svelte.                               |
+| [Ingestion](../ingestion)       | Transform resource consumption into billable usage events.                      |
+| [Sandbox](../sandbox)           | Local financial network simulation.                                             |
+| [Studio](../studio)             | Inspection and administration of billing infrastructure.                        |
 
 ## Documentation
 

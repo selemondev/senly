@@ -54,12 +54,12 @@ accounts or external sandbox services.
 
 ## Supported Networks
 
-| Network | Asset or payment rail | Local endpoint |
-| --- | --- | --- |
-| M-PESA / Daraja | Mobile money | `http://127.0.0.1:8989` |
-| EVM | USDC | `http://127.0.0.1:8989/evm` |
-| Solana | USDC | `http://127.0.0.1:8989/solana` |
-| Tron | USDT | `http://127.0.0.1:8989/tron` |
+| Network         | Asset or payment rail | Local endpoint                 |
+| --------------- | --------------------- | ------------------------------ |
+| M-PESA / Daraja | Mobile money          | `http://127.0.0.1:8989`        |
+| EVM             | USDC                  | `http://127.0.0.1:8989/evm`    |
+| Solana          | USDC                  | `http://127.0.0.1:8989/solana` |
+| Tron            | USDT                  | `http://127.0.0.1:8989/tron`   |
 
 Each simulated network exposes its corresponding local
 integration endpoints and simulation controls.
@@ -167,17 +167,17 @@ transactions.
 Senly Sandbox provides controlled scenarios for testing how
 applications respond to different payment outcomes.
 
-| Scenario | Purpose |
-| --- | --- |
-| Successful payment | Validate payment completion and billing state updates. |
-| Insufficient funds | Test payment failure handling. |
-| Customer cancellation | Verify cancelled payment workflows. |
-| Incorrect PIN | Test mobile money authentication failures. |
-| Delayed callback | Validate asynchronous payment processing. |
-| Duplicate callback | Test idempotent payment handling. |
-| Missing callback | Exercise payment reconciliation workflows. |
-| Pending blockchain transaction | Verify behavior before transaction finality. |
-| Finalized blockchain transaction | Validate settlement and payment confirmation. |
+| Scenario                         | Purpose                                                |
+| -------------------------------- | ------------------------------------------------------ |
+| Successful payment               | Validate payment completion and billing state updates. |
+| Insufficient funds               | Test payment failure handling.                         |
+| Customer cancellation            | Verify cancelled payment workflows.                    |
+| Incorrect PIN                    | Test mobile money authentication failures.             |
+| Delayed callback                 | Validate asynchronous payment processing.              |
+| Duplicate callback               | Test idempotent payment handling.                      |
+| Missing callback                 | Exercise payment reconciliation workflows.             |
+| Pending blockchain transaction   | Verify behavior before transaction finality.           |
+| Finalized blockchain transaction | Validate settlement and payment confirmation.          |
 
 See the [test phone numbers](https://senly.dev/docs/sandbox#test-phone-numbers)
 for deterministic M-PESA payment scenarios.
@@ -193,14 +193,14 @@ import { createSandbox } from "@senlys/sandbox";
 const sandbox = createSandbox();
 
 try {
-  const response = await sandbox.fetch(
-    new Request("http://sandbox/sandbox/test-phone-numbers"),
-  );
+	const response = await sandbox.fetch(
+		new Request("http://sandbox/sandbox/test-phone-numbers"),
+	);
 
-  console.log(await response.json());
-  await sandbox.callbacksSettled();
+	console.log(await response.json());
+	await sandbox.callbacksSettled();
 } finally {
-  sandbox.close();
+	sandbox.close();
 }
 ```
 
@@ -245,14 +245,14 @@ environments or validating production payment integrations.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and payment integrations. |
-| [CLI](../cli) | Project initialization, diagnostics, and payment event simulation. |
-| [Studio](../studio) | Inspection of billing records, transactions, and background jobs. |
-| [State Machines](../machines) | Financial resource lifecycle and transition rules. |
-| [Webhooks](../webhooks) | Webhook signing, verification, and event deduplication. |
-| [Billing Core](../billing-core) | Shared billing behavior and wallet integrations. |
+| Package                         | Description                                                        |
+| ------------------------------- | ------------------------------------------------------------------ |
+| [Core](../senly)                | Programmable billing engine and payment integrations.              |
+| [CLI](../cli)                   | Project initialization, diagnostics, and payment event simulation. |
+| [Studio](../studio)             | Inspection of billing records, transactions, and background jobs.  |
+| [State Machines](../machines)   | Financial resource lifecycle and transition rules.                 |
+| [Webhooks](../webhooks)         | Webhook signing, verification, and event deduplication.            |
+| [Billing Core](../billing-core) | Shared billing behavior and wallet integrations.                   |
 
 ## Documentation
 

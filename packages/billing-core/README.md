@@ -88,15 +88,15 @@ by framework-specific billing components.
 import { hasYearlyPricing } from "@senly/billing-core";
 
 const plans = [
-  {
-    id: "pro",
-    name: "Pro",
-    price: {
-      monthly: "USD 20",
-      yearly: "USD 200",
-    },
-    features: ["Team access"],
-  },
+	{
+		id: "pro",
+		name: "Pro",
+		price: {
+			monthly: "USD 20",
+			yearly: "USD 200",
+		},
+		features: ["Team access"],
+	},
 ];
 
 const showYearly = hasYearlyPricing(plans);
@@ -104,14 +104,14 @@ const showYearly = hasYearlyPricing(plans);
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [React](../react) | React billing components. |
-| [Vue](../vue) | Vue billing components. |
-| [Svelte](../svelte) | Svelte billing components. |
-| [UI](../ui) | Accessible interface primitives. |
-| [Shared](../shared) | Common contracts and utilities. |
-| [Core](../senly) | Senly's billing engine. |
+| Package             | Description                      |
+| ------------------- | -------------------------------- |
+| [React](../react)   | React billing components.        |
+| [Vue](../vue)       | Vue billing components.          |
+| [Svelte](../svelte) | Svelte billing components.       |
+| [UI](../ui)         | Accessible interface primitives. |
+| [Shared](../shared) | Common contracts and utilities.  |
+| [Core](../senly)    | Senly's billing engine.          |
 
 ## Contributing
 

@@ -73,12 +73,12 @@ design system across different frontend environments.
 Senly UI uses framework-native interaction primitives rather
 than introducing a single rendering abstraction across frameworks.
 
-| Framework | Supported version | Foundation |
-| --- | --- | --- |
-| React | 18.2+ | [Base UI](https://base-ui.com) |
-| Vue | 3.5+ | [Reka UI](https://reka-ui.com) |
-| Svelte | 5.57+ | [Bits UI](https://bits-ui.com) |
-| CSS | Build tool with CSS import support | Shared stylesheets and design tokens |
+| Framework | Supported version                  | Foundation                           |
+| --------- | ---------------------------------- | ------------------------------------ |
+| React     | 18.2+                              | [Base UI](https://base-ui.com)       |
+| Vue       | 3.5+                               | [Reka UI](https://reka-ui.com)       |
+| Svelte    | 5.57+                              | [Bits UI](https://bits-ui.com)       |
+| CSS       | Build tool with CSS import support | Shared stylesheets and design tokens |
 
 Each implementation preserves the conventions of its respective
 framework while sharing the same visual foundation.
@@ -120,17 +120,17 @@ while shared tokens and styles maintain visual consistency.
 Senly UI provides reusable primitives for constructing
 application interfaces.
 
-| Category | Components and responsibilities |
-| --- | --- |
-| Actions | Buttons, toggles, and interactive controls. |
-| Forms | Inputs, selects, checkboxes, radio buttons, switches, and number fields. |
-| Date and time | Calendars and date pickers. |
-| Overlays | Dialogs, popovers, menus, and floating surfaces. |
-| Navigation | Tabs, sidebar controls, and navigational elements. |
-| Feedback | Loading states, validation states, and semantic indicators. |
-| Data presentation | Cards, badges, sliders, and content surfaces. |
-| Authentication inputs | One-time password input controls. |
-| Layout | Shared interface structure, spacing, and surface treatments. |
+| Category              | Components and responsibilities                                          |
+| --------------------- | ------------------------------------------------------------------------ |
+| Actions               | Buttons, toggles, and interactive controls.                              |
+| Forms                 | Inputs, selects, checkboxes, radio buttons, switches, and number fields. |
+| Date and time         | Calendars and date pickers.                                              |
+| Overlays              | Dialogs, popovers, menus, and floating surfaces.                         |
+| Navigation            | Tabs, sidebar controls, and navigational elements.                       |
+| Feedback              | Loading states, validation states, and semantic indicators.              |
+| Data presentation     | Cards, badges, sliders, and content surfaces.                            |
+| Authentication inputs | One-time password input controls.                                        |
+| Layout                | Shared interface structure, spacing, and surface treatments.             |
 
 Explore the [component documentation](https://senly.dev/docs/senly-ui)
 for the complete component reference, available properties,
@@ -141,19 +141,19 @@ and implementation examples.
 Senly UI follows a shared visual standard built around
 clarity, restraint, accessibility, and information density.
 
-| Property | Design standard |
-| --- | --- |
-| Brand color | `#ff5800` |
-| Typeface | Inter Variable |
-| Color palette | Cool neutrals with semantic accents |
-| Control density | 32px reference controls |
-| Typography | 12px, 13px, and 16px |
-| Control radius | 6px |
-| Card and popover radius | 8px |
-| Dialog radius | 12px |
-| Borders | Subtle alpha-based edges and stronger control boundaries |
-| Motion | Restrained cubic-bezier transitions |
-| Appearance | Light and dark |
+| Property                | Design standard                                          |
+| ----------------------- | -------------------------------------------------------- |
+| Brand color             | `#ff5800`                                                |
+| Typeface                | Inter Variable                                           |
+| Color palette           | Cool neutrals with semantic accents                      |
+| Control density         | 32px reference controls                                  |
+| Typography              | 12px, 13px, and 16px                                     |
+| Control radius          | 6px                                                      |
+| Card and popover radius | 8px                                                      |
+| Dialog radius           | 12px                                                     |
+| Borders                 | Subtle alpha-based edges and stronger control boundaries |
+| Motion                  | Restrained cubic-bezier transitions                      |
+| Appearance              | Light and dark                                           |
 
 Brand identity, interactive fills, semantic colors,
 and surface treatments are represented by distinct tokens.
@@ -189,14 +189,14 @@ for the complete visual system.
 Components follow consistent visual rules across supported
 framework implementations.
 
-| State | Treatment |
-| --- | --- |
-| Rest | A single primary border or elevation treatment. |
-| Hover | Background advances along the appropriate color ramp. |
-| Focus | A visible, soft 3px focus halo. |
-| Selected | Raised background and medium font weight. |
+| State    | Treatment                                             |
+| -------- | ----------------------------------------------------- |
+| Rest     | A single primary border or elevation treatment.       |
+| Hover    | Background advances along the appropriate color ramp. |
+| Focus    | A visible, soft 3px focus halo.                       |
+| Selected | Raised background and medium font weight.             |
 | Disabled | Reduced opacity without changing the underlying fill. |
-| Invalid | Destructive boundary with additional visual emphasis. |
+| Invalid  | Destructive boundary with additional visual emphasis. |
 
 These rules establish predictable behavior across
 independently developed interfaces.
@@ -291,11 +291,7 @@ import "@senlys/ui/tokens.css";
 import { Button } from "@senlys/ui/react/button";
 
 export function SaveButton() {
-  return (
-    <Button type="submit">
-      Save changes
-    </Button>
-  );
+	return <Button type="submit">Save changes</Button>;
 }
 ```
 
@@ -316,11 +312,11 @@ elements that consume the same semantic design tokens.
 
 ```css
 .account-panel {
-  color: var(--senly-color-foreground);
-  background: var(--senly-color-card);
-  border: 1px solid var(--senly-color-border);
-  border-radius: var(--senly-radius-large);
-  font-size: var(--senly-text-base);
+	color: var(--senly-color-foreground);
+	background: var(--senly-color-card);
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	font-size: var(--senly-text-base);
 }
 ```
 
@@ -442,14 +438,14 @@ financial operations, persistence, and application business logic.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Billing Core](../billing-core) | Framework-independent billing behavior, state management, and formatting. |
-| [React](../react) | Composable billing interfaces for React applications. |
-| [Vue](../vue) | Composable billing interfaces for Vue applications. |
-| [Svelte](../svelte) | Composable billing interfaces for Svelte applications. |
-| [Nuxt](../nuxt) | Native billing infrastructure for Nuxt applications. |
-| [Studio](../studio) | Interactive development and inspection environment for billing infrastructure. |
+| Package                         | Description                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| [Billing Core](../billing-core) | Framework-independent billing behavior, state management, and formatting.      |
+| [React](../react)               | Composable billing interfaces for React applications.                          |
+| [Vue](../vue)                   | Composable billing interfaces for Vue applications.                            |
+| [Svelte](../svelte)             | Composable billing interfaces for Svelte applications.                         |
+| [Nuxt](../nuxt)                 | Native billing infrastructure for Nuxt applications.                           |
+| [Studio](../studio)             | Interactive development and inspection environment for billing infrastructure. |
 
 ## Documentation
 

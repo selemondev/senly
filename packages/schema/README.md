@@ -148,30 +148,23 @@ Declare a table using the schema builder.
 
 ```ts
 import {
-  column,
-  defineTable,
-  unique,
-  type InferInsert,
-  type InferSelect,
+	column,
+	defineTable,
+	unique,
+	type InferInsert,
+	type InferSelect,
 } from "@senlys/schema";
 
 export const workspaces = defineTable(
-  "workspaces",
-  {
-    id: column.uuid("id")
-      .runtimeDefaultUuidV7()
-      .primaryKey(),
+	"workspaces",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 
-    slug: column.string("slug", { length: 80 })
-      .notNull(),
+		slug: column.string("slug", { length: 80 }).notNull(),
 
-    createdAt: column.timestamptz("created_at")
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    unique("workspaces_slug_key").on(table.slug),
-  ],
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [unique("workspaces_slug_key").on(table.slug)],
 );
 
 export type Workspace = InferSelect<typeof workspaces>;
@@ -190,15 +183,15 @@ The preceding definition produces types equivalent to:
 
 ```ts
 type Workspace = {
-  id: string;
-  slug: string;
-  createdAt: Date;
+	id: string;
+	slug: string;
+	createdAt: Date;
 };
 
 type NewWorkspace = {
-  id?: string;
-  slug: string;
-  createdAt?: Date;
+	id?: string;
+	slug: string;
+	createdAt?: Date;
 };
 ```
 
@@ -213,25 +206,22 @@ from the same table definitions.
 `src/generate-sql.ts`
 
 ```ts
-import {
-  buildSchema,
-  generateSQL,
-} from "@senlys/schema/engine";
+import { buildSchema, generateSQL } from "@senlys/schema/engine";
 
 import { workspaces } from "./schema";
 
 const schema = buildSchema({
-  tables: { workspaces },
+	tables: { workspaces },
 });
 
 const postgres = generateSQL({
-  dialect: "postgres",
-  schema,
+	dialect: "postgres",
+	schema,
 });
 
 const mysql = generateSQL({
-  dialect: "mysql",
-  schema,
+	dialect: "mysql",
+	schema,
 });
 
 console.log(postgres.sql.join("\n"));
@@ -285,18 +275,18 @@ for plugin definitions, composition, and extension mechanisms.
 Senly Schema provides a common schema authoring interface
 for PostgreSQL and MySQL.
 
-| Capability | PostgreSQL | MySQL |
-| --- | --- | --- |
-| Table definitions | Supported | Supported |
-| Column definitions | Supported | Supported |
-| Primary keys | Supported | Supported |
-| Foreign keys | Supported | Supported |
-| Unique constraints | Supported | Supported |
-| Indexes | Supported | Supported |
-| SQL generation | Supported | Supported |
-| Database introspection | Supported | Supported |
-| Schema diffing | Supported | Supported |
-| Migration generation | Supported | Supported |
+| Capability             | PostgreSQL | MySQL     |
+| ---------------------- | ---------- | --------- |
+| Table definitions      | Supported  | Supported |
+| Column definitions     | Supported  | Supported |
+| Primary keys           | Supported  | Supported |
+| Foreign keys           | Supported  | Supported |
+| Unique constraints     | Supported  | Supported |
+| Indexes                | Supported  | Supported |
+| SQL generation         | Supported  | Supported |
+| Database introspection | Supported  | Supported |
+| Schema diffing         | Supported  | Supported |
+| Migration generation   | Supported  | Supported |
 
 Database portability does not imply that every database
 supports identical capabilities or semantics.
@@ -339,36 +329,36 @@ for supported migration operations and workflows.
 Senly Schema separates schema authoring from compilation
 and database inspection.
 
-| Entry point | Responsibility |
-| --- | --- |
-| `@senlys/schema` | Schema definitions, column builders, constraints, expressions, plugins, mutation guards, and type inference. |
-| `@senlys/schema/engine` | Schema composition, validation, SQL generation, trigger generation, introspection, and schema diffing. |
+| Entry point             | Responsibility                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `@senlys/schema`        | Schema definitions, column builders, constraints, expressions, plugins, mutation guards, and type inference. |
+| `@senlys/schema/engine` | Schema composition, validation, SQL generation, trigger generation, introspection, and schema diffing.       |
 
 ### Schema Authoring
 
-| Export | Description |
-| --- | --- |
-| `column` | Typed column definitions. |
-| `defineTable` | Declarative table definitions. |
-| `definePlugin` | Composable schema extensions. |
-| `InferSelect` | Infer selected row types. |
-| `InferInsert` | Infer insertion types. |
+| Export                | Description                              |
+| --------------------- | ---------------------------------------- |
+| `column`              | Typed column definitions.                |
+| `defineTable`         | Declarative table definitions.           |
+| `definePlugin`        | Composable schema extensions.            |
+| `InferSelect`         | Infer selected row types.                |
+| `InferInsert`         | Infer insertion types.                   |
 | `InferPhysicalSelect` | Infer physical database selection types. |
 | `InferPhysicalInsert` | Infer physical database insertion types. |
 
 ### Schema Engine
 
-| Export | Description |
-| --- | --- |
-| `buildSchema` | Compose table definitions into a schema. |
-| `defineSchema` | Define a schema through the schema engine. |
-| `generateSQL` | Compile a schema into dialect-specific SQL. |
-| `generateTriggers` | Generate database triggers. |
-| `introspect` | Inspect an existing database structure. |
-| `diffSchema` | Compare database schema representations. |
-| `registrySQL` | Generate schema registry SQL. |
-| `SchemaError` | Represent schema-related failures. |
-| `RenameError` | Represent schema rename failures. |
+| Export             | Description                                 |
+| ------------------ | ------------------------------------------- |
+| `buildSchema`      | Compose table definitions into a schema.    |
+| `defineSchema`     | Define a schema through the schema engine.  |
+| `generateSQL`      | Compile a schema into dialect-specific SQL. |
+| `generateTriggers` | Generate database triggers.                 |
+| `introspect`       | Inspect an existing database structure.     |
+| `diffSchema`       | Compare database schema representations.    |
+| `registrySQL`      | Generate schema registry SQL.               |
+| `SchemaError`      | Represent schema-related failures.          |
+| `RenameError`      | Represent schema rename failures.           |
 
 ## Design Principles
 
@@ -420,13 +410,13 @@ Its applicability is not limited to billing-related data models.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing infrastructure built on extensible data models. |
-| [CLI](../cli) | Schema generation, database migrations, and project tooling. |
-| [Shared](../shared) | Common contracts, resource types, and utilities. |
-| [State Machines](../machines) | Financial resource lifecycle and transition rules. |
-| [Studio](../studio) | Inspection and administration of billing infrastructure. |
+| Package                       | Description                                                          |
+| ----------------------------- | -------------------------------------------------------------------- |
+| [Core](../senly)              | Programmable billing infrastructure built on extensible data models. |
+| [CLI](../cli)                 | Schema generation, database migrations, and project tooling.         |
+| [Shared](../shared)           | Common contracts, resource types, and utilities.                     |
+| [State Machines](../machines) | Financial resource lifecycle and transition rules.                   |
+| [Studio](../studio)           | Inspection and administration of billing infrastructure.             |
 
 ## Documentation
 

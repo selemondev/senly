@@ -49,10 +49,10 @@ over their deployment and connection configuration.
 
 ## Adapters
 
-| Adapter | Transport | Purpose |
-| --- | --- | --- |
-| [ioredis](https://senly.dev/docs/redis/ioredis) | TCP | Caching, rate limiting, and background job connectivity. |
-| [Upstash](https://senly.dev/docs/redis/upstash) | HTTP | HTTP-based caching with a separate TCP connection for background jobs. |
+| Adapter                                         | Transport | Purpose                                                                |
+| ----------------------------------------------- | --------- | ---------------------------------------------------------------------- |
+| [ioredis](https://senly.dev/docs/redis/ioredis) | TCP       | Caching, rate limiting, and background job connectivity.               |
+| [Upstash](https://senly.dev/docs/redis/upstash) | HTTP      | HTTP-based caching with a separate TCP connection for background jobs. |
 
 When using Upstash, the HTTP adapter and background job connection
 must target the same Redis database.
@@ -83,12 +83,12 @@ requirements.
 
 ### Requirements
 
-| Requirement | Supported configuration |
-| --- | --- |
-| Runtime | Node.js 24 or later, or Bun |
-| ioredis | `^6.2.0` |
-| Redis topology | Standalone or Sentinel |
-| Redis Cluster | Not supported |
+| Requirement    | Supported configuration     |
+| -------------- | --------------------------- |
+| Runtime        | Node.js 24 or later, or Bun |
+| ioredis        | `^6.2.0`                    |
+| Redis topology | Standalone or Sentinel      |
+| Redis Cluster  | Not supported               |
 
 ### Installation
 
@@ -131,11 +131,11 @@ const client = new Redis(process.env.REDIS_URL!);
 const cache = ioRedisAdapter({ client });
 
 try {
-  await cache.set("customer:1:plan", "pro", 60_000);
+	await cache.set("customer:1:plan", "pro", 60_000);
 
-  console.log(await cache.get("customer:1:plan"));
+	console.log(await cache.get("customer:1:plan"));
 } finally {
-  client.disconnect();
+	client.disconnect();
 }
 ```
 
@@ -163,13 +163,13 @@ for production requirements, connection settings, and deployment guidance.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and runtime infrastructure. |
+| Package                   | Description                                                       |
+| ------------------------- | ----------------------------------------------------------------- |
+| [Core](../senly)          | Programmable billing engine and runtime infrastructure.           |
 | [Ingestion](../ingestion) | Usage ingestion with independent Redis-backed checkpoint storage. |
-| [CLI](../cli) | Configuration validation and infrastructure diagnostics. |
-| [Logger](../logger) | Structured logging and application diagnostics. |
-| [Studio](../studio) | Inspection of billing records and background jobs. |
+| [CLI](../cli)             | Configuration validation and infrastructure diagnostics.          |
+| [Logger](../logger)       | Structured logging and application diagnostics.                   |
+| [Studio](../studio)       | Inspection of billing records and background jobs.                |
 
 ## Documentation
 

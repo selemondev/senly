@@ -94,13 +94,13 @@ configuration without introducing their own runtime access logic.
 Senly operates across several execution contexts throughout
 the development and deployment lifecycle.
 
-| Context | Purpose |
-| --- | --- |
-| Development | Local application development and payment simulation. |
-| Testing | Automated tests and controlled execution environments. |
-| Production | Live billing operations and payment integrations. |
-| Studio | Billing instances initialized for inspection and development tooling. |
-| Terminal | Command-line execution and terminal capability detection. |
+| Context     | Purpose                                                               |
+| ----------- | --------------------------------------------------------------------- |
+| Development | Local application development and payment simulation.                 |
+| Testing     | Automated tests and controlled execution environments.                |
+| Production  | Live billing operations and payment integrations.                     |
+| Studio      | Billing instances initialized for inspection and development tooling. |
+| Terminal    | Command-line execution and terminal capability detection.             |
 
 Execution context detection provides environmental information.
 It does not replace application-level configuration validation,
@@ -119,13 +119,13 @@ authorization, or security controls.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Billing runtime and application configuration. |
-| [CLI](../cli) | Command-line development and operational tooling. |
-| [Studio](../studio) | Local inspection of billing infrastructure. |
-| [Logger](../logger) | Structured logging and terminal output. |
-| [Sandbox](../sandbox) | Local payment network simulation. |
+| Package               | Description                                       |
+| --------------------- | ------------------------------------------------- |
+| [Core](../senly)      | Billing runtime and application configuration.    |
+| [CLI](../cli)         | Command-line development and operational tooling. |
+| [Studio](../studio)   | Local inspection of billing infrastructure.       |
+| [Logger](../logger)   | Structured logging and terminal output.           |
+| [Sandbox](../sandbox) | Local payment network simulation.                 |
 
 ## Documentation
 

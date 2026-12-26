@@ -49,11 +49,11 @@ without affecting billing functionality.
 
 Senly Telemetry supports three event types.
 
-| Event | Source | Description |
-| --- | --- | --- |
-| `cli.command` | Senly CLI | Command execution, detected integrations, execution outcome, and duration. |
-| `core.boot` | Senly Core | Database configuration categories, active integrations, and feature availability during development. |
-| `studio.launch` | Senly Studio | Studio execution mode, database dialect, and SQL access availability. |
+| Event           | Source       | Description                                                                                          |
+| --------------- | ------------ | ---------------------------------------------------------------------------------------------------- |
+| `cli.command`   | Senly CLI    | Command execution, detected integrations, execution outcome, and duration.                           |
+| `core.boot`     | Senly Core   | Database configuration categories, active integrations, and feature availability during development. |
+| `studio.launch` | Senly Studio | Studio execution mode, database dialect, and SQL access availability.                                |
 
 Core telemetry is restricted to development environments and
 is attempted at most once per process.
@@ -146,11 +146,11 @@ rate limiting and are not retained as telemetry records.
 Telemetry uses pseudonymous identifiers to distinguish installations,
 projects, and execution sessions.
 
-| Identifier | Generation |
-| --- | --- |
-| `anonymousId` | Random UUID persisted in the local telemetry settings file. |
-| `projectId` | HMAC-SHA256 of a normalized Git origin or package name, using a locally generated secret. |
-| `sessionId` | Random UUID scoped to the current process. |
+| Identifier    | Generation                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `anonymousId` | Random UUID persisted in the local telemetry settings file.                               |
+| `projectId`   | HMAC-SHA256 of a normalized Git origin or package name, using a locally generated secret. |
+| `sessionId`   | Random UUID scoped to the current process.                                                |
 
 The project identifier allows usage associated with the same
 local project to be grouped without transmitting its repository
@@ -165,11 +165,11 @@ a Senly account or directly identifying the developer.
 
 Telemetry preferences and identifier information are stored locally.
 
-| Platform | Default location |
-| --- | --- |
-| Linux and macOS | `~/.config/senly/telemetry.json` |
+| Platform         | Default location                        |
+| ---------------- | --------------------------------------- |
+| Linux and macOS  | `~/.config/senly/telemetry.json`        |
 | XDG environments | `$XDG_CONFIG_HOME/senly/telemetry.json` |
-| Windows | `%APPDATA%\senly\telemetry.json` |
+| Windows          | `%APPDATA%\senly\telemetry.json`        |
 
 The settings file can contain:
 
@@ -212,15 +212,15 @@ and transmission are implemented independently of the billing engine.
 
 Telemetry uses bounded, best-effort event delivery.
 
-| Property | Value |
-| --- | --- |
-| Schema version | `1` |
-| Maximum queued events per batch | `20` |
-| Batch body size target | `16,384` bytes |
-| Delivery timeout | `1,500` milliseconds |
-| Default collector | `https://telemetry.senly.dev` |
-| Endpoint | `/v1/events` |
-| Transport | HTTP POST with JSON |
+| Property                        | Value                         |
+| ------------------------------- | ----------------------------- |
+| Schema version                  | `1`                           |
+| Maximum queued events per batch | `20`                          |
+| Batch body size target          | `16,384` bytes                |
+| Delivery timeout                | `1,500` milliseconds          |
+| Default collector               | `https://telemetry.senly.dev` |
+| Endpoint                        | `/v1/events`                  |
+| Transport                       | HTTP POST with JSON           |
 
 Events are validated before entering the queue and again
 before transmission.
@@ -299,13 +299,13 @@ Senly also respects the `DO_NOT_TRACK` convention:
 export DO_NOT_TRACK=1
 ```
 
-| Variable | Description |
-| --- | --- |
-| `SENLY_TELEMETRY` | Enable or disable telemetry through environment configuration. |
-| `DO_NOT_TRACK` | Disable telemetry independently of other enablement settings. |
-| `SENLY_TELEMETRY_DEBUG` | Print telemetry payloads locally instead of transmitting them. |
-| `SENLY_TELEMETRY_ID` | Override the anonymous identifier with a valid UUID v4. |
-| `SENLY_TELEMETRY_ENDPOINT` | Override the telemetry collector endpoint. |
+| Variable                   | Description                                                    |
+| -------------------------- | -------------------------------------------------------------- |
+| `SENLY_TELEMETRY`          | Enable or disable telemetry through environment configuration. |
+| `DO_NOT_TRACK`             | Disable telemetry independently of other enablement settings.  |
+| `SENLY_TELEMETRY_DEBUG`    | Print telemetry payloads locally instead of transmitting them. |
+| `SENLY_TELEMETRY_ID`       | Override the anonymous identifier with a valid UUID v4.        |
+| `SENLY_TELEMETRY_ENDPOINT` | Override the telemetry collector endpoint.                     |
 
 `SENLY_TELEMETRY` accepts `0`, `false`, `off`, `no`, or
 `disabled` to disable reporting.
@@ -335,14 +335,14 @@ for the complete billing instance configuration.
 
 Telemetry configuration follows the first matching rule:
 
-| Priority | Rule | Result |
-| ---: | --- | --- |
-| 1 | `DO_NOT_TRACK` is enabled | Disabled |
-| 2 | `SENLY_TELEMETRY` explicitly disables reporting | Disabled |
-| 3 | Application configuration sets `enabled: false` | Disabled |
-| 4 | Persisted user preference disables reporting, without an explicit environment enable override | Disabled |
-| 5 | Recognized test environment | Disabled |
-| 6 | Otherwise | Enabled |
+| Priority | Rule                                                                                          | Result   |
+| -------: | --------------------------------------------------------------------------------------------- | -------- |
+|        1 | `DO_NOT_TRACK` is enabled                                                                     | Disabled |
+|        2 | `SENLY_TELEMETRY` explicitly disables reporting                                               | Disabled |
+|        3 | Application configuration sets `enabled: false`                                               | Disabled |
+|        4 | Persisted user preference disables reporting, without an explicit environment enable override | Disabled |
+|        5 | Recognized test environment                                                                   | Disabled |
+|        6 | Otherwise                                                                                     | Enabled  |
 
 Explicitly enabling telemetry does not override
 `DO_NOT_TRACK`, an application-level disable option,
@@ -415,10 +415,10 @@ import { resolveTelemetryConfig } from "@senly/telemetry";
 const config = await resolveTelemetryConfig();
 
 console.log({
-  enabled: config.enabled,
-  reason: config.reason,
-  debug: config.debug,
-  endpoint: config.endpoint,
+	enabled: config.enabled,
+	reason: config.reason,
+	debug: config.debug,
+	endpoint: config.endpoint,
 });
 ```
 
@@ -437,17 +437,17 @@ to record schema-validated events.
 import { createTelemetry } from "@senly/telemetry";
 
 const telemetry = await createTelemetry({
-  packageName: "@senly/studio",
-  senlyVersion: "0.1.0",
-  debug: true,
-  notice: console.warn,
+	packageName: "@senly/studio",
+	senlyVersion: "0.1.0",
+	debug: true,
+	notice: console.warn,
 });
 
 telemetry.record("studio.launch", {
-  readOnly: true,
-  devUi: false,
-  database: "postgres",
-  sqlAccess: true,
+	readOnly: true,
+	devUi: false,
+	database: "postgres",
+	sqlAccess: true,
 });
 
 await telemetry.flush();
@@ -461,39 +461,39 @@ the first-use notice requirement has been satisfied.
 
 ## Package Entry Points
 
-| Entry point | Responsibility |
-| --- | --- |
-| `@senly/telemetry` | Telemetry clients, configuration, local settings, identifiers, and environment detection. |
-| `@senly/telemetry/schema` | Event schemas, payload contracts, validation, and inferred types. |
+| Entry point               | Responsibility                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `@senly/telemetry`        | Telemetry clients, configuration, local settings, identifiers, and environment detection. |
+| `@senly/telemetry/schema` | Event schemas, payload contracts, validation, and inferred types.                         |
 
 ### Client and Configuration
 
-| Export | Description |
-| --- | --- |
-| `createTelemetry` | Create a configured telemetry client. |
+| Export                   | Description                                                            |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `createTelemetry`        | Create a configured telemetry client.                                  |
 | `resolveTelemetryConfig` | Resolve telemetry enablement, debug mode, and collector configuration. |
-| `setTelemetryEnabled` | Persist the user's telemetry preference. |
-| `shouldShowNotice` | Determine whether the first-use notice is pending. |
-| `markNoticeShown` | Persist the first-use notice timestamp. |
+| `setTelemetryEnabled`    | Persist the user's telemetry preference.                               |
+| `shouldShowNotice`       | Determine whether the first-use notice is pending.                     |
+| `markNoticeShown`        | Persist the first-use notice timestamp.                                |
 
 ### Identifiers and Environment
 
-| Export | Description |
-| --- | --- |
-| `resolveAnonymousId` | Resolve or generate the pseudonymous installation identifier. |
-| `readAnonymousId` | Read an existing identifier without generating one. |
-| `resolveProjectId` | Derive a locally keyed project identifier. |
-| `getSessionId` | Resolve the process-scoped session identifier. |
-| `detectRuntime` | Identify the current JavaScript runtime. |
-| `getTelemetryEnvironment` | Collect normalized runtime metadata. |
+| Export                    | Description                                                   |
+| ------------------------- | ------------------------------------------------------------- |
+| `resolveAnonymousId`      | Resolve or generate the pseudonymous installation identifier. |
+| `readAnonymousId`         | Read an existing identifier without generating one.           |
+| `resolveProjectId`        | Derive a locally keyed project identifier.                    |
+| `getSessionId`            | Resolve the process-scoped session identifier.                |
+| `detectRuntime`           | Identify the current JavaScript runtime.                      |
+| `getTelemetryEnvironment` | Collect normalized runtime metadata.                          |
 
 ### Settings
 
-| Export | Description |
-| --- | --- |
-| `getTelemetrySettingsPath` | Resolve the local settings file location. |
-| `readTelemetrySettings` | Read persisted telemetry preferences and identifiers. |
-| `updateTelemetrySettings` | Update local telemetry settings. |
+| Export                     | Description                                           |
+| -------------------------- | ----------------------------------------------------- |
+| `getTelemetrySettingsPath` | Resolve the local settings file location.             |
+| `readTelemetrySettings`    | Read persisted telemetry preferences and identifiers. |
+| `updateTelemetrySettings`  | Update local telemetry settings.                      |
 
 ## Data Retention
 
@@ -510,23 +510,23 @@ at [senly.dev/docs/telemetry](https://senly.dev/docs/telemetry).
 The telemetry implementation is available for inspection
 and independent review.
 
-| Source | Responsibility |
-| --- | --- |
-| [`src/schema.ts`](src/schema.ts) | Event schemas and validation contracts. |
-| [`src/client.ts`](src/client.ts) | Event collection, notice handling, buffering, and transmission. |
-| [`src/config.ts`](src/config.ts) | Configuration resolution and opt-out precedence. |
-| [`src/ids.ts`](src/ids.ts) | Pseudonymous identifier generation and project hashing. |
-| [`src/environment.ts`](src/environment.ts) | Runtime and environment metadata. |
-| [`src/store.ts`](src/store.ts) | Local settings and preference persistence. |
+| Source                                     | Responsibility                                                  |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| [`src/schema.ts`](src/schema.ts)           | Event schemas and validation contracts.                         |
+| [`src/client.ts`](src/client.ts)           | Event collection, notice handling, buffering, and transmission. |
+| [`src/config.ts`](src/config.ts)           | Configuration resolution and opt-out precedence.                |
+| [`src/ids.ts`](src/ids.ts)                 | Pseudonymous identifier generation and project hashing.         |
+| [`src/environment.ts`](src/environment.ts) | Runtime and environment metadata.                               |
+| [`src/store.ts`](src/store.ts)             | Local settings and preference persistence.                      |
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing infrastructure and development-only boot telemetry. |
-| [CLI](../cli) | Development tooling and telemetry preference management. |
-| [Studio](../studio) | Billing inspection and development environment. |
-| [Environment](../std-env) | Shared runtime detection and environment utilities. |
+| Package                   | Description                                                              |
+| ------------------------- | ------------------------------------------------------------------------ |
+| [Core](../senly)          | Programmable billing infrastructure and development-only boot telemetry. |
+| [CLI](../cli)             | Development tooling and telemetry preference management.                 |
+| [Studio](../studio)       | Billing inspection and development environment.                          |
+| [Environment](../std-env) | Shared runtime detection and environment utilities.                      |
 
 ## Documentation
 

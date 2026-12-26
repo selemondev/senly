@@ -76,12 +76,12 @@ Nuxt's application architecture and Senly's Vue component ecosystem.
 
 ### Requirements
 
-| Requirement | Supported version |
-| --- | --- |
-| Node.js | 24 or later |
-| Nuxt | 4.7 or later within the 4.x series |
-| Database | PostgreSQL |
-| Redis | Standalone Redis |
+| Requirement | Supported version                  |
+| ----------- | ---------------------------------- |
+| Node.js     | 24 or later                        |
+| Nuxt        | 4.7 or later within the 4.x series |
+| Database    | PostgreSQL                         |
+| Redis       | Standalone Redis                   |
 
 ### Installation
 
@@ -99,7 +99,7 @@ register it in your Nuxt configuration.
 
 ```ts
 export default defineNuxtConfig({
-  modules: ["@senlys/nuxt"],
+	modules: ["@senlys/nuxt"],
 });
 ```
 
@@ -111,9 +111,9 @@ Define your billing configuration at the project root.
 import { defineSenlyConfig } from "@senlys/nuxt/config";
 
 export default defineSenlyConfig({
-  version: "2026-11-26",
-  database: "postgres",
-  trustSocketAddress: true,
+	version: "2026-11-26",
+	database: "postgres",
+	trustSocketAddress: true,
 });
 ```
 
@@ -126,27 +126,27 @@ requirements, and trusted network configuration.
 Senly Nuxt works with Senly's Vue billing components to provide
 application-facing billing experiences.
 
-| Component | Description |
-| --- | --- |
-| [Pricing Table](https://senly.dev/docs/ui/pricing-table) | Present products, pricing models, and billing intervals. |
-| [Checkout](https://senly.dev/docs/ui/checkout) | Provide customer-facing payment and subscription experiences. |
+| Component                                                    | Description                                                       |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| [Pricing Table](https://senly.dev/docs/ui/pricing-table)     | Present products, pricing models, and billing intervals.          |
+| [Checkout](https://senly.dev/docs/ui/checkout)               | Provide customer-facing payment and subscription experiences.     |
 | [Customer Portal](https://senly.dev/docs/ui/customer-portal) | Manage subscriptions, invoices, and customer billing information. |
-| [Vue Components](https://senly.dev/docs/ui/vue) | Compose billing interfaces within existing application pages. |
+| [Vue Components](https://senly.dev/docs/ui/vue)              | Compose billing interfaces within existing application pages.     |
 
 Developers can use the provided components or build their own
 interfaces around Senly's billing infrastructure.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
-| [Core](../senly) | Programmable billing engine and financial operations. |
-| [Vue](../vue) | Framework-specific billing components for Vue. |
+| Package                         | Description                                                        |
+| ------------------------------- | ------------------------------------------------------------------ |
+| [Core](../senly)                | Programmable billing engine and financial operations.              |
+| [Vue](../vue)                   | Framework-specific billing components for Vue.                     |
 | [Billing Core](../billing-core) | Shared billing behavior, state management, and presentation logic. |
-| [UI](../ui) | Accessible interface primitives. |
-| [Schema](../schema) | Extensible database definitions and SQL generation. |
-| [CLI](../cli) | Project initialization, migrations, and development tooling. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
+| [UI](../ui)                     | Accessible interface primitives.                                   |
+| [Schema](../schema)             | Extensible database definitions and SQL generation.                |
+| [CLI](../cli)                   | Project initialization, migrations, and development tooling.       |
+| [Sandbox](../sandbox)           | Local financial network simulation.                                |
 
 ## Documentation
 

@@ -81,14 +81,14 @@ billing infrastructure.
 
 ## Components
 
-| Component | Description |
-| --- | --- |
-| [Pricing Table](https://senly.dev/docs/ui/pricing-table) | Product pricing, plan comparisons, and billing intervals. |
-| [Checkout](https://senly.dev/docs/ui/checkout) | Payment selection and customer checkout experiences. |
+| Component                                                    | Description                                               |
+| ------------------------------------------------------------ | --------------------------------------------------------- |
+| [Pricing Table](https://senly.dev/docs/ui/pricing-table)     | Product pricing, plan comparisons, and billing intervals. |
+| [Checkout](https://senly.dev/docs/ui/checkout)               | Payment selection and customer checkout experiences.      |
 | [Customer Portal](https://senly.dev/docs/ui/customer-portal) | Subscription management and customer billing information. |
-| Usage Charts | Visualization of metered resource consumption. |
-| Credit Balances | Presentation of available prepaid credits. |
-| [Wallets](https://senly.dev/docs/ui/wallets) | Wallet connections and stablecoin payment interactions. |
+| Usage Charts                                                 | Visualization of metered resource consumption.            |
+| Credit Balances                                              | Presentation of available prepaid credits.                |
+| [Wallets](https://senly.dev/docs/ui/wallets)                 | Wallet connections and stablecoin payment interactions.   |
 
 Explore the [component documentation](https://senly.dev/docs/ui/react)
 for available components, configuration, and usage examples.
@@ -133,17 +133,8 @@ a configured checkout client.
 import "@senlys/react/styles.css";
 import { Checkout, type CheckoutClient } from "@senlys/react";
 
-export function CheckoutPage({
-  client,
-}: {
-  client: CheckoutClient;
-}) {
-  return (
-    <Checkout
-      client={client}
-      merchant={{ name: "Acme" }}
-    />
-  );
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} merchant={{ name: "Acme" }} />;
 }
 ```
 
@@ -174,15 +165,15 @@ operations to client-side components.
 
 ## Related Packages
 
-| Package | Description |
-| --- | --- |
+| Package                         | Description                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------- |
 | [Billing Core](../billing-core) | Shared billing behavior, state management, formatting, and wallet integrations. |
-| [UI](../ui) | Accessible interface primitives. |
-| [Core](../senly) | Programmable billing engine and financial operations. |
-| [Vue](../vue) | Framework-specific billing components for Vue. |
-| [Svelte](../svelte) | Framework-specific billing components for Svelte. |
-| [Sandbox](../sandbox) | Local financial network simulation. |
-| [Studio](../studio) | Inspection and administration of billing infrastructure. |
+| [UI](../ui)                     | Accessible interface primitives.                                                |
+| [Core](../senly)                | Programmable billing engine and financial operations.                           |
+| [Vue](../vue)                   | Framework-specific billing components for Vue.                                  |
+| [Svelte](../svelte)             | Framework-specific billing components for Svelte.                               |
+| [Sandbox](../sandbox)           | Local financial network simulation.                                             |
+| [Studio](../studio)             | Inspection and administration of billing infrastructure.                        |
 
 ## Documentation
 
