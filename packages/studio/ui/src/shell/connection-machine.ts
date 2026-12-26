@@ -71,7 +71,11 @@ export const connectionMachine = setup({
 			context.failures + 1 >= LOST_AFTER_FAILURES,
 		hasHandshake: ({ context }) => context.handshake !== null,
 		hasError: ({ context }) => context.error !== null,
-		alreadySeen: ({ context, event }) => event.at === context.at,
+		alreadySeen: ({ context, event }) =>
+			event.at === context.at &&
+			(event.type === "HANDSHAKE_FAILED"
+				? event.error === context.error
+				: context.error === null && event.handshake === context.handshake),
 	},
 	actions: {
 		storeHandshake: assign({
