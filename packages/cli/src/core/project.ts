@@ -158,7 +158,10 @@ const managerOf = async (
 		if (dirname(dir) === dir) break;
 	}
 	const declared = pkg.packageManager?.split("@")[0];
-	return isPackageManager(declared) ? declared : null;
+	if (isPackageManager(declared)) return declared;
+	return (await exists(join(cwd, "pnpm-workspace.yaml"), "file"))
+		? "pnpm"
+		: null;
 };
 
 export const detectPackageManager = async (

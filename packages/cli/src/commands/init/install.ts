@@ -18,6 +18,7 @@ interface InstallRequest {
 	interactive: boolean;
 	packageCount: number;
 	starter: boolean;
+	fixedManager?: boolean;
 	prompts: Prompts;
 	output: Output;
 }
@@ -46,9 +47,10 @@ export const installDependencies = async (input: InstallRequest) => {
 		input;
 	let manager = input.manager;
 	const remaining = input.commands.map((args) => [...args]);
-	const description = starter
-		? "dependencies"
-		: `${packageCount} ${packageCount === 1 ? "package" : "packages"}`;
+	const description =
+		starter || packageCount === 0
+			? "dependencies"
+			: `${packageCount} ${packageCount === 1 ? "package" : "packages"}`;
 	const retry = (text: string) => {
 		const steps = [
 			...(folder ? [nextStep("Go to the app", folder)] : []),
@@ -117,17 +119,18 @@ export const installDependencies = async (input: InstallRequest) => {
 			"Project files are on disk. Retrying only runs unfinished install commands.",
 		);
 		if (log) output.info(log.split("\n").slice(-3).join("\n"));
-		const alternatives = (await detectPackageManager(cwd))
-			? []
-			: PACKAGE_MANAGERS.filter(
-					(pm) =>
-						pm !== manager &&
-						(!starter ||
-							(manager !== "bun" &&
-								pm !== "bun" &&
-								manager !== "yarn" &&
-								pm !== "yarn")),
-				);
+		const alternatives =
+			input.fixedManager || (await detectPackageManager(cwd))
+				? []
+				: PACKAGE_MANAGERS.filter(
+						(pm) =>
+							pm !== manager &&
+							(!starter ||
+								(manager !== "bun" &&
+									pm !== "bun" &&
+									manager !== "yarn" &&
+									pm !== "yarn")),
+					);
 		try {
 			for (;;) {
 				const action = await prompts.select({

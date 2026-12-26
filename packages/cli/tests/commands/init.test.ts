@@ -6,6 +6,7 @@ import {
 	readFile,
 	readdir,
 	rm,
+	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -102,6 +103,115 @@ const nextApp = async (): Promise<void> => {
 };
 
 const PACKAGES = "@senly/core @senly/schema bullmq @senly/redis ioredis pg";
+
+describe("dependency fixes during init", () => {
+	const args = ["--yes", "--no-install", "--no-migrate", "--no-git"];
+	const wallet = "@walletconnect/universal-provider";
+	const nuxt = { nuxt: "4.7.1", [wallet]: "2.26.2" };
+
+	it.each(["npm", "bun", "pnpm", "yarn"])(
+		"sets up a Nuxt app with %s without losing the billing packages",
+		async (pm) => {
+			const result = await run(
+				"--framework",
+				"nuxt",
+				"--name",
+				"shop",
+				"--package-manager",
+				pm,
+				...args,
+			);
+			expect(result.code).toBe(0);
+			const pkg = JSON.parse(await read("shop/package.json"));
+			expect(pkg.dependencies["@senly/nuxt"]).toBeTruthy();
+			expect(pkg.dependencies.nuxt).toBeTruthy();
+			if (pm === "pnpm") {
+				const settings = await read("shop/pnpm-workspace.yaml");
+				expect(settings).toContain("'@mapbox/node-pre-gyp@2>tar': '8.2.1'");
+				expect(settings).toContain("'readdir-glob@3>minimatch': '11.0.23'");
+			} else if (pm === "yarn") {
+				expect(pkg.resolutions).toMatchObject({
+					"@mapbox/node-pre-gyp@npm:2.0.3/tar": "8.2.1",
+					"readdir-glob@npm:3.0.1/minimatch": "11.0.23",
+				});
+			} else {
+				expect(pkg.overrides).toEqual({
+					"@mapbox/node-pre-gyp@2": { tar: "8.2.1" },
+					"readdir-glob@3": { minimatch: "11.0.23" },
+				});
+			}
+		},
+	);
+
+	it("protects an existing app and keeps unrelated settings private and intact on repeat runs", async () => {
+		const original = JSON.stringify({
+			name: "shop",
+			dependencies: nuxt,
+			overrides: { unrelated: "1.0.0" },
+			scripts: { start: "private-command" },
+		});
+		await put("package.json", original);
+		const preview = await run("--dry-run", ...args);
+		expect(printed(preview)).not.toContain("private-command");
+		expect(await read("package.json")).toBe(original);
+		expect((await run(...args)).code).toBe(0);
+		const saved = await read("package.json");
+		expect(JSON.parse(saved)).toMatchObject({
+			scripts: { start: "private-command" },
+			overrides: {
+				unrelated: "1.0.0",
+				"@walletconnect/core": { "es-toolkit": "1.54.0" },
+				[wallet]: { "es-toolkit": "1.54.0" },
+				"@mapbox/node-pre-gyp@2": { tar: "8.2.1" },
+				"readdir-glob@3": { minimatch: "11.0.23" },
+			},
+		});
+		expect((await run(...args)).code).toBe(0);
+		expect(await read("package.json")).toBe(saved);
+	});
+
+	it("keeps a conflicting override and reports the required change", async () => {
+		const original = JSON.stringify({
+			dependencies: nuxt,
+			overrides: { tar: "9.0.0" },
+		});
+		await put("package.json", original);
+		const result = await run("--json", ...args);
+		expect(document(result).manual).toContain("package.json");
+		expect(printed(result)).toContain("8.2.1");
+		expect(await read("package.json")).toBe(original);
+	});
+
+	it("keeps the parent workspace in control of pnpm dependencies", async () => {
+		await put("pnpm-workspace.yaml", "packages: ['shop']\n");
+		const result = await run(
+			"shop",
+			"--framework",
+			"nuxt",
+			"--package-manager",
+			"pnpm",
+			"--json",
+			...args,
+		);
+		expect(document(result).manual).toContain("pnpm-workspace.yaml");
+		expect(await readdir(join(dir, "shop"))).not.toContain(
+			"pnpm-workspace.yaml",
+		);
+		expect(await read("pnpm-workspace.yaml")).toBe("packages: ['shop']\n");
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"leaves a linked manifest untouched",
+		async () => {
+			const original = JSON.stringify({ dependencies: nuxt });
+			await put("shared.json", original);
+			await symlink("shared.json", join(dir, "package.json"));
+			const result = await run("--json", ...args);
+			expect(document(result).manual).toContain("package.json");
+			expect(await read("shared.json")).toBe(original);
+		},
+	);
+});
 
 describe("init", () => {
 	it.each(["-dh", "-hd", "-yh", "-vy", "-ydv"])(
