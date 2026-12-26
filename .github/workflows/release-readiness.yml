@@ -100,6 +100,22 @@ jobs:
           bun tools/release/check-pack.ts --tarballs "$RUNNER_TEMP/pack" --list
           echo "manifest=$(sha256sum "$RUNNER_TEMP/pack/publish-order.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Node for external installs
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install and use the verified release tarballs
+        env:
+          SENLY_RELEASE_TARBALLS: ${{ runner.temp }}/pack
+        run: |
+          docker info >/dev/null
+          suite=packages/senly/tests/packaging/packed-packages.test.ts
+          bun test --config=tools/test/bunfig.packed.toml --timeout=300000 \
+            --reporter=junit --reporter-outfile="$RUNNER_TEMP/packed.xml" "./$suite"
+          python3 tools/ci/check-test-report.py "$RUNNER_TEMP/packed.xml" "$suite"
+
       - name: Upload tarballs and publish order
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
