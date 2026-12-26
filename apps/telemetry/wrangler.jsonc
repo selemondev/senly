@@ -2,11 +2,19 @@
 	"name": "senly-telemetry",
 	"main": "./src/index.ts",
 	"compatibility_date": "2026-10-12",
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [
+		{
+			"pattern": "telemetry.senly.dev",
+			"custom_domain": true,
+		},
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "senly-telemetry",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "4c9d6961-ba33-4d0f-bd9c-6982ff22006c",
 			"migrations_dir": "./migrations",
 		},
 	],

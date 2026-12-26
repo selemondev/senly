@@ -70,6 +70,9 @@ export const telemetryPackageNameSchema = z.enum([
 	"@senly/cli",
 	"@senly/core",
 	"@senly/studio",
+	"@senlys/cli",
+	"@senlys/core",
+	"@senlys/studio",
 ]);
 
 const eventBase = {
