@@ -553,7 +553,7 @@ describe("instance rate limiting", () => {
 		expect(reset).toBeLessThanOrEqual(nowSeconds + 61);
 		const retryAfter = Number(rejected.headers.get("Retry-After"));
 		expect(retryAfter).toBeGreaterThanOrEqual(1);
-		expect(retryAfter).toBeLessThanOrEqual(61);
+		expect(retryAfter).toBeLessThanOrEqual(60);
 		const body = await rejected.json();
 		expect(body).toMatchObject({
 			error: {
@@ -594,7 +594,7 @@ describe("instance rate limiting", () => {
 		expect(rejected.status).toBe(429);
 		const retryAfter = Number(rejected.headers.get("Retry-After"));
 		expect(retryAfter).toBeGreaterThanOrEqual(1);
-		expect(retryAfter).toBeLessThanOrEqual(61);
+		expect(retryAfter).toBeLessThanOrEqual(60);
 		expect(await rejected.json()).toMatchObject({
 			error: {
 				code: "RATE_LIMIT_EXCEEDED",
