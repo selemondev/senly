@@ -89,20 +89,20 @@ describe("email adapter utilities", () => {
 		expect(() =>
 			createEmailAdapterError("test", new Error("failed"), false),
 		).toThrow(
-			expect.objectContaining<Partial<EmailDeliveryError>>({
+			expect.objectContaining({
 				message: "failed",
 				provider: "test",
 				retryable: false,
-			}),
+			} satisfies Partial<EmailDeliveryError>),
 		);
 		expect(() =>
 			createEmailAdapterError("test", new SenlyError("invalid")),
 		).toThrow(
-			expect.objectContaining<Partial<EmailDeliveryError>>({
+			expect.objectContaining({
 				message: "invalid",
 				provider: "test",
 				retryable: false,
-			}),
+			} satisfies Partial<EmailDeliveryError>),
 		);
 	});
 });
