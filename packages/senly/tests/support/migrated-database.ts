@@ -351,11 +351,14 @@ const startMySql = async (
 			return rows as DatabaseRow[];
 		},
 		lockWaits: async () => {
-			const [rows] = await harness.pool.query(
-				"select count(*) as waits from information_schema.processlist where command = 'Query' and info like 'select % for update'",
+			const { rows } = await query(
+				`select count(*) as waits
+				 from performance_schema.data_lock_waits w
+				 join performance_schema.data_locks l
+				   on l.engine = w.engine and l.engine_lock_id = w.requesting_engine_lock_id
+				 where l.object_schema = database()`,
 			);
-			// SAFETY: a count select resolves to one row object.
-			return Number((rows as { waits: number }[])[0]?.waits ?? 0);
+			return Number(rows[0]?.waits ?? 0);
 		},
 		openNumericDecimalPool: () => {
 			const pool: MySqlPool = createPool({
