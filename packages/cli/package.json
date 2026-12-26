@@ -53,17 +53,17 @@
     "@senly/shared": "workspace:*",
     "@senly/telemetry": "workspace:*",
     "@senly/webhooks": "workspace:*",
-    "@solana-program/token": "^0.18.0",
-    "@solana/kit": "^8.6.0",
+    "@solana-program/token": "^0.19.0",
+    "@solana/kit": "^8.7.0",
     "cross-spawn": "^7.0.6",
     "jiti": "^2.7.0"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.0",
-    "@electric-sql/pglite": "^0.5.15",
+    "@electric-sql/pglite": "^0.6.3",
     "@types/bun": "^1.5.0",
     "@types/cross-spawn": "^6.0.6",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "@dotenvx/dotenvx": "^2.38.0"
