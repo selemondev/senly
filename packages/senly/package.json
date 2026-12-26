@@ -194,11 +194,11 @@
     "bullmq": "^6.7.0",
     "fast-check": "^4.10.2",
     "ioredis": "^6.2.0",
-    "miniflare": "^4.20260730.0",
-    "mysql2": "^3.24.6",
+    "miniflare": "^5.20261217.1",
+    "mysql2": "^3.25.0",
     "pg": "^8.23.1",
     "typescript": "7.0.2",
-    "viem": "2.58.8",
+    "viem": "2.58.15",
     "ws": "^8.23.0"
   },
   "peerDependencies": {
@@ -209,9 +209,9 @@
     "@solana/kit": "^8.6.0",
     "bullmq": "^6.7.0",
     "ioredis": "^6.2.0",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.25.0",
     "pg": "^8.23.1",
-    "viem": "^2.58.0"
+    "viem": "^2.58.10"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
