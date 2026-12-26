@@ -1,6 +1,26 @@
 # Changelog
 
-## v0.1.0 (unreleased)
+## v0.2.0
+
+[compare changes](https://github.com/selemondev/senly/compare/v0.1.0...v0.2.0)
+
+### Features
+
+- **telemetry:** Deploy collector on dev and accept @senlys packages ([dd87a51e0](https://github.com/selemondev/senly/commit/dd87a51e0))
+
+### Fixes
+
+- **docs:** Mark 0.1.0 as released in the changelog ([b8e6b06d4](https://github.com/selemondev/senly/commit/b8e6b06d4))
+- **docs:** Deploy from dev and point CLI reference links to senly.dev ([7e8312037](https://github.com/selemondev/senly/commit/7e8312037))
+- Stop checkout email backtracking, reuse SQL plan scanning, and keep MCP HTTP errors safe ([ac682bd9d](https://github.com/selemondev/senly/commit/ac682bd9d))
+- **core:** Scan masked payer phone numbers in one pass ([554848720](https://github.com/selemondev/senly/commit/554848720))
+- **release:** Stop skipping the current manifest tag in release-version ([8d91a9edc](https://github.com/selemondev/senly/commit/8d91a9edc))
+
+### ❤️ Contributors
+
+- Selemon Brahanu ([@selemondev](https://github.com/selemondev))
+
+## v0.1.0
 
 Senly is an open-source TypeScript billing framework that runs inside an application or as a standalone service. Teams keep billing records in their own PostgreSQL or MySQL database and use their own payment credentials. Senly uses the MIT license and charges no fees.
 
