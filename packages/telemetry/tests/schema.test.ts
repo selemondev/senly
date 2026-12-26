@@ -86,6 +86,15 @@ describe("telemetryEventSchema", () => {
 		expect(telemetryEventSchema.safeParse(studioEvent()).success).toBe(true);
 	});
 
+	it("accepts batches from the published CLI, core and Studio packages", () => {
+		const events = [
+			{ ...cliEvent(), packageName: "@senlys/cli" },
+			{ ...coreEvent(), packageName: "@senlys/core" },
+			{ ...studioEvent(), packageName: "@senlys/studio" },
+		];
+		expect(telemetryBatchSchema.parse({ events }).events).toEqual(events);
+	});
+
 	it("rejects unknown keys at the top level, in environment and in properties", () => {
 		expect(
 			telemetryEventSchema.safeParse({ ...cliEvent(), email: "a@b.co" })
@@ -154,6 +163,7 @@ describe("telemetryEventSchema", () => {
 		["timestamp", "yesterday"],
 		["schemaVersion", 2],
 		["packageName", "@acme/app"],
+		["packageName", "@senlys/unknown"],
 	])("rejects %s = %j", (key, value) => {
 		expect(
 			telemetryEventSchema.safeParse({ ...cliEvent(), [key]: value }).success,
