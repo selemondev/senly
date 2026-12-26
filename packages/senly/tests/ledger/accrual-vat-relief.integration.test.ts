@@ -403,6 +403,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					version: "2026-11-26",
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
+					rateLimit: { enabled: false },
 					tax: { vatBasis: "accrual" },
 				}),
 			);
