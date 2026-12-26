@@ -13,6 +13,7 @@ import {
 	scrubSensitiveValues,
 } from "@/core/payments/payer-identifier";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { redactMaskedPayerPhone } from "@/core/payments/receipt-payer-phone";
 import { resolveRetentionOptions } from "@/core/retention";
 import { paymentMethodResponseSchema } from "@/core/schemas";
 import { payerHash } from "@/core/security/instance-key";
@@ -67,6 +68,26 @@ describe("maskPayer", () => {
 
 	it("hides a wallet address of ten characters or fewer completely", () => {
 		expect(maskPayer({ type: "address", value: "0x12345678" })).toBe("••••");
+	});
+});
+
+describe("redactMaskedPayerPhone", () => {
+	it.each(["*", "2547*****126", "+2547**1**126"])(
+		"preserves the provider mask in %s",
+		(phone) => {
+			expect(redactMaskedPayerPhone(phone)).toBe(phone);
+		},
+	);
+
+	it.each(["", "+254712345678", "2547+***126", "2547 ***** 126", "*١"])(
+		"hides the entire value for %j",
+		(phone) => {
+			expect(redactMaskedPayerPhone(phone)).toBe("••••");
+		},
+	);
+
+	it("hides a malformed phone after 100,000 asterisks", () => {
+		expect(redactMaskedPayerPhone(`${"*".repeat(100_000)}x`)).toBe("••••");
 	});
 });
 
