@@ -61,12 +61,27 @@ it("protects older consumers even when the current development version fits the 
 	]).toEqual(["mailersend"]);
 });
 
+const changed = (before: string, after: string) =>
+	peerChanges(
+		{ name: "@senly/email", peerDependencies: { mailersend: before } },
+		{ peerDependencies: { mailersend: after } },
+	).has("mailersend");
+
+it("detects dropped prereleases at the semver length limit", () => {
+	const base = "1.0.0-" + "a".repeat(248);
+	expect(changed(`>${base}`, ">=1.0.0")).toBe(true);
+	expect(changed(`>${base}`, `>=${base}.0`)).toBe(false);
+	expect(changed(`>${base}a`, ">=1.0.0")).toBe(true);
+	expect(changed(`>${base}a`, `>=${base}a-`)).toBe(false);
+	expect(changed(`>${base}aa`, ">=1.0.0")).toBe(true);
+	expect(changed(`>${base}aa`, `>=${base}ab`)).toBe(false);
+	expect(changed(`>${base}.9`, ">=1.0.0")).toBe(true);
+	expect(changed(`>1.0.0-${"1".repeat(249)}`, ">=1.0.0--")).toBe(true);
+	expect(changed(`>${base}.z`, ">=1.0.0")).toBe(true);
+	expect(changed(`>1.0.0-${"z".repeat(250)}`, ">=1.0.0")).toBe(false);
+});
+
 it("accepts split ranges only when the union preserves all supported versions", () => {
-	const changed = (before: string, after: string) =>
-		peerChanges(
-			{ name: "@senly/email", peerDependencies: { mailersend: before } },
-			{ peerDependencies: { mailersend: after } },
-		).has("mailersend");
 	expect(changed("^3.7.0", ">=3.7.0 <3.9.0 || ^3.9.0")).toBe(false);
 	expect(changed("^3.7.0", "^3.9.0 || >=3.7.0 <=3.9.0")).toBe(false);
 	expect(changed("^3.7.0", ">=3.7.0 <3.9.0 || >3.9.0 <4")).toBe(true);
