@@ -81,6 +81,7 @@ describe("useConnection", () => {
 				return answer;
 			},
 			retry: false,
+			refetchOnMount: false,
 			staleTime: Number.POSITIVE_INFINITY,
 		});
 		seen.push(useConnection(result));
@@ -139,11 +140,12 @@ describe("useConnection", () => {
 			error: UNREACHABLE,
 		});
 
-		await poll(UNREACHABLE);
+		const secondFailure = new ConnectorError("unreachable", "fetch failed");
+		await poll(secondFailure);
 		expect(latest()).toMatchObject({
 			state: "disconnected",
 			handshake: HANDSHAKE,
-			error: UNREACHABLE,
+			error: secondFailure,
 		});
 
 		await poll({ ...HANDSHAKE, readOnly: true });
@@ -178,7 +180,7 @@ describe("useConnection", () => {
 			error: UNREACHABLE,
 		});
 
-		await poll(UNREACHABLE);
+		await poll(new ConnectorError("unreachable", "fetch failed"));
 		expect(latest()).toMatchObject({ state: "disconnected" });
 	});
 

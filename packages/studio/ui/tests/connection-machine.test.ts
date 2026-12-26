@@ -77,26 +77,26 @@ describe("connection machine", () => {
 		});
 	});
 
-	it("stays failed across repeated failures with the latest error", () => {
+	it("keeps the latest error when two failures share a timestamp", () => {
 		const connection = start();
 		connection.fail(10);
-		connection.fail(20, UNAUTHORIZED);
+		connection.fail(10, UNAUTHORIZED);
 		expect(connection.read()).toMatchObject({
 			state: "failed",
 			error: UNAUTHORIZED,
-			at: 20,
+			at: 10,
 		});
 	});
 
-	it("recovers from failed on the next handshake and clears the error", () => {
+	it("clears the error when a retry succeeds in the same millisecond", () => {
 		const connection = start();
 		connection.fail(10);
-		connection.succeed(20);
+		connection.succeed(10);
 		expect(connection.read()).toEqual({
 			state: "connected",
 			handshake: HANDSHAKE,
 			error: null,
-			at: 20,
+			at: 10,
 			failures: 0,
 		});
 	});
@@ -105,11 +105,11 @@ describe("connection machine", () => {
 		const connection = start();
 		connection.succeed(10);
 		const readOnly = { ...HANDSHAKE, readOnly: true };
-		connection.succeed(20, readOnly);
+		connection.succeed(10, readOnly);
 		expect(connection.read()).toMatchObject({
 			state: "connected",
 			handshake: readOnly,
-			at: 20,
+			at: 10,
 		});
 	});
 
@@ -143,9 +143,9 @@ describe("connection machine", () => {
 	it("starts counting again after a successful poll between two failures", () => {
 		const connection = start();
 		connection.succeed(10);
-		connection.fail(20);
-		connection.succeed(30);
-		connection.fail(40);
+		connection.fail(10);
+		connection.succeed(10);
+		connection.fail(10);
 		expect(connection.read()).toMatchObject({
 			state: "connected",
 			error: UNREACHABLE,
