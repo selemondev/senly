@@ -8,19 +8,19 @@ The `dev` command starts local blockchain nodes for offline testing without Dock
 ## Start local chains
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next dev
+npx @senlys/cli dev
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next dev
+pnpm dlx @senlys/cli dev
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next dev
+yarn dlx @senlys/cli dev
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next dev
+bunx @senlys/cli dev
 ```
 
 If `PATH` contains only `anvil` or only `solana-test-validator`, `dev` prints the install link for the missing tool and starts the available chain. If `PATH` contains neither binary, `dev` prints both install links and exits with code `1` (`command_not_found`).
@@ -59,19 +59,19 @@ Chain state persists in `.senly/dev` between restarts. The `State` line prints t
 Mint test USDC (`1000` USDC by default) to any `0x` EVM address on `evm_local` or base58 Solana address on `solana_local`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+npx @senlys/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+pnpm dlx @senlys/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+yarn dlx @senlys/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
+bunx @senlys/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250
 ```
 
 | Flag                          | Value   | Description                                                                             |
@@ -87,19 +87,19 @@ With `--json`, `dev fund` outputs `address`, `token`, `amountBaseUnits`, `amount
 Load an open `pat_…` payment attempt from the local application and submit the matching test USDC transfer on `evm_local` or `solana_local`. On Solana, the transfer includes the attempt reference. `dev pay` accepts the global `--config` and `--runtime <node|bun>` flags, and it works without a billing file when you pass `--url`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+npx @senlys/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+pnpm dlx @senlys/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+yarn dlx @senlys/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next dev pay pat_01923f3a-7c2e-7000-8000-000000000001
+bunx @senlys/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
 ```
 
 | Flag                          | Value   | Description                                                                                   |

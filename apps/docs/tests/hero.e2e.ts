@@ -46,20 +46,20 @@ test("the hero and closing section copy setup for new and existing projects", as
 			'testClocks: process.env.NODE_ENV === "development"',
 			"Run the database migration now?",
 			"/docs/cli/new-app.md",
-			"npx -y @senlys/mcp@next --mode read-only --transport stdio",
-			"pnpm dlx @senlys/mcp@next",
-			"yarn dlx @senlys/mcp@next",
-			"bunx @senlys/mcp@next",
+			"npx -y @senlys/mcp --mode read-only --transport stdio",
+			"pnpm dlx @senlys/mcp",
+			"yarn dlx @senlys/mcp",
+			"bunx @senlys/mcp",
 			"senly_search_docs",
 			"senly_env_check",
 			"senly_scan_leaks",
 			"senly_search_api",
 			"senly_lookup_error",
 			"/docs/mcp/installation.md",
-			"npm install -D @senlys/cli@next",
-			"pnpm add -D @senlys/cli@next",
-			"yarn add -D @senlys/cli@next",
-			"bun add -D @senlys/cli@next",
+			"npm install -D @senlys/cli",
+			"pnpm add -D @senlys/cli",
+			"yarn add -D @senlys/cli",
+			"bun add -D @senlys/cli",
 			"senly init --dry-run --no-migrate",
 			"@senlys/core",
 			"senly migrate --dry-run",
@@ -94,7 +94,7 @@ test("the hero and closing section copy setup for new and existing projects", as
 			["bun", "bunx"],
 		]) {
 			expect(prompt).toContain(
-				`${runner} @senlys/cli@next init --framework <framework> --name <name> --package-manager ${manager} --dialect <dialect> --redis <client> --agent "<agents>" --no-migrate\n`,
+				`${runner} @senlys/cli init --framework <framework> --name <name> --package-manager ${manager} --dialect <dialect> --redis <client> --agent "<agents>" --no-migrate\n`,
 			);
 		}
 	}

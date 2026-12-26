@@ -37,10 +37,10 @@ export const promptCommandBlocks: PromptCommandBlock[] = PACKAGE_MANAGERS.map(
 	(manager) => {
 		const mcp = runCommand(
 			manager,
-			manager === "npm" ? "-y @senlys/mcp@next" : "@senlys/mcp@next",
+			manager === "npm" ? "-y @senlys/mcp" : "@senlys/mcp",
 			"--mode read-only --transport stdio",
 		);
-		const cli = "@senlys/cli@next";
+		const cli = "@senlys/cli";
 		const create = runCommand(
 			manager,
 			cli,

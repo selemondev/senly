@@ -23,19 +23,19 @@ Start on your orders service, which operates separately from your billing server
 Install `@senlys/webhooks` on your orders service.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/webhooks@next
+npm install @senlys/webhooks
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/webhooks@next
+pnpm add @senlys/webhooks
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/webhooks@next
+yarn add @senlys/webhooks
 ```
 
 ```bash tab="bun"
-bun add @senlys/webhooks@next
+bun add @senlys/webhooks
 ```
 
 Set `SENLY_WEBHOOK_SECRET` on your orders service to the `whsec_` secret returned during [endpoint registration](#endpoint-registration). This Next.js route receives `POST https://hooks.example.com/senly`. Pass the original `Request` to `verifyWebhookFromRequest` before calling `request.json()` or `request.text()`. The helper inspects the signature and timestamp against the raw body before parsing JSON.
@@ -261,22 +261,22 @@ An inbox table stores each accepted `event.id` once in your orders database. A p
 Install `@senlys/webhooks` and `pg` on your orders service, plus `@types/pg` as a development dependency for TypeScript.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/webhooks@next pg
+npm install @senlys/webhooks pg
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/webhooks@next pg
+pnpm add @senlys/webhooks pg
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/webhooks@next pg
+yarn add @senlys/webhooks pg
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/webhooks@next pg
+bun add @senlys/webhooks pg
 bun add -D @types/pg
 ```
 
@@ -332,19 +332,19 @@ If your orders service uses Redis, `processWebhookOnce` from `@senlys/webhooks` 
 Install `@senlys/webhooks` and `ioredis` on your orders service.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/webhooks@next ioredis
+npm install @senlys/webhooks ioredis
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/webhooks@next ioredis
+pnpm add @senlys/webhooks ioredis
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/webhooks@next ioredis
+yarn add @senlys/webhooks ioredis
 ```
 
 ```bash tab="bun"
-bun add @senlys/webhooks@next ioredis
+bun add @senlys/webhooks ioredis
 ```
 
 Set `REDIS_URL` on your receiving server. First, create a `WebhookReceiptStore` with your `ioredis` client. Redis `SET ... PX ... NX` lets one worker claim the delivery for a limited lease window. The Lua script releases the claim only if that worker still owns the lock token.

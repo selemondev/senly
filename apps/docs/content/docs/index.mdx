@@ -46,19 +46,19 @@ Every `createSenly` call requires an [API version](/docs/configuration#app). The
 Run `init` from your project root or an empty folder:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init
+npx @senlys/cli init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init
+pnpm dlx @senlys/cli init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init
+yarn dlx @senlys/cli init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init
+bunx @senlys/cli init
 ```
 
 `init` detects your framework, package manager, database, and Redis client. It previews every file before writing and sets up four items:
@@ -148,19 +148,19 @@ NODE_ENV=development bun run dev
 In a second terminal, simulate M-PESA `invoice.paid` with `NODE_ENV=development` and `254708000001` from the [sandbox test phone numbers](/docs/sandbox#test-phone-numbers). Senly sends no real phone prompt.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 This command pays the first invoice (`PAID`), emits `invoice.paid`, and advances the test clock past renewal. The renewal invoice is `OPEN` awaiting payment. Webhook delivery depends on your configuration. If the command exits with `timeout`, check the [timeout troubleshooting steps](/docs/cli/troubleshooting#timeout).
@@ -204,19 +204,19 @@ Call `billing.checkout.sessions.create()` from your server code and redirect the
 Run `doctor` to inspect your database, Redis, secrets, schema, and routes. Launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor && NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
+npx @senlys/cli doctor && NODE_ENV=development npx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor && NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
+pnpm dlx @senlys/cli doctor && NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor && NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
+yarn dlx @senlys/cli doctor && NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor && NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
+bunx @senlys/cli doctor && NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 ```
 
 <Accordions>

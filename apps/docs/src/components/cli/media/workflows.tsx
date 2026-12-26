@@ -152,9 +152,9 @@ function Preview({
 }) {
 	const panel = useRef<HTMLDivElement>(null);
 	const [manager] = usePackageManager();
-	const runner = runCommand(manager, "@senlys/cli@next");
-	const command = run.command.replace("npx @senlys/cli@next", runner);
-	const detail = run.detail.replace("npx @senlys/cli@next", runner);
+	const runner = runCommand(manager, "@senlys/cli");
+	const command = run.command.replace("npx @senlys/cli", runner);
+	const detail = run.detail.replace("npx @senlys/cli", runner);
 	const [typed, setTyped] = useState(0);
 	const [index, setIndex] = useState(-1);
 	const [settling, setSettling] = useState(false);

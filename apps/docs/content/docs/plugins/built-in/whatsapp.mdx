@@ -76,19 +76,19 @@ export const billing = createSenly({
 Run the Senly migration command after adding `whatsapp()` so the database creates the `whatsapp_customer_links`, `whatsapp_deliveries`, and `whatsapp_inbound_events` tables.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash title="Terminal" tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash title="Terminal" tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash title="Terminal" tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 ### 4. Start Plugin Workers

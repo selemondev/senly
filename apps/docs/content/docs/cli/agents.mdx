@@ -30,19 +30,19 @@ Read [`agents run`](/docs/cli/ai) to hand a billing task to a coding agent. You 
 ## Add or update rules (`agents add`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next agents add --agent claude,codex
+npx @senlys/cli agents add --agent claude,codex
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next agents add --agent claude,codex
+pnpm dlx @senlys/cli agents add --agent claude,codex
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next agents add --agent claude,codex
+yarn dlx @senlys/cli agents add --agent claude,codex
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next agents add --agent claude,codex
+bunx @senlys/cli agents add --agent claude,codex
 ```
 
 | Flag              | Value   | Description                                                                                                                                                                                |
@@ -51,7 +51,7 @@ bunx @senlys/cli@next agents add --agent claude,codex
 | `--mcp`           | boolean | Configure `@senlys/mcp` in `read-only` mode. Writes `.mcp.json` for `claude`, `codex`, `gemini`, and `copilot`. Writes `.cursor/mcp.json` for `cursor` and `.zed/settings.json` for `zed`. |
 | `--yes`, `-y`     | boolean | Write rule and skill files without prompts. Required in non-interactive mode.                                                                                                              |
 
-When you omit `--agent`, `agents add` uses the selection in `senly.json` or detects existing agent files in the repository. The command saves selected agent IDs to `senly.json`. Command examples in generated rules match the project package manager, such as `bunx @senlys/cli@next migrate` in a Bun project.
+When you omit `--agent`, `agents add` uses the selection in `senly.json` or detects existing agent files in the repository. The command saves selected agent IDs to `senly.json`. Command examples in generated rules match the project package manager, such as `bunx @senlys/cli migrate` in a Bun project.
 
 In shared instruction files such as `CLAUDE.md` and `AGENTS.md`, Senly writes rules inside `<!-- senly:start -->` and `<!-- senly:end -->` markers. When you run `agents add` again, it updates only that block and keeps your existing instructions.
 
@@ -73,19 +73,19 @@ With `--json`, `agents add` prints the affected files and the `outcome` (`create
 ## List configured agents (`agents list`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next agents list
+npx @senlys/cli agents list
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next agents list
+pnpm dlx @senlys/cli agents list
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next agents list
+yarn dlx @senlys/cli agents list
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next agents list
+bunx @senlys/cli agents list
 ```
 
 This command prints a table with each agent ID, name, status (`added` or `not added`), and rule file paths:
@@ -100,19 +100,19 @@ cursor    Grok Build (Cursor)  not added
 ## Remove rules (`agents remove`)
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next agents remove --agent codex --yes
+npx @senlys/cli agents remove --agent codex --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next agents remove --agent codex --yes
+pnpm dlx @senlys/cli agents remove --agent codex --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next agents remove --agent codex --yes
+yarn dlx @senlys/cli agents remove --agent codex --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next agents remove --agent codex --yes
+bunx @senlys/cli agents remove --agent codex --yes
 ```
 
 | Flag              | Value   | Description                                                                    |

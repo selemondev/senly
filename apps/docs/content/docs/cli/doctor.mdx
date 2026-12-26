@@ -8,37 +8,37 @@ The `doctor` command inspects a local or deployed Senly setup. It is read-only a
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 Pass `--json` for CI or automation. Pass `--cwd` or `--config` when you invoke `doctor` outside the application root:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor --json
+npx @senlys/cli doctor --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor --json
+pnpm dlx @senlys/cli doctor --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor --json
+yarn dlx @senlys/cli doctor --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor --json
+bunx @senlys/cli doctor --json
 ```
 
 `doctor` accepts all [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -95,7 +95,7 @@ In an interactive terminal, when the default billing file is missing and neither
 ```txt title="Terminal output (missing config)"
 Config           Couldn't find a billing file in /path/to/app.
 Preview setup changes
-    npx @senlys/cli@next init --dry-run
+    npx @senlys/cli init --dry-run
 14 skipped       the config didn't load
                  Database, Decimals, Schema, Migration, Endpoint secrets, Instance mode, Providers, Paybill URLs, Local chains, Receipts, Go live, VAT basis, Tunnel, Routes
 ```

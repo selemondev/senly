@@ -12,7 +12,7 @@ import {
 import { SchemaPlayground } from "@/components/schema/playground/playground";
 import { ArrowLink } from "@/components/studio/window";
 
-export const SCHEMA_PACKAGE = "@senlys/schema@next";
+export const SCHEMA_PACKAGE = "@senlys/schema";
 export const SCHEMA_DOCS_URL = "/docs/schema/quickstart";
 export const SCHEMA_LEDE =
 	"Schema turns TypeScript table definitions into PostgreSQL and MySQL tables, migrations and row types.";

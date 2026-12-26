@@ -10,37 +10,37 @@ description: Hand a billing task to an installed coding agent with Senly context
 Run the `agents run` command:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+npx @senlys/cli agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+pnpm dlx @senlys/cli agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+yarn dlx @senlys/cli agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next agents run "add a Pro plan at 2000 USD minor units per month"
+bunx @senlys/cli agents run "add a Pro plan at 2000 USD minor units per month"
 ```
 
 Or use the standalone `ai` shortcut:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+npx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+pnpm dlx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+yarn dlx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next ai "add a Pro plan at 2000 USD minor units per month"
+bunx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 ```
 
 Both `agents run` and `ai` accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`. Both commands forward agent output to `stderr`. If you press `Ctrl+C`, the command exits with code `130`. Partial file edits can remain in your working tree. Review your working tree after an interrupted run.

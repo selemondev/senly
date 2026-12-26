@@ -10,40 +10,40 @@ Senly mounts in a React Router framework application as a single splat resource 
 Run the CLI to install dependencies, generate the billing configuration, splat route, and checkout page, and populate `.env`. To skip framework detection, pass `--framework react-router`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework react-router
+npx @senlys/cli init --framework react-router
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --framework react-router
+pnpm dlx @senlys/cli init --framework react-router
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --framework react-router
+yarn dlx @senlys/cli init --framework react-router
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --framework react-router
+bunx @senlys/cli init --framework react-router
 ```
 
 To install manually instead, add the packages that the billing configuration and checkout page import:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/react
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+pnpm add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/react
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+yarn add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/react
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @senlys/react@next
+bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/react
 bun add -d @types/pg
 ```
 

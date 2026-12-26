@@ -63,19 +63,19 @@ export const billing = createSenly({
 Run the migration command after adding `telegram()` so the database creates all five plugin tables (`telegram_customer_links`, `telegram_link_tokens`, `telegram_benefit_channels`, `telegram_channel_grants`, and `telegram_inbound_updates`).
 
 ```bash tab="npm" tab-group="senly-pm" title="Terminal"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm" title="Terminal"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn" title="Terminal"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun" title="Terminal"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 ## 4. Configure the Webhook

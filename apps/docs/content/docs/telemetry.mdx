@@ -107,19 +107,19 @@ Senly creates `anonymousId` and the HMAC secret only when the first event sends.
 `telemetry disable` turns telemetry off for the CLI, `createSenly`, and Studio for the current user on this machine:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next telemetry disable
+npx @senlys/cli telemetry disable
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next telemetry disable
+pnpm dlx @senlys/cli telemetry disable
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next telemetry disable
+yarn dlx @senlys/cli telemetry disable
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next telemetry disable
+bunx @senlys/cli telemetry disable
 ```
 
 `telemetry enable` turns it back on. To disable telemetry for one shell, server, or CI job, export either environment variable:
@@ -153,7 +153,7 @@ The first CLI command on a machine prints this notice to stderr once without sen
 ```txt title="CLI first-use notice"
 Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.
 Customer and payment data are never collected.
-Turn it off with npx @senlys/cli@next telemetry disable or SENLY_TELEMETRY=0.
+Turn it off with npx @senlys/cli telemetry disable or SENLY_TELEMETRY=0.
 Details: https://senly.dev/docs/telemetry
 ```
 
@@ -170,23 +170,23 @@ Senly collects anonymous usage data, never customer or payment data. Turn it off
 `telemetry status` reports whether telemetry is on, the active rule, the anonymous ID, and the collector URL:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next telemetry status
+npx @senlys/cli telemetry status
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next telemetry status
+pnpm dlx @senlys/cli telemetry status
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next telemetry status
+yarn dlx @senlys/cli telemetry status
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next telemetry status
+bunx @senlys/cli telemetry status
 ```
 
 ```txt title="Sample status output"
-│  Telemetry is off: turned off with npx @senlys/cli@next telemetry disable.
+│  Telemetry is off: turned off with npx @senlys/cli telemetry disable.
 │  anonymous id  be746a99-23e4-496d-9b44-2d351be0a9bd
 │  endpoint      https://telemetry.senly.dev
 ```
@@ -198,19 +198,19 @@ With `--json`, `data` contains `enabled`, `reason`, `anonymousId`, and `endpoint
 `SENLY_TELEMETRY_DEBUG=1` prints each event payload to stderr instead of sending it. `telemetry: { debug: true }` in `createSenly` does the same for `core.boot` and `studio.launch`.
 
 ```bash tab="npm" tab-group="senly-pm"
-SENLY_TELEMETRY_DEBUG=1 npx @senlys/cli@next telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 npx @senlys/cli telemetry status --json
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-SENLY_TELEMETRY_DEBUG=1 pnpm dlx @senlys/cli@next telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 pnpm dlx @senlys/cli telemetry status --json
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-SENLY_TELEMETRY_DEBUG=1 yarn dlx @senlys/cli@next telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 yarn dlx @senlys/cli telemetry status --json
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-SENLY_TELEMETRY_DEBUG=1 bunx @senlys/cli@next telemetry status --json
+SENLY_TELEMETRY_DEBUG=1 bunx @senlys/cli telemetry status --json
 ```
 
 ```json title="Sample payload"

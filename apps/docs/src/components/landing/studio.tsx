@@ -6,7 +6,7 @@ import { Section } from "./kit/section";
 import { StudioShowcase } from "./studio-showcase";
 
 export async function Studio() {
-	const commands = await highlightRunCommands("@senlys/studio@next");
+	const commands = await highlightRunCommands("@senlys/studio");
 	return (
 		<Section
 			id="studio"

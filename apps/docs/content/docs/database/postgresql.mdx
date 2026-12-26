@@ -68,19 +68,19 @@ export const billing = createSenly({
 Before you start the server, create Senly's tables:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 The CLI loads the `database` pool from your billing file. See [Migrations](/docs/database/migrations) for `--dry-run`, SQL generation, and deploy ordering.
@@ -111,7 +111,7 @@ Money and decimal columns must reach Senly as strings. If you call `types.setTyp
 ## Production
 
 - Connect every server instance and the CLI to the same PostgreSQL database. Before you start a new release, run `senly migrate`.
-- Run `npx @senlys/cli@next doctor` to test connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
+- Run `npx @senlys/cli doctor` to test connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
 
 ## Next steps
 

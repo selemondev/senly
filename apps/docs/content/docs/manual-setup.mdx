@@ -13,23 +13,23 @@ Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the s
 ### Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/redis@next pg ioredis better-auth
-npm install -D @senlys/schema@next @senlys/studio@next
+npm install @senlys/core @senlys/redis pg ioredis better-auth
+npm install -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senlys/core@next @senlys/redis@next pg ioredis better-auth
-pnpm add -D @senlys/schema@next @senlys/studio@next
+pnpm add @senlys/core @senlys/redis pg ioredis better-auth
+pnpm add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senlys/core@next @senlys/redis@next pg ioredis better-auth
-yarn add -D @senlys/schema@next @senlys/studio@next
+yarn add @senlys/core @senlys/redis pg ioredis better-auth
+yarn add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senlys/core@next @senlys/redis@next pg ioredis better-auth
-bun add -d @senlys/schema@next @senlys/studio@next
+bun add @senlys/core @senlys/redis pg ioredis better-auth
+bun add -d @senlys/schema @senlys/studio
 ```
 
 No `@senlys/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
@@ -203,19 +203,19 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 Studio starts only when `NODE_ENV` is `development` or `dev`:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/studio@next ./src/billing.ts
+NODE_ENV=development npx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts
+NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts
+NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts
+NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 ```
 
 Studio opens in your browser with customers, subscriptions, and checkouts loaded directly from your database.
@@ -268,7 +268,7 @@ Payment providers stay dormant until you set their required environment variable
 
 Provider network variables use the upper-case network slug, as in `SENLY_<SLUG>_ASSETS`. Reserved suffixes include `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT`, and `FX`.
 
-With `NODE_ENV=production`, the callback base URL must use `https://` through `baseURL` or `SENLY_URL`. Run `npx @senlys/cli@next doctor` to inspect every configured provider variable before taking live traffic.
+With `NODE_ENV=production`, the callback base URL must use `https://` through `baseURL` or `SENLY_URL`. Run `npx @senlys/cli doctor` to inspect every configured provider variable before taking live traffic.
 
 ## Local EVM (`evm_local`)
 
