@@ -1,5 +1,9 @@
 // `DELIMITER` is handled here, not by preprocessing, because the generator's output is what is under test.
 // MySQL has no transactional DDL, so a partial apply really leaves a half-built schema.
+import { execFile } from "node:child_process";
+import { createPublicKey, type KeyObject } from "node:crypto";
+import { promisify } from "node:util";
+
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { createConnection } from "mysql2/promise";
 
@@ -11,26 +15,43 @@ import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 import type { StatementResult } from "@/harness/oracle/postgres";
 
 const DATABASE = "harness";
+const run = promisify(execFile);
 
 export interface MysqlOracle {
 	connection: Connection;
 	container: Container;
+	connectAs(user: string, password: string): Promise<Connection>;
 	reset(): Promise<void>;
 	teardown(): Promise<void>;
 }
 
-const connect = async (port: number): Promise<Connection> =>
-	createConnection({
-		host: "127.0.0.1",
-		port,
-		user: "root",
-		password: "harness",
-		database: DATABASE,
-		multipleStatements: false,
-		connectTimeout: 5_000,
-	});
-
 export const startMysql = async (): Promise<MysqlOracle> => {
+	let serverPublicKey: KeyObject | undefined;
+	const connect = async (
+		port: number,
+		id: string,
+		user: string,
+		password: string,
+	) => {
+		if (!serverPublicKey) {
+			const { stdout } = await run(
+				"docker",
+				["exec", id, "cat", "/var/lib/mysql/public_key.pem"],
+				{ timeout: 5_000 },
+			);
+			serverPublicKey = createPublicKey(stdout);
+		}
+		return createConnection({
+			host: "127.0.0.1",
+			port,
+			user,
+			password,
+			serverPublicKey,
+			database: DATABASE,
+			multipleStatements: false,
+			connectTimeout: 5_000,
+		});
+	};
 	const container = await startContainer({
 		image: MYSQL_IMAGE,
 		containerPort: 3306,
@@ -38,8 +59,8 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 			MYSQL_ROOT_PASSWORD: "harness",
 			MYSQL_DATABASE: DATABASE,
 		},
-		ready: async (readyPort) => {
-			const probe = await connect(readyPort);
+		ready: async (port, id) => {
+			const probe = await connect(port, id, "root", "harness");
 			try {
 				await probe.query("select 1");
 			} finally {
@@ -48,7 +69,9 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 		},
 	});
 
-	const connection = await connect(container.port);
+	const connectAs = (user: string, password: string) =>
+		connect(container.port, container.id, user, password);
+	const connection = await connectAs("root", "harness");
 	const reset = async (): Promise<void> => {
 		await connection.query("set foreign_key_checks = 0");
 		const [rows] = await connection.query<
@@ -70,6 +93,7 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 			return connection;
 		},
 		container,
+		connectAs,
 		reset,
 		teardown: async () => {
 			await connection.end().catch(() => {});
