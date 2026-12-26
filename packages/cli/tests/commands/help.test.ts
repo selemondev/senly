@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import { describe, expect, it } from "vitest";
 
+import pkg from "../../package.json" with { type: "json" };
 import { senlySkill } from "../../src/commands/agents/block";
 import { renderCompletion } from "../../src/core/completion";
 import { splitCommand } from "../../src/core/errors";
@@ -92,9 +93,13 @@ describe("help --all --json", () => {
 		const result = await runMain(["help", "--all", "--json"]);
 
 		expect(result.code).toBe(0);
-		await expect(
-			`${JSON.stringify(JSON.parse(result.stdout), null, 2)}\n`,
-		).toMatchFileSnapshot("../snapshots/help-all.snapshot");
+		const snapshot = JSON.stringify(JSON.parse(result.stdout), null, 2).replace(
+			`(default ${pkg.version})`,
+			"(default <CLI_VERSION>)",
+		);
+		await expect(`${snapshot}\n`).toMatchFileSnapshot(
+			"../snapshots/help-all.snapshot",
+		);
 	});
 
 	it("lists every command with its global options once", async () => {

@@ -723,7 +723,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Set the version to upgrade to (default 0.0.0)"
+          "summary": "Set the version to upgrade to (default <CLI_VERSION>)"
         },
         {
           "name": "yes",
