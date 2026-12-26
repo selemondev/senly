@@ -24,13 +24,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up workspace
         uses: ./.github/actions/setup
 
       - name: Build docs
         run: |
-          export SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
+          SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
+          export SENLY_CHANGELOG_REFS
           bunx turbo build --filter=@senly/docs
 
       - name: Check deploy token
