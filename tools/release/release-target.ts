@@ -53,6 +53,16 @@ export const releaseTarget = (
 	};
 };
 
+export const requireReleaseNotes = (tag: string, changelog: string): void => {
+	const [, latest = ""] = changelog.split(/^## /m, 2);
+	const [heading, ...body] = latest.split(/\r?\n/);
+	if (heading?.trim() !== tag || !body.some((line) => line.trim() !== "")) {
+		throw new Error(
+			`CHANGELOG.md must start with release notes under "## ${tag}"`,
+		);
+	}
+};
+
 const main = (): void => {
 	try {
 		// SAFETY: root package.json is a valid workspace manifest object.
@@ -63,6 +73,10 @@ const main = (): void => {
 			process.argv[2] ?? "",
 			rootManifest.version ?? "",
 			publishablePackages(REPO_ROOT),
+		);
+		requireReleaseNotes(
+			target.tag,
+			readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8"),
 		);
 		console.log(
 			[
