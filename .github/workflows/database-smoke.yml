@@ -1,0 +1,48 @@
+name: Database smoke
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connect:
+    name: Fresh PostgreSQL and MySQL logins
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      HUSKY: "0"
+      SENLY_SCHEMA_ORACLE: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Connect to a new PostgreSQL container
+        working-directory: packages/schema
+        run: |
+          docker info >/dev/null
+          bun -e '
+            import { startPostgres } from "./src/harness/oracle/postgres";
+            const db = await startPostgres();
+            try {
+              await db.pool.query("SELECT 1");
+            } finally {
+              await db.teardown();
+            }
+          '
+
+      - name: Verify MySQL root and restricted user logins after flushing privileges
+        run: |
+          suite=packages/schema/src/harness/tests/truncate-mitigation.integration.test.ts
+          bun test --config=tools/test/bunfig.cli-capture.toml \
+            --reporter=junit --reporter-outfile="$RUNNER_TEMP/mysql.xml" "./$suite"
+          python3 tools/ci/check-test-report.py "$RUNNER_TEMP/mysql.xml" "$suite"
