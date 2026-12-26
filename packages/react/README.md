@@ -101,7 +101,7 @@ Requires React 18.2 or later and a build tool that supports
 CSS imports.
 
 ```sh
-npm install @senlys/react@next
+npm install @senlys/react
 ```
 
 <details>
@@ -109,13 +109,13 @@ npm install @senlys/react@next
 
 ```sh
 # pnpm
-pnpm add @senlys/react@next
+pnpm add @senlys/react
 
 # Yarn
-yarn add @senlys/react@next
+yarn add @senlys/react
 
 # Bun
-bun add @senlys/react@next
+bun add @senlys/react
 ```
 
 </details>

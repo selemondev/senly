@@ -99,7 +99,7 @@ transaction outcomes and network behavior.
 Requires Node.js 24 or later, or Bun.
 
 ```sh
-npm install -D @senlys/sandbox@next
+npm install -D @senlys/sandbox
 ```
 
 <details>
@@ -107,13 +107,13 @@ npm install -D @senlys/sandbox@next
 
 ```sh
 # pnpm
-pnpm add -D @senlys/sandbox@next
+pnpm add -D @senlys/sandbox
 
 # Yarn
-yarn add -D @senlys/sandbox@next
+yarn add -D @senlys/sandbox
 
 # Bun
-bun add -D @senlys/sandbox@next
+bun add -D @senlys/sandbox
 ```
 
 </details>
