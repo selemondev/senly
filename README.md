@@ -8,6 +8,19 @@
   </a>
 </h1>
 
+<div align="center">
+
+[![CI](https://github.com/selemondev/senly/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/selemondev/senly/actions/workflows/ci.yml?query=branch%3Adev)
+
+<!-- automd:badges name="@senlys/core" github="selemondev/senly" license licenseBranch="dev" no-npmDownloads -->
+
+[![npm version](https://img.shields.io/npm/v/@senlys/core)](https://npmjs.com/package/@senlys/core)
+[![license](https://img.shields.io/github/license/selemondev/senly)](https://github.com/selemondev/senly/blob/dev/LICENSE)
+
+<!-- /automd -->
+
+</div>
+
 <p align="center">
   <a href="https://senly.dev/docs">Documentation</a> ·
   <a href="https://senly.dev/ui">UI</a> ·
