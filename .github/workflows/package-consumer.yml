@@ -46,7 +46,7 @@ jobs:
         if: ${{ !inputs.package-artifact }}
         run: bunx turbo build --filter='./packages/*'
 
-      - name: Install the tarballs into an external Node and TypeScript project
+      - name: Install the npm release packages in external Node and TypeScript projects
         run: |
           docker info >/dev/null
           suite=packages/senly/tests/packaging/packed-packages.test.ts
