@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { satisfies, subset, valid } from "semver";
+import { Range, satisfies, valid } from "semver";
 
 import {
 	GUIDE_FOLDER,
@@ -20,11 +20,34 @@ interface LockedWorkspace {
 	optionalPeers?: string[];
 }
 
+function preservesSupport(previous: string, current: string) {
+	const before = new Range(previous);
+	const after = new Range(current);
+	const boundaries = new Set(["0.0.0"]);
+	for (const comparator of [...before.set, ...after.set].flat()) {
+		if (!comparator.value) continue;
+		const { major, minor, patch, prerelease, version } = comparator.semver;
+		boundaries.add(version);
+		if (prerelease.length) {
+			const stable = `${major}.${minor}.${patch}`;
+			boundaries.add(`${stable}-0`);
+			boundaries.add(`${version}.0`);
+			boundaries.add(stable);
+		} else {
+			boundaries.add(`${major}.${minor}.${patch + 1}`);
+		}
+	}
+	for (const version of boundaries) {
+		if (before.test(version) && !after.test(version)) return false;
+	}
+	return true;
+}
+
 export function peerChanges(previous: LockedWorkspace, current: Manifest) {
 	const changes = new Map<string, string>();
 	for (const [name, range] of Object.entries(previous.peerDependencies ?? {})) {
 		const next = current.peerDependencies?.[name];
-		if (!next || (next !== range && !subset(range, next))) {
+		if (!next || (next !== range && !preservesSupport(range, next))) {
 			changes.set(name, `${range} → ${next ?? "removed"}`);
 		}
 	}

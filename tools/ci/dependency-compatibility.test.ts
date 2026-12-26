@@ -37,6 +37,22 @@ it("protects older consumers even when the current development version fits the 
 	]).toEqual(["mailersend"]);
 });
 
+it("accepts split ranges only when the union preserves all supported versions", () => {
+	const changed = (before: string, after: string) =>
+		peerChanges(
+			{ name: "@senly/email", peerDependencies: { mailersend: before } },
+			{ peerDependencies: { mailersend: after } },
+		).has("mailersend");
+	expect(changed("^3.7.0", ">=3.7.0 <3.9.0 || ^3.9.0")).toBe(false);
+	expect(changed("^3.7.0", "^3.9.0 || >=3.7.0 <=3.9.0")).toBe(false);
+	expect(changed("^3.7.0", ">=3.7.0 <3.9.0 || >3.9.0 <4")).toBe(true);
+	expect(changed("*", "<=1.2.3 || >=1.2.5")).toBe(true);
+	expect(changed("*", ">=1.0.0")).toBe(true);
+	expect(changed(">=1.0.0-beta", ">=1.0.0")).toBe(true);
+	expect(changed(">=1.0.0-beta", ">=1.0.0-beta <1.0.0 || >=1")).toBe(false);
+	expect(changed(">1.0.0-beta", ">=1.0.0-rc")).toBe(true);
+});
+
 it("flags removed peers and new installation requirements", () => {
 	const changes = peerChanges(
 		{
