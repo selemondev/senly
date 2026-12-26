@@ -72,6 +72,16 @@
     "turbo": "^2.11.10",
     "typescript": "7.0.2"
   },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "es-toolkit": "1.54.0",
+    "glob": "14.0.9",
+    "minimatch": "11.0.27",
+    "parse5": "8.1.1",
+    "tar": "8.2.1",
+    "turbo-stream": "3.2.1"
+  },
   "engines": {
     "node": ">=24"
   },
