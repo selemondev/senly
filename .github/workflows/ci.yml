@@ -168,6 +168,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
+      SUBSCRIPTION_STRESS_TEST: packages/senly/tests/queue/subscription-lifecycle-stress.integration.test.ts
       SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
       SENLY_TEST_MYSQL_URL_8_0: mysql://root:senly@127.0.0.1:3380
       SENLY_TEST_MYSQL_URL_8_4: mysql://root:senly@127.0.0.1:3384
@@ -226,10 +227,19 @@ jobs:
           timings="$RUNNER_TEMP/test-timings-shard-${SHARD}.json"
           cp .github/test-timings.json "$timings"
           args=(--parallel --shard="${SHARD}/4" --timings="$timings")
+          ignored=$(bun -e 'import config from "./bunfig.toml"; console.log(config.test.pathIgnorePatterns.join("\n"))')
+          while IFS= read -r pattern; do
+            args+=(--path-ignore-patterns="$pattern")
+          done <<< "$ignored"
+          args+=(--path-ignore-patterns="$SUBSCRIPTION_STRESS_TEST")
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
             args+=(--update-timings)
           fi
           bun test "${args[@]}"
+
+      - name: Test subscription renewals without competing database suites
+        if: matrix.shard == 4
+        run: bun test "./$SUBSCRIPTION_STRESS_TEST"
 
       - name: Test CLI capture
         if: matrix.shard == 1
