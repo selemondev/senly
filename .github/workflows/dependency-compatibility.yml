@@ -16,7 +16,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Bun
@@ -37,8 +37,13 @@ jobs:
 
       - name: Check installed versions and consumer peer ranges
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bun tools/ci/dependency-compatibility.ts
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            BASE_SHA=$(git rev-parse HEAD^)
+            export BASE_SHA
+          fi
+          bun tools/ci/dependency-compatibility.ts
 
       - name: Load the metadata linter with the root TypeScript compiler
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
