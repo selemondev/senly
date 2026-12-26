@@ -201,7 +201,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	if (work) await rm(work, { recursive: true, force: true });
-});
+}, 60_000);
 
 describe("packed tarballs", () => {
 	test("npm installs every public package from the verified release archives", async () => {
@@ -484,7 +484,7 @@ describeRedis("a Node consumer of the tarballs", () => {
 
 	afterAll(async () => {
 		await redis?.teardown();
-	});
+	}, 60_000);
 
 	test("traces a built-in plugin route and a core route", async () => {
 		await writeFile(
