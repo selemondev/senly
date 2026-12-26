@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { loadCatalogPeer } from "../../../senly/src/providers/catalog";
 import {
@@ -24,6 +24,7 @@ import { runDevPay } from "../../src/commands/dev/pay";
 import {
 	bootstrapLocalChain,
 	readTokenBalance,
+	sendTestUsdcTransfer,
 } from "../../src/commands/dev/rpc";
 import {
 	ANVIL_BUYER_ACCOUNTS,
@@ -43,7 +44,7 @@ describe.skipIf(unavailable !== null)(
 		let viem: ViemModule;
 		let dir: string;
 
-		beforeAll(async () => {
+		beforeEach(async () => {
 			dir = await mkdtemp(join(tmpdir(), "senly-dev-e2e-"));
 			anvil = await createAnvilHarness({
 				chainId: EVM_LOCAL_CHAIN_ID,
@@ -53,10 +54,24 @@ describe.skipIf(unavailable !== null)(
 			viem = (await loadCatalogPeer("evm")) as ViemModule;
 		}, 120_000);
 
-		afterAll(async () => {
+		afterEach(async () => {
 			await anvil?.teardown();
 			await rm(dir, { recursive: true, force: true });
 		}, 30_000);
+
+		it("finalizes the transfer when the first manual block includes it", async () => {
+			await bootstrapLocalChain(anvil.rpcUrl);
+			await anvil.rpc("evm_setAutomine", [false]);
+			const transfer = await sendTestUsdcTransfer(anvil.rpcUrl, {
+				tokenAddress: EVM_LOCAL_USDC_ADDRESS,
+				from: ANVIL_BUYER_ACCOUNTS[0],
+				to: ANVIL_MERCHANT_ADDRESS,
+				amountBaseUnits: 7_750_001n,
+			});
+			expect(await anvil.blockNumber("finalized")).toBeGreaterThanOrEqual(
+				transfer.blockNumber,
+			);
+		}, 120_000);
 
 		it("bootstraps test USDC, funds accounts, settles a seeded USD 7.75 invoice via dev pay, and stays healthy when idle >5 min", async () => {
 			const bootstrapped = await bootstrapLocalChain(anvil.rpcUrl);
