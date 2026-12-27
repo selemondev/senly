@@ -13,6 +13,12 @@ import type { FixtureWalletLog } from "./wallets";
 
 export const FIXTURE_WALLETCONNECT_PROJECT_ID = "senly-fixture-project";
 
+export type FixtureInvoice = {
+	currency: "KES" | "USD";
+	amount: number;
+	phone?: string | undefined;
+};
+
 const BASE_ADDRESS = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
 
 function receiveAddress(family: string): string {
@@ -263,9 +269,13 @@ function createDemoTransport(
 	params: URLSearchParams,
 	walletLog: FixtureWalletLog,
 	persist: boolean,
+	invoice?: FixtureInvoice,
 ): CheckoutTransport {
 	const scenario = params.get("scenario");
-	const kesOnly = scenario === "kes-only" || scenario === "renewal";
+	const renewal = !invoice && scenario === "renewal";
+	const kesOnly = invoice
+		? invoice.currency === "KES"
+		: scenario === "kes-only" || renewal;
 	const startUsd = scenario === "usd" || scenario === "delayed";
 	const startDelayed = scenario === "delayed";
 	const stablecoin: CheckoutPaymentOption =
@@ -281,10 +291,13 @@ function createDemoTransport(
 			: STABLECOIN_OPTION;
 	const options: readonly CheckoutPaymentOption[] = kesOnly
 		? [MOBILE_OPTION]
-		: [MOBILE_OPTION, stablecoin];
+		: invoice
+			? [stablecoin]
+			: [MOBILE_OPTION, stablecoin];
 
 	const stored = readStored(persist);
-	let currentCurrency = stored?.currency ?? (startUsd ? "USD" : "KES");
+	let currentCurrency =
+		invoice?.currency ?? stored?.currency ?? (startUsd ? "USD" : "KES");
 	let currentAttempt: CheckoutAttemptView | null = stored?.attempt ?? null;
 	let pollCount = 0;
 	const reportedTransactions: string[] = [];
@@ -351,23 +364,42 @@ function createDemoTransport(
 
 	return {
 		async paymentOptions() {
+			const totals = invoice
+				? {
+						currency: invoice.currency,
+						subtotal: invoice.amount,
+						discount: 0,
+						tax: 0,
+						total: invoice.amount,
+						lineItems: [
+							{
+								description: "Pro Plan",
+								quantity: 1,
+								unitAmount: invoice.amount,
+								amount: invoice.amount,
+							},
+						],
+					}
+				: DEMO_TOTALS.get(currentCurrency);
 			return {
 				currency: currentCurrency,
 				options,
 				totals:
-					scenario === "renewal"
+					(renewal || invoice?.phone) && totals
 						? {
-								...DEMO_TOTALS.get(currentCurrency)!,
+								...totals,
 								invoicePrefill: {
-									contact: "A••• W••• · a•••@•••",
+									contact: invoice
+										? "W••• K••• · w•••@•••"
+										: "A••• W••• · a•••@•••",
 									savedMethod: {
 										id: "invoice_phone_demo",
 										label: "M-PESA",
-										detail: "07••••5678",
+										detail: invoice?.phone ?? "07••••5678",
 									},
 								},
 							}
-						: DEMO_TOTALS.get(currentCurrency),
+						: totals,
 			};
 		},
 		async switchCurrency(currency) {
@@ -379,7 +411,7 @@ function createDemoTransport(
 		},
 		async pay(input) {
 			if (
-				scenario === "renewal" &&
+				renewal &&
 				(!("id" in input.selection) ||
 					input.selection.id !== "invoice_phone_demo")
 			)
@@ -399,19 +431,20 @@ function createDemoTransport(
 								({ id }) => id === selected.network,
 							)?.family ?? "evm")
 						: "evm";
+				const amount = invoice ? String(invoice.amount * 10_000) : "10354213";
 				const attempt: StablecoinAttemptView = {
 					type: "stablecoin",
 					id: `att_demo_sc_${attemptsByKey.size + 1}`,
 					stage: "awaiting_transfer",
 					network: selected.network,
 					asset: selected.asset,
-					amount: "10354213",
-					remaining: "10354213",
+					amount,
+					remaining: amount,
 					decimals: 6,
 					address: receiveAddress(family),
 					paymentUri:
 						selected.network === "base"
-							? `ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer?address=${BASE_ADDRESS}&uint256=10354213`
+							? `ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer?address=${BASE_ADDRESS}&uint256=${amount}`
 							: null,
 					expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
 					serverTime: new Date().toISOString(),
@@ -483,14 +516,15 @@ export function createFixtureClient(
 	search: string,
 	walletLog: FixtureWalletLog,
 	persist: boolean,
+	invoice?: FixtureInvoice,
 ): CheckoutClient {
 	const params = new URLSearchParams(search);
 	const apiURL = params.get("apiURL");
 	const token = params.get("token");
-	if (apiURL && token) {
+	if (!invoice && apiURL && token) {
 		return createCheckoutClient({ apiURL, token });
 	}
 	return createCheckoutClient({
-		transport: createDemoTransport(params, walletLog, persist),
+		transport: createDemoTransport(params, walletLog, persist, invoice),
 	});
 }

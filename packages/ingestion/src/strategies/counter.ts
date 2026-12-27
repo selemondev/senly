@@ -61,7 +61,7 @@ export class CounterStrategy implements IngestionStrategy<ReadingClient> {
 		const { property, scale, interval, wrap, onDecrease } = this.#options;
 		return AccumulatingSeries.open(context, {
 			settings: JSON.stringify({ property, scale, interval, wrap, onDecrease }),
-			checkpointSettings: JSON.stringify({ property, scale, wrap }),
+			checkpointSettings: JSON.stringify({ property, scale, wrap, onDecrease }),
 			strategy: this.name,
 			property,
 			interval,
@@ -70,9 +70,11 @@ export class CounterStrategy implements IngestionStrategy<ReadingClient> {
 				if (!previous) return 0;
 				const growth = current.value - previous.value;
 				if (growth >= 0) return growth * scale;
-				if (wrap !== undefined && wrap + growth <= wrap / 2)
-					return (wrap + growth) * scale;
-				if (onDecrease === "reset") return current.value * scale;
+				if (current.at > previous.at) {
+					if (wrap !== undefined && wrap + growth <= wrap / 2)
+						return (wrap + growth) * scale;
+					if (onDecrease === "reset") return current.value * scale;
+				}
 				context.runtime.report(
 					new IngestionError(
 						"COUNTER_DECREASED",

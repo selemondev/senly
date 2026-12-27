@@ -22,37 +22,37 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 Invoke any command directly through a package manager runner without a global install:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next <command>
+npx @senlys/cli <command>
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next <command>
+pnpm dlx @senlys/cli <command>
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next <command>
+yarn dlx @senlys/cli <command>
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next <command>
+bunx @senlys/cli <command>
 ```
 
 Run the CLI without a command in an interactive terminal to open a project-sensitive launcher:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next
+npx @senlys/cli
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next
+pnpm dlx @senlys/cli
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next
+yarn dlx @senlys/cli
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next
+bunx @senlys/cli
 ```
 
 The launcher inspects the current folder and shows matching actions:
@@ -71,19 +71,19 @@ The CLI supports Node.js 24+ and Bun. Run `help` without arguments in an interac
 ### Scaffold billing into an application
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init
+npx @senlys/cli init
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init
+pnpm dlx @senlys/cli init
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init
+yarn dlx @senlys/cli init
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init
+bunx @senlys/cli init
 ```
 
 This command detects the framework, database, and Redis client, lets you review your selections and planned file tree, writes the billing configuration and route handler, and installs packages. When `DATABASE_URL` is set and confirmed, it can also run the initial database migration.
@@ -94,19 +94,19 @@ This command detects the framework, database, and Redis client, lets you review 
 ### Verify the environment
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 This command inspects the runtime version, `SENLY_SECRET`, database connectivity, Redis ping, schema drift, and mounted `/api/billing` routes.
@@ -119,19 +119,19 @@ This command inspects the runtime version, `SENLY_SECRET`, database connectivity
 Before simulating M-PESA `invoice.paid`, check [Configure Local Email](/docs#configure-local-email) and start your dev server with `NODE_ENV=development`. In a second terminal, trigger the event with sandbox test number `254708000001`.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli@next trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 The command marks the first invoice `PAID`, emits `invoice.paid`, and advances the test clock past renewal, leaving the renewal invoice `OPEN` awaiting payment.
@@ -157,7 +157,7 @@ The command marks the first invoice `PAID`, emits `invoice.paid`, and advances t
 | [`paybill`](/docs/cli/paybill)                           | Register M-PESA paybill validation and confirmation URLs                                                                             |
 | [`providers`](/docs/cli/providers)                       | Check local provider settings and accept rotated receiving accounts                                                                  |
 | [`agents`](/docs/cli/agents)                             | Write Senly rules and skills for coding agents                                                                                       |
-| [`agents run`](/docs/cli/ai)                             | Delegate a billing task to a coding agent and test the result                                                                        |
+| [`agents run`](/docs/cli/ai), [`ai`](/docs/cli/ai)       | Delegate a billing task to a coding agent and test the result                                                                        |
 | [`mcp`](/docs/cli/mcp)                                   | Launch `@senlys/mcp` for your project or print editor settings                                                                       |
 | [`telemetry`](/docs/cli/installation#telemetry)          | Inspect, enable, or disable anonymous CLI usage telemetry                                                                            |
 | [`completion`](/docs/cli/installation#shell-completions) | Print shell completion scripts for Bash, Zsh, or Fish                                                                                |

@@ -1,26 +1,67 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Errors</h1>
 
 <p align="center">
-  Private workspace package defining typed API errors and provider error codes.
+  Structured error contracts for billing infrastructure.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/errors"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/errors">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/errors">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/errors">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-This private workspace package is bundled into public Senly packages and is not published to npm.
+## Introduction
 
-## Create a typed API error
+Senly Errors provides the shared error contracts, error codes,
+and contextual information used throughout the Senly ecosystem.
 
-Construct an `ApiError` for a missing customer with a stable error code and HTTP status.
+It establishes a consistent approach to representing failures
+across billing operations, payment integrations, and application
+boundaries, allowing developers to identify, interpret, and handle
+errors programmatically.
+
+Applications and packages can rely on structured error codes
+rather than parsing human-readable error messages.
+
+## Features
+
+- **Structured errors** — Represent failures with explicit error
+  codes, messages, HTTP status codes, and contextual information.
+- **Shared error contracts** — Maintain consistent error
+  semantics across the Senly ecosystem.
+- **Domain-specific errors** — Distinguish failures across
+  billing, payments, refunds, and customer operations.
+- **Programmatic error handling** — Identify failures through
+  error codes independently of their human-readable messages.
+- **Error messages** — Access consistent default messages
+  associated with error codes.
+- **Contextual information** — Associate failures with relevant
+  application and billing resources.
+- **API integration** — Represent application failures alongside
+  their corresponding HTTP status codes.
+
+## Getting Started
+
+### Installation
+
+Senly Errors is an internal package within the Senly workspace
+and is not published independently.
+
+For workspace development, follow the
+[project setup instructions](../../CONTRIBUTING.md#set-up-the-project).
+
+### Basic Usage
+
+Create a structured error with an explicit error code,
+HTTP status, and contextual information.
+
+`customer.ts`
 
 ```ts
 import { ApiError } from "@senly/errors";
@@ -32,19 +73,34 @@ export function customerNotFound(customerId: string) {
 }
 ```
 
-The error carries a machine-readable code and HTTP status for route handlers. Keep published error codes stable without renaming them. Omit API keys, tokens, passwords, and credentials from error context, and attach only non-sensitive diagnostic IDs.
+This associates the failure with a specific customer while
+providing a consistent error code that consumers can handle
+programmatically.
 
-## Source files
+Avoid including credentials, secrets, or sensitive customer
+information in error messages and contextual metadata.
 
-- [`index.ts`](./src/index.ts)
-- [`base-error-codes.ts`](./src/base-error-codes.ts)
-- [`utils.ts`](./src/utils.ts)
+## Related Packages
+
+| Package             | Description                                            |
+| ------------------- | ------------------------------------------------------ |
+| [Core](../senly)    | Billing engine, API endpoints, and payment operations. |
+| [Shared](../shared) | Common contracts, types, and utilities.                |
+| [Logger](../logger) | Structured logging and application diagnostics.        |
 
 ## Documentation
 
-- [Error catalog](https://beta.senly.dev/docs/errors)
-- [Logging and errors](https://beta.senly.dev/docs/logging-and-errors)
+- [Error Reference](https://senly.dev/docs/errors)
+- [Logging and Error Handling](https://senly.dev/docs/logging-and-errors)
+
+## Contributing
+
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
+
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/errors/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

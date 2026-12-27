@@ -6,11 +6,11 @@ import {
 	computeRateLimitRetryAfter,
 	formatRateLimitMessage,
 } from "@/core/api/middlewares/rate-limit";
+import { realClock } from "@/core/context/clock";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { RateLimitStore } from "@/core/redis/store";
 import type { SenlyOptions } from "@/core/types/init";
 import { getRateLimitClientId } from "@/core/utils/request-ip";
-import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 export const PROMOTION_CODE_ATTEMPT_LIMIT = 10;
 export const PROMOTION_CODE_ATTEMPT_WINDOW_SECONDS = 600;
@@ -70,8 +70,7 @@ export const consumePromotionCodeAttempt = async (input: {
 		...failureBuckets,
 	];
 
-	const consumed = await store.consumeAllUnlessRedisDown(buckets, input.logger);
-	if (!consumed) return null;
+	const consumed = await store.consumeAll(buckets, input.logger);
 	const refused = buckets.flatMap((bucket, index) => {
 		const result = consumed[index];
 		return result && !result.admitted
@@ -90,8 +89,8 @@ export const consumePromotionCodeAttempt = async (input: {
 	);
 	const resetSeconds = Math.ceil(binding.reset / 1000);
 	const retryAfter = computeRateLimitRetryAfter(
-		resetSeconds,
-		getCurrentUnixTimestamp(),
+		binding.reset,
+		realClock.now().getTime(),
 	);
 	const error = new ApiError(
 		formatRateLimitMessage(binding.maxRequests, binding.windowSeconds),

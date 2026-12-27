@@ -1,53 +1,45 @@
 name: Test timings
 
 on:
-  schedule:
-    - cron: "17 4 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
 jobs:
-  commit:
-    name: Commit recorded test durations
+  snapshot:
+    name: Prepare test durations
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: write
     steps:
-      - name: Check out dev
+      - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: dev
+          persist-credentials: false
 
-      - name: Download durations from the latest green dev run
+      - name: Select one timing file for every shard
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp .github/test-timings.json "$RUNNER_TEMP/test-timings.json"
           run_id=$(gh run list --workflow ci.yml --branch dev --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$run_id" ]; then
-            echo "No green CI run on dev yet."
-            exit 0
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty') || run_id=""
+          if [[ "$run_id" =~ ^[0-9]+$ ]] &&
+            gh run download "$run_id" --name test-timings --dir "$RUNNER_TEMP/durations" &&
+            jq -e '.version == 1 and (.files | type == "object" and length > 0 and all(.[]; type == "number" and . >= 0))' \
+              "$RUNNER_TEMP/durations/test-timings.json" >/dev/null; then
+            cp "$RUNNER_TEMP/durations/test-timings.json" "$RUNNER_TEMP/test-timings.json"
+            echo "Using durations from successful dev run $run_id."
+          else
+            echo "::notice::Using the committed test durations."
           fi
-          gh run download "$run_id" --name test-timings --dir "$RUNNER_TEMP/timings"
-          cp "$RUNNER_TEMP/timings/test-timings.json" .github/test-timings.json
-          echo "RUN_ID=$run_id" >> "$GITHUB_ENV"
 
-      - name: Commit when the durations changed
-        run: |
-          if git diff --quiet -- .github/test-timings.json; then
-            echo "Recorded durations unchanged."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(ci): record test file durations from dev run ${RUN_ID}" -- .github/test-timings.json
-          git pull --rebase origin dev
-          git push origin HEAD:dev
+      - name: Share the timing file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-plan
+          path: ${{ runner.temp }}/test-timings.json
+          if-no-files-found: error
+          retention-days: 7

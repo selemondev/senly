@@ -14,7 +14,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy docs
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -23,13 +23,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up workspace
         uses: ./.github/actions/setup
 
       - name: Build docs
-        run: bunx turbo build --filter=@senly/docs
+        run: |
+          SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
+          export SENLY_CHANGELOG_REFS
+          bunx turbo build --filter=@senly/docs
 
       - name: Check deploy token
         id: token

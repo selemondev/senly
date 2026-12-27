@@ -23,6 +23,7 @@ import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { llmsPlugin } from "fumapress/plugins/llms.txt";
+import { rssPlugin } from "fumapress/plugins/rss";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
@@ -35,8 +36,11 @@ import {
 } from "react";
 import remarkMdx from "remark-mdx";
 
+import { packageName, releases } from "./src/components/changelog/updates";
 import {
 	ArchitectureFlow,
+	BrandCell,
+	DocsCode,
 	DocsHero,
 	FeatureGrid,
 	FeatureTile,
@@ -44,6 +48,7 @@ import {
 	RailCardGrid,
 	StepItem,
 	StepRail,
+	withInlineCommands,
 } from "./src/components/docs";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
@@ -69,7 +74,8 @@ import { docsOgProps, OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
-import { GITHUB_URL } from "./src/lib/site";
+import { isInlineCommand, senlyCommandInText } from "./src/lib/inline-command";
+import { GITHUB_URL, SITE_ORIGIN } from "./src/lib/site";
 import {
 	getSharedTwoslashTransformer,
 	POPUP_LANGUAGES,
@@ -83,38 +89,34 @@ const DOCS_FOLDER = "docs";
 
 const CHANGELOG_NAV_ITEM = (
 	<li className="list-none">
-		<a
-			href={`${GITHUB_URL}/releases`}
-			target="_blank"
-			rel="noreferrer"
-			className="site-nav-item"
-		>
+		<a href="/changelog" className="site-nav-item">
 			Changelog
-			<span className="sr-only"> (opens in a new tab)</span>
 		</a>
 	</li>
 );
 
 const CHANGELOG_MENU_ITEM: LinkItemType = {
 	text: "Changelog",
-	url: `${GITHUB_URL}/releases`,
-	external: true,
+	url: "/changelog",
 	on: "menu",
 };
 
 const MENU_LINKS: LinkItemType[] = [
-	...NAV_MENUS.map((menu) => ({
-		type: "menu" as const,
-		on: "menu" as const,
-		text: menu.text,
-		items: menu.groups.flatMap((group) =>
-			group.links.map(({ text, description, url }) => ({
-				text,
-				description,
-				url,
-			})),
-		),
-	})),
+	...NAV_MENUS.map((menu): LinkItemType => {
+		if ("url" in menu) return { on: "menu", text: menu.text, url: menu.url };
+		return {
+			type: "menu",
+			on: "menu",
+			text: menu.text,
+			items: menu.groups.flatMap((group) =>
+				group.links.map(({ text, description, url }) => ({
+					text,
+					description,
+					url,
+				})),
+			),
+		};
+	}),
 	CHANGELOG_MENU_ITEM,
 ];
 
@@ -134,12 +136,7 @@ const GITHUB_LINK: LinkItemType = {
 
 const DOCS_LINKS: LinkItemType[] = [
 	{ type: "custom", on: "nav", children: <VersionMenu /> },
-	{
-		text: "Changelog",
-		url: `${GITHUB_URL}/releases`,
-		external: true,
-		on: "nav",
-	},
+	{ ...CHANGELOG_MENU_ITEM, on: "nav" },
 	...MENU_LINKS,
 	GITHUB_LINK,
 ];
@@ -158,6 +155,7 @@ function withSiteName(node: ReactNode): ReactNode {
 const DESCRIPTION_CODE = new RegExp(
 	[
 		String.raw`(?<![\w./@-])(`,
+		senlyCommandInText.source + "|",
 		String.raw`[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)`,
 		String.raw`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[a-z][a-z0-9_]*)*`,
 		String.raw`|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`,
@@ -175,7 +173,14 @@ function withCodeBadges(text: string): ReactNode {
 		index % 2 === 0 ? (
 			part
 		) : (
-			<code key={part + index} className="docs-description-code">
+			<code
+				key={part + index}
+				className={
+					isInlineCommand(part)
+						? "docs-description-code inline-command"
+						: "docs-description-code"
+				}
+			>
 				{part}
 			</code>
 		),
@@ -365,10 +370,7 @@ export default defineConfig({
 	content: docs.toFumadocsSource(),
 	site: {
 		name: SITE_NAME,
-		baseUrl:
-			process.env.SENLY_DOCS_BETA === "1"
-				? "https://beta.senly.dev"
-				: "https://senly.dev",
+		baseUrl: SITE_ORIGIN,
 	},
 	meta: {
 		root() {
@@ -528,6 +530,21 @@ export default defineConfig({
 					CodeBlockTabsList,
 					CodeBlockTabsTrigger: CodeTabTrigger,
 					a: createRelativeLink(loader, page),
+					td: BrandCell,
+					code: (props: ComponentProps<"code">) => (
+						<DocsCode
+							{...props}
+							cliPage={
+								page.url === "/docs/cli" || page.url.startsWith("/docs/cli/")
+							}
+						/>
+					),
+					Card: (props: ComponentProps<typeof defaultMdxComponents.Card>) => (
+						<defaultMdxComponents.Card
+							{...props}
+							description={withInlineCommands(props.description)}
+						/>
+					),
 					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
 					table: (props: ComponentProps<"table">) => (
 						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">
@@ -541,6 +558,29 @@ export default defineConfig({
 	.plugins(
 		linkValidationPlugin(),
 		llmsPlugin(),
+		rssPlugin(),
+		rssPlugin({
+			path: "/changelog.xml",
+			title: "Senly Changelog",
+			limit: Number.POSITIVE_INFINITY,
+			getItem: () => undefined,
+			additionalItems() {
+				return releases.flatMap(({ version, unreleased, updates }) =>
+					updates.map((entry) => ({
+						title: entry.title,
+						link: this.absoluteUrl(`/changelog#${entry.slug}`),
+						description: entry.summary,
+						pubDate: entry.date,
+						categories: [
+							`v${version}${unreleased ? " (unreleased)" : ""}`,
+							entry.category,
+							entry.kind,
+							...entry.packages.map(packageName),
+						],
+					})),
+				);
+			},
+		}),
 		{
 			name: "core:flexsearch",
 			createPages({ createApiIsomorphic }) {

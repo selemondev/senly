@@ -1,5 +1,7 @@
 import type { MeterEvent } from "./types";
 
+export class InvalidCheckpointError extends Error {}
+
 export type IngestionErrorCode =
 	| "QUEUE_FULL"
 	| "SEND_FAILED"
@@ -7,6 +9,8 @@ export type IngestionErrorCode =
 	| "INVALID_READING"
 	| "COUNTER_DECREASED"
 	| "INVALID_MESSAGE"
+	| "CHECKPOINT_CONFLICT"
+	| "SERIES_BUSY"
 	| "STORE_FAILED";
 
 /** Every problem ingestion reports to `onError`; `events` holds the meter events it concerns. */

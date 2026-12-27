@@ -49,19 +49,19 @@ When you build with AI coding agents, `senly init` writes secret-protection guar
 Shared files keep existing instructions intact and update only the block between `<!-- senly:start -->` and `<!-- senly:end -->`. Run `agents add` to install or refresh rules. Pass `--mcp` to configure `@senlys/mcp` in `read-only` mode. That flag writes `.mcp.json` for `claude`, `codex`, `gemini`, and `copilot`. It writes `.cursor/mcp.json` for `cursor` and `.zed/settings.json` for `zed`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next agents add --agent claude,codex --yes
+npx @senlys/cli agents add --agent claude,codex --yes
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next agents add --agent claude,codex --yes
+pnpm dlx @senlys/cli agents add --agent claude,codex --yes
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next agents add --agent claude,codex --yes
+yarn dlx @senlys/cli agents add --agent claude,codex --yes
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next agents add --agent claude,codex --yes
+bunx @senlys/cli agents add --agent claude,codex --yes
 ```
 
 ## Verify deny rules with `doctor`
@@ -69,19 +69,19 @@ bunx @senlys/cli@next agents add --agent claude,codex --yes
 `senly doctor` reports `agent_deny_rules_missing` (`warn`) when it detects Claude Code or Grok Build (Cursor) in the repository without `.env` deny entries. Run `senly init` again with `--agent` to add them:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --agent claude
+npx @senlys/cli init --agent claude
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next init --agent claude
+pnpm dlx @senlys/cli init --agent claude
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next init --agent claude
+yarn dlx @senlys/cli init --agent claude
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next init --agent claude
+bunx @senlys/cli init --agent claude
 ```
 
 `senly init` prompts before it edits existing files. In non-interactive mode, pass `--yes` or the command exits with code `2` (`confirmation_required`). If a hand-edited file has a start marker without a matching end marker, the CLI exits with code `1` (`broken_markers`).
@@ -92,5 +92,5 @@ bunx @senlys/cli@next init --agent claude
 - [Env file diagnostics](/docs/env-checks)
 - [Encrypted env files](/docs/encrypted-env)
 - [agents](/docs/cli/agents)
-- [`agents run`](/docs/cli/ai)
+- [`agents run`](/docs/cli/ai) and the standalone `senly ai` shortcut
 - [mcp](/docs/cli/mcp)

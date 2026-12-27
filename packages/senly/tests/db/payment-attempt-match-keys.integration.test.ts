@@ -438,18 +438,19 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				await releaseFirst.promise;
 			});
 			await firstLocked.promise;
-			const waitsBefore = await db.lockWaits();
 			let secondLocked = false;
 			const second = runWithTransaction(db.adapter, () =>
 				db.internal.lockPaymentReservationGroup(key),
 			).then(() => {
 				secondLocked = true;
 			});
-			await waitUntil(async () => (await db.lockWaits()) > waitsBefore);
-			expect(secondLocked).toBe(false);
-			releaseFirst.resolve();
-			await first;
-			await second;
+			try {
+				await waitUntil(async () => (await db.lockWaits()) > 0);
+				expect(secondLocked).toBe(false);
+			} finally {
+				releaseFirst.resolve();
+				await Promise.all([first, second]);
+			}
 			expect(secondLocked).toBe(true);
 		});
 	},

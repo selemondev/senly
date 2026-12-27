@@ -39,7 +39,7 @@ In text mode, errors print to stderr with the failure message, affected details,
   invoices.status  Cannot reorder existing enum values safely
 
 Make the change in the database or in src/billing.ts, then run:
-    npx @senlys/cli@next migrate
+    npx @senlys/cli migrate
 ```
 
 With `--json`, the same error writes to stderr as a JSON object with `status`, `reason`, `next`, and `agent` fields. Read [JSON output](/docs/cli/json-output).
@@ -49,7 +49,7 @@ With `--json`, the same error writes to stderr as a JSON object with `status`, `
 Branch on exit codes in CI scripts to separate flag or approval errors (`2`) from infrastructure or migration failures (`1`):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate --yes --json > migrate.json
+npx @senlys/cli migrate --yes --json > migrate.json
 status=$?
 
 if [ "$status" -eq 2 ]; then
@@ -62,7 +62,7 @@ fi
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate --yes --json > migrate.json
+pnpm dlx @senlys/cli migrate --yes --json > migrate.json
 status=$?
 
 if [ "$status" -eq 2 ]; then
@@ -75,7 +75,7 @@ fi
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate --yes --json > migrate.json
+yarn dlx @senlys/cli migrate --yes --json > migrate.json
 status=$?
 
 if [ "$status" -eq 2 ]; then
@@ -88,7 +88,7 @@ fi
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate --yes --json > migrate.json
+bunx @senlys/cli migrate --yes --json > migrate.json
 status=$?
 
 if [ "$status" -eq 2 ]; then

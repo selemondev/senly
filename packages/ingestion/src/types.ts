@@ -24,10 +24,42 @@ export interface MeterEventSink {
 	};
 }
 
-/** Key-value storage that keeps reading checkpoints across restarts, such as Redis. */
+export interface StoredCheckpoint {
+	readonly revision: string;
+	readonly value: string;
+}
+
 export interface IngestionStore {
-	get(key: string): Promise<string | null | undefined>;
-	set(key: string, value: string): Promise<object | string | null | undefined>;
+	readonly durable?: boolean;
+	/** Confirm first use against an independent registry when a durable store returns null. */
+	confirmNew?(key: string): Promise<boolean>;
+	get(key: string): Promise<StoredCheckpoint | null>;
+	/** Accept an exact replay or atomically match both revision and value. For first use, expect null and undefined. */
+	compareAndSwap(
+		key: string,
+		expectedRevision: string | null,
+		next: StoredCheckpoint,
+		expectedValue: string | undefined,
+	): Promise<boolean>;
+}
+
+/** Exclusive lease for one series checkpoint with methods to compare-and-swap, renew, and release ownership. */
+export interface SeriesLease {
+	readonly checkpoint: StoredCheckpoint | null;
+	readonly renewEveryMs: number;
+	renew(): Promise<boolean>;
+	release(): Promise<void>;
+	compareAndSwap(
+		expected: StoredCheckpoint | null,
+		next: StoredCheckpoint,
+	): Promise<boolean>;
+}
+
+export interface LeasedIngestionStore {
+	readonly durable: boolean;
+	readonly storeId: string;
+	/** Claims the exclusive `SeriesLease` for `key`, or returns `null` when another writer holds it. */
+	acquire(key: string): Promise<SeriesLease | null>;
 }
 
 /** The customer, and for hardware the device, a client measures. */
@@ -36,12 +68,19 @@ export interface IngestionCustomer {
 	device?: string;
 }
 
-export type SendOutcome = "recorded" | "rejected" | "unsent";
+export type SendOutcome = "recorded" | "rejected" | "unsent" | "mismatch";
 
 export interface IngestionRuntime {
-	readonly store: IngestionStore;
+	readonly store: IngestionStore | LeasedIngestionStore;
+	isClosing?(): boolean;
 	reserveEvents(count: number): boolean;
-	sendReserved(event: MeterEvent): Promise<SendOutcome>;
+	reserveRecovery(count: number): number;
+	cancelEvents(reserved: number): void;
+	sendReserved(
+		event: MeterEvent,
+		signal?: AbortSignal,
+		onSettled?: (outcome: SendOutcome) => void,
+	): Promise<SendOutcome>;
 	reserveReading(): boolean;
 	releaseReading(): void;
 	send(event: MeterEvent): Promise<SendOutcome>;
@@ -50,8 +89,10 @@ export interface IngestionRuntime {
 }
 
 export interface DueSeries {
+	readonly hasBacklog: boolean;
 	emitIfDue(now: number, force: boolean): Promise<void>;
 	idle(): Promise<void>;
+	release?(): Promise<void>;
 }
 
 export interface StrategyContext {
@@ -74,7 +115,22 @@ export interface RecordOptions {
 	id?: string;
 }
 
-/** The client every hardware strategy returns. */
+/** Outcome of a `record()` call, with status `persisted`, `buffered`, `retry`, `rejected`, or `conflict`. */
+export type ReadingResult =
+	| { status: "persisted" }
+	| { status: "buffered"; reason: "INTERVAL" | "MEMORY" | "STORE_FAILED" }
+	| { status: "retry"; reason: "QUEUE_FULL" | "STORE_FAILED" | "SERIES_BUSY" }
+	| {
+			status: "rejected";
+			reason:
+				| "INVALID_READING"
+				| "CLOSED"
+				| "OUT_OF_ORDER"
+				| "COUNTER_DECREASED"
+				| "INVALID_CHECKPOINT";
+	  }
+	| { status: "conflict" };
+
 export interface ReadingClient {
-	record(value: number, options?: RecordOptions): Promise<void>;
+	record(value: number, options?: RecordOptions): Promise<ReadingResult>;
 }

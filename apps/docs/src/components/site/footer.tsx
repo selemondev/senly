@@ -5,7 +5,7 @@ import { SiteLogo } from "./logo";
 const links = [
 	{ label: "Docs", href: "/docs" },
 	{ label: "GitHub", href: GITHUB_URL },
-	{ label: "Releases", href: `${GITHUB_URL}/releases` },
+	{ label: "Changelog", href: "/changelog" },
 	{
 		label: "Report a vulnerability",
 		href: `${GITHUB_URL}/security/advisories/new`,

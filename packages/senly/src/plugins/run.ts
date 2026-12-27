@@ -1,3 +1,5 @@
+import { closeQueue } from "../queue/queues/queue.config";
+import { shutdownWorker } from "../queue/workers/shutdown";
 import type { BenefitResponse } from "../schemas";
 import type { ResolvedSenlyPlugin } from "./link";
 import { createPluginLogger } from "./link";
@@ -8,8 +10,8 @@ const closePluginJobResources = async (
 ): Promise<void> => {
 	for (const entry of resolved) {
 		try {
-			await entry.jobWorker?.close();
-			await entry.jobQueue?.close();
+			if (entry.jobWorker) await shutdownWorker(entry.jobWorker);
+			if (entry.jobQueue) await closeQueue(entry.jobQueue);
 		} catch (error) {
 			createPluginLogger(entry.id).error(
 				"Failed to close plugin job resources during startup abort.",

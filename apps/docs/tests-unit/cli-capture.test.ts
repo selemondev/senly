@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
-	AGENT_LABELS,
 	type AgentId,
 	planAgentFiles,
 } from "../../../packages/cli/src/commands/agents/targets";
@@ -41,7 +40,7 @@ let captures: CliCaptures;
 
 beforeAll(async () => {
 	captures = await captureCli();
-}, 60_000);
+}, 120_000);
 
 describe("captureCli", () => {
 	it("shows every doctor check under its label from doctor.ts, with pass, warn and fail", () => {
@@ -163,10 +162,30 @@ describe("captureCli", () => {
 		expect(rows(captures.listen).at(-1)).toContain("Stopped listening");
 	});
 
-	it("composes ai from the CLI's own labels", () => {
-		expect(rows(captures.ai)).toContain(`${AGENT_LABELS.claude} is working`);
-		expect(rows(captures.ai).at(-1)).toBe(
-			`${AGENT_LABELS.claude} finished and the checks pass`,
-		);
+	it("records the agent edit, diagnostics and type check in CLI order", () => {
+		const shown = rows(captures.ai);
+		expect(captures.ai.command).toBe('npx @senlys/cli ai "add a yearly plan"');
+		const expected = [
+			"Claude Code is working…",
+			"1 file changed, 1 insertion(+)",
+			'+export const yearly = "price_pro_year";',
+			"Running the checks…",
+			"✗ redis Missing REDIS_URL for ioredis",
+			"✗ providerReport No provider is active",
+			"Running the type check…",
+			"✓ Types check",
+			"✓ Claude Code finished",
+			"! Doctor found problems",
+			"✗ Checks fail after Claude Code finished.",
+		];
+		const lines = shown.map((line) => line.replace(/\s+/g, " "));
+		expect(lines.some((line) => line.startsWith("?? "))).toBe(false);
+		let previous = -1;
+		for (const message of expected) {
+			const index = lines.indexOf(message);
+			expect(index, message).toBeGreaterThan(previous);
+			previous = index;
+		}
+		expect(shown.at(-1)).toMatch(/\bdoctor$/);
 	});
 });

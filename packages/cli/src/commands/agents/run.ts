@@ -2,18 +2,18 @@ import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 
-import { runSignal } from "../../core/abort";
+import { reportCancel, runSignal } from "../../core/abort";
 import { discoverConfig, type LoadedConfig } from "../../core/config";
 import { canceled, CliError } from "../../core/errors";
 import { run, type RunResult, spawnCommand } from "../../core/exec";
 import type { Output } from "../../core/output";
 import { detectProject, exists, type PackageManager } from "../../core/project";
 import { plain } from "../../core/redact";
-import { cli, quote } from "../../core/runner";
+import { cli, projectFlags, quote } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
-import { runChecks, TONES } from "../doctor";
+import { CHECK_STATUSES, runChecks, TONES } from "../doctor";
 import { senlyBlock, senlySkill } from "./block";
 import { createTemporaryMcpConfig, sanitizeAgentEnvironment } from "./mcp";
 import {
@@ -108,12 +108,17 @@ export function agentCommand(
 	}
 }
 
+interface AgentTask {
+	task: string;
+	path?: readonly string[];
+	flags?: readonly string[];
+}
+
 const rerunWith = (
-	task: string | undefined,
+	{ task, path = ["agents", "run"], flags = [] }: AgentTask,
 	agent: HeadlessAgent,
 	platform: NodeJS.Platform = process.platform,
-): string =>
-	cli("agents", "run", quote(task ?? "<task>", platform), "--agent", agent);
+): string => cli(...path, quote(task, platform), "--agent", agent, ...flags);
 
 const isExecutable = async (path: string): Promise<boolean> => {
 	try {
@@ -151,7 +156,7 @@ export interface InstalledAgent {
 export const ensureInstalled = async (
 	agent: AgentId,
 	env: NodeJS.ProcessEnv = process.env,
-	task?: string,
+	invocation: AgentTask = { task: "<task>" },
 ): Promise<InstalledAgent> => {
 	if (!isHeadless(agent)) {
 		throw new CliError({
@@ -160,7 +165,7 @@ export const ensureInstalled = async (
 			why: "Paste the task there, or pick an agent with a command line.",
 			fix: {
 				text: "Hand the task to an agent with a command line:",
-				command: rerunWith(task, "claude"),
+				command: rerunWith(invocation, "claude"),
 			},
 		});
 	}
@@ -198,7 +203,7 @@ export const agentLaunch = (
 	installed: InstalledAgent,
 	prompt: string,
 	platform: NodeJS.Platform = process.platform,
-	task?: string,
+	invocation: AgentTask = { task: "<task>" },
 	mcpConfigPath?: string,
 ): AgentLaunch => {
 	const { agent, path } = installed;
@@ -217,7 +222,7 @@ export const agentLaunch = (
 			rows: [["Script", path]],
 			fix: {
 				text: "Hand the task to another agent:",
-				command: rerunWith(task, "claude", platform),
+				command: rerunWith(invocation, "claude", platform),
 			},
 		});
 	}
@@ -228,13 +233,14 @@ export const agentLaunch = (
 	return { cmd: path, args, input: prompt };
 };
 
-export const pickAgent = async (opts: {
-	flag?: string;
-	saved: readonly AgentId[];
-	interactive: boolean;
-	task: string;
-	select: (agents: readonly AgentId[]) => Promise<AgentId | null>;
-}): Promise<AgentId | null> => {
+export const pickAgent = async (
+	opts: AgentTask & {
+		flag?: string;
+		saved: readonly AgentId[];
+		interactive: boolean;
+		select: (agents: readonly AgentId[]) => Promise<AgentId | null>;
+	},
+): Promise<AgentId | null> => {
 	if (opts.flag !== undefined) {
 		const flag = opts.flag.trim();
 		if (isAgentId(flag)) return flag;
@@ -244,7 +250,7 @@ export const pickAgent = async (opts: {
 			rows: [["Agents", HEADLESS_AGENTS.join(", ")]],
 			fix: {
 				text: "Pick one of them, then run:",
-				command: rerunWith(opts.task, "claude"),
+				command: rerunWith(opts, "claude"),
 			},
 			data: { agent: flag },
 		});
@@ -262,7 +268,7 @@ export const pickAgent = async (opts: {
 		why: "senly.json has no agents and --agent wasn't passed.",
 		fix: {
 			text: "Pass an agent, then run:",
-			command: rerunWith(opts.task, "claude"),
+			command: rerunWith(opts, "claude"),
 		},
 	});
 };
@@ -352,14 +358,24 @@ export const typeCheckCommand = async (
 	}
 };
 
-const isGitRepo = async (cwd: string): Promise<boolean> => {
+const withProgress = async <T>(
+	output: Output,
+	label: string,
+	task: (onOutput: () => void) => Promise<T>,
+): Promise<T> => {
+	const spin = output.spinner();
+	const signal = runSignal();
+	signal.throwIfAborted();
+	spin.start(label);
+	signal.addEventListener("abort", spin.clear, { once: true });
 	try {
-		const result = await run("git", ["rev-parse", "--is-inside-work-tree"], {
-			cwd,
-		});
-		return result.code === 0 && result.stdout.trim() === "true";
-	} catch {
-		return false;
+		const result = await task(spin.clear);
+		await spin.finishCycle();
+		signal.throwIfAborted();
+		return result;
+	} finally {
+		signal.removeEventListener("abort", spin.clear);
+		spin.clear();
 	}
 };
 
@@ -371,6 +387,7 @@ const forwarded = (
 		env: NodeJS.ProcessEnv;
 		input?: string;
 		stdin: boolean;
+		onOutput: () => void;
 	},
 ): Promise<RunResult> => {
 	const { promise, resolve, reject } = Promise.withResolvers<RunResult>();
@@ -390,6 +407,8 @@ const forwarded = (
 	}
 	let stdout = "";
 	let stderr = "";
+	child.stdout?.once("data", opts.onOutput);
+	child.stderr?.once("data", opts.onOutput);
 	child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
 		stdout += chunk;
 		process.stderr.write(chunk);
@@ -418,20 +437,44 @@ const showChanges = async (
 	cwd: string,
 	output: Output,
 ): Promise<string | null> => {
-	if (!(await isGitRepo(cwd))) return null;
-	const diffStat = await run("git", ["--no-pager", "diff", "--stat"], { cwd });
-	const summary = plain(diffStat.stdout.trimEnd());
-	if (summary === "") {
-		output.progress("No changes to tracked files.");
-		return summary;
+	const untracked = await run(
+		"git",
+		["ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/"],
+		{ cwd },
+	).catch(() => null);
+	if (!untracked || untracked.code !== 0) return null;
+	const head = await run("git", ["rev-parse", "--verify", "HEAD"], { cwd });
+	const diffArgs = [
+		"--no-pager",
+		"diff",
+		head.code === 0 ? "HEAD" : "--cached",
+	];
+	const diffStat = await run("git", [...diffArgs, "--stat"], { cwd });
+	const stat = plain(diffStat.stdout.trimEnd());
+	const files = plain(untracked.stdout).split("\n").filter(Boolean);
+	const lines = stat ? stat.split("\n") : [];
+	const totals = lines.pop();
+	const summary = [
+		...lines,
+		...files.map((file) => `?? ${file}`),
+		[
+			totals,
+			files.length
+				? `${files.length} untracked file${files.length === 1 ? "" : "s"}`
+				: "",
+		]
+			.filter(Boolean)
+			.join(", "),
+	].join("\n");
+	if (summary) output.note(summary, "Changes");
+	if (stat && !output.json) {
+		const diff = await run("git", ["--no-pager", "diff"], { cwd });
+		if (diff.stdout) output.info(plain(diff.stdout.trimEnd()));
 	}
-	output.note(summary, "Changes");
-	const diff = await run("git", ["--no-pager", "diff"], { cwd });
-	output.info(plain(diff.stdout.trimEnd()));
 	return summary;
 };
 
-export default defineCommand({
+const runAgent = defineCommand({
 	name: "run",
 	summary: "Hand a billing task to a coding agent",
 	args: {
@@ -461,12 +504,14 @@ export default defineCommand({
 			agent: t.enum(HEADLESS_AGENTS),
 			exitCode: t.integer("Exit code of the agent"),
 			changes: t.nullable(
-				t.string("git diff --stat, null outside a git repository"),
+				t.string(
+					"Git diff stats and untracked file names, null outside a Git repository",
+				),
 			),
 			checks: t.array(
 				t.object({
 					id: t.string(),
-					status: t.enum(["pass", "warn", "fail"]),
+					status: t.enum(CHECK_STATUSES),
 					message: t.string(),
 				}),
 			),
@@ -475,51 +520,64 @@ export default defineCommand({
 		}),
 		outcome: t.enum(["completed"]),
 	}),
-	run: async ({ args, options, cwd, output, mode, prompts }) => {
+	run: async ({ args, options, cwd, output, mode, prompts, path }) => {
 		const task = args.task.trim();
+		const flags = projectFlags(options);
 		if (task === "") {
 			throw new CliError({
 				reason: "missing_task",
 				message: "Can't run the agent. No task is given.",
 				fix: {
 					text: "Pass the task, then run:",
-					command: cli("agents", "run", quote("add a Pro plan at $20 a month")),
+					command: cli(
+						...path,
+						quote("add a Pro plan at $20 a month"),
+						...flags,
+					),
 				},
 			});
 		}
 
+		const invocation = { task, path, flags };
 		const picked = await pickAgent({
+			...invocation,
 			flag: options.agent,
 			saved: await readSavedAgents(cwd),
 			interactive: mode.interactive,
-			task,
 			select: (agents) =>
 				prompts.select<AgentId>({
 					option: "--agent",
 					hint: "<NAME>",
-					rerun: cli("agents", "run", quote(task)),
+					rerun: cli(...path, quote(task), ...flags),
 					message: "Which agent should do this?",
 					options: agents.map((id) => ({ value: id, label: AGENT_LABELS[id] })),
 				}),
 		});
 		if (picked === null) throw canceled("No agent was run.");
 		noteRun({ agents: [picked] });
-		const installed = await ensureInstalled(picked, process.env, task);
+		const installed = await ensureInstalled(picked, process.env, invocation);
 		const { agent } = installed;
 
 		const agentEnv = sanitizeAgentEnvironment(process.env);
-		let loaded: LoadedConfig | CliError;
-		try {
-			loaded = await discoverConfig({ cwd, config: options.config });
-		} catch (error) {
-			if (
-				!(error instanceof CliError) ||
-				(error.reason !== "config_not_found" &&
-					error.reason !== "invalid_config")
-			) {
+		const loadConfig = async () => {
+			try {
+				return await discoverConfig({ cwd, config: options.config });
+			} catch (error) {
+				if (
+					error instanceof CliError &&
+					(error.reason === "config_not_found" ||
+						error.reason === "invalid_config")
+				)
+					return error;
 				throw error;
 			}
-			loaded = error;
+		};
+		const loaded = mode.interactive
+			? await withProgress(output, "Reading billing configuration…", loadConfig)
+			: await loadConfig();
+		if (mode.interactive) {
+			if (loaded instanceof CliError) output.warn(plain(loaded.message));
+			else output.success(`Loaded ${plain(relative(cwd, loaded.path))}`);
 		}
 		const { packageManager } = await detectProject(cwd);
 		const billingPath = await billingPathFor(loaded, cwd, options.config);
@@ -544,59 +602,76 @@ export default defineCommand({
 			installed,
 			prompt,
 			process.platform,
-			task,
+			invocation,
 			mcpHandle?.path,
 		);
 
-		output.progress(`${AGENT_LABELS[agent]} is working…`);
+		const name = AGENT_LABELS[agent];
+		reportCancel({ state: `Review the project for edits from ${name}.` });
 		let agentRun: RunResult;
 		try {
-			agentRun = await forwarded(launch.cmd, launch.args, {
-				cwd,
-				env: agentEnv,
-				stdin: mode.stdin.tty,
-				input: launch.input,
-			});
+			agentRun = await withProgress(output, `${name} is working…`, (onOutput) =>
+				forwarded(launch.cmd, launch.args, {
+					cwd,
+					env: agentEnv,
+					stdin: mode.stdin.tty,
+					input: launch.input,
+					onOutput,
+				}),
+			);
 		} finally {
 			await mcpHandle?.cleanup();
 		}
 
+		const agentOk = agentRun.code === 0;
+		const reportAgent = () => {
+			if (agentOk) output.success(`${name} finished`);
+			else output.warn(`${name} exited with code ${agentRun.code}`);
+		};
+		if (mode.interactive) reportAgent();
 		const changes = await showChanges(cwd, output);
 
-		output.progress("Running the checks…");
-		const checks = await runChecks({ cwd, config: options.config });
+		const checks = await withProgress(output, "Running the checks…", () =>
+			runChecks({ cwd, config: options.config }),
+		);
 		for (const check of checks) {
 			output.rows([[check.id, plain(check.message)]], TONES[check.status]);
 		}
 		const doctorOk = !checks.some((check) => check.status === "fail");
+		const reportDoctor = () => {
+			if (doctorOk) output.success("Doctor checks pass");
+			else output.warn("Doctor found problems");
+		};
+		if (mode.interactive) reportDoctor();
 
 		const typeCheck = await typeCheckCommand(cwd, packageManager);
 		let typesOk: boolean | null = null;
 		if (typeCheck !== null) {
-			output.progress("Running the type check…");
-			const result = await forwarded(typeCheck.cmd, typeCheck.args, {
-				cwd,
-				env: agentEnv,
-				stdin: false,
-			});
+			const result = await withProgress(
+				output,
+				"Running the type check…",
+				(onOutput) =>
+					forwarded(typeCheck.cmd, typeCheck.args, {
+						cwd,
+						env: agentEnv,
+						stdin: false,
+						onOutput,
+					}),
+			);
 			typesOk = result.code === 0;
 			if (typesOk) output.success("Types check");
 			else output.warn("Type check failed");
 		}
 
-		const agentOk = agentRun.code === 0;
-		if (agentOk) output.success(`${AGENT_LABELS[agent]} finished`);
-		else
-			output.warn(`${AGENT_LABELS[agent]} exited with code ${agentRun.code}`);
+		if (!mode.interactive) reportAgent();
 		output.progress(
 			changes === null
 				? "Not a git repository, so changes aren't listed."
 				: changes === ""
-					? "No tracked files changed."
+					? "No files changed."
 					: (changes.split("\n").at(-1)?.trim() ?? ""),
 		);
-		if (doctorOk) output.success("Doctor checks pass");
-		else output.warn("Doctor found problems");
+		if (!mode.interactive) reportDoctor();
 		if (typesOk === null) output.progress("No type check found.");
 
 		if (!agentOk) {
@@ -612,7 +687,7 @@ export default defineCommand({
 						),
 					],
 				],
-				fix: { text: "Run it again:", command: rerunWith(task, agent) },
+				fix: { text: "Run it again:", command: rerunWith(invocation, agent) },
 				data: { agent, exitCode: agentRun.code },
 			});
 		}
@@ -622,20 +697,27 @@ export default defineCommand({
 				message: `Checks fail after ${AGENT_LABELS[agent]} finished.`,
 				rows: [
 					["Doctor", doctorOk ? "passes" : "found problems"],
-					["Type check", typesOk === false ? "failed" : "passes"],
+					[
+						"Type check",
+						typesOk === null ? "skipped" : typesOk ? "passes" : "failed",
+					],
 				],
 				fix: {
 					text: "Run the failing check:",
 					command:
 						doctorOk && typeCheck !== null
 							? [typeCheck.cmd, ...typeCheck.args].join(" ")
-							: cli("doctor"),
+							: cli("doctor", ...flags),
 				},
 				data: { agent, doctor: doctorOk, typeCheck: typesOk },
 			});
 		}
 
-		output.success(`${AGENT_LABELS[agent]} finished and the checks pass`);
+		output.success(
+			typesOk === null
+				? `${name} finished. Doctor checks pass. Type check skipped.`
+				: `${name} finished and the checks pass`,
+		);
 		return {
 			json: {
 				task: {
@@ -655,3 +737,14 @@ export default defineCommand({
 		};
 	},
 });
+
+export default runAgent;
+
+export const ai = {
+	...runAgent,
+	name: "ai",
+	examples: [
+		'npx @senly/cli ai "Add a Pro plan at KES 2,500 per month"',
+		'npx @senly/cli ai "Add a yearly plan" --agent codex',
+	],
+};

@@ -13,7 +13,7 @@ import {
 import {
 	checkRelease,
 	GUIDE_FOLDER,
-	previousTag,
+	latestReleaseTag,
 	readCommits,
 } from "./check-breaking-changes.ts";
 import { firstCommitHash, readRawGitCommits } from "./git-commits.ts";
@@ -178,7 +178,7 @@ const main = async (): Promise<void> => {
 	const currentVersion = rootManifest.version ?? "0.0.0";
 	const packages = publishablePackages(REPO_ROOT);
 
-	const lastTag = previousTag(currentVersion, REPO_ROOT);
+	const lastTag = latestReleaseTag(REPO_ROOT);
 	const compareFrom = lastTag ?? firstCommitHash(REPO_ROOT);
 	const config = await loadChangelogConfig(REPO_ROOT, {
 		from: compareFrom,
@@ -213,7 +213,10 @@ const main = async (): Promise<void> => {
 	}
 
 	config.newVersion = nextVersion;
-	const markdown = await generateMarkDown(commits, config);
+	const markdown = await generateMarkDown(
+		commits.filter(({ type }) => config.types[type] !== false),
+		config,
+	);
 
 	const manifestPaths = [
 		"package.json",

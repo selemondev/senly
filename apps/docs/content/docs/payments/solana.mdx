@@ -85,19 +85,19 @@ With multiple URLs, settlement requires two matching finalized observations, so 
 `senly dev --only solana` starts `solana-test-validator` on port `8899`, loads a test USDC mint, and funds test buyers. Using the [Agave CLI](https://docs.anza.xyz/cli/install), the command prints the receiving address and the `.env` lines for `SENLY_SOLANA_LOCAL_ADDRESS` and `SENLY_SOLANA_LOCAL_RPC_URLS`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next dev --only solana
+npx @senlys/cli dev --only solana
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next dev --only solana
+pnpm dlx @senlys/cli dev --only solana
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next dev --only solana
+yarn dlx @senlys/cli dev --only solana
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next dev --only solana
+bunx @senlys/cli dev --only solana
 ```
 
 `dev fund <address>` mints test USDC to a Solana address. `dev pay <attempt>` sends the transfer for a `pat_…` attempt with its reference (see [`dev`](/docs/cli/dev)). A live instance keeps `solana_local` and `solana_devnet` inactive with `test_network_on_live_instance`.

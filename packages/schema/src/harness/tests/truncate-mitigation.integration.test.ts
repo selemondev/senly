@@ -1,7 +1,6 @@
 // MySQL skips row triggers on TRUNCATE, so an empty child table's FK makes InnoDB refuse it, even for a user with DROP.
 
 import type { Connection, RowDataPacket } from "mysql2/promise";
-import { createConnection } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { generateSQL } from "@/engine/generators/sql";
@@ -88,13 +87,7 @@ beforeAll(async () => {
 	);
 	await mysql.connection.query("flush privileges");
 
-	appConnection = await createConnection({
-		host: "127.0.0.1",
-		port: mysql.container.port,
-		user: APP_USER,
-		password: APP_PASSWORD,
-		database: "harness",
-	});
+	appConnection = await mysql.connectAs(APP_USER, APP_PASSWORD);
 }, 300_000);
 
 afterAll(async () => {

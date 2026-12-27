@@ -55,6 +55,7 @@ const SENSITIVE_SUBSTRINGS = [
 	"staging-invalid-readiness",
 	"600999",
 	"driver-db-secret-error",
+	"driver-redis-secret-error",
 ] as const;
 
 const assertNoLeaks = (text: string, headers: Headers) => {
@@ -164,6 +165,65 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		expect(response.status).toBe(200);
 		expect(JSON.parse(raw)).toEqual({ status: "ready" });
 		assertNoLeaks(raw, response.headers);
+	});
+
+	it("reports Redis failure without exposing the driver error and recovers", async () => {
+		const senly = start();
+		const ctx = await senly.$context;
+		const probe = () => senly.handler(new Request(`${BASE}/ready`));
+		vi.spyOn(ctx.options.redis, "get").mockRejectedValueOnce(
+			new Error("driver-redis-secret-error"),
+		);
+		const response = await probe();
+		expect(response.status).toBe(503);
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		const text = await response.text();
+		expect(JSON.parse(text)).toEqual({
+			status: "not_ready",
+			reasons: ["service_unavailable"],
+		});
+		assertNoLeaks(text, response.headers);
+		expect((await probe()).status).toBe(200);
+	});
+
+	it("bounds concurrent probes to one outstanding Redis read, even after timeout", async () => {
+		const senly = start();
+		const ctx = await senly.$context;
+		const pending = Promise.withResolvers<null>();
+		const read = vi
+			.spyOn(ctx.options.redis, "get")
+			.mockReturnValueOnce(pending.promise);
+		const probe = () => senly.handler(new Request(`${BASE}/ready`));
+		try {
+			const started = performance.now();
+			const results = await Promise.all(Array.from({ length: 20 }, probe));
+			expect(results.every((response) => response.status === 503)).toBe(true);
+			expect(
+				new Set(results.map((response) => response.headers.get("x-request-id")))
+					.size,
+			).toBe(20);
+			expect((await probe()).status).toBe(503);
+			expect(performance.now() - started).toBeLessThan(1500);
+			expect(read).toHaveBeenCalledTimes(1);
+		} finally {
+			pending.resolve(null);
+		}
+		await vi.waitFor(async () => expect((await probe()).status).toBe(200), {
+			timeout: 2000,
+		});
+	});
+
+	it("withdraws readiness immediately when shutdown starts", async () => {
+		const senly = start();
+		await senly.$context;
+		const closing = senly.close();
+		const response = await senly.handler(new Request(`${BASE}/ready`));
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			status: "not_ready",
+			reasons: ["service_unavailable"],
+		});
+		await closing;
 	});
 
 	it("returns 503 when the schema guard blocks and leaks no detail", async () => {

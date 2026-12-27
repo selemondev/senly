@@ -15,29 +15,31 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 ## Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/ingestion@next mqtt
+npm install @senlys/ingestion mqtt
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/ingestion@next mqtt
+pnpm add @senlys/ingestion mqtt
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/ingestion@next mqtt
+yarn add @senlys/ingestion mqtt
 ```
 
 ```bash tab="bun"
-bun add @senlys/ingestion@next mqtt
+bun add @senlys/ingestion mqtt
 ```
 
 `@senlys/ingestion/mqtt` accepts any client matching `MqttClientLike`, which `mqtt.connect()` in [MQTT.js](https://github.com/mqttjs/MQTT.js) 5 returns. It works with Mosquitto, EMQX, HiveMQ, VerneMQ, and AWS IoT Core.
 
 ## Example: PAYGO solar meters
 
-This example subscribes to solar inverter telemetry published to `sites/{customer}/meters/{device}/energy`, converts cumulative kWh readings into whole watt-hours (`scale: 1000`), and persists checkpoints in Redis:
+Complete [Redis setup](/docs/ingestion#redis-setup) for both workers on this page that import `ingestion` and `closeIngestion()` from `./ingestion` with `ioredis`. On shutdown, `closeIngestion()` closes `ingestion`, disconnects its Redis client, and closes `billing`.
+
+Configure the `solar.energy` meter with `SUM` aggregation over `wh` once outside the worker. This example subscribes to `sites/{customer}/meters/{device}/energy`, converts cumulative kWh readings into whole watt-hours with `scale: 1000`, and stores checkpoints in Redis.
 
 <include meta='twoslash title="src/solar.ts"'>
-	../../../snippets/ingestion.ts
+	../../../snippets/ingestion-solar.ts
 </include>
 
 ### Details
@@ -52,7 +54,7 @@ This example subscribes to solar inverter telemetry published to `sites/{custome
 
 ## Example: Wi-Fi hotspots
 
-Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counters during a session, and a final summary at disconnect. Pair `CounterStrategy` with `wrap: 2 ** 32` for live counters, and pair `DeltaStrategy` keyed by session ID for closed sessions:
+Wi-Fi hotspots can publish periodic 32-bit interface octet counters during a session and a final summary at disconnect. Use `CounterStrategy` with `wrap: 2 ** 32` and `read_at` for live counters. Use `DeltaStrategy` with `ended_at` and the session ID for closed summaries. Attach both subscriptions before awaiting them. Bill only one stream per session to avoid double billing overlapping usage.
 
 <include meta='twoslash title="src/wifi.ts"'>
 	../../../snippets/ingestion-wifi.ts
@@ -78,17 +80,22 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 
 ## Options
 
-| Option       | Type                                                                | Default                                  | Description                                                                                                     |
-| ------------ | ------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `topic`      | `string`                                                            | required                                 | Topic filter supporting `{name}` levels, `+`, trailing `#`, or a `$share/<group>/` prefix.                      |
-| `pipeline`   | `IngestionPipeline<ReadingClient>`                                  | required                                 | Hardware pipeline created with `.strategy(...).ingest(...)`.                                                    |
-| `value`      | `MessageField<number \| undefined>`                                 | bare JSON number (for example, `1234.5`) | Numeric reading extracted from the message.                                                                     |
-| `at`         | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading as epoch milliseconds, an ISO 8601 string, or a `Date`.                                |
-| `customer`   | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`. This field can be async to look up a device-to-customer binding in your database. |
-| `device`     | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and used in the checkpoint key.                                           |
-| `id`         | `MessageField<string \| undefined>`                                 | None                                     | Stable producer ID for `DeltaStrategy`. Without an ID, every delivery counts.                                   |
-| `maxPending` | `number`                                                            | `10000`                                  | Maximum queued and running messages across all topics for this subscription.                                    |
-| `qos`        | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service level requested from the broker.                                                        |
+| Option          | Type                                                                     | Default                                  | Description                                                                                                     |
+| --------------- | ------------------------------------------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `topic`         | `string`                                                                 | required                                 | Topic filter supporting `{name}` levels, `+`, trailing `#`, or a `$share/<group>/` prefix.                      |
+| `pipeline`      | `IngestionPipeline<ReadingClient>`                                       | required                                 | Hardware pipeline created with `.strategy(...).ingest(...)`.                                                    |
+| `value`         | `MessageField<number \| undefined>`                                      | bare JSON number (for example, `1234.5`) | Numeric reading extracted from the message.                                                                     |
+| `at`            | `MessageField<Date \| number \| undefined>`                              | arrival time                             | Timestamp of the reading as epoch milliseconds, an ISO 8601 string, or a `Date`.                                |
+| `customer`      | `MessageField<string \| undefined \| Promise<string \| undefined>>`      | `message.params.customer`                | Senly `external_customer_id`. This field can be async to look up a device-to-customer binding in your database. |
+| `device`        | `MessageField<string \| undefined>`                                      | `message.params.device ?? message.topic` | Device identifier stored on the event and used in the checkpoint key.                                           |
+| `id`            | `MessageField<string \| undefined>`                                      | None                                     | Stable producer ID for `DeltaStrategy`. Without an ID, every delivery counts.                                   |
+| `maxPending`    | `number`                                                                 | `10000`                                  | Maximum queued and running messages across all topics for this subscription.                                    |
+| `onUnprocessed` | `(message: MqttMessage, result: ReadingResult) => void \| Promise<void>` | None                                     | If `record` returns `rejected`, `retry`, or `conflict` after busy retries, Senly calls this callback.           |
+| `qos`           | `0 \| 1 \| 2`                                                            | `1`                                      | MQTT quality of service level requested from the broker.                                                        |
+
+The subscriber automatically retries only `SERIES_BUSY` results in order per topic with the original reading. Retries stop when the lease clears, the subscription closes, or setup fails. When close or failed setup interrupts a busy retry, `onUnprocessed` receives that message and any queued messages on the same topic. If `record` returns `rejected`, `conflict`, or another `retry` reason, `onUnprocessed` receives that message once without automatic retries. Invalid messages (`INVALID_MESSAGE`) and subscription overflow (`QUEUE_FULL`) fail before `record` and report through `onError` only.
+
+If `at` is omitted or its reader returns `undefined`, the subscriber uses message receipt time. Keep a replayable source for billable messages. An MQTT acknowledgment does not prove billing delivery.
 
 ### Dot paths vs. reader functions
 

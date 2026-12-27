@@ -1,6 +1,6 @@
 {
   "name": "@senly/react",
-  "version": "0.0.0",
+  "version": "0.2.1",
   "description": "Billing components for Senly: checkout, pricing table, customer portal, invoices and usage.",
   "keywords": [
     "billing",
@@ -125,7 +125,7 @@
     "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
     "react": ">=18.2.0",
-    "viem": "^2.58.0"
+    "viem": "^2.58.10"
   },
   "peerDependenciesMeta": {
     "@solana-mobile/wallet-standard-mobile": {

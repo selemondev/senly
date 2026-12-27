@@ -865,15 +865,18 @@
 					</Button>
 				{/if}
 				{#if canCancel}
-					<Button
-						variant="outline"
-						class="senly-customer-portal__danger-text"
+					<HoldToConfirm
+						class="senly-customer-portal__danger"
+						tone="destructive"
+						label={labels.cancelPlan}
+						holdLabel={labels.holdToCancel}
+						hint={labels.holdHint}
+						undoLabel={labels.undo}
+						pendingAnnouncement={labels.cancelPending}
 						disabled={isPending("cancel", subscriptionId)}
 						aria-busy={isPending("cancel", subscriptionId) || undefined}
-						onclick={() => cancelSubscription?.()}
-					>
-						{labels.cancelPlan}
-					</Button>
+						onConfirm={() => cancelSubscription?.()}
+					/>
 				{/if}
 			</div>
 		{:else if !subscription && canChangePlan}
@@ -1309,7 +1312,7 @@
 			</div>
 		</aside>
 
-		<main class="senly-customer-portal__main" inert={drawerOpen}>
+		<div class="senly-customer-portal__main" inert={drawerOpen}>
 			<header class="senly-customer-portal__pane-header">
 				{#if active.id !== "overview"}
 					<button
@@ -1400,7 +1403,7 @@
 					</div>
 				</ScrollFadeList>
 			{/key}
-		</main>
+		</div>
 	</div>
 
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -1519,7 +1522,7 @@
 					<p class="senly-customer-portal__powered">{labels.poweredBy} <strong>Senly</strong></p>
 				</div>
 			</aside>
-			<main class="senly-customer-portal__main">
+			<div class="senly-customer-portal__main">
 				<div class="senly-customer-portal__body">
 					<div class="senly-customer-portal__state">
 						{#if snapshot?.status === "error"}
@@ -1540,7 +1543,7 @@
 						{/if}
 					</div>
 				</div>
-			</main>
+			</div>
 		</div>
 	{/if}
 </div>

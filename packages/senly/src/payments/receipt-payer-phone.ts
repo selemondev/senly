@@ -22,10 +22,16 @@ export const receiptPayerFitsIntentPhone = (
 	return mode === "lenient" || !receipt.payer_is_masked;
 };
 
-const STAR_MASKED_PHONE = /^\+?[\d*]*\*[\d*]*$/;
-
-export const redactMaskedPayerPhone = (value: string): string =>
-	STAR_MASKED_PHONE.test(value) ? value : MASK;
+export const redactMaskedPayerPhone = (value: string): string => {
+	let hasStar = false;
+	const start = value.startsWith("+") ? 1 : 0;
+	for (let i = start; i < value.length; i++) {
+		const char = value.charAt(i);
+		if (char === "*") hasStar = true;
+		else if (char < "0" || char > "9") return MASK;
+	}
+	return hasStar ? value : MASK;
+};
 
 export const receiptPayerPhoneDisplay = (receipt: {
 	payer_phone_number: string | null;

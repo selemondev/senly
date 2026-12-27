@@ -90,6 +90,35 @@ describe("discoverConfig", () => {
 		expect((await discoverConfig({ cwd })).basePath).toBe("/default");
 	});
 
+	it("loads a standalone billing configuration in introspection mode", async () => {
+		const before = process.env.SENLY_INTROSPECT;
+		const cwd = await fixture({
+			"billing.ts": `export default {
+				kind: "senly.config",
+				async create() {
+					await Promise.resolve();
+					if (process.env.SENLY_INTROSPECT !== "1") throw new Error("unexpected startup");
+					return { $schema: { tables: ["invoice"] }, options: { basePath: "/payments" } };
+				},
+			};`,
+		});
+		const loaded = await discoverConfig({ cwd });
+		expect(loaded.basePath).toBe("/payments");
+		expect(loaded.instance.$schema).toEqual({ tables: ["invoice"] });
+		expect(process.env.SENLY_INTROSPECT).toBe(before);
+	});
+
+	it("does not invoke unrelated factories in a billing file", async () => {
+		const cwd = await fixture({
+			"billing.ts": `export default {
+				kind: "other",
+				create: () => ({ $schema: {}, options: {} }),
+			};`,
+		});
+		const error = await captureError(discoverConfig({ cwd }));
+		expect(error.reason).toBe("invalid_config");
+	});
+
 	it.each([
 		"server/utils/billing.ts",
 		"src/lib/server/billing.ts",

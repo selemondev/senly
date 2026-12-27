@@ -61,23 +61,20 @@ const readNodeRequestBody = async (
 		incomingMessage.headers["content-length"] ?? "0",
 	);
 	if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
-		throw new RequestBodyTooLargeError(
-			`Request body exceeds ${maximumBytes} bytes.`,
-		);
+		throw new RequestBodyTooLargeError();
 	}
 	const chunks: Uint8Array[] = [];
 	let totalByteLength = 0;
-	for await (const chunk of incomingMessage) {
+	for await (const chunk of incomingMessage.iterator({
+		destroyOnReturn: false,
+	})) {
 		const normalizedChunk =
 			chunk instanceof Uint8Array
 				? new Uint8Array(chunk)
 				: TEXT_ENCODER.encode(String(chunk));
 		totalByteLength += normalizedChunk.byteLength;
 		if (totalByteLength > maximumBytes) {
-			incomingMessage.destroy();
-			throw new RequestBodyTooLargeError(
-				`Request body exceeds ${maximumBytes} bytes.`,
-			);
+			throw new RequestBodyTooLargeError();
 		}
 		chunks.push(normalizedChunk);
 	}
@@ -374,14 +371,15 @@ const main = async (): Promise<void> => {
 				// STRUCTURAL: Promise rejection handler formats any thrown error into an HTTP JSON error response.
 				(error: unknown) => {
 					if (error instanceof RequestBodyTooLargeError) {
-						writeJsonError(serverResponse, 413, error.message);
+						serverResponse.setHeader("connection", "close");
+						writeJsonError(
+							serverResponse,
+							413,
+							`Request body exceeds ${DEFAULT_MAX_REQUEST_BODY_BYTES} bytes.`,
+						);
 						return;
 					}
-					writeJsonError(
-						serverResponse,
-						500,
-						error instanceof Error ? error.message : String(error),
-					);
+					writeJsonError(serverResponse, 500, "An unexpected error occurred");
 				},
 			);
 	});

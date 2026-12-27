@@ -355,7 +355,7 @@ describe("CustomerPortal behaviour", () => {
 		);
 		expect(drawer.dataset.open).toBe("true");
 		expect(drawer.hasAttribute("inert")).toBe(false);
-		expect(container.querySelector("main")?.hasAttribute("inert")).toBe(true);
+		expect(trigger.closest("[inert]")).not.toBeNull();
 		expect(document.activeElement?.getAttribute("aria-label")).toBe(
 			"Close checkout",
 		);
@@ -674,6 +674,27 @@ const idleSnapshot = {
 };
 
 describe("CustomerPortal with a client", () => {
+	it("lets the customer undo a cancellation before sending it to the client", async () => {
+		const { client } = fakePortalClient({
+			status: "ready",
+			data: portalData,
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client });
+		vi.useFakeTimers();
+		try {
+			const cancel = screen.getByRole("button", { name: "Cancel plan" });
+			await fireEvent.keyDown(cancel, { key: "Enter" });
+			vi.advanceTimersByTime(1200);
+			await tick();
+			await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+			vi.advanceTimersByTime(4000);
+			expect(client.cancelSubscription).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("shows the loading message, then the session data", async () => {
 		const fake = fakePortalClient({
 			status: "loading",

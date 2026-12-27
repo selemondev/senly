@@ -102,7 +102,8 @@ import {
 	type StoredPaybillRegistration,
 } from "./paybill-registration";
 
-export type CheckStatus = "pass" | "warn" | "fail" | "skip";
+export const CHECK_STATUSES = ["pass", "warn", "fail", "skip"] as const;
+export type CheckStatus = (typeof CHECK_STATUSES)[number];
 
 export const CHECK_IDS = [
 	"runtime",
@@ -3187,7 +3188,7 @@ export default defineCommand({
 		checks: t.array(
 			t.object({
 				id: t.enum(CHECK_IDS),
-				status: t.enum(["pass", "warn", "fail", "skip"]),
+				status: t.enum(CHECK_STATUSES),
 				message: t.string(),
 				findings: t.array(
 					t.object({

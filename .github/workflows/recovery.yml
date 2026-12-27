@@ -1,0 +1,49 @@
+name: Recovery
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    name: Recover interrupted writes and payments
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HUSKY: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Build the tested packages
+        run: bunx turbo build --filter=@senly/core... --filter=@senly/ingestion...
+
+      - name: Exercise process exits, Redis outages and payment recovery
+        run: |
+          docker info >/dev/null
+          suites=(
+            packages/ingestion/tests/crash-recovery.test.ts
+            packages/senly/tests/webhooks/webhook-redis-outage.integration.test.ts
+            packages/senly/tests/payments/payment-recovery.integration.test.ts
+            packages/senly/tests/payments/settle-expiry-recovery-race.integration.test.ts
+            packages/senly/tests/subscriptions/unpaid-renewal-recovery.integration.test.ts
+          )
+          bun test --parallel=2 --reporter=junit --reporter-outfile="$RUNNER_TEMP/recovery.xml" "${suites[@]}"
+          python3 tools/ci/check-test-report.py "$RUNNER_TEMP/recovery.xml" "${suites[@]}"
+
+      - name: Upload recovery report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recovery
+          path: ${{ runner.temp }}/recovery.xml
+          retention-days: 7

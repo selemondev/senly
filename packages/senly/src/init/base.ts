@@ -24,8 +24,9 @@ import { SCHEMA_CHECK_INTERVAL_MS } from "../context/schema-guard";
 import {
 	answerNotReady,
 	answerUnlessServing,
-	evaluateReadinessBlockers,
-	type NotReadyReason,
+	createReadinessProbe,
+	isReadyRequest,
+	isNotReadyReason,
 	notServingError,
 	schemaHoldReport,
 	startOnceSchemaServes,
@@ -125,11 +126,6 @@ const widenContext = <Options extends SenlyOptions>(
 	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which runtime consumers do not invoke with widened options.
 	return ctx as RuntimePaymentContext<Options>;
 };
-
-const isNotReadyReason = <Options extends SenlyOptions>(
-	value: PaymentContext<Options> | NotReadyReason,
-): value is NotReadyReason =>
-	value === "schema_version_mismatch" || value === "migrating";
 
 const isStringProperty = (prop: string | symbol): prop is string =>
 	Object.prototype.toString.call(prop) === "[object String]";
@@ -463,13 +459,14 @@ export const initSenly = <Options extends SenlyOptions>(
 	const senlyContext: Promise<PaymentContext<Options>> =
 		started?.context ?? new Promise<never>(() => {});
 	senlyContext.catch(() => undefined);
-	const loadContext = started
-		? async () => {
-				const ready = await started.contextUnlessRefused();
-				if (isNotReadyReason(ready)) throw notServingError(ready);
-				return ready;
-			}
-		: () => senlyContext;
+	const servingContext = () =>
+		started ? started.contextUnlessRefused() : senlyContext;
+	const readiness = createReadinessProbe(servingContext);
+	const loadContext = async () => {
+		const ready = await servingContext();
+		if (isNotReadyReason(ready)) throw notServingError(ready);
+		return ready;
+	};
 
 	const rateLimiters = createRateLimiters(options);
 	const { api } = getEndpoints<Options>(loadContext, rateLimiters);
@@ -515,18 +512,13 @@ export const initSenly = <Options extends SenlyOptions>(
 	const payment: PaymentBase = {
 		// STRUCTURAL: runtime-supplied second fetch argument (Bun Server, Node { incoming }, Cloudflare env, or { remoteAddress }) parsed by rememberSocketAddress.
 		handler: async (request: Request, connection?: unknown) => {
+			if (isReadyRequest(request, options.basePath || "/api/billing")) {
+				return readiness.answer(request);
+			}
 			let ctx: Awaited<typeof senlyContext>;
 			try {
-				const ready = started
-					? await started.contextUnlessRefused()
-					: await senlyContext;
-				if (isNotReadyReason(ready)) {
-					return answerNotReady(
-						request,
-						options.basePath || "/api/billing",
-						ready,
-					);
-				}
+				const ready = await servingContext();
+				if (isNotReadyReason(ready)) return answerNotReady(request, ready);
 				ctx = ready;
 			} catch (error) {
 				logger.error(
@@ -590,10 +582,8 @@ export const initSenly = <Options extends SenlyOptions>(
 			rememberSocketAddress(request, boundedRequest, connection);
 			const notServing = await answerUnlessServing(
 				boundedRequest,
-				basePath,
 				ctx.serving ?? { status: "ready" },
 				() => answerIntakeRequest(widenContext(ctx), boundedRequest),
-				() => evaluateReadinessBlockers(ctx),
 			);
 			if (notServing) return notServing;
 			const routeServerOnly = isDevelopment()
@@ -623,6 +613,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		logger,
 		close: async () => {
 			if (isSchemaIntrospectionRun()) return;
+			readiness.stop();
 			started?.stop();
 			const ctx = await senlyContext.catch(() => undefined);
 			await ctx?.close?.();

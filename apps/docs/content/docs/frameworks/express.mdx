@@ -10,40 +10,40 @@ Senly mounts in an Express application as a wildcard route with `@hono/node-serv
 Run the CLI to install dependencies, generate the billing configuration and route entry, and populate `.env`. To skip framework detection, pass `--framework express`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next init --framework express
+npx @senlys/cli init --framework express
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next init --framework express
+pnpm dlx @senlys/cli init --framework express
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next init --framework express
+yarn dlx @senlys/cli init --framework express
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next init --framework express
+bunx @senlys/cli init --framework express
 ```
 
 To install manually instead, add the packages that the billing configuration and adapter import:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
+npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-server
 npm install -D @types/pg
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
+pnpm add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-server
 pnpm add -D @types/pg
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
+yarn add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-server
 yarn add -D @types/pg
 ```
 
 ```bash tab="bun"
-bun add @senlys/core@next @senlys/schema@next @senlys/redis@next bullmq pg ioredis @hono/node-server
+bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-server
 bun add -d @types/pg
 ```
 

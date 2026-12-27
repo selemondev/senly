@@ -6,7 +6,7 @@ import { Section } from "./kit/section";
 import { StudioShowcase } from "./studio-showcase";
 
 export async function Studio() {
-	const commands = await highlightRunCommands("@senlys/studio@next");
+	const commands = await highlightRunCommands("@senlys/studio");
 	return (
 		<Section
 			id="studio"
@@ -17,7 +17,7 @@ export async function Studio() {
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />
-					<ArrowLink href="/studio" className="-my-1">
+					<ArrowLink href="/docs/studio" className="-my-1">
 						Explore Studio
 					</ArrowLink>
 				</div>

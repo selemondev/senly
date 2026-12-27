@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { extractLinks, isCheckableUrl } from "./check-links.ts";
+import { extractLinks, isCheckableUrl, probe } from "./check-links.ts";
 
 describe("extractLinks", () => {
 	it("finds wiki, relative and absolute links and skips code", () => {
@@ -29,9 +29,37 @@ describe("extractLinks", () => {
 describe("isCheckableUrl", () => {
 	it("skips local, placeholder and template addresses", () => {
 		expect(isCheckableUrl("http://localhost:3000/x")).toBe(false);
-		expect(isCheckableUrl("https://api.example.com/x")).toBe(true);
+		expect(isCheckableUrl("https://shop.example.com/store/")).toBe(false);
+		expect(isCheckableUrl("https://notexample.com/")).toBe(true);
 		expect(isCheckableUrl("https://example.com/x")).toBe(false);
 		expect(isCheckableUrl("https://host/{id}")).toBe(false);
 		expect(isCheckableUrl("https://developer.safaricom.co.ke/")).toBe(true);
 	});
+});
+
+it("warns when a server asks to retry after the timeout and still flags missing pages", async () => {
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(request) {
+			return new Response(null, {
+				status: new URL(request.url).pathname === "/maintenance" ? 503 : 404,
+				headers: { "Retry-After": "300" },
+			});
+		},
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const url = new URL("/maintenance", server.url).href;
+		expect(await probe(url, {})).toBeNull();
+		expect(warn).toHaveBeenCalledWith(
+			`Deferred ${url}: HTTP 503, retry after 300 seconds.`,
+		);
+		expect(await probe(new URL("/missing", server.url).href, {})).toBe(
+			"HTTP 404",
+		);
+	} finally {
+		warn.mockRestore();
+		await server.stop(true);
+	}
 });

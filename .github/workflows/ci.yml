@@ -18,6 +18,27 @@ env:
   HUSKY: "0"
 
 jobs:
+  workflow-security:
+    uses: ./.github/workflows/workflow-security.yml
+
+  compatibility:
+    uses: ./.github/workflows/dependency-compatibility.yml
+
+  database-smoke:
+    uses: ./.github/workflows/database-smoke.yml
+
+  shard-plan:
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/test-timings.yml
+
+  package-consumer:
+    needs: build-packages
+    uses: ./.github/workflows/package-consumer.yml
+    with:
+      package-artifact: packages-dist
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -42,16 +63,14 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Resolve the comparison commit
+        run: bash tools/ci/comparison-base.sh >> "$GITHUB_ENV"
+
       - name: Block anti-slop findings on changed lines
-        if: github.event_name != 'workflow_dispatch'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bun tools/oxlint/anti-slop-gate.ts --base "$BASE_SHA"
 
       - name: Block growth of the provider import baseline
-        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           BASELINE: tools/oxlint/senly/provider-import-boundary-baseline.json
         run: |
           git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
@@ -64,9 +83,7 @@ jobs:
           fi
 
       - name: Block growth of the currency literal baseline
-        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           BASELINE: tools/oxlint/senly/currency-literal-baseline.json
         run: |
           git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
@@ -136,6 +153,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up workspace
         uses: ./.github/actions/setup
@@ -150,14 +168,17 @@ jobs:
         run: bunx turbo build --only --filter=@senly/studio-demo
 
       - name: Build docs
-        run: bunx turbo build --only --filter=@senly/docs
+        run: |
+          SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
+          export SENLY_CHANGELOG_REFS
+          bunx turbo build --only --filter=@senly/docs
 
       - name: Type-check published declarations
         run: bun run check:dist
 
   test:
     name: Test (${{ matrix.shard }}/4)
-    needs: build-packages
+    needs: [build-packages, database-smoke, shard-plan]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -165,6 +186,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
+      SUBSCRIPTION_STRESS_TEST: packages/senly/tests/queue/subscription-lifecycle-stress.integration.test.ts
       SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
       SENLY_TEST_MYSQL_URL_8_0: mysql://root:senly@127.0.0.1:3380
       SENLY_TEST_MYSQL_URL_8_4: mysql://root:senly@127.0.0.1:3384
@@ -214,6 +236,12 @@ jobs:
             done
           done
 
+      - name: Download shared test timings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-plan
+          path: ${{ runner.temp }}/shard-plan
+
       - name: Test packages
         env:
           SHARD: ${{ matrix.shard }}
@@ -221,16 +249,21 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           timings="$RUNNER_TEMP/test-timings-shard-${SHARD}.json"
-          cp .github/test-timings.json "$timings"
+          cp "$RUNNER_TEMP/shard-plan/test-timings.json" "$timings"
           args=(--parallel --shard="${SHARD}/4" --timings="$timings")
+          ignored=$(bun -e 'import config from "./bunfig.toml"; console.log(config.test.pathIgnorePatterns.join("\n"))')
+          while IFS= read -r pattern; do
+            args+=(--path-ignore-patterns="$pattern")
+          done <<< "$ignored"
+          args+=(--path-ignore-patterns="$SUBSCRIPTION_STRESS_TEST")
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
             args+=(--update-timings)
           fi
           bun test "${args[@]}"
 
-      - name: Test CLI capture
-        if: matrix.shard == 1
-        run: bun run test:cli-capture
+      - name: Test subscription renewals without competing database suites
+        if: matrix.shard == 4
+        run: bun test "./$SUBSCRIPTION_STRESS_TEST"
 
       - name: Upload recorded test durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
@@ -248,7 +281,7 @@ jobs:
       package-artifact: packages-dist
 
   test-frameworks:
-    name: Test Vue and Svelte
+    name: Test CLI capture, Vue and Svelte
     needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -268,6 +301,15 @@ jobs:
         with:
           name: packages-dist
           path: packages
+
+      - name: Test CLI capture
+        run: bun run test:cli-capture
+
+      - name: Test Vue components
+        run: bun run --cwd packages/ui test:vue
+
+      - name: Test Svelte components
+        run: bun run --cwd packages/ui test:svelte
 
       - name: Test Vue
         run: bun run --cwd packages/vue test
@@ -367,7 +409,7 @@ jobs:
 
   test-mysql:
     name: Test on MySQL ${{ matrix.mysql.version }}
-    needs: build-packages
+    needs: [build-packages, database-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -597,13 +639,24 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          PROMOTION: ${{ github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$PROMOTION" = true ] && git merge-base --is-ancestor "$HEAD_SHA" origin/dev; then
+            echo "The commits are already on dev. The PR title workflow checks the promotion title."
+          else
+            bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          fi
 
   ci:
     name: CI
     if: always()
     needs:
       [
+        workflow-security,
+        compatibility,
+        database-smoke,
+        shard-plan,
+        package-consumer,
         lint,
         check,
         build-packages,
@@ -624,16 +677,12 @@ jobs:
     steps:
       - name: Check needed jobs
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          BILLING_FUZZ: ${{ needs.billing-fuzz.result }}
+          JOBS: ${{ toJSON(needs) }}
         run: |
-          echo "Job results: $RESULTS"
-          if [ "$BILLING_FUZZ" != success ]; then
-            echo "::error::Billing fuzz tests did not pass ($BILLING_FUZZ)."
-            exit 1
-          fi
-          for result in $RESULTS; do
-            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
-              exit 1
-            fi
-          done
+          jq -e '
+            to_entries | map(select(
+              .value.result != "success" and
+              (.key != "commitlint" or env.GITHUB_EVENT_NAME == "pull_request" or .value.result != "skipped") and
+              (.key != "timings" or (env.GITHUB_EVENT_NAME == "push" and env.GITHUB_REF == "refs/heads/dev") or .value.result != "skipped")
+            )) | if length > 0 then map(.key + ": " + .value.result) | join(", ") | error else true end
+          ' <<< "$JOBS"

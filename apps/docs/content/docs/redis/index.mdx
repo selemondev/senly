@@ -19,7 +19,7 @@ Senly requires Redis alongside your SQL database for background queues and distr
 
 ## What stays in SQL
 
-Payments, balances, invoices, and idempotency keys live in your SQL database, never in Redis. Every server instance shares rate limit counters in Redis. If Redis becomes unreachable, requests pass through without rate limit counts.
+Payments, balances, invoices, and idempotency keys live in your SQL database, never in Redis. Every server instance shares rate limit counters in Redis. If Redis cannot check the limit, requests subject to rate limits return HTTP 503.
 
 ## Production requirements
 
@@ -33,19 +33,19 @@ Payments, balances, invoices, and idempotency keys live in your SQL database, ne
 Run `senly doctor` to test the eviction policy, Redis mode, and persistence configuration:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 `doctor` expects `REDIS_URL` in `.env` for ioredis, and `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `REDIS_URL` for Upstash.

@@ -1,185 +1,54 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { ReactNode } from "react";
 
-import { siBetterauthPath } from "../../lib/brand-paths";
-import { iconifyMark } from "../landing/ecosystem-logos";
+import { type Brand, BrandLogo } from "../site/brand-label";
 import { FolderName } from "./folder-name";
 import { FRAMEWORK_SIDEBAR_MARKS } from "./framework-picker";
-import { FrameworkMark } from "./framework-picker-client";
+import { withInlineCommands } from "./index";
 import type { DocsSection } from "./section-nav";
 
-const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
-	...FRAMEWORK_SIDEBAR_MARKS,
-	[
-		"/docs/database/postgresql",
-		<FrameworkMark
-			key="postgresql"
-			mark={{ src: "/logos/sidebar/postgresql.svg" }}
-		/>,
-	],
-	[
-		"/docs/database/mysql",
-		<FrameworkMark
-			key="mysql"
-			mark={{ src: "/logos/sidebar/mysql-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/database/kysely",
-		<FrameworkMark key="kysely" mark={{ src: "/logos/kysely.svg" }} />,
-	],
-	[
-		"/docs/database/drizzle",
-		<FrameworkMark key="drizzle" mark={{ src: "/logos/drizzle.svg" }} />,
-	],
-	[
-		"/docs/redis",
-		<FrameworkMark key="redis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
-	],
-	[
-		"/docs/redis/ioredis",
-		<FrameworkMark key="ioredis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
-	],
-	[
-		"/docs/redis/upstash",
-		<FrameworkMark
-			key="upstash"
-			mark={{ src: "/logos/sidebar/upstash-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/email/resend",
-		<FrameworkMark key="resend" mark={iconifyMark("resend-icon")} />,
-	],
-	[
-		"/docs/email/sendgrid",
-		<FrameworkMark
-			key="sendgrid"
-			mark={{ src: "/logos/sidebar/sendgrid-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/email/postmark",
-		<FrameworkMark key="postmark" mark={{ src: "/logos/postmark.svg" }} />,
-	],
-	[
-		"/docs/email/nodemailer",
-		<FrameworkMark key="nodemailer" mark={{ src: "/logos/nodemailer.png" }} />,
-	],
-	[
-		"/docs/email/mailersend",
-		<FrameworkMark key="mailersend" mark={{ src: "/logos/mailersend.svg" }} />,
-	],
-	[
-		"/docs/email/aws-ses",
-		<FrameworkMark
-			key="aws-ses"
-			mark={{ src: "/logos/sidebar/aws-ses.svg" }}
-		/>,
-	],
-	[
-		"/docs/file-storage",
-		<FrameworkMark key="aws-s3" mark={{ src: "/logos/sidebar/aws-s3.svg" }} />,
-	],
-	[
-		"/docs/plugins/built-in/better-auth",
-		<FrameworkMark
-			key="better-auth"
-			mark={{
-				viewBox: "0 0 24 24",
-				body: `<path d="${siBetterauthPath}"/>`,
-			}}
-		/>,
-	],
-	[
-		"/docs/plugins/built-in/cloudflare-tunnel",
-		<FrameworkMark
-			key="cloudflare"
-			mark={{ src: "/logos/sidebar/cloudflare-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/plugins/built-in/whatsapp",
-		<FrameworkMark
-			key="whatsapp"
-			mark={{ src: "/logos/sidebar/whatsapp-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/plugins/built-in/telegram",
-		<FrameworkMark
-			key="telegram"
-			mark={{ src: "/logos/sidebar/telegram.svg" }}
-		/>,
-	],
-	[
-		"/docs/benefits/discord",
-		<FrameworkMark
-			key="discord"
-			mark={{ src: "/logos/sidebar/discord-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/benefits/github",
-		<FrameworkMark
-			key="github"
-			mark={iconifyMark("github-icon", [['fill="#161614"', ""]])}
-		/>,
-	],
-	[
-		"/docs/benefits/slack",
-		<FrameworkMark
-			key="slack"
-			mark={{ src: "/logos/sidebar/slack-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/senly-ui/react",
-		<FrameworkMark
-			key="senly-ui-react"
-			mark={{ src: "/logos/sidebar/react.svg" }}
-		/>,
-	],
-	[
-		"/docs/senly-ui/vue",
-		<FrameworkMark
-			key="senly-ui-vue"
-			mark={{ src: "/logos/sidebar/vue.svg" }}
-		/>,
-	],
-	[
-		"/docs/senly-ui/svelte",
-		<FrameworkMark
-			key="senly-ui-svelte"
-			mark={{ src: "/logos/sidebar/svelte-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/ui/react",
-		<FrameworkMark key="ui-react" mark={{ src: "/logos/sidebar/react.svg" }} />,
-	],
-	[
-		"/docs/ui/vue",
-		<FrameworkMark key="ui-vue" mark={{ src: "/logos/sidebar/vue.svg" }} />,
-	],
-	[
-		"/docs/ui/svelte",
-		<FrameworkMark
-			key="ui-svelte"
-			mark={{ src: "/logos/sidebar/svelte-icon.svg" }}
-		/>,
-	],
-	[
-		"/docs/payments/solana",
-		<FrameworkMark key="solana" mark={{ src: "/logos/sidebar/solana.svg" }} />,
-	],
-	[
-		"/docs/payments/evm",
-		<FrameworkMark
-			key="evm"
-			mark={{ src: "/logos/sidebar/ethereum-color.svg" }}
-		/>,
-	],
+const guideBrands = new Map<string, Brand>([
+	["/docs/database/postgresql", "PostgreSQL"],
+	["/docs/database/mysql", "MySQL"],
+	["/docs/database/kysely", "Kysely"],
+	["/docs/database/drizzle", "Drizzle"],
+	["/docs/redis", "Redis"],
+	["/docs/redis/ioredis", "ioredis"],
+	["/docs/redis/upstash", "Upstash"],
+	["/docs/email/resend", "Resend"],
+	["/docs/email/sendgrid", "SendGrid"],
+	["/docs/email/postmark", "Postmark"],
+	["/docs/email/nodemailer", "Nodemailer"],
+	["/docs/email/mailersend", "MailerSend"],
+	["/docs/email/aws-ses", "Amazon SES"],
+	["/docs/file-storage", "S3"],
+	["/docs/ingestion/s3", "S3"],
+	["/docs/ingestion/opentelemetry", "OpenTelemetry"],
+	["/docs/ingestion/mqtt", "MQTT"],
+	["/docs/plugins/built-in/better-auth", "Better Auth"],
+	["/docs/plugins/built-in/cloudflare-tunnel", "Cloudflare"],
+	["/docs/plugins/built-in/whatsapp", "WhatsApp"],
+	["/docs/plugins/built-in/telegram", "Telegram"],
+	["/docs/benefits/discord", "Discord"],
+	["/docs/benefits/github", "GitHub"],
+	["/docs/benefits/slack", "Slack"],
+	["/docs/senly-ui/react", "React"],
+	["/docs/senly-ui/vue", "Vue"],
+	["/docs/senly-ui/svelte", "Svelte"],
+	["/docs/ui/react", "React"],
+	["/docs/ui/vue", "Vue"],
+	["/docs/ui/svelte", "Svelte"],
+	["/docs/ui/evm-wallet", "EVM"],
+	["/docs/payments/solana", "Solana"],
+	["/docs/payments/tron", "Tron"],
+	["/docs/payments/evm", "EVM"],
+	["/docs/schema/guides/postgresql", "PostgreSQL"],
+	["/docs/schema/guides/mysql", "MySQL"],
+	["/docs/schema/guides/from-drizzle", "Drizzle"],
+	["/docs/schema/reference/openapi", "OpenAPI"],
+	["/docs/cli/mcp", "MCP"],
+	["/docs/mcp", "MCP"],
+	["/docs/x402", "x402"],
 ]);
 
 const TAB_MARK = "#";
@@ -190,7 +59,9 @@ function tabNameOf(node: PageTree.Separator): string | undefined {
 }
 
 function iconFor(url: string | undefined): ReactNode {
-	return url === undefined ? undefined : BRAND_SIDEBAR_MARKS.get(url);
+	if (!url) return undefined;
+	const brand = guideBrands.get(url);
+	return brand ? <BrandLogo name={brand} /> : FRAMEWORK_SIDEBAR_MARKS.get(url);
 }
 
 function firstUrl(nodes: PageTree.Node[]): string | undefined {
@@ -208,7 +79,11 @@ function withIcons(nodes: PageTree.Node[]): PageTree.Node[] {
 	return nodes.map((node) => {
 		if (node.type === "separator") return node;
 		if (node.type === "page") {
-			return { ...node, icon: node.icon ?? iconFor(node.url) };
+			return {
+				...node,
+				description: withInlineCommands(node.description),
+				icon: node.icon ?? iconFor(node.url),
+			};
 		}
 		const icon = node.icon ?? iconFor(node.index?.url);
 		return {

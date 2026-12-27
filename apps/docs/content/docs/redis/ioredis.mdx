@@ -7,20 +7,22 @@ Use `@senlys/redis/ioredis-adapter` for self-hosted Redis, managed Redis (Render
 
 ## Install
 
+When you use `ioredis`, Senly core declares `ioredis` `^6.2.0` (version 6.2.0 or later in the 6.x series).
+
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/redis@next ioredis
+npm install @senlys/redis ioredis
 ```
 
 ```bash tab="pnpm"
-pnpm add @senlys/redis@next ioredis
+pnpm add @senlys/redis ioredis
 ```
 
 ```bash tab="yarn"
-yarn add @senlys/redis@next ioredis
+yarn add @senlys/redis ioredis
 ```
 
 ```bash tab="bun"
-bun add @senlys/redis@next ioredis
+bun add @senlys/redis ioredis
 ```
 
 ## Configure
@@ -63,7 +65,7 @@ With `ioredis`, `queueConnection` inherits the client's host, port, credentials,
 
 - Set `maxmemory-policy noeviction` so Redis never evicts Senly's queued jobs.
 - Use Standalone or Sentinel mode. Senly does not support Redis Cluster.
-- Turn on persistence (`appendonly yes` or RDB `save` rules), then test it with `npx @senlys/cli@next doctor`.
+- Turn on persistence (`appendonly yes` or RDB `save` rules), then test it with `npx @senlys/cli doctor`.
 
 ## Next steps
 

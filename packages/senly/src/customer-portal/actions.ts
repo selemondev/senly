@@ -660,6 +660,9 @@ const makeDefaultPaymentMethod = async (
 					phonePayer(options.phoneNumber),
 				)
 			: await internalAdapter.findPaymentMethodById(methodId);
+		if (method && options.portalAction === "payment_method.confirm") {
+			return { method, events };
+		}
 		if (!method && options.phoneNumber) {
 			method = await internalAdapter.createPaymentMethod({
 				customer_id: customerId,

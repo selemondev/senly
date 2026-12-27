@@ -5,17 +5,181 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	await app.open("/");
 	for (const title of [
 		"Five billing models, one SDK",
+		"If you can measure it, you can bill for it.",
 		"Prebuilt billing components for React, Vue, and Svelte",
 		"Complete billing, not just a checkout button",
-		"Keep your revenue, your data, and your code",
 		"Inspect customers, webhooks, and SQL in one workspace",
 		"Built for the TypeScript stack you already use",
 		"Extend billing with plugins",
-		"Send through your own email provider",
+		"Configure your email provider",
 		"Set up billing in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
+});
+
+test("the setup links open Quickstart", async ({ app, screen, browser }) => {
+	await app.open("/");
+	await expect(
+		screen.getByRole("link", "Set up billing", { exact: true }),
+	).toHaveAttribute("href", "/docs");
+	await browser.evaluate(scrollToFrameworks);
+	await screen.getByRole("link", "Add Senly to your app").tap();
+	await expect(browser).toHaveURL("/docs");
+	await expect(
+		screen.getByRole("heading", "Quickstart", { level: 1 }),
+	).toBeVisible();
+});
+
+test("each industry opens its own billing example", async ({ app, screen }) => {
+	await app.open("/");
+	await screen.getByRole("link", "Use cases", { exact: true }).tap();
+	await expect(
+		screen.getByRole("button", /^See billing example for /),
+	).toHaveCount(9);
+	await screen
+		.getByRole("button", "See billing example for Solar energy")
+		.tap();
+	await expect(screen.getByRole("dialog", "Solar energy")).toBeVisible();
+	await expect(screen.getByText("solar.output", { exact: true })).toBeVisible();
+	await expect(screen.getByRole("link", "CounterStrategy")).toHaveAttribute(
+		"href",
+		"/docs/ingestion/hardware#counter",
+	);
+	await screen.getByRole("button", "Close", { exact: true }).tap();
+
+	await screen
+		.getByRole("button", "See billing example for Cloud infrastructure")
+		.tap();
+	await expect(screen.getByText("Meter · MAX", { exact: true })).toBeVisible();
+	await expect(screen.getByText("storage.size", { exact: true })).toBeVisible();
+	await expect(screen.getByText("$0.02 / GB", { exact: true })).toBeVisible();
+});
+
+test("the changelog filters updates and compares invoice states", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/");
+	await screen.getByRole("link", "Changelog").first().tap();
+	await expect(browser).toHaveURL("/changelog");
+	await expect(
+		screen.getByRole("heading", "v0.1.0", { level: 2 }),
+	).toBeVisible();
+	await screen.getByRole("tab", "After payment").tap();
+	await expect(screen.getByRole("img", /ACME-0042 is Paid/)).toBeVisible();
+	const search = screen.getByRole("searchbox", "Search updates");
+	const packageFilter = screen.getByRole("combobox", "Filter by package");
+	await packageFilter.tap();
+	await screen.getByRole("option", "UI", { exact: true }).tap();
+	await expect(
+		screen.getByRole("article", "Sliding active tab indicator"),
+	).toBeVisible();
+	await search.fill("PostgreSQL");
+	await expect(screen.getByRole("article")).toHaveCount(0);
+	await screen.getByRole("button", "Clear search").tap();
+	await expect(search).toHaveValue("");
+	await expect(
+		screen.getByRole("article", "Sliding active tab indicator"),
+	).toBeVisible();
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toHaveCount(0);
+	await search.fill("v0.1.0");
+	await packageFilter.tap();
+	await screen.getByRole("option", "Schema", { exact: true }).tap();
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toBeVisible();
+	await screen.getByRole("combobox", "Filter by change").tap();
+	await screen.getByRole("option", "Features").tap();
+	await expect(
+		screen.getByRole("article", "PostgreSQL guarded table name limits"),
+	).toHaveCount(0);
+	await expect(
+		screen.getByRole("article", "Standalone schema compiler"),
+	).toBeVisible();
+	await screen.getByRole("button", "Clear filters").tap();
+	await search.fill("Tron");
+	await expect(
+		browser.locator('#payment-networks img[src$="/tron.svg"]'),
+	).toBeVisible();
+	await search.fill("Ed25519");
+	await expect(screen.getByRole("article")).toHaveCount(1);
+	await packageFilter.tap();
+	await screen.getByRole("option", "CLI", { exact: true }).tap();
+	await expect(screen.getByRole("article")).toHaveCount(0);
+	await screen.getByRole("button", "Clear filters").tap();
+	await expect(search).toHaveValue("");
+	await screen.getByRole("link", "Schema visualizer in Studio").tap();
+	await expect(browser).toHaveURL("/changelog#schema-visualizer");
+});
+
+test("the changelog groups commits by area and finds older changes", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/changelog");
+	await screen.getByRole("tab", "Commits", { exact: true }).tap();
+	await expect(browser).toHaveURL("/changelog#commits");
+	await screen
+		.getByRole("button", "View all CLI commits", { exact: true })
+		.tap();
+	await screen.getByRole("button", "Older", { exact: true }).tap();
+	await expect(
+		screen.getByRole("button", "Newer", { exact: true }),
+	).toBeEnabled();
+	await screen.getByRole("combobox", "Filter by area").tap();
+	await screen.getByRole("option", "Webhooks", { exact: true }).tap();
+	const search = screen.getByRole("searchbox", "Search by subject or hash");
+	await search.fill("typed webhook event bodies");
+	await expect(screen.getByRole("link", /ca3f4a9a3/)).toBeVisible();
+	await expect(
+		screen.getByRole("link", /Merge pull request #2140/),
+	).toBeVisible();
+	await screen.getByRole("combobox", "Month", { exact: true }).tap();
+	await screen.getByRole("option", "August 2026").tap();
+	await expect(
+		screen.getByRole("heading", "No matching commits."),
+	).toBeVisible();
+	await screen.getByRole("button", "Clear filters").tap();
+	await search.fill("e010cdc0c");
+	await expect(
+		screen.getByRole("heading", "Repository", { exact: true }),
+	).toBeVisible();
+	await expect(
+		screen.getByRole("link", /start the repository from the Turborepo starter/),
+	).toHaveAttribute(
+		"href",
+		"https://github.com/selemondev/senly/commit/e010cdc0c7d3902efd62f02cad514945db580fa1",
+	);
+});
+
+test("the Integrations menu opens the payment providers guide", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/");
+	await screen.getByRole("button", "Integrations", { exact: true }).tap();
+	await screen.getByRole("link", /^Payment providers\b/).tap();
+	await expect(browser).toHaveURL("/docs/payments");
+	await expect(
+		browser.locator("#nd-page code.inline-command").first(),
+	).toContainText("npx @senlys/cli doctor");
+	await expect(browser.locator("#nd-page pre code.inline-command")).toHaveCount(
+		0,
+	);
+	await screen.getByRole("link", "Tron", { exact: true }).first().tap();
+	await expect(browser).toHaveURL("/docs/payments/tron");
+	await expect(
+		browser.locator('#nd-sidebar a[href="/docs/payments/tron"] img'),
+	).toBeVisible();
+	await expect(
+		browser.locator('td img[src$="/tron.svg"]').first(),
+	).toBeVisible();
 });
 
 test("the Docs menu opens the API reference", async ({
@@ -100,7 +264,7 @@ test("the Studio list opens the row a visitor picks", async ({
 });
 
 const examples = [
-	["Nuxt", "defineEventHandler"],
+	["Nuxt", "@senlys/nuxt"],
 	["SvelteKit", "getClientAddress"],
 	["Astro", "APIRoute"],
 	["React Router", "./+types/api.billing.$"],
@@ -153,7 +317,9 @@ for (const path of ["/", "/docs"]) {
 			const label = landing ? `Senly with ${name}` : `${name} integration`;
 			const tabs = screen.getByRole("tablist", label);
 			await tabs.getByRole("tab").nth(1).tap();
-			await expect(code).toContainText("createSenly");
+			await expect(code).toContainText(
+				name === "Nuxt" ? "defineSenlyConfig" : "createSenly",
+			);
 			if ((await tabs.getByRole("tab").count()) === 3) {
 				await tabs.getByRole("tab").nth(2).tap();
 				await expect(code).toContainText("billing.checkout.sessions.create");
@@ -207,6 +373,6 @@ test("the CLI terminal loads on approach and shows the selected command", async 
 	await expect(terminal).toBeVisible({ timeout: 15000 });
 	await screen.getByRole("button", "doctor").tap();
 	await expect(
-		browser.locator('#cli [aria-label="npx @senlys/cli@next doctor"]'),
+		browser.locator('#cli [aria-label="npx @senlys/cli doctor"]'),
 	).toBeVisible();
 });

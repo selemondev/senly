@@ -51,7 +51,6 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
-import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 export const BUYER_ATTEMPT_POLL_LIMIT = {
 	maxRequests: 60,
@@ -93,13 +92,12 @@ export const enforceAttemptRateLimit = async (
 	config: { maxRequests: number; windowSeconds: number },
 ): Promise<void> => {
 	if (ctx.context.options.rateLimit?.enabled === false) return;
-	const consumed = await rateLimitStore.consumeUnlessRedisDown(
+	const consumed = await rateLimitStore.consume(
 		`${bucket}:${subjectKey}`,
 		config.maxRequests,
 		config.windowSeconds,
 		ctx.context.logger,
 	);
-	if (!consumed) return;
 	const resetSeconds = Math.ceil(consumed.reset / 1000);
 	const headers = {
 		"X-RateLimit-Limit": config.maxRequests.toString(),
@@ -107,10 +105,8 @@ export const enforceAttemptRateLimit = async (
 		"X-RateLimit-Reset": resetSeconds.toString(),
 	};
 	if (!consumed.admitted) {
-		const retryAfter = computeRateLimitRetryAfter(
-			resetSeconds,
-			getCurrentUnixTimestamp(),
-		);
+		const nowMs = realClock.now().getTime();
+		const retryAfter = computeRateLimitRetryAfter(consumed.reset, nowMs);
 		const error = new ApiError(
 			formatRateLimitMessage(config.maxRequests, config.windowSeconds),
 			"RATE_LIMIT_EXCEEDED",
@@ -123,7 +119,7 @@ export const enforceAttemptRateLimit = async (
 				category: bucket,
 			},
 			ctx.context.requestId,
-			realClock.now().getTime(),
+			nowMs,
 		);
 		error.headers = { ...headers, "Retry-After": retryAfter.toString() };
 		error.guidance = rateLimitGuidance(retryAfter);

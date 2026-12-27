@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import manifest from "../../package.json" with { type: "json" };
 import {
 	type Commit,
 	checkRelease,
@@ -13,6 +14,8 @@ import {
 	isBreaking,
 	previousTag,
 } from "./check-breaking-changes.ts";
+import { REPO_ROOT } from "./packages.ts";
+import { incrementSemver } from "./release-version.ts";
 
 const commit = (subject: string, body = ""): Commit => ({
 	sha: "0123456789abcdef",
@@ -139,9 +142,10 @@ describe("fromMerge", () => {
 	});
 });
 
-describe("previousTag", () => {
+describe("release tags", () => {
 	const repo = mkdtempSync(join(tmpdir(), "senly-release-tags-"));
 	const emptyRepo = mkdtempSync(join(tmpdir(), "senly-release-empty-"));
+	const planningRepo = mkdtempSync(join(tmpdir(), "senly-release-plan-"));
 	const git = (cwd: string, ...args: string[]) =>
 		execFileSync(
 			"git",
@@ -154,7 +158,7 @@ describe("previousTag", () => {
 	};
 	git(repo, "init", "-q");
 	release("v1.0.0");
-	release("misc-tag");
+	release("vendor-snapshot");
 	release("v1.1.0");
 	git(emptyRepo, "init", "-q");
 	git(emptyRepo, "commit", "--allow-empty", "-m", "chore: init");
@@ -162,6 +166,7 @@ describe("previousTag", () => {
 	afterAll(() => {
 		rmSync(repo, { recursive: true, force: true });
 		rmSync(emptyRepo, { recursive: true, force: true });
+		rmSync(planningRepo, { recursive: true, force: true });
 	});
 
 	it("skips the tag being released and non-release tags", () => {
@@ -174,5 +179,37 @@ describe("previousTag", () => {
 
 	it("returns null before the first release tag", () => {
 		expect(previousTag("0.1.0", emptyRepo)).toBeNull();
+	});
+
+	it("previews only the fix after the current manifest tag", () => {
+		const tag = `v${manifest.version}`;
+		const record = (subject: string) =>
+			git(planningRepo, "commit", "--allow-empty", "-m", subject);
+		git(planningRepo, "init", "-q");
+		record("feat!: remove legacy checkout");
+		git(planningRepo, "tag", tag);
+		record("fix: correct invoice rounding");
+
+		const output = execFileSync(
+			"bun",
+			["tools/release/release-version.ts", "--dry-run"],
+			{
+				cwd: REPO_ROOT,
+				encoding: "utf8",
+				env: {
+					...process.env,
+					GIT_DIR: join(planningRepo, ".git"),
+					GIT_WORK_TREE: planningRepo,
+				},
+			},
+		);
+
+		const preview = output.replace(/\s+/g, " ");
+		expect(preview).toContain(`Previous tag: ${tag}`);
+		expect(preview).toContain(
+			`Next version: ${incrementSemver(manifest.version, "patch")}`,
+		);
+		expect(output).toContain("invoice rounding");
+		expect(output).not.toContain("legacy checkout");
 	});
 });

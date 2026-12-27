@@ -138,11 +138,11 @@ Senly enforces network boundaries that you set in `createSenly()`:
 
 ## 8. Scale horizontally and recover from outages
 
-| Topic                     | Guidance                                                                                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Multiple server replicas  | Deploy multiple application instances behind a load balancer against the same PostgreSQL or MySQL database and Redis cluster. Senly coordinates renewals, callbacks, and idempotency keys across instances. |
-| Transient outages (`503`) | If the database or Redis is unreachable, Senly returns `503` `DATABASE_UNAVAILABLE` with a `Retry-After` header. Honor `Retry-After` and retry with the same `Idempotency-Key`.                             |
-| Testing before release    | Use the local simulator in `development`. Test multi-month renewals and dunning with [Test Clocks](/docs/test-clocks). Gate every production release on `npx @senlys/cli@next doctor`.                      |
+| Topic                     | Guidance                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Multiple server replicas  | Deploy multiple application instances behind a load balancer against the same PostgreSQL or MySQL database and standalone or Sentinel [Redis](/docs/redis#production-requirements). Senly coordinates renewals, callbacks, and idempotency keys across instances.                          |
+| Transient outages (`503`) | If a database or Redis connection fails, Senly returns `503` `DATABASE_UNAVAILABLE` with a `Retry-After` header. If Redis cannot check a rate limit, Senly returns `503` `SERVICE_UNAVAILABLE` with a `Retry-After` header. Honor `Retry-After` and retry with the same `Idempotency-Key`. |
+| Testing before release    | Use the local simulator in `development`. Test multi-month renewals and dunning with [Test Clocks](/docs/test-clocks). Gate every production release on `npx @senlys/cli doctor`.                                                                                                          |
 
 ## Next steps
 

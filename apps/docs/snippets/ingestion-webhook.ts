@@ -1,18 +1,9 @@
-import { CounterStrategy, Ingestion } from "@senlys/ingestion";
+import { CounterStrategy } from "@senlys/ingestion";
 
-import { billing } from "./billing";
-import { redis } from "./db";
-
-const ingestion = Ingestion({
-	billing,
-	store: {
-		get: (key) => redis.get(key),
-		set: (key, value) => redis.set(key, value),
-	},
-});
+import { ingestion } from "./ingestion";
 
 const water = ingestion
-	.strategy(new CounterStrategy({ property: "liters" }))
+	.strategy(new CounterStrategy({ property: "liters", interval: 0 }))
 	.ingest("water.liters");
 
 export async function recordWaterReading(
@@ -21,7 +12,7 @@ export async function recordWaterReading(
 	liters: number,
 	readAt: Date,
 ) {
-	await water
+	return water
 		.client({ externalCustomerId: account, device: meter })
 		.record(liters, { at: readAt });
 }

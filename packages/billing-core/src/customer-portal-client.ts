@@ -438,10 +438,11 @@ export function createCustomerPortalClient({
 		const response = await fetchFn(`${prefix}${path}`, {
 			method,
 			credentials: "omit",
-			headers: body
-				? { Accept: "application/json", "Content-Type": "application/json" }
-				: { Accept: "application/json" },
-			body: body ? JSON.stringify(body) : null,
+			headers:
+				method === "POST"
+					? { Accept: "application/json", "Content-Type": "application/json" }
+					: { Accept: "application/json" },
+			body: method === "POST" ? JSON.stringify(body ?? {}) : null,
 			signal: controller.signal,
 		});
 		if (!response.ok) throw new PortalHttpError(response.status);
@@ -599,12 +600,20 @@ export function createCustomerPortalClient({
 				throw new Error("The pay route returned no token.");
 			}
 			update({ pending: null });
-			return createCheckoutClient({
+			const checkout = createCheckoutClient({
 				apiURL,
 				token: body.token,
 				kind: "pay",
 				fetch: fetchFn,
 			});
+			const unsubscribe = checkout.subscribe(() => {
+				const { attempt, options } = checkout.getSnapshot();
+				if (attempt?.stage !== "succeeded" && options.reason !== "complete")
+					return;
+				unsubscribe();
+				if (!controller.signal.aborted) void load();
+			});
+			return checkout;
 		},
 		cancelSubscription: (subscriptionId) =>
 			mutate(

@@ -1,6 +1,6 @@
 {
   "name": "@senly/cli",
-  "version": "0.0.0",
+  "version": "0.2.1",
   "description": "Set up, migrate, check and debug Senly billing from the terminal.",
   "keywords": [
     "billing",
@@ -55,8 +55,9 @@
     "@senly/webhooks": "workspace:*",
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
-    "cross-spawn": "^7.0.6",
-    "jiti": "^2.7.0"
+    "cross-spawn": "^7.1.2",
+    "jiti": "^2.7.0",
+    "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.0",

@@ -1,0 +1,33 @@
+.changelog-accent {
+	--senly-color-muted: color-mix(
+		in srgb,
+		var(--senly-color-brand) 6%,
+		transparent
+	);
+	--senly-color-accent: var(--senly-color-muted);
+	--senly-color-secondary: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
+	--senly-color-secondary-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand) 14%,
+		transparent
+	);
+	--senly-color-secondary-foreground: color-mix(
+		in srgb,
+		var(--docs-brand-text) 87%,
+		var(--color-fd-foreground)
+	);
+	--senly-color-raised: var(--senly-color-secondary);
+	--senly-color-border-strong: var(--senly-color-ring);
+}
+
+.commit-skeleton {
+	--senly-color-muted: color-mix(
+		in srgb,
+		var(--senly-color-foreground) 9%,
+		transparent
+	);
+}

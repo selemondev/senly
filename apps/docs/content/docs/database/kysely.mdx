@@ -100,19 +100,19 @@ const config: Partial<import("@senlys/core").SenlyOptions> = {
 ### Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 The CLI loads the Kysely configuration from your billing file in either `{ db, type }` or `{ dialect, type }` form.

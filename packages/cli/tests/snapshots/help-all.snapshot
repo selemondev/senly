@@ -723,7 +723,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Set the version to upgrade to (default 0.0.0)"
+          "summary": "Set the version to upgrade to (default <CLI_VERSION>)"
         },
         {
           "name": "yes",
@@ -3350,6 +3350,152 @@
     },
     {
       "path": [
+        "ai"
+      ],
+      "summary": "Hand a billing task to a coding agent",
+      "group": "Coding agents",
+      "aliases": [],
+      "usage": "ai <task> [options]",
+      "arguments": [
+        {
+          "name": "task",
+          "summary": "What the agent should do, in plain words",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "agent",
+          "short": null,
+          "type": "string",
+          "hint": "<NAME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run this agent (claude, codex, cursor, gemini, copilot); defaults to the one in senly.json"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli ai \"Add a Pro plan at KES 2,500 per month\"",
+        "npx @senly/cli ai \"Add a yearly plan\" --agent codex"
+      ],
+      "notes": [
+        "The agent receives the task, the billing file summary, the Senly rules and the Senly skill.",
+        "The agent's output goes to stderr. Doctor and type checks run after it finishes."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object",
+            "properties": {
+              "agent": {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "cursor",
+                  "gemini",
+                  "copilot"
+                ]
+              },
+              "exitCode": {
+                "type": "integer",
+                "description": "Exit code of the agent"
+              },
+              "changes": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Git diff stats and untracked file names, null outside a Git repository"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pass",
+                        "warn",
+                        "fail",
+                        "skip"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "typeCheck": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                    "description": "Whether the type check passed"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "output": {
+                "type": "string",
+                "description": "Text the agent printed on stdout"
+              }
+            },
+            "required": [
+              "agent",
+              "exitCode",
+              "changes",
+              "checks",
+              "typeCheck",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "completed"
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
         "agents"
       ],
       "summary": "Teach coding agents to use Senly and hand them billing tasks",
@@ -3739,7 +3885,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "description": "git diff --stat, null outside a git repository"
+                    "description": "Git diff stats and untracked file names, null outside a Git repository"
                   },
                   {
                     "type": "null"
@@ -3758,7 +3904,8 @@
                       "enum": [
                         "pass",
                         "warn",
-                        "fail"
+                        "fail",
+                        "skip"
                       ]
                     },
                     "message": {

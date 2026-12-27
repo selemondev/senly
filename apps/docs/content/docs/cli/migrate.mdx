@@ -8,19 +8,19 @@ The `migrate` command connects to your database using your billing file configur
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate
+npx @senlys/cli migrate
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate
+pnpm dlx @senlys/cli migrate
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate
+yarn dlx @senlys/cli migrate
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate
+bunx @senlys/cli migrate
 ```
 
 The CLI loads your database pool or Kysely adapter directly from your billing file (`pg`, `mysql2`, `{ db, type }`, or `{ dialect, type }`). It also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -41,19 +41,19 @@ The CLI loads your database pool or Kysely adapter directly from your billing fi
 Pass `--dry-run` before you apply changes. Add `--verbose` to inspect the raw SQL:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate --dry-run --verbose
+npx @senlys/cli migrate --dry-run --verbose
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate --dry-run --verbose
+pnpm dlx @senlys/cli migrate --dry-run --verbose
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate --dry-run --verbose
+yarn dlx @senlys/cli migrate --dry-run --verbose
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate --dry-run --verbose
+bunx @senlys/cli migrate --dry-run --verbose
 ```
 
 Sample preview output:
@@ -77,19 +77,19 @@ Additive changes such as new tables, columns, or indexes apply without prompting
 | Non-interactive or CI | Exits with code `2` (`confirmation_required`) unless you pass `--database <name>`, `--yes`, and optionally `--effects-digest <digest>`. |
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
+npx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
+pnpm dlx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
+yarn dlx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
+bunx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
 If `--effects-digest` does not match the current migration plan, `migrate` exits `1` (`effects_changed`) and makes no changes. If you pass the wrong database name, `migrate` exits `2` (`invalid_arguments`). See [Use the CLI in CI](/docs/cli/ci).
@@ -115,7 +115,7 @@ If your billing file includes the Better Auth plugin, `migrate` also prints the 
 When a release drops a column or makes a breaking schema change, protect incoming payment provider callbacks in three steps:
 
 1. Restart active application processes on the current build with `SENLY_INTAKE=1`.
-2. Execute `npx @senlys/cli@next migrate`.
+2. Execute `npx @senlys/cli migrate`.
 3. Deploy and start the new build without `SENLY_INTAKE`.
 
 ```bash tab="npm" tab-group="senly-pm"

@@ -19,14 +19,17 @@ test("the UI page switches screens from its tabs", async ({ app, screen }) => {
 	}
 });
 
-test("Get started on the UI page opens the docs", async ({
+test("Get started on the UI page opens the installation guide", async ({
 	app,
 	screen,
 	browser,
 }) => {
 	await app.open("/ui");
 	await screen.getByRole("link", "Get started").first().tap();
-	await expect(browser).toHaveURL("/docs");
+	await expect(browser).toHaveURL("/docs/ui/installation");
+	await expect(
+		screen.getByRole("heading", "Installation", { level: 1 }),
+	).toBeVisible();
 });
 
 test("the Product menu links UI to its page", async ({
@@ -58,7 +61,7 @@ test("the framework tabs switch the install command and code, and survive a relo
 		"true",
 	);
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue"),
 	).toBeVisible();
 	await expect(
 		screen.getByRole("region", "Vue checkout example"),
@@ -71,6 +74,6 @@ test("the framework tabs switch the install command and code, and survive a relo
 			.getByRole("tab", "Vue", { exact: true }),
 	).toHaveAttribute("aria-selected", "true");
 	await expect(
-		screen.getByRole("button", "Copy command: npm install @senlys/vue@next"),
+		screen.getByRole("button", "Copy command: npm install @senlys/vue"),
 	).toBeVisible();
 });

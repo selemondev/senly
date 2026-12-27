@@ -75,12 +75,14 @@ const app = document.getElementById("app");
 if (app) {
 	const shell = document.createElement("main");
 	shell.className = "fixture-shell";
+	const heading = document.createElement("h1");
+	heading.className = "senly-customer-portal__sr-only";
 	const nav = document.createElement("nav");
 	nav.className = "fixture-nav";
 	nav.setAttribute("aria-label", "Framework");
 	const stage = document.createElement("div");
 	stage.className = "fixture-stage";
-	shell.append(nav, stage);
+	shell.append(heading, nav, stage);
 	app.append(shell);
 
 	let activeFramework = resolveFramework(window.location.pathname);
@@ -105,15 +107,18 @@ if (app) {
 		activeUnmount?.();
 		activeClient?.destroy();
 		stage.innerHTML = "";
+		heading.textContent =
+			activeScreen === "portal" ? "Customer portal" : "Checkout";
+		const { search } = window.location;
 		if (activeScreen === "portal") {
-			const client = createFixturePortalClient(window.location.search, () =>
-				createFixtureClient(window.location.search, fixtureWallets.log, false),
+			const client = createFixturePortalClient(search, (invoice) =>
+				createFixtureClient(search, fixtureWallets.log, false, invoice),
 			);
 			activeClient = client;
 			activeUnmount = mountPortal(activeFramework, stage, client);
 		} else {
 			const client = createFixtureClient(
-				window.location.search,
+				search,
 				fixtureWallets.log,
 				fixtureWallets.wallets.length > 0,
 			);

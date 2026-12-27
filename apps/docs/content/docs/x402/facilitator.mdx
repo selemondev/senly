@@ -33,19 +33,19 @@ Senly isolates facilitator traffic with timeouts, redirect refusal, and a circui
 Run `senly doctor` before deploying or changing facilitator settings:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 When `SENLY_X402_FACILITATOR_URL` is set, the `x402` probe tests these items:
@@ -61,7 +61,7 @@ The `senly doctor` command prints only the facilitator origin (never its path, q
 <Cards>
 	<Card
 		title="CLI doctor"
-		description="See all startup, database, and environment diagnostics from senly doctor."
+		description="See all startup, database, and environment diagnostics from `senly doctor`."
 		href="/docs/cli/doctor"
 	/>
 	<Card

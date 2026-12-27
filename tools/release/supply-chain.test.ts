@@ -27,7 +27,7 @@ import {
 	verifiedEntries,
 } from "./publish-all.ts";
 import { topologicalPublishOrder } from "./publish-order.ts";
-import { releaseTarget } from "./release-target.ts";
+import { releaseTarget, requireReleaseNotes } from "./release-target.ts";
 import {
 	incrementSemver,
 	prependChangelogSection,
@@ -188,6 +188,47 @@ describe("package manifests", () => {
 });
 
 describe("release tags", () => {
+	it("requires the first changelog entry to contain notes for the exact release", () => {
+		const body =
+			"## v1.2.0\n\n### Fixes\n\n- Keep invoice totals per currency.";
+		expect(
+			requireReleaseNotes(
+				"v1.2.0",
+				`# Changelog\n\n${body}\n\n## v1.1.0\n\nEarlier notes.`,
+			),
+		).toBe(body);
+		for (const changelog of [
+			"",
+			`## v1.2.0-beta.1\n\nPreview.\n\n${body}`,
+			"## v1.2.0\n\n```sh\n## v1.1.0\n\nEarlier notes.",
+			"## v1.2.0\n\n### undefined\n\n- Fix a bug.",
+			"## v1.2.0\n\n## v1.1.0\n\nEarlier notes.",
+		]) {
+			expect(() => requireReleaseNotes("v1.2.0", changelog)).toThrow(
+				/CHANGELOG\.md/,
+			);
+		}
+	});
+
+	it("keeps headings inside fenced examples in the published release notes", () => {
+		const entry = [
+			"## v1.2.0",
+			"",
+			"````sh",
+			"## Update dependencies",
+			"```",
+			"### undefined",
+			"````",
+			"  ~~~sh",
+			"## v0.1.0",
+			"  ~~~~",
+			"Refresh the lockfile.",
+		].join("\n");
+		expect(
+			requireReleaseNotes("v1.2.0", `${entry}\n\n## v1.1.0\n\nPrevious.`),
+		).toBe(entry);
+	});
+
 	it("maps a lockstep release tag to version and latest dist-tag", () => {
 		expect(releaseTarget("v1.2.0", "1.2.0", [errors])).toEqual({
 			tag: "v1.2.0",

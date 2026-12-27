@@ -40,26 +40,30 @@ export type CliMediaNodes = {
 	scripts: ReactNode;
 };
 
-const PREFIX = "npx @senlys/cli@next ";
+const PREFIX = "npx @senlys/cli ";
 
 // Keep the highlights tied to the captured CLI output, even when line numbers change.
 function demo(
 	transcript: Transcript,
-	detail: string,
+	detailPrefix: string,
 	steps: [string, string, DemoRun["steps"][number]["tone"]][],
 ): DemoRun {
 	const lines = transcript.entries.flatMap((entry) =>
-		"text" in entry ? [entry.text.trim().replace(/^[✓✗]\s*/, "")] : [],
+		"text" in entry ? [entry.text.trim().replace(/^[✓✗!]\s*/, "")] : [],
 	);
+	const capturedLine = (prefix: string) => {
+		const text = lines.find((line) => line.startsWith(prefix));
+		if (!text)
+			throw new Error(
+				`Missing CLI output for ${transcript.command}: ${prefix}`,
+			);
+		return text;
+	};
 	return {
 		command: transcript.command,
-		detail,
+		detail: capturedLine(detailPrefix).replace(/\s+/g, " "),
 		steps: steps.map(([pending, prefix, tone]) => {
-			const text = lines.find((line) => line.startsWith(prefix));
-			if (!text)
-				throw new Error(
-					`Missing CLI output for ${transcript.command}: ${prefix}`,
-				);
+			const text = capturedLine(prefix);
 			return {
 				text: text.replace(/(\w+_)[a-f0-9-]{28}([a-f0-9]{8})\b/g, "$1…$2"),
 				pending,
@@ -140,7 +144,7 @@ async function build(): Promise<CliMediaNodes> {
 	const [preview] = captures.migrate;
 	if (!preview) throw new Error("Missing migration recording");
 	const runs = {
-		payments: demo(captures.trigger, "Triggered payment_intent.succeeded", [
+		payments: demo(captures.trigger, "Triggered ", [
 			["Creating a test clock", "Created test clock", "ok"],
 			["Creating a test customer", "Created customer", "ok"],
 			["Creating a test payment", "Created payment", "ok"],
@@ -154,21 +158,18 @@ async function build(): Promise<CliMediaNodes> {
 			["Comparing schemas", "5 changes", "ok"],
 			["Checking effects", "Effects digest", "ok"],
 		]),
-		checks: demo(
-			captures.doctor,
-			"Start Redis or check REDIS_URL in .env, then rerun npx @senlys/cli@next doctor",
-			[
-				["Detecting runtime", "Runtime", "ok"],
-				["Loading configuration", "Config", "ok"],
-				["Checking the database", "Database", "ok"],
-				["Checking Redis", "Redis", "warn"],
-			],
-		),
-		agents: demo(captures.ai, "Claude Code finished and the checks pass", [
+		checks: demo(captures.doctor, "Fix: set REDIS_URL", [
+			["Detecting runtime", "Runtime", "ok"],
+			["Loading configuration", "Config", "ok"],
+			["Checking the database", "Database", "ok"],
+			["Checking Redis", "Redis", "warn"],
+		]),
+		agents: demo(captures.ai, "Checks fail after", [
 			["Contacting Claude Code", "Claude Code is working", "ok"],
 			["Editing the plan", "1 file changed", "ok"],
 			["Checking types", "Types check", "ok"],
-			["Running diagnostics", "Doctor checks pass", "ok"],
+			["Waiting for the result", "Claude Code finished", "ok"],
+			["Running diagnostics", "Doctor found problems", "warn"],
 		]),
 	};
 	return {

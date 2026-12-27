@@ -251,6 +251,7 @@ import {
 	runOnRowClock,
 	sweepDueRows,
 } from "./shared";
+import { shutdownWorker } from "./shutdown";
 import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
@@ -2638,7 +2639,7 @@ export const shutdownWorkers = async (
 		workers.callbackIntake,
 	];
 
-	await Promise.allSettled(all.map((w) => w.close()));
+	await Promise.allSettled(all.map(shutdownWorker));
 };
 
 export const resolveEmailJobPaymentLines = async (

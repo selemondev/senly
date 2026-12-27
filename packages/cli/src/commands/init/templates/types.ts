@@ -8,6 +8,7 @@ export interface TemplateContext {
 	tunnel: boolean;
 	dependencies: Record<string, string>;
 	billing?: string;
+	nuxtConfig?: string;
 	database: DatabaseId;
 	redis: RedisId;
 }
@@ -25,4 +26,5 @@ export interface TemplateFile {
 
 export type FrameworkTemplate = (ctx: TemplateContext) => {
 	files: TemplateFile[];
+	runtimeDependencies?: string[];
 };

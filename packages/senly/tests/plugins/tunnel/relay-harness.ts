@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { WebSocket as WsSocket } from "ws";
 import { WebSocketServer } from "ws";
 
@@ -72,7 +72,7 @@ export const startWorker = async (
 	if (options.maxQueued !== undefined) {
 		bindings.MAX_QUEUED = String(options.maxQueued);
 	}
-	const mf = new Miniflare({
+	const worker = convertV4MiniflareOptions({
 		modules: [
 			{ type: "ESModule", path: "worker.js", contents: RELAY_WORKER_SOURCE },
 		],
@@ -81,6 +81,7 @@ export const startWorker = async (
 		durableObjects: { RELAY: { className: "SenlyRelay", useSQLite: true } },
 		bindings,
 	});
+	const mf = new Miniflare(worker);
 	const url = await mf.ready;
 	return {
 		url,

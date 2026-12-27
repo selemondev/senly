@@ -1,3 +1,8 @@
+export {
+	redisStore,
+	initializeRedisStore,
+	type RedisStoreOptions,
+} from "./redis-store";
 export type { QueueStats } from "./outbox";
 export { IngestionError, type IngestionErrorCode } from "./errors";
 export {
@@ -21,11 +26,15 @@ export { StreamStrategy } from "./strategies/stream";
 export type {
 	IngestionCustomer,
 	IngestionStore,
+	LeasedIngestionStore,
+	SeriesLease,
 	IngestionStrategy,
 	JsonValue,
 	MeterEvent,
 	MeterEventSink,
 	ReadingClient,
+	ReadingResult,
+	StoredCheckpoint,
 	RecordOptions,
 	StrategyContext,
 } from "./types";

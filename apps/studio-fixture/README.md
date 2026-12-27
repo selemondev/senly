@@ -5,7 +5,7 @@ Senly Studio can be developed and verified against real SQL: real Postgres
 enums, real foreign keys, real `information_schema`.
 
 It runs two containers (`postgres:16-alpine`, `redis:7-alpine`) on deliberately
-non-default host ports, builds the Senly schema with `senly migrate`, and seeds
+non-default host ports, builds the Senly schema with **`senly migrate`**, and seeds
 deterministic fixture rows.
 
 ## Run it
@@ -21,17 +21,17 @@ bun run demo   # serve /demo/checkout and /api/billing/* on http://127.0.0.1:300
 `/demo/checkout` seeds two demo prices — a USD-only price (reaching the `Stablecoins` row) and a KES price with a USD `currency_options` entry (reaching the `Stablecoins (USD)` row).
 
 Each scenario links to "Pay in Checkout", which opens `@senly/react` Checkout from
-`apps/checkout-fixture` (`bun run dev` there, port 4310) with browser wallets and
+`apps/checkout-fixture` (**`bun run dev`** there, port 4310) with browser wallets and
 WalletConnect. The checkout fixture proxies `/api/billing` to this server
 (`SENLY_DEMO_API_ORIGIN`, default `http://127.0.0.1:3000`). WalletConnect shows only
 when this server has `SENLY_WALLETCONNECT_PROJECT_ID`. `SENLY_CHECKOUT_FIXTURE_URL`
 moves the link to another Checkout host.
 
 `src/wallet-e2e.ts` runs this server for the Checkout wallet e2e: it creates its own
-database `senly_wallet_e2e_<pid>` and runs `senly migrate` on it, uses Redis database 11,
+database `senly_wallet_e2e_<pid>` and runs **`senly migrate`** on it, uses Redis database 11,
 starts anvil on the local EVM chain with test USDC, and serves the checkout fixture on
-port 4311. It drops the database and stops anvil when it exits. Run it with `bun run up`
-first, then from `apps/checkout-fixture`: `npx e2e run --config e2e.server.config.ts`.
+port 4311. It drops the database and stops anvil when it exits. Run it with **`bun run up`**
+first, then from `apps/checkout-fixture`: **`npx e2e run --config e2e.server.config.ts`**.
 
 Then, from the **repo root**:
 
@@ -49,7 +49,7 @@ Add `--no-open` to skip launching a browser.
 
 ## Working on the Studio UI
 
-Run the UI from source (`bun run dev:ui` in `packages/studio`, port 4400) and
+Run the UI from source (**`bun run dev:ui`** in `packages/studio`, port 4400) and
 start the connector with `--dev-ui`. It prints a second line with the run's
 token already spliced in, so pairing is one click:
 
@@ -65,22 +65,22 @@ Dev UI pairing:         http://localhost:4400/#token=…&port=4983
 bun run down   # remove both containers; the postgres volume is kept
 ```
 
-`up` after `down` still has the seeded rows, because the data lives in the
+**`up`** after **`down`** still has the seeded rows, because the data lives in the
 named volume `senly-studio-fixture-pgdata`. To throw the data away:
 
 ```bash
 bun run down && docker volume rm senly-studio-fixture-pgdata
 ```
 
-`seed` runs `senly migrate` (the CLI from `packages/cli/src`, with
-`src/senly.ts` as its config) before it inserts rows, so every `seed` brings an
+**`seed`** runs **`senly migrate`** (the CLI from `packages/cli/src`, with
+`src/senly.ts` as its config) before it inserts rows, so every **`seed`** brings an
 existing volume to the current Senly schema. A volume seeded from
 `schema.pg.sql` records only the newest migration step and fails to migrate;
-throw its data away as above, then `up` and `seed` again.
+throw its data away as above, then **`up`** and **`seed`** again.
 
 ## Seed data
 
-`bun run seed` is safe to re-run: it truncates the tables it owns and inserts
+**`bun run seed`** is safe to re-run: it truncates the tables it owns and inserts
 the same rows every time (fixed clock, fixed PRNG seed, index-derived UUIDs),
 so explorer screenshots and tests stay stable. Every live customer has a
 subscription, an external ID, a saved M-Pesa line and at least one completed
@@ -176,7 +176,7 @@ declares no `bytea` column, so none is seeded.
 bun run seed:jobs   # fill the five Senly BullMQ queues; run after `seed`
 ```
 
-`seed:jobs` empties `senly-webhook-delivery`, `senly-payment-process`,
+**`seed:jobs`** empties `senly-webhook-delivery`, `senly-payment-process`,
 `senly-invoice-process`, `senly-subscription-process` and `senly-email-delivery`,
 then writes about 650 jobs over the seeded rows' ids, with Senly's job names,
 jobIds, payloads, return values and worker errors:
@@ -190,14 +190,14 @@ jobIds, payloads, return values and worker errors:
 The email queue stays paused. The fixture configures a stand-in email adapter,
 because Senly creates `senly-email-delivery` only when an email adapter is set.
 The jobs are the same on every run (fixed PRNG seed); their times are relative
-to the current minute. Redis keeps no data across `down`, so run `seed:jobs`
-again after every `up`.
+to the current minute. Redis keeps no data across **`down`**, so run **`seed:jobs`**
+again after every **`up`**.
 
 ## Configuration
 
 | Variable               | Default                   | Purpose                               |
 | ---------------------- | ------------------------- | ------------------------------------- |
-| `DATABASE_URL`         | the `up` container        | Point the fixture at another Postgres |
+| `DATABASE_URL`         | the **`up`** container    | Point the fixture at another Postgres |
 | `REDIS_URL`            | `redis://127.0.0.1:56379` | Point the fixture at another Redis    |
 | `SENLY_BASE_URL`       | `http://127.0.0.1:3000`   | `baseURL` passed to `createSenly`     |
 | `SENLY_FIXTURE_SECRET` | a dev constant            | Webhook signing secret                |
@@ -208,7 +208,7 @@ builds its BullMQ queues on every boot. Studio mode only skips starting
 workers and registering repeatable schedulers.
 
 > **Note for this dev machine:** the shell session here predates the user's
-> `docker` group membership, so plain `docker …` (and therefore `bun run up`)
+> `docker` group membership, so plain **`docker …`** (and therefore **`bun run up`**)
 > fails with "permission denied". Work around it per-command with
-> `newgrp docker < script.sh`, or just open a fresh login shell. This is a
+> **`newgrp docker < script.sh`**, or just open a fresh login shell. This is a
 > local session quirk, not a requirement of the project.

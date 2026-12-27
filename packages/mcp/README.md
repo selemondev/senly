@@ -1,73 +1,197 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly MCP</h1>
 
 <p align="center">
-  Expose documentation search, API discovery, error lookup, and policy-gated billing tools to code editors over the Model Context Protocol.
+  Agent-accessible tooling and knowledge for billing infrastructure.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/mcp/installation"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/mcp/installation">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/mcp">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Quick start
+## Introduction
 
-MCP requires Node.js 24 or later (or Bun). Deno is not supported.
+Senly MCP provides a Model Context Protocol server that exposes
+Senly's documentation, API contracts, and billing tools to AI agents,
+code editors, and other MCP-compatible clients.
 
-| Package manager | Install                           |
-| --------------- | --------------------------------- |
-| `npm`           | `npm install -D @senlys/mcp@next` |
-| `pnpm`          | `pnpm add -D @senlys/mcp@next`    |
-| `Yarn`          | `yarn add -D @senlys/mcp@next`    |
-| `Bun`           | `bun add -D @senlys/mcp@next`     |
+It enables agents to discover billing operations, understand
+framework conventions, retrieve implementation guidance, and
+interact with billing infrastructure through explicit permissions.
 
-## Connect an editor client
+Rather than relying exclusively on a model's existing knowledge,
+Senly MCP gives agents access to the framework's own documentation
+and API definitions.
 
-Register the server over `stdio` in read-only mode inside the editor configuration.
+## Features
 
-```json
-{
-	"mcpServers": {
-		"senly": {
-			"command": "node",
-			"args": [
-				"./node_modules/@senlys/mcp/dist/cli.js",
-				"--transport",
-				"stdio",
-				"--mode",
-				"read-only"
-			]
-		}
-	}
-}
+- **[API discovery](https://senly.dev/docs/mcp/api-discovery)** —
+  Discover billing operations by name, domain, or functionality.
+- **Documentation access** — Retrieve configuration guides,
+  implementation examples, and error references.
+- **[Resources and prompts](https://senly.dev/docs/mcp/resources-and-prompts)** —
+  Access framework-specific knowledge and reusable development guidance.
+- **Agent-assisted development** — Help agents understand and
+  integrate Senly within existing applications.
+- **Local and remote connections** — Run locally or connect
+  through [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http).
+- **[Policy-based access](https://senly.dev/docs/mcp/policy-and-proxy)** —
+  Restrict available operations through explicit access policies.
+- **Read-only mode** — Explore billing infrastructure without
+  permitting mutations.
+
+## Architecture
+
+```mermaid
+graph TD
+    A[Code Editors] --> D[Model Context Protocol]
+    B[AI Agents] --> D
+    C[MCP Clients] --> D
+
+    D --> E[Senly MCP]
+
+    E --> F[Documentation]
+    E --> G[API Discovery]
+    E --> H[Resources and Prompts]
+    E --> I[Access Policies]
+
+    I --> J[Billing Operations]
+    J --> K[Senly Core]
 ```
 
-Call the discovery and error tools to inspect endpoints and error codes while read-only mode blocks writes. Keep credentials, API keys, and database URLs out of workspace configuration files, and store only launch arguments.
+Senly MCP provides a controlled interface between agents and
+the Senly ecosystem. Applications retain ownership of their
+billing infrastructure and determine which operations agents
+are permitted to perform.
 
-## Server flags
+## Use Cases
 
-| Flag          | Values                           |
-| ------------- | -------------------------------- |
-| `--transport` | `stdio` (default) or `http`      |
-| `--mode`      | `read-only`, `dev`, or `operate` |
-| `--host`      | HTTP host, default `127.0.0.1`   |
-| `--port`      | HTTP port, default `3845`        |
-| `--path`      | HTTP path, default `/mcp`        |
+| Use Case            | Description                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| Integration         | Discover the APIs and configuration required to integrate Senly into an application. |
+| Development         | Retrieve implementation guidance while building billing functionality.               |
+| Diagnostics         | Interpret error codes and investigate billing-related issues.                        |
+| API exploration     | Discover available operations and their contracts.                                   |
+| Agent workflows     | Interact with billing infrastructure through explicitly permitted tools.             |
+| Knowledge discovery | Retrieve framework-specific documentation and conventions.                           |
+
+## Getting Started
+
+### Installation
+
+Requires Node.js 24 or later, or Bun.
+
+```sh
+npm install -D @senlys/mcp
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm add -D @senlys/mcp
+
+# Yarn
+yarn add -D @senlys/mcp
+
+# Bun
+bun add -D @senlys/mcp
+```
+
+</details>
+
+### Basic Usage
+
+Start the MCP server in read-only mode.
+
+```sh
+npx senly-mcp --mode read-only
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm exec senly-mcp --mode read-only
+
+# Yarn
+yarn senly-mcp --mode read-only
+
+# Bun
+bun run senly-mcp --mode read-only
+```
+
+</details>
+
+Connect your MCP-compatible client by following the
+[installation guide](https://senly.dev/docs/mcp/installation).
+
+## Transport
+
+Senly MCP supports local and remote communication.
+
+| Transport                                                     | Description                                       |
+| ------------------------------------------------------------- | ------------------------------------------------- |
+| Standard I/O                                                  | Local communication with editors and MCP clients. |
+| [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http) | Remote communication over HTTP.                   |
+
+Choose the transport appropriate for your development environment
+and deployment requirements.
+
+## Security and Permissions
+
+Access to financial infrastructure should be explicit and controlled.
+
+Senly MCP provides policy-based controls for determining which
+operations a connected client can perform.
+
+- Prefer read-only access for documentation, exploration, and diagnostics.
+- Grant mutation permissions only when required by the intended workflow.
+- Keep credentials, private keys, and database connection strings out
+  of editor configuration.
+- Restrict remote access according to your application's security
+  requirements.
+
+See [Policy and Proxy](https://senly.dev/docs/mcp/policy-and-proxy)
+for access configuration and operational boundaries.
+
+## Related Packages
+
+| Package               | Description                                          |
+| --------------------- | ---------------------------------------------------- |
+| [Core](../senly)      | Programmable billing engine and API contracts.       |
+| [CLI](../cli)         | Project initialization, migrations, and diagnostics. |
+| [Schema](../schema)   | Extensible database definitions and SQL generation.  |
+| [Studio](../studio)   | Browser-based inspection of billing infrastructure.  |
+| [Errors](../errors)   | Structured error contracts and error references.     |
+| [Sandbox](../sandbox) | Local financial network simulation.                  |
 
 ## Documentation
 
-- [Editor configuration](https://beta.senly.dev/docs/mcp/installation)
-- [API discovery](https://beta.senly.dev/docs/mcp/api-discovery)
-- [Resources and prompts](https://beta.senly.dev/docs/mcp/resources-and-prompts)
-- [Streamable HTTP](https://beta.senly.dev/docs/mcp/streamable-http)
-- [Execution policy](https://beta.senly.dev/docs/mcp/policy-and-proxy)
+- [MCP Overview](https://senly.dev/docs/mcp)
+- [Installation](https://senly.dev/docs/mcp/installation)
+- [API Discovery](https://senly.dev/docs/mcp/api-discovery)
+- [Resources and Prompts](https://senly.dev/docs/mcp/resources-and-prompts)
+- [Streamable HTTP](https://senly.dev/docs/mcp/streamable-http)
+- [Policy and Proxy](https://senly.dev/docs/mcp/policy-and-proxy)
+
+## Contributing
+
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
+
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/mcp/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

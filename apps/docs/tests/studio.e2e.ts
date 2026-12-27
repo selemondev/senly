@@ -27,6 +27,10 @@ test("every Studio section renders", async ({ app, screen }) => {
 		"href",
 		"/studio/app/index.html",
 	);
+	const guides = screen.getByRole("link", "Read the setup guide");
+	for (const guide of [guides.first(), guides.last()]) {
+		await expect(guide).toHaveAttribute("href", "/docs/studio/launch");
+	}
 });
 
 test("Studio preview URLs match the images served to mobile visitors", async ({
@@ -515,15 +519,17 @@ test("the API Reference lists the app's operations", async ({
 	).toBeVisible();
 });
 
-test("the home page links to the Studio page", async ({
+test("the home page links to the Studio guide", async ({
 	app,
 	screen,
 	browser,
 }) => {
 	await app.open("/");
 	await screen.getByRole("link", "Explore Studio").tap();
-	await expect(browser).toHaveURL(/\/studio\/?$/);
-	await expect(screen.getByRole("heading", HERO, { level: 1 })).toBeVisible();
+	await expect(browser).toHaveURL("/docs/studio");
+	await expect(
+		screen.getByRole("heading", "Studio", { level: 1 }),
+	).toBeVisible();
 });
 
 for (const [width, height] of VIEWPORTS) {

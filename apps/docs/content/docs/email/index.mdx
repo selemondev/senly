@@ -1,24 +1,28 @@
 ---
 title: "Overview"
-description: "Connect an email provider adapter, customize customer email copy, or build a custom adapter."
+description: "Send customer emails over SMTP or an optional provider SDK adapter, customize email copy, or build a custom adapter."
 ---
 
-Senly sends customer emails for invoices, failed payments, trials, renewals, benefits, and usage alerts. Pass an `email` adapter to `createSenly()`. Without one, Senly sends no email.
+Senly sends customer emails for invoices, failed payments, trials, renewals, benefits, and usage alerts. Pass an `email` adapter to `createSenly()`. Without an adapter, Senly sends no email.
+
+Start with [SMTP setup](/docs/email/nodemailer). Test locally with [Mailtrap Email Sandbox](/docs/email/nodemailer#1-set-up-mailtrap-sandbox). Switch providers in production with the [production SMTP table](/docs/email/nodemailer#production-smtp-providers).
+
+Provider SDK adapters are optional alternatives to SMTP. On retries, `resendAdapter` forwards `idempotencyKey` when supplied. `nodemailerAdapter` does not forward `idempotencyKey`. The Postmark adapter accepts `messageStream`, and `awsSesAdapter` accepts `configurationSetName`.
 
 ## Built-in adapters
 
-Choose a provider guide for install and setup instructions:
+Open a provider guide for install and setup instructions.
 
-| Provider                             | Import                             | Package                 | Options beyond `from`                            |
-| ------------------------------------ | ---------------------------------- | ----------------------- | ------------------------------------------------ |
-| [Resend](/docs/email/resend)         | `@senlys/email/resend-adapter`     | `resend`                | `apiKey`, `client`                               |
-| [SendGrid](/docs/email/sendgrid)     | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        | `apiKey`, `client`                               |
-| [Postmark](/docs/email/postmark)     | `@senlys/email/postmark-adapter`   | `postmark`              | `serverToken`, `messageStream`                   |
-| [Nodemailer](/docs/email/nodemailer) | `@senlys/email/nodemailer-adapter` | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
-| [MailerSend](/docs/email/mailersend) | `@senlys/email/mailersend-adapter` | `mailersend`            | `apiKey`                                         |
-| [AWS SES](/docs/email/aws-ses)       | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
+| Provider                             | Type         | Import                             | Package                 | Options beyond `from`                            |
+| ------------------------------------ | ------------ | ---------------------------------- | ----------------------- | ------------------------------------------------ |
+| [Nodemailer](/docs/email/nodemailer) | SMTP         | `@senlys/email/nodemailer-adapter` | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
+| [Resend](/docs/email/resend)         | Optional SDK | `@senlys/email/resend-adapter`     | `resend`                | `apiKey`, `client`                               |
+| [SendGrid](/docs/email/sendgrid)     | Optional SDK | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        | `apiKey`, `client`                               |
+| [Postmark](/docs/email/postmark)     | Optional SDK | `@senlys/email/postmark-adapter`   | `postmark`              | `serverToken`, `messageStream`                   |
+| [MailerSend](/docs/email/mailersend) | Optional SDK | `@senlys/email/mailersend-adapter` | `mailersend`            | `apiKey`                                         |
+| [AWS SES](/docs/email/aws-ses)       | Optional SDK | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
 
-Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` object (`{ name, logoUrl?, supportEmail? }`). The brand name and logo appear at the top of customer emails. When `replyTo` is unset, `brand.supportEmail` becomes the default `replyTo` address. `logoUrl` must be an absolute `https://` URL. If you omit a required option, startup stops with an error that names the adapter and field. Without explicit `credentials`, `awsSesAdapter` uses the AWS SDK default credential chain.
+Every adapter accepts `from`, an optional `replyTo`, and an optional `brand` object (`{ name, logoUrl?, supportEmail? }`). The brand name and logo appear at the top of customer emails. When `replyTo` is unset, `brand.supportEmail` becomes the default `replyTo` address. `logoUrl` must be an absolute `https://` URL. If a required option is missing, startup stops with an error that names the adapter and field. Without explicit `credentials`, `awsSesAdapter` uses the AWS SDK default credential chain.
 
 ## Email types
 
@@ -42,18 +46,19 @@ Use `dunning.emails` to toggle individual dunning and failed-payment emails. Dun
 
 ## Customize email copy
 
+The copy examples below reuse the shared `email` adapter from the [Nodemailer SMTP guide](/docs/email/nodemailer).
+
 Use `emailWriters` to override `subject`, `html`, and `text` for specific email types. Each writer receives the email payload and a context object with `customerId`, `to`, `timeZone`, and `defaults`. The context also includes `brand` when configured on the email adapter. Any type without a writer keeps Senly's default template.
 
 ```ts title="src/billing.ts"
 import { createSenly, shared } from "@senlys/core";
-import { resendAdapter } from "@senlys/email/resend-adapter";
+import { email } from "./email.ts";
 
 export const billing = createSenly({
 	version: "2026-11-26",
-	email: resendAdapter({
-		apiKey: process.env.RESEND_API_KEY!,
-		from: "billing@acme.example",
-	}),
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
 	emailWriters: {
 		"invoice.paid": (data, { defaults }) => {
 			const paid = data.currency
@@ -177,20 +182,14 @@ export function InvoicePaidEmail({
 ```tsx title="src/billing.tsx"
 import { render } from "@react-email/render";
 import { createSenly, shared } from "@senlys/core";
-import { resendAdapter } from "@senlys/email/resend-adapter";
+import { email } from "./email.ts";
 import { InvoicePaidEmail } from "./emails/invoice-paid";
 
 export const billing = createSenly({
 	version: "2026-11-26",
-	email: resendAdapter({
-		apiKey: process.env.RESEND_API_KEY!,
-		from: "billing@acme.example",
-		brand: {
-			name: "Acme Ltd",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
 	emailWriters: {
 		"invoice.paid": async (data, { brand }) => {
 			const amountPaid = data.currency
@@ -294,19 +293,13 @@ defineProps<{
 ```ts title="src/billing.ts"
 import { render } from "@maizzle/framework";
 import { createSenly, shared } from "@senlys/core";
-import { resendAdapter } from "@senlys/email/resend-adapter";
+import { email } from "./email.ts";
 
 export const billing = createSenly({
 	version: "2026-11-26",
-	email: resendAdapter({
-		apiKey: process.env.RESEND_API_KEY!,
-		from: "billing@acme.example",
-		brand: {
-			name: "Acme Ltd",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
 	emailWriters: {
 		"invoice.paid": async (data, { brand, defaults }) => {
 			const amountPaid = data.currency
@@ -421,21 +414,15 @@ Build Svelte 5 email templates with [Mailemon](https://mailemon.senly.dev/). Mai
 
 ```ts title="src/billing.ts"
 import { createSenly, shared } from "@senlys/core";
-import { resendAdapter } from "@senlys/email/resend-adapter";
+import { email } from "./email.ts";
 import { render } from "mailemon";
 import InvoicePaid from "./emails/invoice-paid.svelte";
 
 export const billing = createSenly({
 	version: "2026-11-26",
-	email: resendAdapter({
-		apiKey: process.env.RESEND_API_KEY!,
-		from: "billing@acme.example",
-		brand: {
-			name: "Acme Ltd",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
 	emailWriters: {
 		"invoice.paid": async (data, { brand, defaults }) => {
 			const amountPaid = data.currency

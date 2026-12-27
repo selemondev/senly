@@ -798,6 +798,27 @@ describe.skipIf(skip !== null)(
 				};
 			};
 
+			const refuseWrite = async (
+				table: "checkout_sessions" | "subscriptions",
+				send: () => ReturnType<typeof post>,
+			) => {
+				await kit.pool.query(
+					`create function refuse_insert() returns trigger language plpgsql as $$
+					 begin
+					   raise exception 'insert into % failed with params %', tg_table_name, new.metadata;
+					 end $$;
+					 create trigger refuse_insert before insert on ${table}
+					 for each row execute function refuse_insert()`,
+				);
+				try {
+					return await send();
+				} finally {
+					await kit.pool.query(
+						`drop trigger refuse_insert on ${table}; drop function refuse_insert()`,
+					);
+				}
+			};
+
 			const succeededIntent = async () => {
 				const customer = await seedCustomer();
 				const intent = await kit.internalAdapter.createPaymentIntent({
@@ -925,11 +946,12 @@ describe.skipIf(skip !== null)(
 					success_url: "/billing/success",
 					cancel_url: "/billing/cancel",
 					line_items: [{ price_id: price.id, quantity: 1 }],
-					metadata: { note: "Achieng\u0000" },
+					metadata: { note: "Achieng" },
 				};
 
-				const first = await post("/checkout/sessions", body, "cs-refused");
-				const retry = await post("/checkout/sessions", body, "cs-refused");
+				const send = () => post("/checkout/sessions", body, "cs-refused");
+				const first = await refuseWrite("checkout_sessions", send);
+				const retry = await send();
 
 				expect(first.status).toBe(500);
 				expect(retry).toEqual(first);
@@ -943,15 +965,16 @@ describe.skipIf(skip !== null)(
 					items: [{ price_id: monthly!.id, quantity: 1 }],
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,
-					metadata: { note: "Achieng Otieno\u0000", phone: "+254712345678" },
+					metadata: { note: "Achieng Otieno", phone: "+254712345678" },
 				};
 
-				const first = await post("/subscriptions", body, "sub-refused");
+				const send = () => post("/subscriptions", body, "sub-refused");
+				const first = await refuseWrite("subscriptions", send);
 				const record = await kit.internalAdapter.findIdempotencyRecord(
 					`subscription.create:${customer.id}`,
 					"sub-refused",
 				);
-				const retry = await post("/subscriptions", body, "sub-refused");
+				const retry = await send();
 
 				expect(first.status).toBe(500);
 				expect(first.body.error?.code).toBe("INTERNAL_SERVER_ERROR");

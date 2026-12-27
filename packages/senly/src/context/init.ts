@@ -53,8 +53,9 @@ import type {
 } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { convertLegacyQueueJobs } from "../queue/convert-legacy-jobs";
-import { createQueues } from "../queue/queues/queue.config";
+import { closeQueue, createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
+import { shutdownWorker } from "../queue/workers/shutdown";
 import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
 import { initializeRedis, resetRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
@@ -346,9 +347,7 @@ const startSenly = async <Options extends SenlyOptions>(
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
 	running.own(async () => {
-		await Promise.allSettled(
-			Object.values(internalQueues).map((queue) => queue.close()),
-		);
+		await Promise.allSettled(Object.values(internalQueues).map(closeQueue));
 	});
 	if (!internalQueues.email) {
 		logStartupWarning(
@@ -371,8 +370,8 @@ const startSenly = async <Options extends SenlyOptions>(
 		: await resolveSenlyPlugins(ctx, routeSignatures, coreCallbackPaths);
 	running.own(async () => {
 		for (const plugin of resolvedPlugins) {
-			await plugin.jobWorker?.close();
-			await plugin.jobQueue?.close();
+			if (plugin.jobWorker) await shutdownWorker(plugin.jobWorker);
+			if (plugin.jobQueue) await closeQueue(plugin.jobQueue);
 		}
 	});
 

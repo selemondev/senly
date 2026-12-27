@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 
+import { SITE_HOST } from "../../lib/site";
 import { sectionDescriptionOf } from "../docs/sidebar-icons";
 import {
 	type OgBrandBadge,
 	type OgShotId,
 	ogBrandLogoForUrl,
 	ogShotForUrl,
-	ogSiteHost,
 } from "./og-assets";
 
 export type OgVariant =
@@ -211,10 +211,9 @@ function displayTitleSize(title: string, compact: boolean): number {
 }
 
 function formatRoutePath(path?: string): string {
-	const host = ogSiteHost();
-	if (!path || path === "/") return host;
+	if (!path || path === "/") return SITE_HOST;
 	const normalized = path.startsWith("/") ? path : `/${path}`;
-	const full = `${host}${normalized}`;
+	const full = `${SITE_HOST}${normalized}`;
 	if (full.length <= 54) return full;
 	return `${full.slice(0, 53)}…`;
 }
@@ -548,7 +547,7 @@ function TerminalFrame({ command }: { command?: string }) {
 						color: COLOR.codeMuted,
 					}}
 				>
-					<span>@senlys/cli@next</span>
+					<span>@senlys/cli</span>
 					<span>--json · --yes</span>
 				</div>
 			</div>
@@ -734,7 +733,7 @@ function SchemaCodeFrame() {
 						color: COLOR.codeMuted,
 					}}
 				>
-					<span>@senlys/schema@next</span>
+					<span>@senlys/schema</span>
 					<span>InferSelect · InferInsert</span>
 				</div>
 			</div>

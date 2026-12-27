@@ -53,6 +53,52 @@ export const releaseTarget = (
 	};
 };
 
+export const requireReleaseNotes = (tag: string, changelog: string): string => {
+	const lines = changelog.split(/\r?\n/);
+	let fence = "";
+	let start = -1;
+	let end = lines.length;
+	for (const [index, line] of lines.entries()) {
+		const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence) {
+			if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = "";
+			continue;
+		}
+		if (
+			marker?.[1] &&
+			!(marker[1].startsWith("`") && marker[2]?.includes("`"))
+		) {
+			fence = marker[1];
+			continue;
+		}
+		if (line.startsWith("## ")) {
+			if (start !== -1) {
+				end = index;
+				break;
+			}
+			start = index;
+		} else if (start !== -1 && /^### undefined\s*$/.test(line)) {
+			throw new Error(
+				`CHANGELOG.md contains an undefined heading under ${tag}`,
+			);
+		}
+	}
+	if (fence) {
+		throw new Error("CHANGELOG.md contains an unclosed code fence");
+	}
+	const entry = lines.slice(start, end);
+	if (
+		start === -1 ||
+		entry[0]?.trimEnd() !== `## ${tag}` ||
+		!entry.slice(1).some((line) => line.trim())
+	) {
+		throw new Error(
+			`CHANGELOG.md must start with release notes under "## ${tag}"`,
+		);
+	}
+	return entry.join("\n").trimEnd();
+};
+
 const main = (): void => {
 	try {
 		// SAFETY: root package.json is a valid workspace manifest object.
@@ -63,6 +109,10 @@ const main = (): void => {
 			process.argv[2] ?? "",
 			rootManifest.version ?? "",
 			publishablePackages(REPO_ROOT),
+		);
+		requireReleaseNotes(
+			target.tag,
+			readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8"),
 		);
 		console.log(
 			[

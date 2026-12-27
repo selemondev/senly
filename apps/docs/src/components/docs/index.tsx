@@ -1,15 +1,63 @@
 import { ArrowRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { z } from "zod";
+
+import { isInlineCommand, senlyCommandInText } from "../../lib/inline-command";
+import { cn } from "../landing/kit/cn";
+import {
+	type Brand,
+	BrandLogo,
+	brandNames,
+	renderBrandText,
+} from "../site/brand-label";
 
 const INLINE_CONTENT_CLASS =
 	"[&_a]:font-medium [&_a]:text-fd-foreground [&_a]:underline [&_a]:decoration-brand-text/60 [&_a]:underline-offset-4 [&_a]:transition-[text-decoration-color,text-decoration-thickness] [&_a:hover]:decoration-brand-text [&_a:hover]:decoration-2 [&_code]:rounded [&_code]:bg-fd-foreground/5 [&_code]:px-1.25 [&_code]:font-mono [&_code]:text-[0.875em] [&_code]:text-fd-foreground";
+
+const codeText = z.string();
+
+export function DocsCode({
+	children,
+	className,
+	cliPage,
+	...props
+}: ComponentProps<"code"> & { cliPage: boolean }) {
+	const text = codeText.safeParse(children).data;
+	return (
+		<code
+			{...props}
+			className={cn(
+				className,
+				text && isInlineCommand(text, cliPage) && "inline-command",
+			)}
+		>
+			{children}
+		</code>
+	);
+}
+
+export function withInlineCommands(description: ReactNode): ReactNode {
+	if (!description) return description;
+	const text = codeText.safeParse(description).data;
+	if (!text) return description;
+	if (text.includes("`")) return <InlineText text={text} />;
+	if (!senlyCommandInText.test(text)) return description;
+	return (
+		<InlineText
+			text={text.replaceAll(new RegExp(senlyCommandInText, "g"), "`$&`")}
+		/>
+	);
+}
 
 function InlineText({ text }: { text: string }) {
 	return text.split("`").map((part, index) =>
 		index % 2 === 1 ? (
 			<code
 				key={index}
-				className="rounded border border-fd-border/70 bg-fd-foreground/5 px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-fd-foreground"
+				className={cn(
+					"rounded border border-fd-border/70 bg-fd-foreground/5 px-1.5 py-0.5 font-mono text-[0.875em] text-fd-foreground",
+					isInlineCommand(part) ? "inline-command" : "font-medium",
+				)}
 			>
 				{part}
 			</code>
@@ -221,8 +269,38 @@ export function RailCardGrid({ children }: { children: ReactNode }) {
 	);
 }
 
+const brandCells = new Map<ReactNode, ReactNode>(
+	[
+		...brandNames,
+		"Tron Nile",
+		"Solana Devnet",
+		"Local Solana",
+		"Local EVM",
+		"Ethereum Sepolia",
+		"Base Sepolia",
+		"Arbitrum Sepolia",
+		"Optimism Sepolia",
+		"Polygon Amoy",
+		"USDC, USDT",
+		"EVM, Solana",
+		"EVM networks",
+		"M-PESA through Daraja",
+		"S3 and LLM clients",
+	].map((label) => [
+		label,
+		<span key={label} className="whitespace-nowrap">
+			{renderBrandText(label)}
+		</span>,
+	]),
+);
+
+export function BrandCell({ children, ...props }: ComponentProps<"td">) {
+	return <td {...props}>{brandCells.get(children) ?? children}</td>;
+}
+
 interface RailCardProps {
 	title: string;
+	brand?: Brand;
 	badge: string;
 	description: string;
 	href: string;
@@ -231,6 +309,7 @@ interface RailCardProps {
 
 export function RailCard({
 	title,
+	brand,
 	badge,
 	description,
 	href,
@@ -242,7 +321,10 @@ export function RailCard({
 			className="flex flex-col gap-2 rounded-xl border border-fd-border bg-fd-card p-4 text-sm transition-colors hover:bg-fd-accent/80"
 		>
 			<span className="flex items-baseline justify-between gap-3">
-				<span className="font-medium text-fd-foreground">{title}</span>
+				<span className="inline-flex items-center gap-1.5 font-medium text-fd-foreground">
+					{brand && <BrandLogo name={brand} />}
+					{title}
+				</span>
 				<span
 					className={
 						activeInDev
@@ -254,7 +336,7 @@ export function RailCard({
 				</span>
 			</span>
 			<span className="leading-relaxed text-fd-muted-foreground">
-				<InlineText text={description} />
+				{renderBrandText(description)}
 			</span>
 			<span className="inline-flex items-center gap-1.5 font-medium text-fd-foreground">
 				Read guide

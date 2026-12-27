@@ -37,7 +37,7 @@ description: Activate payment providers on demand with environment variables, or
 	<FeatureTile
 		icon="terminal"
 		title="One-command diagnostics"
-		description="Run npx @senlys/cli@next doctor against your application to inspect every active provider, callback URL, and missing variable."
+		description="Run `npx @senlys/cli doctor` against your application to inspect every active provider, callback URL, and missing variable."
 		href="/docs/cli"
 	/>
 </FeatureGrid>
@@ -56,6 +56,7 @@ Activate one provider or combine several in the same application. Senly keeps ev
 	/>
 	<RailCard
 		title="Mobile Money"
+		brand="M-PESA"
 		badge="Opt-in · KES"
 		description="Push-prompt checkout and pay-with-reference collection with callback inspection, replay protection, and conflict detection."
 		href="/docs/manual-setup#mobile-money-variables"
@@ -68,6 +69,7 @@ Activate one provider or combine several in the same application. Senly keeps ev
 	/>
 	<RailCard
 		title="x402"
+		brand="x402"
 		badge="Opt-in · HTTP"
 		description="Paywalled HTTP endpoints and automated machine-to-machine payments with facilitator inspection."
 		href="/docs/x402"
@@ -88,14 +90,15 @@ Activate one provider or combine several in the same application. Senly keeps ev
 		with <a href="/docs/secrets">Secrets</a>.
 	</StepItem>
 	<StepItem number="02" title="Set your public HTTPS URL">
-		For local callbacks, run <code>npx @senlys/cli@next init --tunnel</code> and{" "}
-		<code>npx @senlys/cli@next listen</code>. In production, set{" "}
-		<code>SENLY_URL</code> to your <code>https://</code> domain.
+		For local callbacks, run{" "}
+		<code className="inline-command">npx @senlys/cli init --tunnel</code> and{" "}
+		<code className="inline-command">npx @senlys/cli listen</code>. In
+		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
 	</StepItem>
 	<StepItem number="03" title="Inspect setup with doctor">
-		Run <code>npx @senlys/cli@next doctor</code> to inspect credentials,
-		callback URLs, webhook secrets, and database mode before accepting live
-		traffic.
+		Run <code className="inline-command">npx @senlys/cli doctor</code> to
+		inspect credentials, callback URLs, webhook secrets, and database mode
+		before accepting live traffic.
 	</StepItem>
 </StepRail>
 
@@ -108,22 +111,22 @@ SENLY_SECRET=whsec_...
 
 ```bash tab="npm" tab-group="senly-pm"
 # Inspect active payment methods, callback URLs, and database mode
-npx @senlys/cli@next doctor
+npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm"
 # Inspect active payment methods, callback URLs, and database mode
-pnpm dlx @senlys/cli@next doctor
+pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn"
 # Inspect active payment methods, callback URLs, and database mode
-yarn dlx @senlys/cli@next doctor
+yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun"
 # Inspect active payment methods, callback URLs, and database mode
-bunx @senlys/cli@next doctor
+bunx @senlys/cli doctor
 ```
 
 ## Next steps

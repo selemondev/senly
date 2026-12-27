@@ -11,7 +11,7 @@ Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push 
 ## Prerequisites
 
 - The dev server started with `NODE_ENV` set to `development`
-- The dev tunnel plugin set up (`npx @senlys/cli@next init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`
+- The dev tunnel plugin set up (`npx @senlys/cli init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`
 - Daraja (M-PESA) credentials set in `.env`
 - Matching `SENLY_SECRET` set in `.env`
 
@@ -21,19 +21,19 @@ Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push 
 ### Start `listen` in Terminal 1
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next listen
+npx @senlys/cli listen
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next listen
+pnpm dlx @senlys/cli listen
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next listen
+yarn dlx @senlys/cli listen
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next listen
+bunx @senlys/cli listen
 ```
 
 The `listen` command tests the tunnel connection, prints the public callback URL, and streams tunnel and payment lifecycle events:
@@ -56,19 +56,19 @@ Listening for payments. Press Ctrl+C to stop.
 Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`. In an interactive terminal, if you omit `--phone` for `payment.succeeded` or `payment.failed` on a push-prompt network, `trigger` prompts for the number. In non-interactive mode or on push-prompt API fixtures, pass `--phone` on the command line:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+npx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+pnpm dlx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+yarn dlx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next trigger payment.succeeded --currency KES --phone 0712345678
+bunx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 This command creates a `100` minor-unit (`KES 1.00`) test payment for the reusable `senly-cli-trigger` customer. It sends the M-PESA push prompt to the phone. When multiple payment methods or networks are active for `KES`, pass `--network mpesa`.
@@ -83,19 +83,19 @@ This command creates a `100` minor-unit (`KES 1.00`) test payment for the reusab
 - `payment.cancelled`: Create and immediately cancel a payment intent without a phone prompt (`--phone` is not required):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli@next trigger payment.cancelled
+npx @senlys/cli trigger payment.cancelled
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli@next trigger payment.cancelled
+pnpm dlx @senlys/cli trigger payment.cancelled
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli@next trigger payment.cancelled
+yarn dlx @senlys/cli trigger payment.cancelled
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli@next trigger payment.cancelled
+bunx @senlys/cli trigger payment.cancelled
 ```
 
 </Step>

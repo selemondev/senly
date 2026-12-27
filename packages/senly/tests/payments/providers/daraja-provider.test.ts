@@ -2,7 +2,7 @@ import { TransactionStatus } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { sweepIntent } from "@/core/payments/status-sweeper";
-import { mapStkQueryResult } from "@/core/providers/daraja";
+import { DARAJA_NETWORK_ID, mapStkQueryResult } from "@/core/providers/daraja";
 import {
 	createDarajaClient,
 	type DarajaFetch,
@@ -103,6 +103,30 @@ describe("status sweep over a Daraja query", () => {
 });
 
 describe("M-PESA adapter unreceipted query", () => {
+	test.each([
+		[{ CheckoutRequestID: "ws_CO_other" }, "pending"],
+		[{ MerchantRequestID: "another_merchant_request" }, "pending"],
+		[{ ResponseCode: "1" }, "pending"],
+		[{ ResultCode: "4999" }, "pending"],
+		[{ ResultCode: "1032" }, "failed"],
+	] as const)("a query with %j stays %s", async (overrides, expected) => {
+		const adapter = createTestDarajaAdapter({
+			stkQuery: async () => response(overrides),
+		});
+		const result = await adapter.collect?.query?.(
+			{
+				reference: "pa_1",
+				network: DARAJA_NETWORK_ID,
+				providerReference: "ws_CO_1",
+				providerFacts: { merchant_request_id: "m1" },
+				events: [],
+				now: new Date(),
+			},
+			NO_CANCEL.signal,
+		);
+		expect(result?.status).toBe(expected);
+	});
+
 	test("an HTTP 500.001.1001 query answer rejects instead of settling the intent", async () => {
 		const error = {
 			status: 500,

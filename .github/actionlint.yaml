@@ -1,2 +1,6 @@
 self-hosted-runner:
   labels: [schema-benchmark]
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

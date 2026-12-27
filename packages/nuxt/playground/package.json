@@ -1,0 +1,8 @@
+{
+  "name": "senly-nuxt-playground",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nuxt": "^4.7.1"
+  }
+}

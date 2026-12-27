@@ -50,7 +50,7 @@ export async function Cli() {
 		highlightCommand(TRANSCRIPTS[id].command);
 	const [colors, chip, init, migrate, doctor, listen, ai] = await Promise.all([
 		terminalColors(),
-		highlightRunCommands("@senlys/cli@next", "init"),
+		highlightRunCommands("@senlys/cli", "init"),
 		highlight("init"),
 		highlight("migrate"),
 		highlight("doctor"),
@@ -68,7 +68,7 @@ export async function Cli() {
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={chip} />
-					<ArrowLink href="/cli" className="-my-1">
+					<ArrowLink href="/docs/cli" className="-my-1">
 						Explore the CLI
 					</ArrowLink>
 				</div>

@@ -1,3 +1,5 @@
+import { ApiError } from "@senly/errors";
+import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import type { PublicLogger } from "@senly/logger";
 import type { RateLimitBucket, RateLimitConsumeResult } from "@senly/redis";
 
@@ -10,9 +12,17 @@ export const RATE_LIMIT_REDIS_RETRY_MS = 1_000;
 
 let redisDownUntil: number | null = null;
 
-type TimedRedisResult<T> =
-	| { ok: true; value: T }
-	| { ok: false; message: string };
+const unavailable = () =>
+	new ApiError(
+		SENLY_BASE_ERROR_CODES.SERVICE_UNAVAILABLE.message,
+		"SERVICE_UNAVAILABLE",
+		503,
+	);
+
+const hasDecision = (
+	result: RateLimitConsumeResult | null | undefined,
+): result is RateLimitConsumeResult =>
+	result?.admitted === true || result?.admitted === false;
 
 const unlessRedisDown = async <T>(
 	call: () => Promise<T>,
@@ -23,41 +33,30 @@ const unlessRedisDown = async <T>(
 		if (startedAt < redisDownUntil) return null;
 		redisDownUntil = startedAt + RATE_LIMIT_REDIS_TIMEOUT_MS;
 	}
-	const timeLimit = Promise.withResolvers<TimedRedisResult<T>>();
+	const timeLimit = Promise.withResolvers<null>();
 	const timer = setTimeout(
-		() =>
-			timeLimit.resolve({
-				ok: false,
-				message: `Redis did not answer within ${RATE_LIMIT_REDIS_TIMEOUT_MS} ms.`,
-			}),
+		() => timeLimit.resolve(null),
 		RATE_LIMIT_REDIS_TIMEOUT_MS,
 	);
-	let answer: TimedRedisResult<T>;
+	let answer: T | null;
 	try {
-		answer = await Promise.race([
-			call().then((value): TimedRedisResult<T> => ({ ok: true, value })),
-			timeLimit.promise,
-		]);
-	} catch (error) {
-		answer = {
-			ok: false,
-			message: error instanceof Error ? error.message : String(error),
-		};
+		answer = await Promise.race([call(), timeLimit.promise]);
+	} catch {
+		answer = null;
 	} finally {
 		clearTimeout(timer);
 	}
-	if (answer.ok) {
+	if (answer !== null) {
 		redisDownUntil = null;
-		return answer.value;
+		return answer;
 	}
 	if (redisDownUntil === null) {
 		logger.logWarning(
-			"Requests pass without rate limits until Redis answers the rate limiter again.",
+			"Rate-limited requests return 503 until Redis answers the rate limiter again.",
 			{
 				domain: "runtime",
 				action: "rate_limit.redis_unavailable",
 				outcome: "degraded",
-				error: { message: answer.message },
 			},
 		);
 	}
@@ -66,34 +65,35 @@ const unlessRedisDown = async <T>(
 };
 
 export class RateLimitStore {
-	async consume(key: string, maxRequests: number, windowSeconds: number) {
-		const redis = getRedis();
-		return redis.consume(`rl:${key}`, maxRequests, windowSeconds);
-	}
-
-	consumeUnlessRedisDown(
+	async consume(
 		key: string,
 		maxRequests: number,
 		windowSeconds: number,
 		logger: Pick<PublicLogger, "logWarning">,
-	): Promise<RateLimitConsumeResult | null> {
-		return unlessRedisDown(
-			() => this.consume(key, maxRequests, windowSeconds),
+	): Promise<RateLimitConsumeResult> {
+		const result = await unlessRedisDown(
+			() => getRedis().consume(`rl:${key}`, maxRequests, windowSeconds),
 			logger,
 		);
+		if (!hasDecision(result)) throw unavailable();
+		return result;
 	}
 
-	consumeAllUnlessRedisDown(
+	async consumeAll(
 		buckets: readonly RateLimitBucket[],
 		logger: Pick<PublicLogger, "logWarning">,
-	): Promise<RateLimitConsumeResult[] | null> {
-		return unlessRedisDown(
-			async () =>
+	): Promise<RateLimitConsumeResult[]> {
+		const results = await unlessRedisDown(
+			() =>
 				getRedis().consumeAll(
 					buckets.map((bucket) => ({ ...bucket, key: `rl:${bucket.key}` })),
 				),
 			logger,
 		);
+		if (!results || buckets.some((_, index) => !hasDecision(results[index]))) {
+			throw unavailable();
+		}
+		return results;
 	}
 
 	async releaseUnlessRedisDown(

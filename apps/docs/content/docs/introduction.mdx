@@ -1,17 +1,17 @@
 ---
 title: Introduction
-description: Learn how Senly embeds billing inside your TypeScript application and database without revenue fees or external sync delays.
+description: Senly is an open-source, programmable TypeScript framework for building and extending billing infrastructure.
 ---
 
 <DocsHero
 	eyebrow="Start here"
-	headline="Billing infrastructure inside your application and database"
-	summary="Senly gives TypeScript applications products, prices, checkout, subscriptions, usage metering, invoices, entitlements, and a customer portal with zero revenue cut. Turn on only the features and payment providers your product needs."
+	headline="Billing Infrastructure For The Modern Era."
+	summary="Build billing directly into your applications or use Senly as the foundation for your own billing platform. An open-source TypeScript framework with a programmable billing engine, direct payment integrations, and an ecosystem of independently usable packages."
 	pills={[
+		"Framework agnostic",
+		"MIT licensed",
 		"PostgreSQL & MySQL",
-		"Drizzle & Kysely",
 		"0% revenue cut",
-		"Opt-in providers",
 	]}
 	ctaHref="/docs"
 	ctaLabel="5-minute quickstart"
@@ -19,36 +19,116 @@ description: Learn how Senly embeds billing inside your TypeScript application a
 	secondaryLabel="Core concepts"
 />
 
-## How Senly works
+## Why Senly?
 
-Most billing platforms operate as separate cloud services. Your server calls their API, waits for webhooks, and tries to keep a local billing copy in sync with your users table.
+Billing is a fundamental part of the application stack. Engineers should
+have the same freedom to build, extend, and compose billing infrastructure
+as they do with authentication and databases.
 
-Senly lives inside your own stack instead:
+Senly exists to provide that foundation. Whether you are adding billing
+to an application, extending a commerce framework, or building an entire
+billing platform, Senly provides the underlying engine, primitives,
+and development tools.
+
+## What you can build
 
 <FeatureGrid>
 	<FeatureTile
 		icon="layers"
-		title="Lives in your application"
-		description="Create one typed billing instance and mount its HTTP handler on Next.js, Hono, Elysia, Nuxt, SvelteKit, Express, or plain Node and Bun."
+		title="Billing platforms"
+		description="Build billing and monetization services with your own APIs, interfaces, pricing models, and deployment infrastructure."
 	/>
 	<FeatureTile
-		icon="database"
-		title="Uses your database"
-		description="Customers, subscriptions, invoices, and entitlements live in your PostgreSQL or MySQL database beside your application tables."
+		icon="box"
+		title="Commerce frameworks"
+		description="Introduce subscriptions, checkout, invoicing, and payment capabilities into an existing commerce ecosystem."
 	/>
 	<FeatureTile
 		icon="zap"
-		title="Bills on schedule"
-		description="Renews subscriptions, retries failed payments, totals metered usage, and delivers webhooks. Late or duplicate callbacks never corrupt billing state."
+		title="AI infrastructure"
+		description="Meter token consumption, manage prepaid credits, enforce spending limits, and charge for individual API requests."
+	/>
+	<FeatureTile
+		icon="gauge"
+		title="Consumption-based services"
+		description="Bill for compute time, storage, bandwidth, hardware readings, and other measured resources."
+	/>
+	<FeatureTile
+		icon="card"
+		title="Financial applications"
+		description="Build payment and billing workflows using mobile money, stablecoins, and your own payment provider credentials."
 	/>
 	<FeatureTile
 		icon="sliders"
-		title="Turn on only what you need"
-		description="Start with one-time checkout and turn on subscriptions, metering, Studio, plugins, or payment providers when your product requires them."
+		title="Software applications"
+		description="Embed subscriptions, pricing, entitlements, checkout, and customer billing management into your application."
+	/>
+</FeatureGrid>
+
+## Comparison with other billing solutions
+
+Senly provides billing infrastructure as a TypeScript framework.
+It can be embedded into an existing application or used to build
+a standalone billing platform.
+
+- **Application-level integration** - Call billing operations directly
+  from your server code without making requests to a separate billing service.
+- **Database ownership** - Store customers, subscriptions, invoices,
+  payments, and usage records in your own PostgreSQL or MySQL database.
+- **Extensibility** - Add database tables, extend existing schemas,
+  and introduce functionality through plugins without forking the framework.
+- **Direct payment integrations** - Connect to mobile money and
+  stablecoin networks using your own credentials, with support for
+  HTTP-native payments through x402.
+- **No platform fees** - Senly charges no subscription fees,
+  per-customer fees, or percentage of transactions.
+- **Independent packages** - Use the schema compiler, ingestion pipeline,
+  webhook toolkit, and UI library without running the billing engine.
+- **Development tooling** - Simulate payment networks, test billing
+  lifecycles, inspect database records, and manage migrations locally.
+- **Flexible deployment** - Run Senly within your application
+  or deploy it as a separate billing server.
+- **MIT licensed** - Build, modify, and distribute commercial
+  products and services using Senly.
+
+Senly serves both developers who need billing infrastructure
+and developers who build billing infrastructure for others.
+
+## How Senly works
+
+A Senly integration consists of a configured billing instance, a database,
+Redis, and the payment providers and plugins your application requires.
+
+Billing operations can be called directly from server-side TypeScript
+or exposed through Senly's HTTP handler.
+
+<FeatureGrid>
+	<FeatureTile
+		icon="layers"
+		title="Application integration"
+		description="Create a typed billing instance and mount its HTTP handler on Next.js, Hono, Elysia, Nuxt, SvelteKit, Express, or other supported TypeScript frameworks and runtimes."
+	/>
+	<FeatureTile
+		icon="database"
+		title="Database integration"
+		description="Customers, subscriptions, invoices, payments, and entitlements reside in your PostgreSQL or MySQL database alongside your application tables."
+	/>
+	<FeatureTile
+		icon="zap"
+		title="Billing lifecycle"
+		description="Process subscription renewals, payment retries, metered usage, invoices, and webhooks using explicit state transitions and idempotency mechanisms."
+	/>
+	<FeatureTile
+		icon="sliders"
+		title="Configuration and extensions"
+		description="Configure payment providers, register plugins, extend database schemas, and integrate billing operations with your application logic."
 	/>
 </FeatureGrid>
 
 ## Included modules
+
+The billing engine provides resources and operations that can be
+composed into application-specific billing workflows.
 
 <FeatureGrid>
 	<FeatureTile
@@ -60,7 +140,7 @@ Senly lives inside your own stack instead:
 	<FeatureTile
 		icon="card"
 		title="Checkout & Customer Portal"
-		description="Hosted checkout sessions, shareable payment links, React/Vue/Svelte UI components, and a self-serve customer portal."
+		description="Hosted checkout sessions, shareable payment links, React, Vue, and Svelte billing components, and a self-serve customer portal."
 		href="/docs/checkout"
 	/>
 	<FeatureTile
@@ -72,102 +152,311 @@ Senly lives inside your own stack instead:
 	<FeatureTile
 		icon="gauge"
 		title="Usage & Entitlements"
-		description="Event metering, usage limits, feature flags, and automatic benefit grants that activate when a payment settles."
+		description="Event metering, prepaid credits, usage limits, feature flags, and automatic benefit grants that activate when a payment settles."
 		href="/docs/entitlements"
 	/>
 	<FeatureTile
 		icon="shield"
-		title="Idempotency & Safety"
-		description="Idempotent writes, explicit statuses, and per-currency accounting with zero automatic FX conversions."
+		title="Idempotency & Financial Correctness"
+		description="Idempotent operations, explicit state transitions, integer-based monetary amounts, and per-currency accounting without automatic currency conversion."
 		href="/docs/concepts"
 	/>
 	<FeatureTile
-		icon="terminal"
-		title="Local Dev, Test Clocks & Studio"
-		description="Built-in payment simulator with zero external accounts, test clocks to advance months in seconds, Studio dashboard, and CLI diagnostics."
-		href="/docs/studio"
+		icon="card"
+		title="Payments"
+		description="Mobile money through M-PESA, USDC on EVM networks and Solana, USDT on Tron, and HTTP-native payments through x402."
+		href="/docs/payments"
+	/>
+	<FeatureTile
+		icon="zap"
+		title="Agentic Commerce"
+		description="Agent identities, per-currency spending limits, approval workflows, and machine-to-machine payments."
+		href="/docs/agents"
+	/>
+	<FeatureTile
+		icon="sliders"
+		title="Plugins"
+		description="Extend billing functionality through plugins, custom data models, application integrations, and subscription benefits."
+		href="/docs/plugins"
 	/>
 </FeatureGrid>
 
+## Ecosystem
+
+Senly consists of interoperable packages that address different
+parts of billing infrastructure. Several packages, including Schema,
+Webhooks, Ingestion, and UI, can be used independently of the
+billing engine.
+
+<FeatureGrid>
+	<FeatureTile
+		icon="database"
+		title="Schema"
+		description="Define, compose, and compile type-safe database schemas for PostgreSQL and MySQL, with plugin extensions, introspection, schema diffing, and migration generation."
+		href="/docs/schema"
+	/>
+	<FeatureTile
+		icon="gauge"
+		title="Ingestion"
+		description="Transform application events, hardware readings, language model tokens, timers, and data streams into billable usage events through composable ingestion strategies."
+		href="/docs/ingestion"
+	/>
+	<FeatureTile
+		icon="layers"
+		title="Senly UI"
+		description="Accessible interface primitives, semantic design tokens, shared styles, and framework-native components for React, Vue, and Svelte."
+		href="/docs/senly-ui"
+	/>
+	<FeatureTile
+		icon="card"
+		title="Billing Components"
+		description="Composable pricing tables, checkout interfaces, customer portals, usage meters, credit balances, and wallet integrations for React, Vue, and Svelte."
+		href="/docs/ui"
+	/>
+	<FeatureTile
+		icon="shield"
+		title="Webhooks"
+		description="HMAC-SHA256 and Ed25519 signing, signature verification, endpoint-bound authentication, deduplication, and destination validation."
+		href="/docs/webhooks"
+	/>
+	<FeatureTile
+		icon="terminal"
+		title="CLI"
+		description="Initialize projects, manage database migrations, diagnose configuration, simulate payments, and test billing workflows from the terminal."
+		href="/docs/cli"
+	/>
+	<FeatureTile
+		icon="card"
+		title="Sandbox"
+		description="Simulate mobile money and stablecoin payment networks, transaction failures, duplicate callbacks, missing callbacks, and blockchain finalization."
+		href="/docs/sandbox"
+	/>
+	<FeatureTile
+		icon="box"
+		title="Studio"
+		description="Inspect billing resources, payment activity, webhook deliveries, background jobs, test clocks, and API operations against your own billing instance."
+		href="/docs/studio"
+	/>
+	<FeatureTile
+		icon="zap"
+		title="MCP"
+		description="Expose framework documentation, API discovery, implementation guidance, and permission-controlled billing tools to AI agents and code editors."
+		href="/docs/mcp"
+	/>
+	<FeatureTile
+		icon="sliders"
+		title="Email"
+		description="Deliver transactional communications through configurable email providers, SMTP integrations, and custom email writers."
+		href="/docs/email"
+	/>
+	<FeatureTile
+		icon="database"
+		title="Redis"
+		description="Redis-backed caching, distributed rate limiting, and adapters for ioredis and Upstash."
+		href="/docs/redis"
+	/>
+	<FeatureTile
+		icon="terminal"
+		title="Logging & Errors"
+		description="Structured logging, sensitive data redaction, configurable log drains, sampling, and shared error contracts."
+		href="/docs/logging-and-errors"
+	/>
+</FeatureGrid>
+
+## Payment infrastructure
+
+Senly supports independently configured payment rails.
+Applications can activate one or combine multiple supported
+payment integrations within the same deployment.
+
+| Payment rail  | Network               | Asset or currency                    |
+| ------------- | --------------------- | ------------------------------------ |
+| Mobile money  | M-PESA through Daraja | KES                                  |
+| Stablecoins   | EVM networks          | USDC                                 |
+| Stablecoins   | Solana                | USDC                                 |
+| Stablecoins   | Tron                  | USDT                                 |
+| HTTP payments | x402                  | Supported facilitator configurations |
+
+Payment credentials remain within your application's server-side
+infrastructure. Senly does not take custody of funds or charge a
+percentage of transactions.
+
+Underlying payment networks, providers, and infrastructure services
+may have their own fees and operational requirements.
+
+See [Payment Providers](/docs/payments) for configuration
+and supported payment integrations.
+
 ## Requirements
 
-| Requirement         | Purpose                                    |
-| ------------------- | ------------------------------------------ |
-| Node.js 24+ or Bun  | Runtime for your TypeScript project.       |
-| PostgreSQL or MySQL | Database that stores your billing tables.  |
-| Redis               | Local Docker instance or Upstash endpoint. |
+The following requirements apply when running the Senly billing engine.
 
-You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator for local checkout, payment settlement, invoicing, and webhooks.
+| Requirement         | Purpose                                               |
+| ------------------- | ----------------------------------------------------- |
+| Node.js 24+ or Bun  | Runtime for your TypeScript application.              |
+| PostgreSQL or MySQL | Database for billing resources and financial records. |
+| Redis               | Caching, rate limiting, and background processing.    |
+
+Senly supports database integrations through Drizzle, Kysely,
+and supported database driver pools.
+
+See the [Redis documentation](/docs/redis) for supported
+deployment topologies, adapters, and background job connection
+requirements.
+
+You do not need a payment provider account to start. In development
+mode, Senly includes a built-in simulator for local checkout,
+payment confirmation, invoicing, and webhooks.
+
+Independently usable packages have their own requirements.
+See their respective documentation for installation and configuration.
 
 ## Senly in code
 
-Create one `billing` instance backed by your database and Redis. Call it directly from your server routes:
+Create a billing instance backed by your database and Redis.
+The instance exposes billing operations directly to your
+server-side application code.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/billing.ts
 </include>
 
-Start a checkout session in a few lines and redirect the buyer to `url`:
+Use the billing instance from your application routes,
+services, background jobs, or custom integrations.
+
+For example, create a checkout session and redirect the
+customer to the returned URL:
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
 </include>
 
+The same billing instance can be exposed through an HTTP handler,
+extended through plugins, and integrated with your own
+application interfaces.
+
+See [Manual Setup](/docs/manual-setup) for configuration
+and framework integration.
+
 ## Integration overview
 
-Every Senly integration follows five steps:
+The following workflow demonstrates how to integrate subscription
+billing into an existing application.
 
 <StepRail>
 	<StepItem number="01" title="Install & migrate">
-		Run <code>npx @senlys/cli@next init</code> to generate your billing file,
-		mount <code>/api/billing</code>, and create the database tables.
+		Run <code className="inline-command">npx @senlys/cli init</code> to
+		configure your billing instance, mount its HTTP handler, and generate the
+		database tables.
 	</StepItem>
 	<StepItem number="02" title="Define what you sell">
-		Create a <a href="/docs/catalog">Product and Price</a>, such as a monthly
-		Pro Plan or a one-time top-up.
+		Create a <a href="/docs/catalog">Product and Price</a>, such as a recurring
+		subscription, a usage-based service, or a one-time top-up.
 	</StepItem>
-	<StepItem number="03" title="Send the buyer to Checkout">
+	<StepItem number="03" title="Integrate checkout">
 		Call <code>billing.checkout.sessions.create(...)</code> from your server and
-		redirect the buyer to the checkout URL, or embed{" "}
-		<a href="/docs/ui">Senly UI components</a>.
+		redirect the customer to the checkout URL, or integrate{" "}
+		<a href="/docs/ui">Senly's billing components</a> into your application.
 	</StepItem>
-	<StepItem number="04" title="Grant access automatically">
-
-Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`) in your application. Attach [plugins](/docs/plugins) (Better Auth, GitHub, Discord, Slack) or process [webhooks](/docs/webhooks) when an invoice settles.
-
-    </StepItem>
-    <StepItem number="05" title="Activate a live payment provider">
-    	When local testing works, add your{" "}
-    	<a href="/docs/payments">payment provider</a> credentials to{" "}
-    	<code>.env</code> and run <code>npx @senlys/cli@next doctor</code> before
-    	deploying. You can also use{" "}
-    	<a href="/docs/cli/coding-agents">coding agents</a> to wire up billing
-    	faster.
-    </StepItem>
-
+	<StepItem number="04" title="Integrate entitlements">
+		Read [entitlements](/docs/entitlements) (`check`, `checkUsage`, `limit`)
+		within your application. Attach [plugins](/docs/plugins) or process
+		[webhooks](/docs/webhooks) when an invoice settles to grant access and
+		execute application-specific workflows.
+	</StepItem>
+	<StepItem number="05" title="Configure live payment providers">
+		After validating your billing workflows locally, add your{" "}
+		<a href="/docs/payments">payment provider</a> credentials to{" "}
+		<code>.env</code> and run{" "}
+		<code className="inline-command">npx @senlys/cli doctor</code> to inspect
+		your configuration before deploying.
+	</StepItem>
 </StepRail>
+
+Other integrations may require different workflows. An API charging
+through x402, a hardware metering application, or a billing platform
+built on Senly can use the relevant packages and billing operations
+without following the subscription checkout workflow above.
+
+## Local development
+
+Senly includes development tools for testing billing infrastructure
+without connecting to live financial networks.
+
+<FeatureGrid>
+	<FeatureTile
+		icon="terminal"
+		title="CLI"
+		description="Initialize projects, inspect configuration, manage migrations, and trigger payment events from the terminal."
+		href="/docs/cli"
+	/>
+	<FeatureTile
+		icon="card"
+		title="Payment simulation"
+		description="Test successful and failed transactions, delayed confirmations, duplicate callbacks, and stablecoin settlement locally."
+		href="/docs/sandbox"
+	/>
+	<FeatureTile
+		icon="refresh"
+		title="Test clocks"
+		description="Advance simulated billing time to test subscription renewals, invoice generation, trials, and other time-dependent workflows."
+		href="/docs/test-clocks"
+	/>
+	<FeatureTile
+		icon="box"
+		title="Studio"
+		description="Inspect billing records, webhook deliveries, background jobs, and simulated billing lifecycles in your browser."
+		href="/docs/studio"
+	/>
+</FeatureGrid>
+
+For AI-assisted development, Senly also provides{" "}
+[MCP integration](/docs/mcp) and{" "}
+[coding agent tooling](/docs/cli/coding-agents) with access to
+framework documentation, API contracts, and supported development
+operations.
 
 ## Next steps
 
 <Cards>
 	<Card
 		title="Quickstart"
-		description="Set up Senly, complete your first simulated payment, and inspect your data in Studio."
+		description="Set up Senly, complete your first simulated payment, and inspect your billing data in Studio."
 		href="/docs"
 	/>
 	<Card
 		title="Core Concepts"
-		description="See how products, prices, currencies, checkout, subscriptions, and webhooks fit together."
+		description="Understand how products, prices, currencies, subscriptions, entitlements, and payment resources fit together."
 		href="/docs/concepts"
 	/>
 	<Card
 		title="Manual Setup"
-		description="Wire up your database adapter, Redis, and framework routes step by step."
+		description="Configure your database adapter, Redis, billing instance, and framework routes."
 		href="/docs/manual-setup"
 	/>
 	<Card
+		title="Schema"
+		description="Define, compose, extend, and compile database schemas for PostgreSQL and MySQL."
+		href="/docs/schema"
+	/>
+	<Card
+		title="Ingestion"
+		description="Transform application activity, hardware readings, and resource consumption into billable usage events."
+		href="/docs/ingestion"
+	/>
+	<Card
+		title="Plugins"
+		description="Extend the billing engine with custom functionality, integrations, and data models."
+		href="/docs/plugins"
+	/>
+	<Card
 		title="Payment Providers"
-		description="Activate opt-in payment providers when you are ready to accept live payments."
+		description="Configure mobile money, stablecoin, and HTTP-native payment integrations."
 		href="/docs/payments"
+	/>
+	<Card
+		title="API Reference"
+		description="Explore billing resources, operation contracts, request schemas, and response types."
+		href="/docs/api"
 	/>
 </Cards>

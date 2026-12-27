@@ -1,75 +1,173 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Email</h1>
 
 <p align="center">
-  Send transactional billing emails through pluggable provider adapters.
+  Provider-agnostic transactional email infrastructure.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/email"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/email">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/email">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/email">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Quick start
+## Introduction
 
-Email requires Node.js 24 or later (or Bun). Deno is not supported.
+Senly Email provides a unified abstraction for transactional
+email delivery across multiple email providers.
 
-| Package manager | Install                          |
-| --------------- | -------------------------------- |
-| `npm`           | `npm install @senlys/email@next` |
-| `pnpm`          | `pnpm add @senlys/email@next`    |
-| `Yarn`          | `yarn add @senlys/email@next`    |
-| `Bun`           | `bun add @senlys/email@next`     |
+It separates email delivery from billing logic, allowing
+applications to choose their own email infrastructure,
+credentials, and branding.
 
-## Capture messages in tests
+From invoices and payment confirmations to subscription
+notifications and payment reminders, Senly Email provides
+the delivery layer for billing-related communications.
 
-Define a local adapter with `defineEmailAdapter` to record outgoing messages in memory.
+## Features
 
-```ts
-import { defineEmailAdapter, type SendParams } from "@senlys/email";
+- **Provider-agnostic** — Integrate email delivery through
+  a consistent adapter interface.
+- **Bring your own credentials** — Use your existing email
+  infrastructure and provider accounts.
+- **[SMTP support](https://senly.dev/docs/email/nodemailer)** —
+  Connect to SMTP servers through Nodemailer.
+- **Multiple providers** — Integrations with Amazon SES,
+  MailerSend, Postmark, Resend, and SendGrid.
+- **Custom branding** — Configure sender identities,
+  company logos, and reply addresses.
+- **Custom email writers** — Control the content and
+  presentation of billing-related communications.
+- **Local testing** — Capture outgoing messages in memory
+  without sending real emails.
 
-const inbox: SendParams[] = [];
-const adapter = defineEmailAdapter({
-	async send(message: SendParams) {
-		inbox.push({ ...message });
-		return { provider: "memory", accepted: [message.to].flat() };
-	},
-});
+## Providers
 
-await adapter.send({
-	to: "customer@example.com",
-	subject: "Invoice paid",
-	html: "<p>Payment received.</p>",
-	text: "Payment received.",
-});
+| Provider                                              | Description                                |
+| ----------------------------------------------------- | ------------------------------------------ |
+| [Amazon SES](https://senly.dev/docs/email)            | Email delivery through AWS infrastructure. |
+| [MailerSend](https://senly.dev/docs/email)            | Transactional email delivery.              |
+| [Postmark](https://senly.dev/docs/email)              | Transactional email infrastructure.        |
+| [Resend](https://senly.dev/docs/email)                | Developer-focused email delivery.          |
+| [SendGrid](https://senly.dev/docs/email)              | Email delivery through SendGrid.           |
+| [Nodemailer](https://senly.dev/docs/email/nodemailer) | SMTP-based email delivery.                 |
 
-console.log(inbox[0]?.subject);
+## Architecture
+
+Senly Email separates the generation of billing communications
+from their delivery.
+
+```mermaid
+graph TD
+    A[Senly Core] --> B[Billing Events]
+    B --> C[Email Writers]
+    C --> D[Senly Email]
+
+    D --> E[Amazon SES]
+    D --> F[MailerSend]
+    D --> G[Postmark]
+    D --> H[Resend]
+    D --> I[SendGrid]
+    D --> J[Nodemailer]
+    D --> K[In-memory Testing]
 ```
 
-The adapter stores a copy of each message in a test array without sending mail. Inspect the captured `subject` in tests. For production delivery, choose a bundled adapter subpath, install its SDK, and keep keys on the server. Custom HTML email templates also work through `emailWriters` with engines such as [Mailemon](https://mailemon.senly.dev/).
+Applications retain control over their email content,
+branding, provider configuration, and delivery infrastructure.
 
-## Delivery adapters
+## Getting Started
 
-| Provider                                                   | Import                             | SDK                     |
-| ---------------------------------------------------------- | ---------------------------------- | ----------------------- |
-| [Amazon SES](https://beta.senly.dev/docs/email/aws-ses)    | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` |
-| [MailerSend](https://beta.senly.dev/docs/email/mailersend) | `@senlys/email/mailersend-adapter` | `mailersend`            |
-| [Nodemailer](https://beta.senly.dev/docs/email/nodemailer) | `@senlys/email/nodemailer-adapter` | `nodemailer`            |
-| [Postmark](https://beta.senly.dev/docs/email/postmark)     | `@senlys/email/postmark-adapter`   | `postmark`              |
-| [Resend](https://beta.senly.dev/docs/email/resend)         | `@senlys/email/resend-adapter`     | `resend`                |
-| [SendGrid](https://beta.senly.dev/docs/email/sendgrid)     | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        |
+### Installation
+
+Requires Node.js 24 or later, or Bun.
+
+Install Senly Email alongside your chosen email provider.
+The following example uses Nodemailer for SMTP delivery.
+
+Nodemailer requires version `^9.0.6` or `^10.0.0`.
+
+```sh
+npm install @senlys/email nodemailer
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm add @senlys/email nodemailer
+
+# Yarn
+yarn add @senlys/email nodemailer
+
+# Bun
+bun add @senlys/email nodemailer
+```
+
+</details>
+
+### Basic Usage
+
+Configure an email adapter using your own SMTP credentials.
+
+`src/email.ts`
+
+```ts
+import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
+
+export const email = nodemailerAdapter({
+	host: process.env.SMTP_HOST!,
+	port: Number(process.env.SMTP_PORT),
+	auth: {
+		user: process.env.SMTP_USER!,
+		pass: process.env.SMTP_PASS!,
+	},
+	from: process.env.EMAIL_FROM!,
+});
+```
+
+Keep provider credentials on the server.
+
+See the [SMTP documentation](https://senly.dev/docs/email/nodemailer)
+for configuration and integration instructions.
+
+## Testing
+
+Senly Email supports in-memory email capture, allowing
+developers to test billing communications without connecting
+to an external email provider.
+
+Inspect recipients, subjects, and message content as part
+of local development and automated tests.
+
+## Related Packages
+
+| Package                 | Description                                         |
+| ----------------------- | --------------------------------------------------- |
+| [Core](../senly)        | Billing engine and transactional email integration. |
+| [Webhooks](../webhooks) | Event-driven communication infrastructure.          |
+| [Sandbox](../sandbox)   | Local financial network simulation.                 |
+| [CLI](../cli)           | Development tooling and billing workflow testing.   |
 
 ## Documentation
 
-- [Email overview](https://beta.senly.dev/docs/email)
-- [Billing configuration](https://beta.senly.dev/docs/configuration)
+Visit the [email documentation](https://senly.dev/docs/email)
+for provider configuration, adapter integration, branding,
+custom email writers, and testing.
+
+## Contributing
+
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
+
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/email/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

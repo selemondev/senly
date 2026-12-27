@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { BILLING_FILE_CANDIDATES } from "@senly/shared";
+import {
+	BILLING_FILE_CANDIDATES,
+	type BillingModuleExports,
+	resolveBillingConfig,
+} from "@senly/shared";
 import { createJiti } from "jiti";
 
 import type { ReferenceRequestHandler } from "../lanes/reference";
@@ -43,14 +47,13 @@ export const resolveInstance = async (input: {
 		moduleCache: false,
 		tsconfigPaths: existsSync(tsconfig) ? tsconfig : false,
 	});
-	const module = await jiti.import<object>(path);
-	for (const value of Object.values(module)) {
-		if (isSenlyInstance(value)) {
-			return { instance: value, path };
-		}
-	}
+	const module = await jiti.import<BillingModuleExports>(path);
+	const instance =
+		Object.values(module).find(isSenlyInstance) ??
+		(await resolveBillingConfig(module, isSenlyInstance));
+	if (instance) return { instance, path };
 	throw new StudioInstanceError(
-		`"${path}" does not export a senly instance (an object created by createSenly — it has both \`handler\` and \`options.database\`).`,
+		`"${path}" must export a Senly instance or a default configuration from defineSenlyConfig. Studio recognizes an instance when it has both \`handler\` and \`options.database\`.`,
 	);
 };
 

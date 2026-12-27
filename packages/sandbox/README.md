@@ -1,40 +1,153 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Sandbox</h1>
 
 <p align="center">
-  Simulate local Daraja mobile payments, USDC transfers on EVM and Solana, and USDT transfers on Tron.
+  Local payment network simulation for billing infrastructure.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/sandbox"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/sandbox">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/sandbox">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/sandbox">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Local endpoints
+## Introduction
 
-| Network | Simulation   | Base URL                       |
-| ------- | ------------ | ------------------------------ |
-| Daraja  | Mobile money | `http://127.0.0.1:8989`        |
-| EVM     | `USDC`       | `http://127.0.0.1:8989/evm`    |
-| Solana  | `USDC`       | `http://127.0.0.1:8989/solana` |
-| Tron    | `USDT`       | `http://127.0.0.1:8989/tron`   |
+Senly Sandbox provides a local simulation environment for developing
+and testing payment integrations without connecting to live financial
+networks or moving real funds.
 
-## Quick start
+It simulates mobile money and stablecoin payment networks, including
+their transaction lifecycles, callbacks, failure scenarios, and
+settlement behavior.
 
-Sandbox requires Node.js 24 or later (or Bun). Deno is not supported. Start the default server on `127.0.0.1` at port `8989`. Keep the unauthenticated control API on loopback only.
+Developers can build, test, and validate financial workflows against
+controlled environments without requiring live payment provider
+accounts or external sandbox services.
 
-| Package manager | Install                               | Run                       |
-| --------------- | ------------------------------------- | ------------------------- |
-| `npm`           | `npm install -D @senlys/sandbox@next` | `npx senly-sandbox`       |
-| `pnpm`          | `pnpm add -D @senlys/sandbox@next`    | `pnpm exec senly-sandbox` |
-| `Yarn`          | `yarn add -D @senlys/sandbox@next`    | `yarn senly-sandbox`      |
-| `Bun`           | `bun add -D @senlys/sandbox@next`     | `bun run senly-sandbox`   |
+## Features
+
+- **Payment network simulation** — Simulate supported financial
+  networks through local endpoints.
+- **[Mobile money](https://senly.dev/docs/sandbox)** —
+  Simulate M-PESA payment prompts, transactions, cancellations,
+  payouts, and reversals.
+- **Stablecoin simulation** — Simulate USDC transfers on EVM
+  networks and Solana, and USDT transfers on Tron.
+- **Blockchain finalization** — Simulate pending transactions,
+  block progression, slot advancement, and transaction finality.
+- **Deterministic scenarios** — Reproduce successful payments,
+  insufficient funds, incorrect PINs, timeouts, and cancellations.
+- **Callback simulation** — Test delayed, duplicate, missing,
+  and retried payment notifications.
+- **Network inspection** — Inspect simulated transactions,
+  requests, callbacks, and wallet balances.
+- **In-memory testing** — Run isolated payment simulations
+  without binding a network port.
+- **Local development** — Develop payment integrations without
+  live credentials or real financial transactions.
+
+## Supported Networks
+
+| Network         | Asset or payment rail | Local endpoint                 |
+| --------------- | --------------------- | ------------------------------ |
+| M-PESA / Daraja | Mobile money          | `http://127.0.0.1:8989`        |
+| EVM             | USDC                  | `http://127.0.0.1:8989/evm`    |
+| Solana          | USDC                  | `http://127.0.0.1:8989/solana` |
+| Tron            | USDT                  | `http://127.0.0.1:8989/tron`   |
+
+Each simulated network exposes its corresponding local
+integration endpoints and simulation controls.
+
+## Architecture
+
+```mermaid
+graph TD
+    A[Application] --> B[Senly Core]
+    B --> C[Payment Integrations]
+
+    C --> D[Senly Sandbox]
+
+    D --> E[Daraja Simulator]
+    D --> F[EVM Simulator]
+    D --> G[Solana Simulator]
+    D --> H[Tron Simulator]
+
+    E --> I[Mobile Money Transactions]
+    F --> J[Blockchain Transactions]
+    G --> J
+    H --> J
+
+    D --> K[Simulation Controls]
+    D --> L[Transaction Inspection]
+    D --> M[Callback Delivery]
+```
+
+Applications interact with simulated payment endpoints through
+their payment integrations, while Sandbox provides control over
+transaction outcomes and network behavior.
+
+## Getting Started
+
+### Installation
+
+Requires Node.js 24 or later, or Bun.
+
+```sh
+npm install -D @senlys/sandbox
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm add -D @senlys/sandbox
+
+# Yarn
+yarn add -D @senlys/sandbox
+
+# Bun
+bun add -D @senlys/sandbox
+```
+
+</details>
+
+### Start the Sandbox
+
+```sh
+npx senly-sandbox
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm exec senly-sandbox
+
+# Yarn
+yarn senly-sandbox
+
+# Bun
+bun run senly-sandbox
+```
+
+</details>
+
+The sandbox starts at `http://127.0.0.1:8989` and prints
+local Daraja test credentials to the terminal.
+
+### Configure Payment Integrations
+
+Point your application at the local simulation endpoints.
+
+`.env`
 
 ```dotenv
 DARAJA_API_URL=http://127.0.0.1:8989
@@ -43,106 +156,47 @@ SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
 SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 ```
 
-## Stablecoin transfers
+Follow the [sandbox documentation](https://senly.dev/docs/sandbox)
+for complete provider configuration and simulation controls.
 
-Each `curl` example creates one simulated transfer with `amountBaseUnits` set to `"1000000"`, equal to one unit for six-decimal tokens. No real funds move.
+## Payment Scenarios
 
-Set `finalized` to `false`, advance blocks or slots, and inspect the updated state with `GET /sandbox/{network}/transfers`.
+Financial infrastructure must account for more than successful
+transactions.
 
-### USDC on EVM
+Senly Sandbox provides controlled scenarios for testing how
+applications respond to different payment outcomes.
 
-```sh
-curl -fsS http://127.0.0.1:8989/sandbox/evm/transfer \
-  -H 'Content-Type: application/json' \
-  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"1000000","finalized":false}'
+| Scenario                         | Purpose                                                |
+| -------------------------------- | ------------------------------------------------------ |
+| Successful payment               | Validate payment completion and billing state updates. |
+| Insufficient funds               | Test payment failure handling.                         |
+| Customer cancellation            | Verify cancelled payment workflows.                    |
+| Incorrect PIN                    | Test mobile money authentication failures.             |
+| Delayed callback                 | Validate asynchronous payment processing.              |
+| Duplicate callback               | Test idempotent payment handling.                      |
+| Missing callback                 | Exercise payment reconciliation workflows.             |
+| Pending blockchain transaction   | Verify behavior before transaction finality.           |
+| Finalized blockchain transaction | Validate settlement and payment confirmation.          |
 
-curl -fsS http://127.0.0.1:8989/sandbox/evm/advance-blocks \
-  -H 'Content-Type: application/json' \
-  -d '{"count":1,"finalize":true}'
+See the [test phone numbers](https://senly.dev/docs/sandbox#test-phone-numbers)
+for deterministic M-PESA payment scenarios.
 
-curl -fsS http://127.0.0.1:8989/sandbox/evm/transfers
-```
+## Automated Testing
 
-### USDC on Solana
-
-```sh
-curl -fsS http://127.0.0.1:8989/sandbox/solana/transfer \
-  -H 'Content-Type: application/json' \
-  -d '{"to":"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU","amountBaseUnits":"1000000","finalized":false}'
-
-curl -fsS http://127.0.0.1:8989/sandbox/solana/advance-slots \
-  -H 'Content-Type: application/json' \
-  -d '{"count":1,"finalize":true}'
-
-curl -fsS http://127.0.0.1:8989/sandbox/solana/transfers
-```
-
-### USDT on Tron
-
-```sh
-curl -fsS http://127.0.0.1:8989/sandbox/tron/transfer \
-  -H 'Content-Type: application/json' \
-  -d '{"to":"TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE","amountBaseUnits":"1000000","finalized":false}'
-
-curl -fsS http://127.0.0.1:8989/sandbox/tron/advance-blocks \
-  -H 'Content-Type: application/json' \
-  -d '{"count":1,"finalize":true}'
-
-curl -fsS http://127.0.0.1:8989/sandbox/tron/transfers
-```
-
-## Daraja payments
-
-Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers select the prompt outcome.
-
-```sh
-curl -fsS http://127.0.0.1:8989/sandbox/test-phone-numbers
-curl -fsS http://127.0.0.1:8989/sandbox/prompts
-```
-
-| Test phone     | Scenario              | Result code |
-| -------------- | --------------------- | ----------- |
-| `254708000000` | `interactive`         | Manual      |
-| `254708000001` | `success`             | 0           |
-| `254708000002` | `insufficient_funds`  | 1           |
-| `254708000003` | `no_response`         | 1037        |
-| `254708000004` | `cancelled`           | 1032        |
-| `254708000005` | `wrong_pin`           | 2001        |
-| `254708000006` | `subscriber_locked`   | 1001        |
-| `254708000007` | `transaction_expired` | 1019        |
-| `254708000008` | `push_failed`         | 1025        |
-| `254708000009` | `slow_success`        | 0           |
-| `254708000010` | `duplicate_callback`  | 0           |
-| `254708000011` | `lost_callback`       | 0           |
-
-Additional sandbox endpoints simulate Daraja C2B payments, B2C payouts, reversals, transaction status queries, and local wallet balances.
-
-## Sandbox controls
-
-| Request                                | Effect                                |
-| -------------------------------------- | ------------------------------------- |
-| `GET /sandbox/requests`                | Recent requests and validation errors |
-| `GET /sandbox/callbacks`               | Callback deliveries and retries       |
-| `POST /sandbox/prompts/{id}/approve`   | Approve a pending prompt              |
-| `POST /sandbox/prompts/{id}/cancel`    | Cancel a pending prompt               |
-| `POST /sandbox/prompts/{id}/wrong-pin` | Simulate an incorrect PIN             |
-| `POST /sandbox/prompts/{id}/timeout`   | Simulate a timeout                    |
-| `GET /sandbox/ledger`                  | Simulated Daraja transactions         |
-| `GET /sandbox/wallets`                 | Local wallet balances                 |
-
-`POST /sandbox/reset` clears state, callbacks, and the request log for every network while keeping issued OAuth tokens valid.
-
-## In-memory tests
-
-Call `createSandbox` to start an in-memory sandbox without a listening port. Await `callbacksSettled` before calling `close`.
+Sandbox can also run entirely in memory, allowing payment
+integrations to be tested without starting a separate HTTP server.
 
 ```ts
 import { createSandbox } from "@senlys/sandbox";
 
 const sandbox = createSandbox();
+
 try {
-	const request = new Request("http://sandbox/sandbox/test-phone-numbers");
-	const response = await sandbox.fetch(request);
+	const response = await sandbox.fetch(
+		new Request("http://sandbox/sandbox/test-phone-numbers"),
+	);
+
 	console.log(await response.json());
 	await sandbox.callbacksSettled();
 } finally {
@@ -150,12 +204,73 @@ try {
 }
 ```
 
+This allows developers to incorporate payment simulation into
+automated tests and integration testing workflows.
+
+## Development Workflow
+
+Senly Sandbox works alongside Senly CLI and Studio to provide
+a local development environment for billing infrastructure.
+
+```mermaid
+graph LR
+    A[Initialize with CLI] --> B[Build Billing Logic]
+    B --> C[Simulate Payments]
+    C --> D[Inspect with Studio]
+    D --> E[Validate Behavior]
+    E --> B
+```
+
+Developers can exercise payment integrations, inspect their
+effects on billing records, and validate application behavior
+before connecting to live financial networks.
+
+## Security
+
+Senly Sandbox is intended exclusively for local development
+and testing.
+
+- Keep the server bound to `127.0.0.1`.
+- Do not expose the sandbox to public networks.
+- Never configure production payment integrations to use
+  sandbox endpoints.
+- Use test credentials rather than production credentials.
+
+The sandbox control API accepts unauthenticated requests.
+Anyone with access to the server can manipulate simulated
+transactions and network state.
+
+Simulation does not replace testing against actual provider
+environments or validating production payment integrations.
+
+## Related Packages
+
+| Package                         | Description                                                        |
+| ------------------------------- | ------------------------------------------------------------------ |
+| [Core](../senly)                | Programmable billing engine and payment integrations.              |
+| [CLI](../cli)                   | Project initialization, diagnostics, and payment event simulation. |
+| [Studio](../studio)             | Inspection of billing records, transactions, and background jobs.  |
+| [State Machines](../machines)   | Financial resource lifecycle and transition rules.                 |
+| [Webhooks](../webhooks)         | Webhook signing, verification, and event deduplication.            |
+| [Billing Core](../billing-core) | Shared billing behavior and wallet integrations.                   |
+
 ## Documentation
 
-- [Local sandbox](https://beta.senly.dev/docs/sandbox)
-- [Test clocks](https://beta.senly.dev/docs/test-clocks)
-- [Webhook testing](https://beta.senly.dev/docs/cli/local-webhooks)
+- [Sandbox Overview](https://senly.dev/docs/sandbox)
+- [Test Phone Numbers](https://senly.dev/docs/sandbox#test-phone-numbers)
+- [Test Clocks](https://senly.dev/docs/test-clocks)
+- [Payment Triggers](https://senly.dev/docs/cli/trigger)
+- [Webhook Testing](https://senly.dev/docs/cli/local-webhooks)
+- [Payment Integrations](https://senly.dev/docs/payments)
+
+## Contributing
+
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
+
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/sandbox/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

@@ -4,19 +4,24 @@ import {
 	createCustomerPortalClient,
 } from "@senly/billing-core";
 
+import { buildPdf } from "../../../packages/senly/src/documents/pdf";
+import type { FixtureInvoice } from "./demo-transport";
+
 const API_URL = "https://fixture.test/api/billing";
 const TOKEN = "cps_fixture";
 const DAY = 86_400;
 
 type DemoState = {
+	invoicePaid: boolean;
 	cancelAtPeriodEnd: boolean;
 	defaultMethodId: string;
 	collection: "SEND_INVOICE";
-	added: { id: string; phone: string; approvesAt: number } | null;
+	saved: { id: string; phone: string }[];
+	pending: { phone: string; approvesAt: number } | null;
 	usd: boolean;
 };
 
-const planPrice = (state: DemoState) =>
+const planPrice = (state: DemoState): FixtureInvoice =>
 	state.usd
 		? { currency: "USD", amount: 3_480 }
 		: { currency: "KES", amount: 450_000 };
@@ -54,7 +59,7 @@ function invoices(now: number, state: DemoState) {
 			{
 				id: "in_fixture_open",
 				number: "ACME-0042",
-				status: "OPEN",
+				status: state.invoicePaid ? "PAID" : "OPEN",
 				currency,
 				total: amount,
 				due_date: now + 5 * DAY,
@@ -101,24 +106,16 @@ function subscriptions(now: number, state: DemoState) {
 	};
 }
 
-function settleAddedMethod(state: DemoState) {
-	if (state.added && Date.now() >= state.added.approvesAt) {
-		state.defaultMethodId = state.added.id;
-	}
-}
-
 function paymentMethods(state: DemoState) {
-	settleAddedMethod(state);
 	if (state.usd) return { data: [] };
-	const saved = [
-		{ id: "pm_fixture_main", phone: "+254 7** *** 678" },
-		{ id: "pm_fixture_work", phone: "+254 7** *** 321" },
-	];
-	if (state.added && Date.now() >= state.added.approvesAt) {
-		saved.push({ id: state.added.id, phone: state.added.phone });
+	if (state.pending && Date.now() >= state.pending.approvesAt) {
+		const id = `pm_fixture_added_${state.saved.length}`;
+		state.saved.push({ id, phone: state.pending.phone });
+		state.defaultMethodId = id;
+		state.pending = null;
 	}
 	return {
-		data: saved.map(({ id, phone }) => ({
+		data: state.saved.map(({ id, phone }) => ({
 			id,
 			provider: "DARAJA",
 			phone_number: phone,
@@ -158,14 +155,7 @@ function usage(now: number) {
 	};
 }
 
-function createDemoPortalFetch(scenario: string | null) {
-	const state: DemoState = {
-		cancelAtPeriodEnd: false,
-		defaultMethodId: scenario === "stablecoin" ? "" : "pm_fixture_main",
-		collection: "SEND_INVOICE",
-		added: null,
-		usd: scenario === "stablecoin",
-	};
+function createDemoPortalFetch(scenario: string | null, state: DemoState) {
 	return async (input: string, init?: RequestInit): Promise<Response> => {
 		if (scenario === "expired") return json({ code: "UNAUTHORIZED" }, 401);
 		if (scenario === "error") return json({ code: "INTERNAL" }, 500);
@@ -193,8 +183,7 @@ function createDemoPortalFetch(scenario: string | null) {
 				const phone = maskPhone(
 					/"phone_number":"([^"]*)"/.exec(String(init?.body ?? ""))?.[1] ?? "",
 				);
-				state.added = {
-					id: "pm_fixture_added",
+				state.pending = {
 					phone,
 					approvesAt: Date.now() + 6_000,
 				};
@@ -222,13 +211,82 @@ function createDemoPortalFetch(scenario: string | null) {
 /** A portal client served by in-memory demo data. `?portal=invoice` bills the plan by invoice; `?portal=stablecoin` bills a USD plan by invoice with no saved methods; `?portal=expired` or `?portal=error` picks a failure. Paying an invoice opens the demo checkout, and an added number is approved after 6 seconds. */
 export function createFixturePortalClient(
 	search: string,
-	openCheckout: () => CheckoutClient,
+	openCheckout: (price: FixtureInvoice) => CheckoutClient,
 ): CustomerPortalClient {
+	const scenario = new URLSearchParams(search).get("portal");
+	const state: DemoState = {
+		invoicePaid: false,
+		cancelAtPeriodEnd: false,
+		defaultMethodId: scenario === "stablecoin" ? "" : "pm_fixture_main",
+		collection: "SEND_INVOICE",
+		saved: [
+			{ id: "pm_fixture_main", phone: "+254 7** *** 678" },
+			{ id: "pm_fixture_work", phone: "+254 7** *** 321" },
+		],
+		pending: null,
+		usd: scenario === "stablecoin",
+	};
+	const documents = new Map<string, string>();
 	const client = createCustomerPortalClient({
 		apiURL: API_URL,
 		token: TOKEN,
-		fetch: createDemoPortalFetch(new URLSearchParams(search).get("portal")),
+		fetch: createDemoPortalFetch(scenario, state),
 		locales: "en-KE",
 	});
-	return { ...client, invoiceCheckout: async () => openCheckout() };
+	return {
+		...client,
+		async invoiceCheckout(id) {
+			if (id !== "in_fixture_open" || state.invoicePaid)
+				throw new Error("No open invoice");
+			const method = state.saved.find(({ id }) => id === state.defaultMethodId);
+			const checkout = openCheckout({
+				...planPrice(state),
+				phone: method?.phone,
+			});
+			const unsubscribe = checkout.subscribe(() => {
+				if (checkout.getSnapshot().attempt?.stage !== "succeeded") return;
+				unsubscribe();
+				state.invoicePaid = true;
+				void client.refresh();
+			});
+			return checkout;
+		},
+		invoicePdfUrl(id) {
+			const data = client.getSnapshot().data;
+			const invoice = data?.invoices.find((row) => row.id === id);
+			if (!invoice) throw new Error("Invoice not found");
+			const title = `Invoice ${invoice.number}`;
+			const lines = [
+				title,
+				`${data?.merchantName} · ${invoice.date}`,
+				`Billed to ${data?.customer.name}`,
+				`Pro Plan · 3 months · ${invoice.amount}`,
+				invoice.status === "paid" ? "Paid" : `Open · Due ${invoice.dueDate}`,
+			];
+			const pdf = buildPdf({
+				title,
+				pages: [
+					lines.map((text, index) => ({
+						kind: "text",
+						x: 48,
+						y: 780 - index * 32,
+						text,
+						font: index === 0 ? "bold" : "regular",
+						size: index === 0 ? 20 : 12,
+					})),
+				],
+			});
+			const previous = documents.get(id);
+			if (previous) URL.revokeObjectURL(previous);
+			const url = URL.createObjectURL(
+				new Blob([pdf], { type: "application/pdf" }),
+			);
+			documents.set(id, url);
+			return url;
+		},
+		destroy() {
+			for (const url of documents.values()) URL.revokeObjectURL(url);
+			client.destroy();
+		},
+	};
 }

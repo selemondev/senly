@@ -1,62 +1,126 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Billing Core</h1>
 
 <p align="center">
-  Private workspace package with framework-independent checkout logic, price formatting, and labels for React, Vue, and Svelte.
+  Framework-independent foundations for billing interfaces.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ui/pricing-table"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/ui">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/billing-core">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-This private workspace package is bundled into the public React, Vue, and Svelte packages and is not published to npm.
+## Introduction
 
-## Detect yearly pricing
+Senly Billing Core provides the shared logic, state management,
+formatting, and styles that power Senly's billing components
+across React, Vue, and Svelte.
 
-Inspect whether any plan includes a yearly price with `hasYearlyPricing`.
+It separates billing behavior from framework-specific rendering,
+allowing each integration to provide a consistent experience
+without duplicating the underlying implementation.
+
+## Features
+
+- **Framework-independent logic** — Shared behavior without
+  dependencies on a specific frontend framework.
+- **State management** — State-driven billing interactions
+  powered by XState.
+- **Pricing** — Billing intervals, plan selection, pricing
+  calculations, and currency presentation.
+- **Checkout** — Payment method selection, checkout state,
+  and payment interactions.
+- **Customer portal** — Shared presentation logic for
+  subscriptions, invoices, and account management.
+- **Wallet integrations** — EVM, WalletConnect, Solana,
+  and Tron.
+- **Data visualization** — Shared utilities for presenting
+  billing and usage data.
+- **Shared styles** — Consistent styling across framework
+  implementations.
+
+## Architecture
+
+Billing Core serves as the shared foundation for Senly's
+framework-specific billing components.
+
+```mermaid
+graph TD
+    A["@senly/react"] --> D["@senly/billing-core"]
+    B["@senly/vue"] --> D
+    C["@senly/svelte"] --> D
+
+    D --> E[State Management]
+    D --> F[Billing Logic]
+    D --> G[Formatting]
+    D --> H[Wallet Integrations]
+    D --> I[Shared Styles]
+```
+
+Each framework handles its own rendering and integration while
+Billing Core provides the underlying behavior.
+
+## Getting Started
+
+### Installation
+
+Billing Core is an internal package within the Senly workspace
+and is not published independently.
+
+For application development, use the corresponding
+[framework-specific billing components](https://senly.dev/docs/ui).
+
+For workspace development, follow the
+[project setup instructions](../../CONTRIBUTING.md#set-up-the-project).
+
+### Basic Usage
+
+The following example demonstrates shared pricing logic used
+by framework-specific billing components.
 
 ```ts
 import { hasYearlyPricing } from "@senly/billing-core";
 
 const plans = [
 	{
-		id: "starter-usd",
-		name: "Starter (USD)",
-		price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-		features: ["Usage reports", "Team access"],
-	},
-	{
-		id: "pro-kes",
-		name: "Pro (KES)",
-		price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
-		features: ["Usage reports", "Team access"],
+		id: "pro",
+		name: "Pro",
+		price: {
+			monthly: "USD 20",
+			yearly: "USD 200",
+		},
+		features: ["Team access"],
 	},
 ];
-console.log(hasYearlyPricing(plans));
+
+const showYearly = hasYearlyPricing(plans);
 ```
 
-The helper returns `true` when any plan includes yearly pricing and `false` otherwise. Use the boolean to show or hide an interval toggle. Keep DOM rendering, state, and events inside the framework packages.
+## Related Packages
 
-## Source files
+| Package             | Description                      |
+| ------------------- | -------------------------------- |
+| [React](../react)   | React billing components.        |
+| [Vue](../vue)       | Vue billing components.          |
+| [Svelte](../svelte) | Svelte billing components.       |
+| [UI](../ui)         | Accessible interface primitives. |
+| [Shared](../shared) | Common contracts and utilities.  |
+| [Core](../senly)    | Senly's billing engine.          |
 
-- [`checkout-client.ts`](./src/checkout-client.ts)
-- [`pricing-table.ts`](./src/pricing-table.ts)
-- [`customer-portal.ts`](./src/customer-portal.ts)
-- [`format.ts`](./src/format.ts)
+## Contributing
 
-## Documentation
+Contributions are welcome. Follow the
+[contributing guide](../../CONTRIBUTING.md) to get started.
 
-- [Checkout](https://beta.senly.dev/docs/ui/checkout)
-- [Pricing tables](https://beta.senly.dev/docs/ui/pricing-table)
-- [Customer portal](https://beta.senly.dev/docs/ui/customer-portal)
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/billing-core/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

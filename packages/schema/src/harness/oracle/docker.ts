@@ -74,7 +74,7 @@ export const startContainer = async (options: {
 	containerPort: number;
 	env: Record<string, string>;
 	/** Resolves once the server accepts connections. */
-	ready: (port: number) => Promise<void>;
+	ready: (port: number, containerId: string) => Promise<void>;
 	/** Extra arguments after the image name. */
 	command?: string[];
 }): Promise<Container> => {
@@ -122,7 +122,7 @@ export const startContainer = async (options: {
 	let lastError: unknown;
 	while (Date.now() < deadline) {
 		try {
-			await options.ready(port);
+			await options.ready(port, id);
 			return { id, port, stop };
 		} catch (error) {
 			lastError = error;

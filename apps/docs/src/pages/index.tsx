@@ -4,11 +4,11 @@ import { Suspense } from "react";
 import { Billing } from "@/components/landing/billing";
 import { Cli } from "@/components/landing/cli";
 import { Closing } from "@/components/landing/closing";
-import { Compare } from "@/components/landing/compare";
 import { ComponentsShowcase } from "@/components/landing/components-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
 import { Frameworks } from "@/components/landing/frameworks";
 import { Hero } from "@/components/landing/hero";
+import { Industries } from "@/components/landing/industries";
 import { Band } from "@/components/landing/kit";
 import { Platform } from "@/components/landing/platform";
 import { Studio } from "@/components/landing/studio";
@@ -38,7 +38,7 @@ export default function HomePage() {
 				</Suspense>
 			</Band>
 			<Suspense>
-				<ComponentsShowcase />
+				<Industries />
 			</Suspense>
 			<Band tone="inverse" notch="both">
 				<Suspense>
@@ -46,7 +46,7 @@ export default function HomePage() {
 				</Suspense>
 			</Band>
 			<Suspense>
-				<Compare />
+				<ComponentsShowcase />
 			</Suspense>
 			<Band tone="inverse" notch="both">
 				<Suspense>

@@ -1,83 +1,237 @@
 <p align="center">
-  <a href="https://beta.senly.dev"><img src="https://beta.senly.dev/logo-mark.svg" alt="Senly" width="88" /></a>
+  <a href="https://senly.dev">
+    <img src="https://senly.dev/logo-mark.svg" alt="Senly" width="88" />
+  </a>
 </p>
 
 <h1 align="center">Senly Svelte</h1>
 
 <p align="center">
-  Render pricing tables, checkout screens, customer portals, invoices, and usage charts in Svelte 5 applications.
+  Composable billing interfaces for Svelte applications.
 </p>
 
 <p align="center">
-  <a href="https://beta.senly.dev/docs/ui/svelte"><strong>Documentation</strong></a>
-  ·
-  <a href="https://github.com/selemondev/senly/tree/dev/packages/svelte">Source</a>
-  ·
-  <a href="https://github.com/selemondev/senly/issues/new">Report a bug</a>
+  <a href="https://senly.dev/docs/ui/svelte">Documentation</a> ·
+  <a href="https://github.com/selemondev/senly/tree/dev/packages/svelte">Source</a> ·
+  <a href="https://senly.dev">Senly</a>
 </p>
 
-## Quick start
+## Introduction
 
-Svelte billing components require Svelte 5.57 or later.
+Senly Svelte provides the components and shared billing behavior
+needed to build customer-facing billing experiences in Svelte.
 
-| Package manager | Install                           |
-| --------------- | --------------------------------- |
-| `npm`           | `npm install @senlys/svelte@next` |
-| `pnpm`          | `pnpm add @senlys/svelte@next`    |
-| `Yarn`          | `yarn add @senlys/svelte@next`    |
-| `Bun`           | `bun add @senlys/svelte@next`     |
+Built on Senly Billing Core and Senly UI, it brings pricing,
+checkout, subscription management, usage visualization, and
+payment interactions into a composable component ecosystem.
 
-## Handle plan selection
+Developers can integrate complete billing interfaces into their
+applications or compose individual components to build experiences
+around their own products, business models, and design requirements.
 
-Render `PricingTable` and store the chosen plan ID and interval in reactive state.
+## Features
+
+- **Native Svelte integration** — Billing components designed
+  for Svelte 5 applications.
+- **[Pricing tables](https://senly.dev/docs/ui/pricing-table)** —
+  Present products, pricing models, feature comparisons,
+  and billing intervals.
+- **[Checkout](https://senly.dev/docs/ui/checkout)** —
+  Build customer-facing payment experiences with payment
+  selection and transaction status updates.
+- **[Customer portal](https://senly.dev/docs/ui/customer-portal)** —
+  Provide interfaces for subscription management, invoice
+  history, and billing information.
+- **Usage visualization** — Present metered consumption,
+  resource allowances, and remaining usage.
+- **[Usage alerts](https://senly.dev/docs/usage-limits)** —
+  Allow customers to configure consumption thresholds
+  and notification preferences.
+- **Prepaid credits** — Display available credit balances
+  and consumption.
+- **[Wallet integrations](https://senly.dev/docs/ui/wallets)** —
+  Support stablecoin payment experiences through connected wallets.
+- **Accessibility** — Build on shared accessible interface
+  primitives from Senly UI.
+- **Customization** — Compose billing interfaces around your
+  application's branding and design requirements.
+- **Shared billing behavior** — Reuse state management,
+  formatting, and interaction logic from Billing Core.
+
+## Architecture
+
+```mermaid
+graph TD
+    A[Svelte Application] --> B[Senly Svelte]
+
+    B --> C[Senly UI]
+    B --> D[Senly Billing Core]
+
+    C --> E[Interface Primitives]
+    D --> F[State Management]
+    D --> G[Billing Logic]
+    D --> H[Formatting]
+    D --> I[Wallet Integrations]
+
+    B --> J[Senly Billing API]
+    J --> K[Senly Core]
+```
+
+Senly Svelte handles framework-specific rendering and integration,
+while Billing Core provides shared billing behavior and Senly UI
+provides the underlying interface primitives.
+
+Financial operations remain the responsibility of the server-side
+billing infrastructure.
+
+## Components
+
+| Component                                                    | Description                                                          |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [Pricing Table](https://senly.dev/docs/ui/pricing-table)     | Product pricing, plan comparisons, and billing intervals.            |
+| [Checkout](https://senly.dev/docs/ui/checkout)               | Payment selection, transaction status, and checkout experiences.     |
+| [Customer Portal](https://senly.dev/docs/ui/customer-portal) | Subscription management, invoices, and customer billing information. |
+| Usage Meters                                                 | Visualization of resource consumption and usage allowances.          |
+| Credit Balances                                              | Presentation of available prepaid credits.                           |
+| [Usage Alerts](https://senly.dev/docs/usage-limits)          | Customer-configurable consumption thresholds and notifications.      |
+| [Wallets](https://senly.dev/docs/ui/wallets)                 | Wallet connections and stablecoin payment interactions.              |
+
+Explore the [Svelte documentation](https://senly.dev/docs/ui/svelte)
+for available components, configuration, and usage examples.
+
+## Getting Started
+
+### Installation
+
+Requires Svelte 5.57 or later and a build tool that supports
+CSS imports.
+
+```sh
+npm install @senlys/svelte
+```
+
+<details>
+<summary>pnpm, Yarn, or Bun</summary>
+
+```sh
+# pnpm
+pnpm add @senlys/svelte
+
+# Yarn
+yarn add @senlys/svelte
+
+# Bun
+bun add @senlys/svelte
+```
+
+</details>
+
+### Basic Usage
+
+Import the shared styles and render usage meters within
+a Svelte component.
+
+`src/lib/Usage.svelte`
 
 ```svelte
 <script lang="ts">
-	import { PricingTable } from "@senlys/svelte";
-	import "@senlys/svelte/styles.css";
+  import "@senlys/svelte/styles.css";
+  import { UsageMeters } from "@senlys/svelte";
 
-	let selection = $state("");
-	const plans = [
-		{
-			id: "starter-usd",
-			name: "Starter (USD)",
-			price: { monthly: "USD 15 / month", yearly: "USD 150 / year" },
-			features: ["Usage reports", "Team access"],
-		},
-		{
-			id: "pro-kes",
-			name: "Pro (KES)",
-			price: { monthly: "KES 1,500 / month", yearly: "KES 15,000 / year" },
-			features: ["Usage reports", "Team access"],
-		},
-	];
-
-	function select(id: string, interval: string) {
-		selection = id + " · " + interval;
-	}
+  const meters = [
+    {
+      id: "storage",
+      name: "Storage",
+      used: 4,
+      limit: 10,
+      unit: "GB",
+    },
+  ];
 </script>
 
-<PricingTable {plans} onSelect={select} />
-<p aria-live="polite">{selection}</p>
+<UsageMeters {meters} />
 ```
 
-Picking a tier updates the active selection. Pass only the plan ID and billing interval to a server checkout endpoint. Import the stylesheet once in the root layout, and make sure that the server resolves plan prices before creating a checkout session.
+This example presents storage consumption against a defined
+usage allowance.
 
-## Billing components
+Applications can populate these components with usage information
+retrieved from their server-side billing infrastructure.
 
-| Component        | Guide                                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `PricingTable`   | [Plan selection and billing intervals](https://beta.senly.dev/docs/ui/pricing-table)         |
-| `Checkout`       | [Checkout sessions and payment methods](https://beta.senly.dev/docs/ui/checkout)             |
-| `CustomerPortal` | [Customer billing details and subscriptions](https://beta.senly.dev/docs/ui/customer-portal) |
-| `UsageChart`     | [Usage meters and events](https://beta.senly.dev/docs/metering)                              |
+See the [metering documentation](https://senly.dev/docs/metering)
+for configuring meters and consumption-based billing.
+
+## Building Billing Interfaces
+
+Senly Svelte provides reusable billing components for applications,
+commerce frameworks, billing platforms, and other products that
+require customer-facing financial interfaces.
+
+Components can be embedded within existing application pages
+or composed into dedicated billing experiences.
+
+Developers retain control over:
+
+- Application routing and authentication.
+- Layout, styling, and branding.
+- Product presentation and pricing models.
+- Customer-facing billing workflows.
+- Server-side billing infrastructure.
+
+Senly Svelte provides the interface layer without prescribing
+the architecture of the surrounding application.
+
+## Security
+
+Billing interfaces operate against server-side billing infrastructure.
+
+Keep payment credentials, database connections, and privileged
+billing operations on the server.
+
+Validate customer identity, resource ownership, and authorization
+before exposing billing operations to client-side components.
+
+Displayed usage limits, credit balances, and payment states
+should not replace server-side enforcement of billing rules.
+
+## Related Packages
+
+| Package                         | Description                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| [Billing Core](../billing-core) | Shared billing behavior, state management, formatting, and wallet integrations. |
+| [UI](../ui)                     | Accessible interface primitives.                                                |
+| [Core](../senly)                | Programmable billing engine and financial operations.                           |
+| [React](../react)               | Framework-specific billing components for React.                                |
+| [Vue](../vue)                   | Framework-specific billing components for Vue.                                  |
+| [Ingestion](../ingestion)       | Transform resource consumption into billable usage events.                      |
+| [Sandbox](../sandbox)           | Local financial network simulation.                                             |
+| [Studio](../studio)             | Inspection and administration of billing infrastructure.                        |
 
 ## Documentation
 
-- [Svelte setup](https://beta.senly.dev/docs/ui/svelte)
-- [Stylesheets](https://beta.senly.dev/docs/ui/styles)
-- [Server rendering](https://beta.senly.dev/docs/ui/server-rendering)
+- [Svelte Components](https://senly.dev/docs/ui/svelte)
+- [Pricing Table](https://senly.dev/docs/ui/pricing-table)
+- [Checkout](https://senly.dev/docs/ui/checkout)
+- [Customer Portal](https://senly.dev/docs/ui/customer-portal)
+- [Usage Metering](https://senly.dev/docs/metering)
+- [Usage Limits](https://senly.dev/docs/usage-limits)
+- [Wallet Integrations](https://senly.dev/docs/ui/wallets)
+- [Senly UI](https://senly.dev/docs/ui)
+
+## Contributing
+
+Senly Svelte is free and open-source software.
+
+Contributions to billing components, accessibility,
+framework integration, shared billing behavior, and
+documentation are welcome.
+
+Follow the [contributing guide](../../CONTRIBUTING.md)
+to get started.
+
+[Report an Issue](https://github.com/selemondev/senly/issues) ·
+[Discussions](https://github.com/selemondev/senly/discussions)
 
 ## License
 
-This package is open-source software under the [MIT license](https://github.com/selemondev/senly/blob/dev/packages/svelte/LICENSE). © 2026 Senly.
+[MIT](LICENSE) © 2026 Selemon Brahanu.

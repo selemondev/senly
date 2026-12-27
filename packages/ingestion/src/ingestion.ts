@@ -5,16 +5,18 @@ import type {
 	IngestionCustomer,
 	IngestionRuntime,
 	IngestionStore,
+	LeasedIngestionStore,
 	IngestionStrategy,
 	MeterEvent,
 	MeterEventSink,
+	StoredCheckpoint,
 } from "./types";
 
 export interface IngestionOptions {
 	/** Where events go: the Senly instance, or anything with `meterEvents.batch`. */
 	billing: MeterEventSink;
 	/** Keeps counter and gauge checkpoints across restarts. Defaults to process memory. */
-	store?: IngestionStore;
+	store?: IngestionStore | LeasedIngestionStore;
 	/** Maximum pending events and, separately, concurrent hardware readings. Defaults to 10,000. */
 	maxPending?: number;
 	/** Milliseconds between batch sends and due-reading checks. Defaults to 1000. */
@@ -45,10 +47,21 @@ export interface Ingestion {
 
 /** An `IngestionStore` that lives in process memory; checkpoints are lost on restart. */
 export const memoryStore = (): IngestionStore => {
-	const values = new Map<string, string>();
+	const values = new Map<string, StoredCheckpoint>();
 	return {
-		get: async (key) => values.get(key),
-		set: async (key, value) => values.set(key, value),
+		get: async (key) => values.get(key) ?? null,
+		compareAndSwap: async (key, expected, next, expectedValue) => {
+			const current = values.get(key);
+			if (current?.revision === next.revision)
+				return current.value === next.value;
+			if (
+				(current?.revision ?? null) !== expected ||
+				current?.value !== expectedValue
+			)
+				return false;
+			values.set(key, Object.freeze({ ...next }));
+			return true;
+		},
 	};
 };
 
@@ -69,11 +82,16 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 	};
 	const outbox = new Outbox(options.billing, report, options.maxPending);
 	const series = new Map<string, DueSeries>();
+	let closing: Promise<void> | undefined;
 	const runtime: IngestionRuntime = {
 		store: options.store ?? memoryStore(),
-		send: (event) => outbox.send(event),
+		isClosing: () => closing !== undefined,
+		send: (event) => (closing ? Promise.resolve("unsent") : outbox.send(event)),
 		reserveEvents: (count) => outbox.reserveEvents(count),
-		sendReserved: (event) => outbox.sendReserved(event),
+		cancelEvents: (reserved) => outbox.cancelEvents(reserved),
+		reserveRecovery: (count) => outbox.reserveRecovery(count),
+		sendReserved: (event, signal, onSettled) =>
+			outbox.sendReserved(event, signal, onSettled),
 		reserveReading: () => outbox.reserveReading(),
 		releaseReading: () => outbox.releaseReading(),
 		report,
@@ -94,6 +112,20 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 		await Promise.all(
 			[...series.values()].map((item) => item.emitIfDue(now, force)),
 		);
+	};
+
+	const drain = async (mode: "now" | "final") => {
+		await emitSeries(true);
+		for (;;) {
+			await outbox.flush(mode);
+			const { pendingEvents, limit, retryAttempt } = outbox.stats();
+			if (retryAttempt || pendingEvents >= limit) return;
+			const waiting = [...series.values()].filter((item) => item.hasBacklog);
+			if (!waiting.length) return;
+			await Promise.all(
+				waiting.map((item) => item.emitIfDue(Date.now(), true)),
+			);
+		}
 	};
 
 	let emitting = false;
@@ -125,30 +157,37 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 			ingest: (eventName) => ({
 				eventName,
 				report,
-				client: (customer) =>
-					strategy.client({
+				client: (customer) => {
+					if (closing) throw new Error("Ingestion is closed");
+					return strategy.client({
 						eventName,
 						externalCustomerId: customer.externalCustomerId,
 						device: customer.device ?? DEFAULT_DEVICE,
 						runtime,
-					}),
+					});
+				},
 			}),
 		}),
 		stats: () => outbox.stats(),
 		send: (event) => {
-			if (!outbox.reserveEvents(1)) return false;
+			if (closing || !outbox.reserveEvents(1)) return false;
 			void outbox.sendReserved(event);
 			return true;
 		},
-		flush: async () => {
-			await emitSeries(true);
-			await outbox.flush("now");
-		},
-		close: async () => {
+		flush: () => closing ?? drain("now"),
+		close: () => {
 			clearInterval(timer);
-			await emitSeries(true);
-			await outbox.flush("final");
-			await Promise.all([...series.values()].map((item) => item.idle()));
+			closing ??= Promise.resolve().then(async () => {
+				try {
+					await drain("final");
+					await Promise.all([...series.values()].map((item) => item.idle()));
+				} finally {
+					await Promise.all(
+						[...series.values()].map((item) => item.release?.()),
+					);
+				}
+			});
+			return closing;
 		},
 	};
 }

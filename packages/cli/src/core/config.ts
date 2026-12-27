@@ -1,7 +1,11 @@
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-import { BILLING_FILE_CANDIDATES } from "@senly/shared";
+import {
+	BILLING_FILE_CANDIDATES,
+	type BillingModuleExports,
+	resolveBillingConfig,
+} from "@senly/shared";
 import { createJiti } from "jiti";
 
 import { resolveEncryptedEnv } from "./encrypted-env";
@@ -67,11 +71,6 @@ const findConfig = async (
 	});
 };
 
-interface BillingModuleExports {
-	billing?: unknown;
-	default?: unknown;
-}
-
 const isInstance = (value: unknown): value is LoadedConfig["instance"] =>
 	value instanceof Object &&
 	!(value instanceof Function) &&
@@ -122,9 +121,12 @@ export const discoverConfig = async (opts: {
 
 	const introspect = process.env.SENLY_INTROSPECT;
 	process.env.SENLY_INTROSPECT = "1";
-	let mod: BillingModuleExports;
+	let instance: LoadedConfig["instance"] | undefined;
 	try {
-		mod = await load(path);
+		const mod = await load(path);
+		instance =
+			[mod.billing, mod.default, ...Object.values(mod)].find(isInstance) ??
+			(await resolveBillingConfig(mod, isInstance));
 	} catch (error) {
 		throw new CliError({
 			reason: "invalid_config",
@@ -137,9 +139,6 @@ export const discoverConfig = async (opts: {
 		else process.env.SENLY_INTROSPECT = introspect;
 	}
 
-	const instance = [mod.billing, mod.default, ...Object.values(mod)].find(
-		isInstance,
-	);
 	if (instance === undefined) {
 		throw new CliError({
 			reason: "invalid_config",
@@ -147,7 +146,7 @@ export const discoverConfig = async (opts: {
 			rows: [
 				[
 					"Expected",
-					"an export named billing or default, created with createSenly",
+					"an instance created with createSenly or a default export from defineSenlyConfig",
 				],
 			],
 			data: { path: shown },

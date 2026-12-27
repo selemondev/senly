@@ -1,6 +1,6 @@
 {
   "name": "@senly/vue",
-  "version": "0.0.0",
+  "version": "0.2.1",
   "description": "Billing components for Senly in Vue: checkout, pricing table, customer portal, invoices and usage.",
   "keywords": [
     "billing",
@@ -129,7 +129,7 @@
     "@solana/wallet-standard-features": "^1.5.0",
     "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
-    "viem": "^2.58.0",
+    "viem": "^2.58.10",
     "vue": ">=3.5.0"
   },
   "peerDependenciesMeta": {

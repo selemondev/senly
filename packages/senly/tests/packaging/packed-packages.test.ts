@@ -3,7 +3,6 @@ import {
 	access,
 	mkdir,
 	mkdtemp,
-	readdir,
 	readFile,
 	rm,
 	writeFile,
@@ -21,7 +20,7 @@ import {
 	type TestRedis,
 } from "@/test-support/redis-harness";
 
-import { packWorkspaces } from "../../../../tools/release/pack-workspaces.ts";
+import { verifiedEntries } from "../../../../tools/release/publish-all.ts";
 
 const run = promisify(execFile);
 
@@ -63,18 +62,20 @@ type Packed = {
 };
 
 const CONSUMER_PACKAGES = [
-	"@senly/core",
-	"@senly/webhooks",
-	"@senly/redis",
-	"@senly/react",
-	"@senly/svelte",
-	"@senly/vue",
-	"@senly/ui",
+	"@senlys/core",
+	"@senlys/webhooks",
+	"@senlys/redis",
+	"@senlys/react",
+	"@senlys/svelte",
+	"@senlys/vue",
+	"@senlys/ui",
 ];
 
 let work = "";
 let consumer = "";
 const packed: Packed[] = [];
+const overrides: Record<string, string> = {};
+const integrity: Record<string, string> = {};
 
 const LEAKED_PATH =
 	/(^|\/)(tests?|__tests__|__mocks__|node_modules|\.turbo)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tsconfig[^/]*\.json|\.env[^/]*|vitest\.config\.[cm]?[jt]s|\.DS_Store)$/;
@@ -125,17 +126,46 @@ const listFiles = async (tarball: string): Promise<string[]> => {
 		.map((line) => line.slice("package/".length));
 };
 
+const install = async (dir: string, dependencies: Record<string, string>) => {
+	await mkdir(dir);
+	await writeFile(
+		join(dir, "package.json"),
+		JSON.stringify({
+			name: "consumer",
+			private: true,
+			type: "module",
+			dependencies,
+			overrides,
+		}),
+	);
+	await run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts"], {
+		cwd: dir,
+		timeout: 200_000,
+	});
+};
+
 beforeAll(async () => {
 	work = await mkdtemp(join(tmpdir(), "senly-packed-"));
-	const tarballs = join(work, "tarballs");
-	await mkdir(tarballs);
-	consumer = join(work, "consumer");
-	await mkdir(consumer);
-
-	packWorkspaces(tarballs);
-
-	const overrides: Record<string, string> = {};
-	for (const file of (await readdir(tarballs)).sort()) {
+	const release = process.env.SENLY_RELEASE_TARBALLS;
+	const tarballs =
+		release === undefined ? join(work, "tarballs") : resolve(release);
+	const version = z
+		.object({ version: z.string() })
+		.parse(
+			JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")),
+		).version;
+	if (release === undefined) {
+		await run(
+			"bun",
+			["tools/release/pack-all.ts", "--out", tarballs, "--version", version],
+			{ cwd: repoRoot },
+		);
+	}
+	const entries = verifiedEntries(
+		join(tarballs, "publish-order.json"),
+		version,
+	);
+	for (const { name, file, integrity: digest } of entries) {
 		const tarball = join(tarballs, file);
 		const files = await listFiles(tarball);
 		const extracted = join(work, "extract", file.replace(/\.tgz$/, ""));
@@ -150,56 +180,57 @@ beforeAll(async () => {
 		const manifest = manifestSchema.parse(
 			JSON.parse(await readFile(join(extracted, "package.json"), "utf8")),
 		);
-		overrides[manifest.name] = `file:${tarball}`;
+		expect(manifest.name).toBe(name);
+		overrides[name] = `file:${tarball}`;
+		integrity[name] = digest;
 		packed.push({ name: manifest.name, dir: extracted, manifest, files });
 	}
 
-	const dependencies = Object.fromEntries(
-		CONSUMER_PACKAGES.map((name) => [name, overrides[name]]),
-	);
-	await writeFile(
-		join(consumer, "package.json"),
-		JSON.stringify({
-			name: "consumer",
-			private: true,
-			type: "module",
-			dependencies: {
-				...dependencies,
-				bullmq: "^6.3.15",
-				ioredis: "^6.0.0",
-				react: "^19.3.1",
-				"@types/react": "^19.3.0",
-				"@types/node": "^22.0.0",
-			},
-			overrides,
-		}),
-	);
-	await run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts"], {
-		cwd: consumer,
-		timeout: 200_000,
+	consumer = join(work, "consumer");
+	await install(consumer, {
+		...Object.fromEntries(
+			CONSUMER_PACKAGES.map((name) => [name, overrides[name]]),
+		),
+		bullmq: "^6.3.15",
+		ioredis: "^6.0.0",
+		react: "^19.3.1",
+		"@types/react": "^19.3.0",
+		"@types/node": "^22.0.0",
 	});
 }, 280_000);
 
 afterAll(async () => {
 	if (work) await rm(work, { recursive: true, force: true });
-});
+}, 60_000);
 
 describe("packed tarballs", () => {
-	test("every published package packs", () => {
-		expect(packed.map((pkg) => pkg.name)).toEqual(
-			expect.arrayContaining([
-				"@senly/core",
-				"@senly/react",
-				"@senly/ui",
-				"@senly/webhooks",
-			]),
-		);
-	});
+	test("npm installs every public package from the verified release archives", async () => {
+		const all = join(work, "all");
+		await install(all, overrides);
+		const { packages } = z
+			.object({
+				packages: z.record(
+					z.string(),
+					z.object({
+						integrity: z.string().optional(),
+						resolved: z.string().optional(),
+					}),
+				),
+			})
+			.parse(
+				JSON.parse(await readFile(join(all, "package-lock.json"), "utf8")),
+			);
+		for (const [name, digest] of Object.entries(integrity)) {
+			const entry = packages[`node_modules/${name}`];
+			expect(entry?.resolved).toMatch(/^file:/);
+			expect(entry?.integrity).toBe(digest);
+		}
+	}, 220_000);
 
 	test("each public package ships its own README", async () => {
 		for (const pkg of packed) {
 			const readme = await readFile(join(pkg.dir, "README.md"), "utf8");
-			expect(readme).toContain(pkg.name.replace("@senly/", "@senlys/"));
+			expect(readme).toContain(pkg.name);
 		}
 	});
 
@@ -214,6 +245,9 @@ describe("packed tarballs", () => {
 	});
 
 	test("the public install works without private workspace packages", async () => {
+		await expect(
+			access(join(consumer, "node_modules", "@senly")),
+		).rejects.toThrow();
 		for (const name of [
 			"machines",
 			"errors",
@@ -223,7 +257,7 @@ describe("packed tarballs", () => {
 			"telemetry",
 		]) {
 			await expect(
-				access(join(consumer, "node_modules", "@senly", name)),
+				access(join(consumer, "node_modules", "@senlys", name)),
 			).rejects.toThrow();
 		}
 		await run(
@@ -233,9 +267,9 @@ describe("packed tarballs", () => {
 				"-e",
 				`
 			import assert from "node:assert/strict";
-			import { WebhookVerificationError } from "@senly/core/errors";
-			import { WebhookVerificationError as VerificationError } from "@senly/webhooks";
-			import { createSenly, shared } from "@senly/core";
+			import { WebhookVerificationError } from "@senlys/core/errors";
+			import { WebhookVerificationError as VerificationError } from "@senlys/webhooks";
+			import { createSenly, shared } from "@senlys/core";
 			assert.deepEqual(shared.addMoney(shared.money(150000, "KES"), shared.money(5000, "KES")), { amount: 155000, currency: "KES" });
 			assert.equal(VerificationError, WebhookVerificationError);
 			assert.equal(typeof createSenly, "function");
@@ -273,8 +307,8 @@ describe("packed tarballs", () => {
 	});
 
 	test("one route-tracing store is shared by the core entry and every built-in plugin", async () => {
-		const core = packed.find((pkg) => pkg.name === "@senly/core");
-		if (!core) throw new Error("@senly/core was not packed");
+		const core = packed.find((pkg) => pkg.name === "@senlys/core");
+		if (!core) throw new Error("@senlys/core was not packed");
 		const definers: string[] = [];
 		for (const file of core.files.filter((f) => /^dist\/.*\.js$/.test(f))) {
 			const source = await readFile(join(core.dir, file), "utf8");
@@ -285,15 +319,15 @@ describe("packed tarballs", () => {
 });
 
 describe("a TypeScript consumer of the tarballs", () => {
-	test("typechecks under NodeNext with skipLibCheck off, with no errors from @senly declarations", async () => {
+	test("typechecks under NodeNext with skipLibCheck off, with no errors from @senlys declarations", async () => {
 		await writeFile(
 			join(consumer, "consumer.tsx"),
 			[
-				'import { createSenly, type SenlyOptions } from "@senly/core";',
-				'import { github, slack } from "@senly/core/plugins";',
-				'import { ApiError } from "@senly/core/errors";',
-				'import { PricingTable } from "@senly/react";',
-				'import { Button } from "@senly/ui/react/button";',
+				'import { createSenly, type SenlyOptions } from "@senlys/core";',
+				'import { github, slack } from "@senlys/core/plugins";',
+				'import { ApiError } from "@senlys/core/errors";',
+				'import { PricingTable } from "@senlys/react";',
+				'import { Button } from "@senlys/ui/react/button";',
 				"",
 				"export const handlerFor = (options: SenlyOptions) =>",
 				"\tcreateSenly({",
@@ -310,6 +344,8 @@ describe("a TypeScript consumer of the tarballs", () => {
 			].join("\n"),
 		);
 		const args = [
+			"--pretty",
+			"false",
 			"--noEmit",
 			"--strict",
 			"--target",
@@ -331,27 +367,41 @@ describe("a TypeScript consumer of the tarballs", () => {
 			maxBuffer: 64 * 1024 * 1024,
 		}).then(
 			({ stdout }) => stdout,
-			(error: { stdout?: string }) => error.stdout ?? "",
+			(error: {
+				stdout?: string;
+				signal?: string;
+				killed?: boolean;
+				code?: string | number;
+			}) => {
+				if (
+					error.signal ||
+					error.killed ||
+					(error.code !== 1 && error.code !== 2) ||
+					!error.stdout?.includes("error TS")
+				)
+					throw error;
+				return error.stdout;
+			},
 		);
 		const errors = output
 			.split("\n")
 			.filter((line) => line.includes("error TS"));
-		const fromSenly = errors.filter(
+		const failures = errors.filter(
 			(line) =>
-				line.startsWith("node_modules/@senly/") ||
-				line.startsWith("consumer.tsx"),
+				!line.startsWith("node_modules/") ||
+				line.startsWith("node_modules/@senlys/"),
 		);
-		expect(fromSenly).toEqual([]);
+		expect(failures).toEqual([]);
 	}, 120_000);
 });
 
 describe("wallet subpaths in a Node consumer of the tarballs", () => {
 	test("each framework package resolves its EVM, WalletConnect, Solana and Tron wallet entries without the optional peers installed", async () => {
 		const specifiers = ["react", "vue", "svelte"].flatMap((framework) => [
-			`@senly/${framework}/wallets/evm`,
-			`@senly/${framework}/wallets/walletconnect`,
-			`@senly/${framework}/wallets/solana`,
-			`@senly/${framework}/wallets/tron`,
+			`@senlys/${framework}/wallets/evm`,
+			`@senlys/${framework}/wallets/walletconnect`,
+			`@senlys/${framework}/wallets/solana`,
+			`@senlys/${framework}/wallets/tron`,
 		]);
 		const { stdout } = await run(
 			"node",
@@ -404,7 +454,7 @@ describe("optional peer packages in a Node consumer of the tarballs", () => {
 		await writeFile(
 			join(consumer, "s3-missing.mjs"),
 			`
-import { s3StorageAdapter } from "@senly/core/storage";
+import { s3StorageAdapter } from "@senlys/core/storage";
 
 const storage = s3StorageAdapter({ bucket: "b", region: "us-east-1" });
 try {
@@ -434,15 +484,15 @@ describeRedis("a Node consumer of the tarballs", () => {
 
 	afterAll(async () => {
 		await redis?.teardown();
-	});
+	}, 60_000);
 
 	test("traces a built-in plugin route and a core route", async () => {
 		await writeFile(
 			join(consumer, "trace.mjs"),
 			`
-import { createSenly } from "@senly/core";
-import { github } from "@senly/core/plugins";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { createSenly } from "@senlys/core";
+import { github } from "@senlys/core/plugins";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
 const routes = [];

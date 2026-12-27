@@ -6,6 +6,7 @@ import {
 	type AdapterWith,
 	type BalanceRequestInput,
 	type BalanceRequestResult,
+	type CollectQueryResult,
 	hasPort,
 	type InboundRequest,
 	type InboundResult,
@@ -156,7 +157,7 @@ export interface ProviderCalls {
 	query(
 		input: QueryInput,
 		signal?: AbortSignal,
-	): Promise<ReadOutcome<ProviderResult>>;
+	): Promise<ReadOutcome<CollectQueryResult>>;
 	lookup(
 		input: LookupInput,
 		signal?: AbortSignal,
