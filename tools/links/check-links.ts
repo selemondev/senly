@@ -24,7 +24,13 @@ const SKIPPED_HOSTS = new Set([
 	"0.0.0.0",
 	"example.com",
 ]);
-const SKIPPED_SUFFIXES = [".example", ".invalid", ".test", ".localhost"];
+const SKIPPED_SUFFIXES = [
+	".example.com",
+	".example",
+	".invalid",
+	".test",
+	".localhost",
+];
 
 export const stripCode = (markdown: string): string =>
 	markdown
@@ -128,7 +134,7 @@ const request = async (
 	url: string,
 	method: "HEAD" | "GET",
 	headers: Record<string, string>,
-): Promise<number> => {
+): Promise<Response> => {
 	const response = await fetch(url, {
 		method,
 		headers,
@@ -136,24 +142,32 @@ const request = async (
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	await response.body?.cancel();
-	return response.status;
+	return response;
 };
 
-const probe = async (
+export const probe = async (
 	url: string,
 	headers: Record<string, string>,
 ): Promise<string | null> => {
 	let reason = "";
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
 		try {
-			let status = await request(url, "HEAD", headers);
+			let response = await request(url, "HEAD", headers);
+			if ([403, 405, 501, 404].includes(response.status)) {
+				response = await request(url, "GET", headers);
+			}
+			const { status } = response;
+			const retryAfter = response.headers.get("retry-after");
 			if (
-				status === 403 ||
-				status === 405 ||
-				status === 501 ||
-				status === 404
+				status === 503 &&
+				retryAfter !== null &&
+				/^\d+$/.test(retryAfter) &&
+				Number(retryAfter) * 1_000 > TIMEOUT_MS
 			) {
-				status = await request(url, "GET", headers);
+				console.warn(
+					`Deferred ${url}: HTTP 503, retry after ${retryAfter} seconds.`,
+				);
+				return null;
 			}
 			if (status < 400 || status === 401 || status === 429) return null;
 			reason = `HTTP ${status}`;
@@ -185,7 +199,7 @@ const checkUrl = async (
 	if (isOwnGithubPage && github.isPrivate) {
 		const issue = /\/(?:issues|pull)\/(\d+)\/?$/.exec(parsed.pathname);
 		if (issue === null || github.token === undefined) return null;
-		const status = await request(
+		const { status } = await request(
 			`https://api.github.com/repos/${github.repository}/issues/${issue[1]}`,
 			"GET",
 			{
