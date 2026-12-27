@@ -6,6 +6,8 @@
 
 ### [Upgrade guide](https://github.com/selemondev/senly/blob/v0.2.1/packages/cli/upgrades/0.2.1.md)
 
+If the project uses `viem` 2.58.0 through 2.58.9, update it to 2.58.10 or a later 2.x version and refresh the lockfile. Projects without `viem` can skip this step.
+
 | Package          | Optional peer | Before    | After      |
 | ---------------- | ------------- | --------- | ---------- |
 | `@senlys/core`   | `viem`        | `^2.58.0` | `^2.58.10` |
