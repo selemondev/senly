@@ -635,18 +635,17 @@ jobs:
         with:
           turbo-cache: "false"
 
-      - name: Lint the promotion title for commits already on dev
-        if: github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | bunx commitlint --verbose
-
       - name: Lint commits
-        if: github.base_ref != 'main' || github.head_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          PROMOTION: ${{ github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$PROMOTION" = true ] && git merge-base --is-ancestor "$HEAD_SHA" origin/dev; then
+            echo "The commits are already on dev. The PR title workflow checks the promotion title."
+          else
+            bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          fi
 
   ci:
     name: CI
