@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.2.1
+
+[compare changes](https://github.com/selemondev/senly/compare/v0.2.0...v0.2.1)
+
+### [Upgrade guide](https://github.com/selemondev/senly/blob/v0.2.1/packages/cli/upgrades/0.2.1.md)
+
+If the project uses `viem` 2.58.0 through 2.58.9, update it to 2.58.10 or a later 2.x version and refresh the lockfile. Projects without `viem` can skip this step.
+
+| Package          | Optional peer | Before    | After      |
+| ---------------- | ------------- | --------- | ---------- |
+| `@senlys/core`   | `viem`        | `^2.58.0` | `^2.58.10` |
+| `@senlys/react`  | `viem`        | `^2.58.0` | `^2.58.10` |
+| `@senlys/svelte` | `viem`        | `^2.58.0` | `^2.58.10` |
+| `@senlys/vue`    | `viem`        | `^2.58.0` | `^2.58.10` |
+
+### Fixes
+
+- **studio:** Attach metered usage_aggregation errors to meterId ([b82d8b6d4](https://github.com/selemondev/senly/commit/b82d8b6d4))
+- **test:** Declare bun-types directly and reference bun-types/vitest ([d618427d9](https://github.com/selemondev/senly/commit/d618427d9))
+- **studio:** Handle distinct handshake results in one millisecond ([8900118d4](https://github.com/selemondev/senly/commit/8900118d4))
+- **core:** Round rate-limit retry delay after subtracting timestamps ([763b0dcc4](https://github.com/selemondev/senly/commit/763b0dcc4))
+- **deps:** Patch dependencies flagged by the release audit ([1d652628c](https://github.com/selemondev/senly/commit/1d652628c))
+- **cli:** Apply Nuxt and WalletConnect dependency fixes in senly init ([52d42fab2](https://github.com/selemondev/senly/commit/52d42fab2))
+- **schema:** Pass the MySQL public key for fresh logins ([da994100e](https://github.com/selemondev/senly/commit/da994100e))
+- **ci:** Detect dropped peer prereleases at the semver length limit ([7674eb001](https://github.com/selemondev/senly/commit/7674eb001))
+- **cli:** Mine two confirmation blocks after the Anvil transfer receipt ([6f70d0ed0](https://github.com/selemondev/senly/commit/6f70d0ed0))
+
+### Documentation
+
+- **readme:** Add CI, npm version, and license badges ([d49742cbd](https://github.com/selemondev/senly/commit/d49742cbd))
+
+### ❤️ Contributors
+
+- Selemon Brahanu ([@selemondev](https://github.com/selemondev))
+
 ## v0.2.0
 
 [compare changes](https://github.com/selemondev/senly/compare/v0.1.0...v0.2.0)

@@ -1,13 +1,10 @@
-import {
-	generateMarkDown,
-	loadChangelogConfig,
-	parseCommits,
-	syncGithubRelease,
-} from "changelogen";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { previousTag } from "./check-breaking-changes.ts";
-import { firstCommitHash, readRawGitCommits } from "./git-commits.ts";
+import { loadChangelogConfig, syncGithubRelease } from "changelogen";
+
 import { REPO_ROOT } from "./packages.ts";
+import { requireReleaseNotes } from "./release-target.ts";
 
 const argument = (name: string): string | undefined => {
 	const index = process.argv.indexOf(name);
@@ -24,20 +21,14 @@ const main = async (): Promise<void> => {
 		process.exit(2);
 	}
 
-	const lastTag = previousTag(version, REPO_ROOT);
-	const compareFrom = lastTag ?? firstCommitHash(REPO_ROOT);
+	const body = requireReleaseNotes(
+		`v${version}`,
+		readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8"),
+	);
 	const config = await loadChangelogConfig(REPO_ROOT, {
-		from: compareFrom,
 		to: `v${version}`,
 		newVersion: version,
 	});
-	const rawCommits = readRawGitCommits(
-		lastTag ?? undefined,
-		config.to,
-		REPO_ROOT,
-	);
-	const commits = parseCommits(rawCommits, config);
-	const body = await generateMarkDown(commits, config);
 
 	const result = await syncGithubRelease(config, {
 		version,

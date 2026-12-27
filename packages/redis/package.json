@@ -1,6 +1,6 @@
 {
   "name": "@senly/redis",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Provider-neutral Redis contracts and client adapters for Senly.",
   "keywords": [
     "adapter",
