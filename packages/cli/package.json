@@ -1,6 +1,6 @@
 {
   "name": "@senly/cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Set up, migrate, check and debug Senly billing from the terminal.",
   "keywords": [
     "billing",
