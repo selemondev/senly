@@ -200,6 +200,7 @@ describe("release tags", () => {
 		for (const changelog of [
 			"",
 			`## v1.2.0-beta.1\n\nPreview.\n\n${body}`,
+			"## v1.2.0\n\n```sh\n## v1.1.0\n\nEarlier notes.",
 			"## v1.2.0\n\n### undefined\n\n- Fix a bug.",
 			"## v1.2.0\n\n## v1.1.0\n\nEarlier notes.",
 		]) {
@@ -207,6 +208,25 @@ describe("release tags", () => {
 				/CHANGELOG\.md/,
 			);
 		}
+	});
+
+	it("keeps headings inside fenced examples in the published release notes", () => {
+		const entry = [
+			"## v1.2.0",
+			"",
+			"````sh",
+			"## Update dependencies",
+			"```",
+			"### undefined",
+			"````",
+			"  ~~~sh",
+			"## v0.1.0",
+			"  ~~~~",
+			"Refresh the lockfile.",
+		].join("\n");
+		expect(
+			requireReleaseNotes("v1.2.0", `${entry}\n\n## v1.1.0\n\nPrevious.`),
+		).toBe(entry);
 	});
 
 	it("maps a lockstep release tag to version and latest dist-tag", () => {

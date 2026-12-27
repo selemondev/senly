@@ -54,17 +54,49 @@ export const releaseTarget = (
 };
 
 export const requireReleaseNotes = (tag: string, changelog: string): string => {
-	const [, latest = ""] = changelog.split(/^## /m, 2);
-	const [heading, ...body] = latest.split(/\r?\n/);
-	if (heading?.trim() !== tag || !body.some((line) => line.trim() !== "")) {
+	const lines = changelog.split(/\r?\n/);
+	let fence = "";
+	let start = -1;
+	let end = lines.length;
+	for (const [index, line] of lines.entries()) {
+		const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence) {
+			if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = "";
+			continue;
+		}
+		if (
+			marker?.[1] &&
+			!(marker[1].startsWith("`") && marker[2]?.includes("`"))
+		) {
+			fence = marker[1];
+			continue;
+		}
+		if (line.startsWith("## ")) {
+			if (start !== -1) {
+				end = index;
+				break;
+			}
+			start = index;
+		} else if (start !== -1 && /^### undefined\s*$/.test(line)) {
+			throw new Error(
+				`CHANGELOG.md contains an undefined heading under ${tag}`,
+			);
+		}
+	}
+	if (fence) {
+		throw new Error("CHANGELOG.md contains an unclosed code fence");
+	}
+	const entry = lines.slice(start, end);
+	if (
+		start === -1 ||
+		entry[0]?.trimEnd() !== `## ${tag}` ||
+		!entry.slice(1).some((line) => line.trim())
+	) {
 		throw new Error(
 			`CHANGELOG.md must start with release notes under "## ${tag}"`,
 		);
 	}
-	if (body.some((line) => /^### undefined\s*$/.test(line))) {
-		throw new Error(`CHANGELOG.md contains an undefined heading under ${tag}`);
-	}
-	return `## ${latest.trim()}`;
+	return entry.join("\n").trimEnd();
 };
 
 const main = (): void => {
