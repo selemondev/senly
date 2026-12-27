@@ -191,12 +191,16 @@ describe("release tags", () => {
 	it("requires the first changelog entry to contain notes for the exact release", () => {
 		const body =
 			"## v1.2.0\n\n### Fixes\n\n- Keep invoice totals per currency.";
-		expect(() =>
-			requireReleaseNotes("v1.2.0", `# Changelog\n\n${body}`),
-		).not.toThrow();
+		expect(
+			requireReleaseNotes(
+				"v1.2.0",
+				`# Changelog\n\n${body}\n\n## v1.1.0\n\nEarlier notes.`,
+			),
+		).toBe(body);
 		for (const changelog of [
 			"",
 			`## v1.2.0-beta.1\n\nPreview.\n\n${body}`,
+			"## v1.2.0\n\n### undefined\n\n- Fix a bug.",
 			"## v1.2.0\n\n## v1.1.0\n\nEarlier notes.",
 		]) {
 			expect(() => requireReleaseNotes("v1.2.0", changelog)).toThrow(

@@ -213,7 +213,10 @@ const main = async (): Promise<void> => {
 	}
 
 	config.newVersion = nextVersion;
-	const markdown = await generateMarkDown(commits, config);
+	const markdown = await generateMarkDown(
+		commits.filter(({ type }) => config.types[type] !== false),
+		config,
+	);
 
 	const manifestPaths = [
 		"package.json",

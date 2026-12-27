@@ -53,7 +53,7 @@ export const releaseTarget = (
 	};
 };
 
-export const requireReleaseNotes = (tag: string, changelog: string): void => {
+export const requireReleaseNotes = (tag: string, changelog: string): string => {
 	const [, latest = ""] = changelog.split(/^## /m, 2);
 	const [heading, ...body] = latest.split(/\r?\n/);
 	if (heading?.trim() !== tag || !body.some((line) => line.trim() !== "")) {
@@ -61,6 +61,10 @@ export const requireReleaseNotes = (tag: string, changelog: string): void => {
 			`CHANGELOG.md must start with release notes under "## ${tag}"`,
 		);
 	}
+	if (body.some((line) => /^### undefined\s*$/.test(line))) {
+		throw new Error(`CHANGELOG.md contains an undefined heading under ${tag}`);
+	}
+	return `## ${latest.trim()}`;
 };
 
 const main = (): void => {
