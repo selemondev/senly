@@ -63,16 +63,14 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Resolve the comparison commit
+        run: bash tools/ci/comparison-base.sh >> "$GITHUB_ENV"
+
       - name: Block anti-slop findings on changed lines
-        if: github.event_name != 'workflow_dispatch'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bun tools/oxlint/anti-slop-gate.ts --base "$BASE_SHA"
 
       - name: Block growth of the provider import baseline
-        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           BASELINE: tools/oxlint/senly/provider-import-boundary-baseline.json
         run: |
           git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
@@ -85,9 +83,7 @@ jobs:
           fi
 
       - name: Block growth of the currency literal baseline
-        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           BASELINE: tools/oxlint/senly/currency-literal-baseline.json
         run: |
           git cat-file -e "$BASE_SHA:$BASELINE" 2>/dev/null || exit 0
@@ -643,7 +639,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          PROMOTION: ${{ github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$PROMOTION" = true ] && git merge-base --is-ancestor "$HEAD_SHA" origin/dev; then
+            echo "The commits are already on dev. The PR title workflow checks the promotion title."
+          else
+            bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+          fi
 
   ci:
     name: CI
