@@ -35,15 +35,11 @@ jobs:
         id: install
         run: bun install --frozen-lockfile --ignore-scripts
 
+      - name: Resolve the comparison commit
+        run: bash tools/ci/comparison-base.sh >> "$GITHUB_ENV"
+
       - name: Check installed versions and consumer peer ranges
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            BASE_SHA=$(git rev-parse HEAD^)
-            export BASE_SHA
-          fi
-          bun tools/ci/dependency-compatibility.ts
+        run: bun tools/ci/dependency-compatibility.ts
 
       - name: Load the metadata linter with the root TypeScript compiler
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
