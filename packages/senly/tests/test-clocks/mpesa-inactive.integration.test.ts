@@ -11,7 +11,10 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import { normalizePromptPhone } from "@/core/payments/phone";
+import { buildProviderCatalog, promptProvider } from "@/core/providers/catalog";
 import { captureProviders } from "@/core/providers/configured";
 import { providersStartupLine } from "@/core/providers/startup-line";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -22,6 +25,46 @@ import {
 } from "@/test-support/test-clock-harness";
 
 const skip = testClockUnavailable();
+
+test("implicit prompts use the connected channel outside a clock and the simulator on a clock", () => {
+	const mobile = daraja();
+	const method = mobile.methods.mpesa;
+	if (method?.flow !== "PUSH_PROMPT") throw new Error("Missing mobile channel");
+	const connected = {
+		phone: {
+			...method,
+			network: "phone",
+			simulation: undefined,
+			normalizePhone: () => null,
+		},
+	};
+	const catalog = buildProviderCatalog(
+		{
+			mode: "test",
+			providers: {
+				connected: { ...mobile, methods: connected },
+				simulated: simulator(mobile),
+			},
+			transfers: [],
+		},
+		{ connected },
+	);
+	expect(promptProvider(Currency.KES, catalog)).toBe("connected");
+	expect(
+		normalizePromptPhone("+254708000121", Currency.KES, catalog),
+	).toBeNull();
+	runWithClock(fixedClock("clock_prompt", new Date(0)), () => {
+		expect(promptProvider(Currency.KES, catalog)).toBe("simulated");
+		expect(promptProvider(Currency.KES, catalog, null)).toBe("connected");
+		expect(normalizePromptPhone("+254708000121", Currency.KES, catalog)).toBe(
+			"+254708000121",
+		);
+		const connectedOnly = catalog.filter((entry) => entry.key === "connected");
+		expect(() => promptProvider(Currency.KES, connectedOnly)).toThrow(
+			"one available provider",
+		);
+	});
+});
 
 test("development-only simulators refuse production even with clocks enabled", () => {
 	vi.stubEnv("NODE_ENV", "production");
@@ -86,7 +129,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 		const seedOpenInvoice = async (clockId: string | null, phone: string) => {
-			const internalAdapter = app.database.internalAdapter;
+			const internalAdapter = app.context.internalAdapter;
 			const customer = await internalAdapter.createCustomer({
 				email: `inactive-${crypto.randomUUID().slice(0, 8)}@example.com`,
 				first_name: "Akinyi",
@@ -147,7 +190,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 			await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 			expect(await callbackRows()).toEqual(before);
@@ -165,7 +208,7 @@ describe.skipIf(skip !== null)(
 		test("an invoice payment on a test clock succeeds through the simulator without a Safaricom call", async () => {
 			expect(app.context.paymentRegistry.has("mobile")).toBe(false);
 			const clock = await app.clock("inactive mpesa");
-			await app.database.internalAdapter.pushTestClockOutcomes(clock.id, [
+			await app.context.internalAdapter.pushTestClockOutcomes(clock.id, [
 				{ kind: "payment", network: "mpesa", outcome: "success" },
 			]);
 			const { invoiceId, paymentMethodId } = await seedOpenInvoice(
@@ -179,12 +222,12 @@ describe.skipIf(skip !== null)(
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 
 			const invoice = await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 			expect(invoice?.amount_paid).toBe(10000);
 			expect(
-				await app.database.internalAdapter.findPaymentIntentById(
+				await app.context.internalAdapter.findPaymentIntentById(
 					invoice?.payment_intent_id ?? "",
 				),
 			).toMatchObject({
@@ -312,7 +355,7 @@ describe.skipIf(skip !== null)(
 		const payLink = async (invoiceId: string, phone: string) =>
 			app.request<{ error?: { code: string } }>(
 				"POST",
-				`/pay/${await app.database.internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoiceId))}`,
+				`/pay/${await app.context.internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoiceId))}`,
 				{ phone_number: phone },
 			);
 
@@ -375,7 +418,7 @@ describe.skipIf(skip !== null)(
 			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
 
 			const invoice = await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 			expect(invoice?.amount_paid).toBe(10000);
@@ -411,7 +454,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				await app.waitFor(
 					() =>
-						app.database.internalAdapter.findPaymentIntentById(
+						app.context.internalAdapter.findPaymentIntentById(
 							started.json.payment_intent_id,
 						),
 					(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
@@ -434,7 +477,7 @@ describe.skipIf(skip !== null)(
 			const intentId = checkout.json.order.payment_intent_id ?? "";
 			await created(`/payment_intents/${intentId}/confirm`, {});
 			await app.waitFor(
-				() => app.database.internalAdapter.findPaymentIntentById(intentId),
+				() => app.context.internalAdapter.findPaymentIntentById(intentId),
 				(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
 			);
 

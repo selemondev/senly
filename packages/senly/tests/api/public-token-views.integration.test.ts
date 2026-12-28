@@ -2,6 +2,7 @@ import { createCheckoutClient } from "@senly/billing-core";
 import { CollectionMethod, Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { buyerPaymentOptionsResponseSchema } from "@/core/schemas";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -26,6 +27,7 @@ type PublicRequestBody =
 			selection: {
 				type: "mobile_money";
 				network: string;
+				quote: string;
 				channel: "prompt";
 				phone: string;
 			};
@@ -54,7 +56,10 @@ describe.skipIf(skip !== null)(
 		) => {
 			const requestInit: RequestInit = { method };
 			if (body !== undefined) {
-				requestInit.headers = { "Content-Type": "application/json" };
+				requestInit.headers = {
+					"Content-Type": "application/json",
+					"Idempotency-Key": crypto.randomUUID(),
+				};
 				requestInit.body = JSON.stringify(body);
 			}
 			const response = await app.senly.handler(
@@ -73,7 +78,7 @@ describe.skipIf(skip !== null)(
 				rawText,
 				`${label} must not contain raw payer phone`,
 			).not.toContain(PHONE_TAIL);
-			return response;
+			return rawText;
 		};
 
 		it("omits payer and raw payer.value across every public token view", async () => {
@@ -135,18 +140,25 @@ describe.skipIf(skip !== null)(
 				200,
 			);
 			await assertBuyerSafeResponse(
-				"GET /checkout/sessions/public/:token/payment_options",
-				"GET",
-				`/checkout/sessions/public/${sessionToken}/payment_options`,
-				200,
-			);
-			await assertBuyerSafeResponse(
 				"POST /checkout/sessions/public/:token/discount",
 				"POST",
 				`/checkout/sessions/public/${sessionToken}/discount`,
 				200,
 				{ code: discountCode },
 			);
+			const optionsBody = await assertBuyerSafeResponse(
+				"GET /checkout/sessions/public/:token/payment_options",
+				"GET",
+				`/checkout/sessions/public/${sessionToken}/payment_options`,
+				200,
+			);
+			const { options } = buyerPaymentOptionsResponseSchema.parse(
+				JSON.parse(optionsBody),
+			);
+			const mobile = options.find((option) => option.type === "mobile_money");
+			const network = mobile?.networks.find((option) => option.id === "mpesa");
+			if (!network?.quote)
+				throw new Error("Expected an M-PESA quote after applying the discount");
 			await assertBuyerSafeResponse(
 				"POST /checkout/sessions/public/:token/pay",
 				"POST",
@@ -155,7 +167,8 @@ describe.skipIf(skip !== null)(
 				{
 					selection: {
 						type: "mobile_money",
-						network: "mpesa",
+						network: network.id,
+						quote: network.quote,
 						channel: "prompt",
 						phone: `+${RAW_PHONE}`,
 					},
@@ -378,7 +391,12 @@ describe.skipIf(skip !== null)(
 			);
 			expect(afterSwitchOptions.currency).toBe("USD");
 			expect(afterSwitchOptions.totals?.total).toBe(400);
-			expect(afterSwitchOptions.options).toEqual([
+			expect(afterSwitchOptions.options).toEqual([]);
+			await client.switchCurrency("KES");
+			const restored = await client.transport.paymentOptions(
+				new AbortController().signal,
+			);
+			expect(restored.options).toEqual([
 				{
 					type: "mobile_money",
 					currency: "KES",

@@ -588,7 +588,12 @@ const chargeProrationInvoice = async (
 		paymentIntent.id,
 	);
 	const intentProvider =
-		intentPayer?.provider ?? promptProvider(paymentIntent.currency);
+		intentPayer?.provider ??
+		promptProvider(
+			paymentIntent.currency,
+			ctx.context.paymentRegistry.catalog,
+			paymentIntent.test_clock_id,
+		);
 	const intentPhone = intentPayer?.phone_number ?? "";
 	let paymentRoute: PaymentRoute;
 	try {

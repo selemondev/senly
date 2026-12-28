@@ -205,8 +205,12 @@ describe.skipIf(skip !== null)(
 					"select total, status from invoices where customer_id = $1 order by created_at",
 					[stripPrefix(customer.id)],
 				),
-				prompts: await rows<{ amount: number | null }>(
-					"select amount from provider_callbacks where kind = 'stk' order by created_at",
+				prompts: await rows<{
+					amount: number;
+					currency: string;
+					status: string;
+				}>(
+					"select amount, currency, status from payment_attempts where flow = 'PUSH_PROMPT' order by created_at",
 					[],
 				),
 			};
@@ -217,7 +221,13 @@ describe.skipIf(skip !== null)(
 					{ amount: view.amount_total, status: "SUCCEEDED" },
 				],
 				invoices: [{ total: view.amount_total, status: "PAID" }],
-				prompts: [{ amount: view.amount_total }],
+				prompts: [
+					{
+						amount: view.amount_total,
+						currency: Currency.KES,
+						status: "SUCCEEDED",
+					},
+				],
 			});
 		}, 180_000);
 	},

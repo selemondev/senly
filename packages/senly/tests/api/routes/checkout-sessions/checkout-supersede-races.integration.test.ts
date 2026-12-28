@@ -34,12 +34,14 @@ describe.skipIf(skip !== null)(
 	"checkout session supersede and currency-switch race guards (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
+		const registry = createTestPaymentRegistry();
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => registry);
 		}, 120_000);
 
 		afterAll(async () => {
+			registry.shutdown();
 			await kit?.teardown();
 		});
 
@@ -85,14 +87,14 @@ describe.skipIf(skip !== null)(
 				amount: 10_000,
 				currency: Currency.KES,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				metadata: { checkout_session_id: session.id },
 			});
 			const pi2 = await kit.internalAdapter.createPaymentIntent({
 				amount: 10_000,
 				currency: Currency.KES,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				metadata: { checkout_session_id: session.id },
 			});
 			await kit.pool.query(
@@ -146,7 +148,7 @@ describe.skipIf(skip !== null)(
 				version: DEFAULT_VERSION,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -181,7 +183,7 @@ describe.skipIf(skip !== null)(
 				{
 					apiVersion: DEFAULT_VERSION,
 					requestId: "superseded-pi1",
-					provider: "DARAJA",
+					provider: "daraja",
 					providerAccountId: "daraja:default",
 					refundMode: "none",
 				},

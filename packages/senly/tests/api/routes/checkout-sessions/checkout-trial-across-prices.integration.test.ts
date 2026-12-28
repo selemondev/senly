@@ -1,3 +1,5 @@
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 import {
 	BillingInterval,
 	CheckoutSessionStatus,
@@ -10,7 +12,6 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -50,7 +51,9 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				providers: { mobile: simulator(daraja()) },
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -90,13 +93,20 @@ describe.skipIf(skip !== null)(
 		const openCheckout = async (
 			planTrial: number | null,
 			addonTrial: number | null,
+			clocked = true,
 		) => {
 			seq += 1;
-			const clock = await app.clock(`trial across prices ${seq}`, START);
-			const customer = await app.customer(
-				clock.id,
-				`25471300${String(seq).padStart(4, "0")}`,
-			);
+			const phone = `25471300${String(seq).padStart(4, "0")}`;
+			const customer = clocked
+				? await app.customer(
+						(await app.clock(`trial across prices ${seq}`, START)).id,
+						phone,
+					)
+				: await created<{ id: string }>("/customers", {
+						email: `trial-${seq}@example.com`,
+						first_name: "Wanjiku",
+						phone_number: `+${phone}`,
+					});
 			const plan = await monthlyPrice("Pro plan", PLAN_AMOUNT, planTrial);
 			const addon = await monthlyPrice(
 				"Reports add-on",
@@ -231,21 +241,16 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		test("with M-PESA inactive, a trial on the second price still completes and a checkout with no trial is refused", async () => {
-			const trial = await openCheckout(null, 14);
-			const charged = await openCheckout(null, null);
-			const active = app.context.paymentRegistry;
-			app.context.paymentRegistry = createInactivePaymentRegistry();
-			try {
-				const trialPaid = await pay(trial);
-				expect(trialPaid.status, JSON.stringify(trialPaid.json)).toBe(200);
-				expect(trialPaid.json.status).toBe("not_required");
+			const trial = await openCheckout(null, 14, false);
+			const charged = await openCheckout(null, null, false);
+			const trialPaid = await pay(trial);
+			expect(trialPaid.status, JSON.stringify(trialPaid.json)).toBe(200);
+			expect(trialPaid.json.status).toBe("not_required");
 
-				const chargedPaid = await pay(charged);
-				expect(chargedPaid.status, JSON.stringify(chargedPaid.json)).toBe(400);
-				expect(chargedPaid.json.error?.code).toBe("PAYMENT_METHOD_INACTIVE");
-			} finally {
-				app.context.paymentRegistry = active;
-			}
+			const chargedPaid = await pay(charged);
+			expect(chargedPaid.status, JSON.stringify(chargedPaid.json)).toBe(400);
+			expect(chargedPaid.json.error?.code).toBe("PAYMENT_METHOD_INACTIVE");
+			expect(app.safaricomCalls()).toEqual([]);
 
 			expect(await outcome(trial)).toMatchObject({
 				session: CheckoutSessionStatus.COMPLETE,

@@ -110,7 +110,7 @@ describe.skipIf(unavailable !== null)(
 		}, 120_000);
 
 		const seedTrial = async () => {
-			const internalAdapter = database.internalAdapter;
+			const { internalAdapter } = await senly.$context;
 			const clock = await internalAdapter.createTestClock({
 				name: "trial-email",
 				frozen_time: START,
