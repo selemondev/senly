@@ -1,23 +1,16 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import {
-	createEvmAdapter,
-	EVM_NETWORKS,
-	type ViemModule,
-} from "@senly/provider/stablecoins";
-import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
+import { evm } from "@senly/provider/evm";
+import { EVM_NETWORKS } from "@senly/provider/stablecoins";
 import { Currency, Price, Product } from "@senly/shared";
 import { encodeFunctionData, parseAbi, parseSignature, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type {
-	LookupResult,
-	PaymentProviderAdapter,
-} from "@/core/payments/contract";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { LookupResult } from "@/core/payments/contract";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type {
 	X402Facilitator,
 	X402FacilitatorRequest,
@@ -27,7 +20,6 @@ import {
 	createX402Protect,
 	type X402ProtectOptions,
 } from "@/core/payments/x402/protect";
-import { loadCatalogPeer } from "@/core/providers/catalog";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
@@ -50,6 +42,9 @@ import {
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
 
+const policySchema = agentAuthorizationPolicyCreateRequestSchema.required({
+	allowed_providers: true,
+});
 const PAYER_KEY: Hex =
 	"0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a";
 const RESOURCE = "https://api.example.com/v1/market-data/quote";
@@ -409,46 +404,33 @@ describe.skipIf(unavailable !== null)(
 				}),
 			);
 			await anvil.mine(3);
-			app = await createTestClockApp();
-			// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-			const viem = (await loadCatalogPeer(
-				"evm",
-				STABLECOIN_CATALOG,
-			)) as ViemModule;
-			const evm = createEvmAdapter({
-				viem,
-				networks: [
-					{
-						network,
-						receivingAccount: receiving,
-						rpcUrls: [anvil.rpcUrl],
-						assets: [usdc],
-					},
-				],
-			});
-			const collect = evm.collect!;
-			const adapter: PaymentProviderAdapter = {
-				...evm,
-				collect: {
-					...collect,
-					lookup: async (input, signal): Promise<LookupResult> => {
-						const result = await collect.lookup(input, signal);
-						if (lookups.hidden) return { status: "not_found" };
-						if (!lookups.pending || result.status !== "final") return result;
-						return {
-							status: "pending",
-							transfers: result.transfers.map((transfer) => ({
-								...transfer,
-								trust: "seen" as const,
-							})),
-						};
-					},
+			app = await createTestClockApp({
+				providers: { evm: evm() },
+				env: {
+					SENLY_STUDIO: "1",
+					SENLY_BASE_SEPOLIA_ADDRESS: ANVIL_DEFAULT_RECIPIENT,
+					SENLY_BASE_SEPOLIA_RPC_URLS: anvil.rpcUrl,
 				},
-			};
-			registry = new ProviderRegistry().register(adapter);
+			});
+			registry = app.context.paymentRegistry;
+			const collect = registry.adapter("EVM").collect!;
+			const lookup = collect.lookup.bind(collect);
+			vi.spyOn(collect, "lookup").mockImplementation(
+				async (input, signal): Promise<LookupResult> => {
+					const result = await lookup(input, signal);
+					if (lookups.hidden) return { status: "not_found" };
+					if (!lookups.pending || result.status !== "final") return result;
+					return {
+						status: "pending",
+						transfers: result.transfers.map((transfer) => ({
+							...transfer,
+							trust: "seen" as const,
+						})),
+					};
+				},
+			);
 			context = {
 				...app.context,
-				paymentRegistry: registry,
 				internalQueues: undefined,
 			};
 			const { internalAdapter } = app.context;
@@ -471,7 +453,7 @@ describe.skipIf(unavailable !== null)(
 			identityId = identity.id;
 			policyId = (
 				await internalAdapter.createAgentAuthorizationPolicy(
-					agentAuthorizationPolicyCreateRequestSchema.parse({
+					policySchema.parse({
 						agent_identity_id: identity.id,
 						name: "Paid calls",
 						limits: [{ currency: Currency.USD, max_amount: 1_000 }],
@@ -849,7 +831,7 @@ describe.skipIf(unavailable !== null)(
 		test("an agent whose policy has no USD ceiling is refused before /verify", async () => {
 			const kesOnly =
 				await app.context.internalAdapter.createAgentAuthorizationPolicy(
-					agentAuthorizationPolicyCreateRequestSchema.parse({
+					policySchema.parse({
 						agent_identity_id: identityId,
 						name: "Shillings only",
 						limits: [{ currency: Currency.KES, max_amount: 150_000 }],
