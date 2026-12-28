@@ -84,7 +84,7 @@ const violatesBoundary = (
 	return resolved.startsWith("providers/") && !layout.neutral.has(resolved);
 };
 
-const literalSpecifier = (node: ESTree.Expression): string | null => {
+export const literalSpecifier = (node: ESTree.Expression): string | null => {
 	if (node.type === "Literal") return String(node.value);
 	if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
 		return node.quasis[0]?.value.cooked ?? null;

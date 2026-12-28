@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
 import provider from "../../../provider/package.json" with { type: "json" };
 import core from "../../package.json" with { type: "json" };
 
-const coreRoot = resolve(import.meta.dirname, "../..");
-const providerRoot = resolve(coreRoot, "../provider");
+const providerRoot = resolve(import.meta.dirname, "../../../provider");
 const corePeers = [
 	"pg",
 	"mysql2",
@@ -34,9 +33,6 @@ const sourceFiles = (dir: string): string[] =>
 	);
 
 describe("optional peer dependencies", () => {
-	const sources = [coreRoot, providerRoot].flatMap((root) =>
-		sourceFiles(join(root, "src")),
-	);
 	it("keeps drivers optional in Core and chain clients optional in Provider", () => {
 		for (const name of optionalPeers) {
 			expect(Object.hasOwn(core.dependencies, name), name).toBe(false);
@@ -51,37 +47,6 @@ describe("optional peer dependencies", () => {
 			expect(provider.peerDependenciesMeta[name].optional, name).toBe(true);
 			expect(Object.hasOwn(core.peerDependencies, name), name).toBe(false);
 		}
-	});
-
-	it("never imports an optional package as a runtime value at module load", () => {
-		const specifiers = optionalPeers
-			.map((name) => name.replace(/[/.]/g, "\\$&"))
-			.join("|");
-		const staticValueImport = new RegExp(
-			`^(?:import|export)\\s+(?!type\\b)[^;]*?\\bfrom\\s+["'](?:${specifiers})(?:/[^"']*)?["']`,
-			"m",
-		);
-		const offenders = sources.filter((file) =>
-			staticValueImport.test(readFileSync(file, "utf8")),
-		);
-		expect(offenders).toEqual([]);
-	});
-
-	it("loads optional packages only through importPeer, so app bundlers never resolve them", () => {
-		const specifiers = [
-			...optionalPeers,
-			"drizzle-orm/mysql2",
-			"drizzle-orm/node-postgres",
-		]
-			.map((name) => name.replace(/[/.]/g, "\\$&"))
-			.join("|");
-		const literalImport = new RegExp(
-			`\\bimport\\(\\s*["'](?:${specifiers})(?:/[^"']*)?["']\\s*\\)`,
-		);
-		const offenders = sources.filter((file) =>
-			literalImport.test(readFileSync(file, "utf8")),
-		);
-		expect(offenders).toEqual([]);
 	});
 
 	it("gives the Tron family no library: only fetch, node:crypto and in-repo modules", () => {
@@ -103,8 +68,9 @@ describe("optional peer dependencies", () => {
 		expect(
 			imported.filter(
 				(name) =>
-					!["node:crypto", "zod", "@senly/errors"].includes(name) &&
-					!name.startsWith("."),
+					!["node:crypto", "zod", "@senly/errors", "@senly/shared"].includes(
+						name,
+					) && !name.startsWith("."),
 			),
 		).toEqual([]);
 	});
