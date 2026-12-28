@@ -278,6 +278,34 @@ describe("upgrade", () => {
 		expect(createUpgrade.name).toBe("upgrade");
 	});
 
+	it("links the provider migration without changing the pinned API or choosing providers", async () => {
+		const source =
+			'export const billing = createSenly({ version: "2026-11-26", database, redis });';
+		const dir = await app("0.2.1", { "src/billing.ts": source });
+		const run = await runMain([
+			"upgrade",
+			"--cwd",
+			dir,
+			"--to",
+			"0.3.0",
+			"--yes",
+			"--json",
+		]);
+
+		expect(run.code).toBe(0);
+		expect(JSON.parse(run.stdout).upgrade).toMatchObject({
+			releases: [
+				{
+					version: "0.3.0",
+					guide:
+						"https://github.com/selemondev/senly/blob/main/packages/cli/upgrades/0.3.0.md",
+				},
+			],
+			files: [],
+		});
+		expect(await read(dir)).toBe(source);
+	});
+
 	it("pins unversioned calls and reports dynamic options for review", async () => {
 		const dir = await app("1.0.0", {
 			"src/unrelated.ts": [
