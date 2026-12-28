@@ -471,10 +471,9 @@ export default defineConfig({
 						)
 					: {};
 				const agentComponents =
-					page.url === "/docs/agents" || page.url === "/docs/x402"
+					page.url === "/docs/agents"
 						? await import("./src/components/docs/agent-demos").then((m) => ({
 								AgentOrderDemo: m.AgentOrderDemo,
-								X402RouteDemo: m.X402RouteDemo,
 							}))
 						: {};
 				const pickerComponents =
