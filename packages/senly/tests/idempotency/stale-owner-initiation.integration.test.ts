@@ -118,7 +118,8 @@ describe.skipIf(skip !== null)(
 		let prompts: string[] = [];
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
 			const base = kit.internalAdapter;
 			const gated: typeof base = {
 				...base,
@@ -159,7 +160,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: gated,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				internalQueues: partialFake<PaymentContext["internalQueues"]>({
 					payment: {
 						add: async (name: string, _job: QueuedJob, opts?: QueueOptions) => {
@@ -213,7 +214,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				currency: "KES",
@@ -337,7 +338,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254711111111",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const key = "stalled-confirm";
 			const confirm = () =>

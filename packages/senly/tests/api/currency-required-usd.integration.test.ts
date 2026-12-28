@@ -13,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { defaultAmountStep } from "@/core/payments/money-scale";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
+import { payoutBank } from "@/test-support/payout-registry";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -61,7 +63,16 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			const mobile = darajaFixtureEnv();
+			app = await createTestClockApp({
+				providers: {
+					mobile: testDarajaProvider({
+						...mobile,
+						DARAJA_B2C_SHORT_CODE: mobile.DARAJA_BUSINESS_SHORT_CODE,
+					}),
+					bank: payoutBank("USD"),
+				},
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -587,6 +598,7 @@ describe.skipIf(skip !== null)(
 			}>("POST", "/agents/policies", {
 				agent_identity_id: identity.json.id,
 				name: "KES + USD policy",
+				allowed_providers: ["mobile", "bank"],
 				limits: [
 					{ currency: Currency.KES, max_amount: 200_000 },
 					{ currency: Currency.USD, max_amount: 5_000 },
@@ -606,6 +618,7 @@ describe.skipIf(skip !== null)(
 				agent_identity_id: identity.json.id,
 				customer_id: customer.id,
 				authorization_policy_id: policy.json.id,
+				provider: "bank",
 				currency: Currency.USD,
 				line_items: [{ price_id: dualOneTime.json.id, quantity: 1 }],
 			});
@@ -820,7 +833,7 @@ describe.skipIf(skip !== null)(
 			const rawRefundId = randomUUID();
 			await app.database.pool.query(
 				`insert into refunds (id, payment_intent_id, customer_id, amount, currency, status, provider, succeeded_at, updated_at)
-				 values ($1, $2, $3, 775, 'USD', 'SUCCEEDED', 'DARAJA', now(), now())`,
+				 values ($1, $2, $3, 775, 'USD', 'SUCCEEDED', 'bank', now(), now())`,
 				[rawRefundId, stripPrefix(paymentIntentId), stripPrefix(customer.id)],
 			);
 			const refundId = addPrefix("refunds", rawRefundId);

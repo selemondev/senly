@@ -56,7 +56,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
@@ -65,7 +66,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				runtimeEvents: createRuntimeEvents(),
 				requestId: "subscription-pause-resume-test",
 				plugins: [],
@@ -156,7 +157,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 				subscription_id: subscription.id,
 			});
@@ -169,7 +170,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 				subscription_id: subscription.id,
 			});
@@ -535,7 +536,7 @@ describe.skipIf(skip !== null)(
 					const method = await kit.internalAdapter.createPaymentMethod({
 						customer_id: customer.id,
 						payer: { type: "phone", value: phone },
-						provider: "DARAJA",
+						provider: "daraja",
 					});
 					const product = await kit.internalAdapter.createProduct(
 						productCreateRequestSchema.parse({
