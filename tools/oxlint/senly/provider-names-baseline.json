@@ -1,5 +1,4 @@
 {
-  "packages/senly/src/db/adapters/internal/provider-records.ts": ["stk"],
   "packages/senly/src/payments/attempts/attempt-rounds.ts": ["result_code"],
   "packages/senly/src/payments/phone-prompt-limit.ts": [
     "stk-prompt-limit",
