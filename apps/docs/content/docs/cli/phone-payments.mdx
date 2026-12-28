@@ -1,6 +1,6 @@
 ---
 title: "Test payments on a phone"
-description: "Send sandbox or live M-PESA push prompts to a test phone through the dev tunnel and stream callbacks in real time."
+description: "Test M-PESA prompts and follow Daraja callbacks in development."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -11,8 +11,8 @@ Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push 
 ## Prerequisites
 
 - The dev server started with `NODE_ENV` set to `development`
-- The dev tunnel plugin set up (`npx @senlys/cli init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`
-- Daraja (M-PESA) credentials set in `.env`
+- The [Cloudflare tunnel](/docs/plugins/built-in/cloudflare-tunnel#requirements) with a hostname and an API token for the target zone and account
+- [Daraja registered](/docs/payments#register-providers) in `createSenly` with `mode: "test"` and sandbox credentials in `.env`
 - Matching `SENLY_SECRET` set in `.env`
 
 <Steps>
@@ -36,11 +36,9 @@ yarn dlx @senlys/cli listen
 bunx @senlys/cli listen
 ```
 
-The `listen` command tests the tunnel connection, prints the public callback URL, and streams tunnel and payment lifecycle events:
+The **`listen`** command checks the tunnel connection and streams payment events. Senly sends the scoped callback URL with each prompt. [Provider status](/docs/cli/providers) marks the `stk` callback as automatic.
 
 ```txt title="Payment stream output"
-Callback URL: https://dev.acme.com/api/billing/payment_intents/callback
-
 Listening for payments. Press Ctrl+C to stop.
 09:15:01  Attempt started     KES 1.00 to +254712345678 · pi_…4c21
 09:15:02  Prompt accepted     Provider sent the payment prompt · pi_…4c21
@@ -144,7 +142,7 @@ Sample `trigger payment.succeeded --json` output:
 | `app_secret_missing` | `2`  | `SENLY_SECRET` is missing from `.env`.                                                                                                                                |
 | `production_app`     | `1`  | `NODE_ENV` is unset or not `development`, `dev`, or `test`.                                                                                                           |
 | `app_not_local`      | `1`  | Target application URL is not localhost and you omitted `--allow-remote`.                                                                                             |
-| `tunnel_disabled`    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                                                                                           |
+| `tunnel_disabled`    | `1`  | Check the [tunnel plugin and its variables](/docs/plugins/built-in/cloudflare-tunnel#configure).                                                                      |
 | `tunnel_connecting`  | `1`  | Tunnel is still connecting. Retry once `listen` shows it connected.                                                                                                   |
 | `secret_rejected`    | `1`  | `SENLY_SECRET` in `.env` does not match the active application.                                                                                                       |
 | `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` required).                                                                                |

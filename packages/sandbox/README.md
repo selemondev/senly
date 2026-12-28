@@ -145,7 +145,11 @@ local Daraja test credentials to the terminal.
 
 ### Configure Payment Integrations
 
-Point your application at the local simulation endpoints.
+[Register the providers](https://senly.dev/docs/payments#register-providers)
+from `@senlys/provider` in `createSenly`. Set `mode: "test"` and use the
+local endpoints for the networks under test. For Daraja, use the credentials
+from the sandbox and set `DARAJA_CALLBACK_TOKEN_SECRET` to a private random
+value.
 
 `.env`
 

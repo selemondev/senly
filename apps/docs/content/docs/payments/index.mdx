@@ -1,12 +1,12 @@
 ---
 title: Payment Providers
-description: Activate payment providers on demand with environment variables, or use the local simulator in development.
+description: Configure Daraja, Paystack and stablecoin payments in Senly.
 ---
 
 <DocsHero
 	eyebrow="Opt-in rails"
-	headline="Build your entire billing flow first. Turn on payment rails when you are ready"
-	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you set its environment variables. A built-in simulator processes the full pipeline locally with zero external accounts."
+	headline="Choose how customers pay"
+	summary="Keep products, prices, subscriptions and invoices in Senly. Choose a provider for each payment channel and test mobile payments with a local simulator."
 	pills={[
 		"Dormant by default",
 		"Optional peer deps",
@@ -20,13 +20,13 @@ description: Activate payment providers on demand with environment variables, or
 <FeatureGrid>
 	<FeatureTile
 		icon="sliders"
-		title="No keys, no activation"
-		description="If you leave a provider's environment variables unset in .env, Senly keeps it off and never loads its optional dependencies."
+		title="Explicit registration"
+		description="Register providers in createSenly and set credentials in the server environment. An empty registration list leaves payments off."
 	/>
 	<FeatureTile
 		icon="zap"
-		title="Built-in local simulator"
-		description="In development mode with no live provider set, Senly simulates real payments, renewals, invoices, and webhooks locally."
+		title="Local simulator"
+		description="Use the Daraja simulator with test clocks to try payments, renewals and refunds without credentials."
 	/>
 	<FeatureTile
 		icon="shield"
@@ -37,22 +37,109 @@ description: Activate payment providers on demand with environment variables, or
 	<FeatureTile
 		icon="terminal"
 		title="One-command diagnostics"
-		description="Run `npx @senlys/cli doctor` against your application to inspect every active provider, callback URL, and missing variable."
+		description="Run `npx @senlys/cli doctor` to inspect payment providers, callback URLs and missing environment variables."
 		href="/docs/cli"
 	/>
 </FeatureGrid>
 
 ## Available providers
 
-Activate one provider or combine several in the same application. Senly keeps every currency separate automatically and never converts between them.
+Use one provider or combine providers that cover different channels. Senly keeps each amount in the currency of the payment.
+
+### Install the package
+
+Add `@senlys/provider` to the [billing server](/docs/manual-setup). Each provider has its own import path.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/provider
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/provider
+```
+
+```bash tab="yarn"
+yarn add @senlys/provider
+```
+
+```bash tab="bun"
+bun add @senlys/provider
+```
+
+### Register providers
+
+This example uses Daraja for M-PESA and Paystack for cards. For Paystack alone, remove the Daraja import and registration. The database and Redis clients come from [manual setup](/docs/manual-setup#configure-the-database).
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../../snippets/providers.ts
+</include>
+
+Replace `https://shop.example.com` with the public HTTPS origin of the billing server. The keys under `providers` identify each registration in callback URLs and payment records. Keep those keys stable after the first payment.
+
+Set the following variables on the server before startup. Keep credentials out of `createSenly` and browser code.
+
+| Registration | Required variables                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `daraja`     | `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_BUSINESS_SHORT_CODE`, `DARAJA_PASS_KEY`, `DARAJA_CALLBACK_TOKEN_SECRET` |
+| `paystack`   | `PAYSTACK_SECRET_KEY`, `PAYSTACK_INTEGRATION_ID`                                                                                 |
+
+### Paystack checkout
+
+The default experience lists each eligible channel in Senly. With `channel: "card"`, customers choose **Card** in Senly and enter card details on Paystack. Senly never asks for a card number. Paystack receives the payment amount, currency and transaction reference. The product and price stay in Senly.
+
+To let customers choose a payment channel on Paystack, replace the `providers` object with this one. Pass `providers` to `createSenly`. Availability depends on the currency and the Paystack account.
+
+<include meta='twoslash title="src/providers.ts"'>
+	../../../snippets/paystack-checkout.ts
+</include>
+
+| `checkout.experience` | Customer choice in Senly              | Customer choice on Paystack                          |
+| --------------------- | ------------------------------------- | ---------------------------------------------------- |
+| `"default"`           | An eligible channel, such as **Card** | Enter payment details                                |
+| `"provider"`          | **Paystack**                          | Choose an eligible channel and enter payment details |
+
+Use the numeric `PAYSTACK_INTEGRATION_ID` and a test secret key with `mode: "test"`. Send the customer email with checkout. Copy the complete Paystack webhook URL from [provider status](/docs/cli/providers). In test mode, keep the `/scopes/` segment in that URL. Set the webhook URL in the matching Paystack environment.
+
+For a custom UI, follow the [hosted checkout steps](/docs/checkout#hosted-checkout). If the app has a return page, set `PAYSTACK_CALLBACK_URL` to its HTTPS URL. A browser redirect does not confirm a payment. Check the payment status in Senly before granting access. Senly checks the webhook signature and verifies the transaction with Paystack.
+
+### Daraja and Paybill
+
+Use the Daraja sandbox credentials in test mode. Set `DARAJA_CALLBACK_TOKEN_SECRET` to a private random value. For phone prompts, Senly sends the callback URL with each request. For local testing, use the [Cloudflare tunnel](/docs/plugins/built-in/cloudflare-tunnel) to receive HTTPS callbacks.
+
+For a Paybill account with access to Pull Transactions, enable both settings and [register the Paybill URLs](/docs/cli/paybill). A till cannot receive Paybill callbacks.
+
+```bash title=".env"
+DARAJA_C2B_ENABLED=true
+DARAJA_C2B_VERIFICATION=pull
+```
+
+With just `DARAJA_C2B_ENABLED=true`, Senly records confirmations for review. With `pull` enabled, Senly checks the provider records and schedules a scan every 10 minutes. Keep the queue workers running. Each scan overlaps the previous one by 15 minutes and can recover missed receipts from just under 48 hours of history.
+
+Use the open invoice number as the payment reference. If the invoice allows partial payments, a verified KES 400 payment on a KES 1,000 invoice leaves KES 600 due. A second payment of KES 600 closes it. A repeated confirmation does not add another credit. Overpayments and ambiguous references stay in review.
+
+### Stablecoin providers
+
+Register each network family under its own name. Remove unused registrations and imports. Configure the wallet addresses, RPC endpoints and dependencies for [EVM](/docs/payments/evm), [Solana](/docs/payments/solana) or [Tron](/docs/payments/tron).
+
+<include meta='twoslash title="src/providers.ts"'>
+	../../../snippets/stablecoin-providers.ts
+</include>
+
+### Upgrade an existing app
+
+If the app used the built-in Daraja integration, reconcile outstanding charges, retries, refunds and payouts with Daraja before switching. The migration preserves historical `DARAJA` records. It does not attach old attempts to a new registration or replay pending operations. Use a lowercase name such as `daraja` for the new registration.
+
+1. Back up the database. Install `@senlys/provider` alongside the matching Core release. Register each provider explicitly. Keep the receiving account, payment mode and any existing lowercase registration names.
+2. Import `registerPaybillUrls` from `@senlys/provider/daraja` and local chain utilities from `@senlys/provider/dev-chains`. Import provider errors from `@senlys/provider/daraja` or `@senlys/provider/paystack`.
+3. Preview the [database migration](/docs/cli/migrate) and review warnings about older payments before applying it. The database uses the current schema even when the app keeps `version: "2026-11-26"`.
+4. For hosted checkout, set `version: "2026-12-27"`. Check the [provider status](/docs/cli/providers) and callback URLs. Test a payment, its confirmation and a duplicate notification before enabling live traffic.
 
 <RailCardGrid>
 	<RailCard
 		title="Local Simulator"
-		badge="Auto in dev"
+		badge="Test clocks"
 		description="Simulate checkout, callbacks, renewals, failures, refunds, and test clocks on your machine with zero external accounts."
-		href="/docs"
-		activeInDev
+		href="/docs/test-clocks"
 	/>
 	<RailCard
 		title="Mobile Money"
@@ -84,48 +171,25 @@ Activate one provider or combine several in the same application. Senly keeps ev
 
 ## Switching from simulator to live payments
 
-<StepRail>
-	<StepItem number="01" title="Add provider credentials">
-		Set the provider's environment variables in <code>.env</code> or store them
-		with <a href="/docs/secrets">Secrets</a>.
-	</StepItem>
-	<StepItem number="02" title="Set your public HTTPS URL">
-		For local callbacks, run{" "}
-		<code className="inline-command">npx @senlys/cli init --tunnel</code> and{" "}
-		<code className="inline-command">npx @senlys/cli listen</code>. In
-		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
-	</StepItem>
-	<StepItem number="03" title="Inspect setup with doctor">
-		Run <code className="inline-command">npx @senlys/cli doctor</code> to
-		inspect credentials, callback URLs, webhook secrets, and database mode
-		before accepting live traffic.
-	</StepItem>
-</StepRail>
+Use a separate database for live payments. A database that has accepted test payments stays in test mode.
 
-```bash title=".env"
-# Leave provider variables unset in dev to use the built-in local simulator.
-# Add credentials only for the payment providers you want to activate:
-SENLY_URL=https://app.example.com
-SENLY_SECRET=whsec_...
-```
+1. Replace the [test clock simulator](/docs/test-clocks#turn-on-test-clocks) with the provider registration. Disable test clocks and set `mode: "live"`.
+2. Set live credentials and a public HTTPS origin in `baseURL` or `SENLY_URL`. Check the webhook URL for each registration.
+3. Run [doctor](/docs/cli/doctor) to inspect provider settings and database mode before accepting payments.
 
 ```bash tab="npm" tab-group="senly-pm"
-# Inspect active payment methods, callback URLs, and database mode
 npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm"
-# Inspect active payment methods, callback URLs, and database mode
 pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn"
-# Inspect active payment methods, callback URLs, and database mode
 yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun"
-# Inspect active payment methods, callback URLs, and database mode
 bunx @senlys/cli doctor
 ```
 

@@ -25,7 +25,7 @@ yarn dlx @senlys/cli providers status
 bunx @senlys/cli providers status
 ```
 
-By default, `providers status` prints `Provider mode`, the count of configured networks, and only networks whose state is not `unset`. Pass `--debug` to include unconfigured (`Not configured`) networks in terminal output, or pass `--json` to emit every network in structured JSON regardless of `--debug`:
+The report lists the mode, networks and callbacks for the [registered providers](/docs/payments#register-providers). Pass `--debug` to include unconfigured (`Not configured`) networks in terminal output, or pass `--json` to emit every network in structured JSON regardless of `--debug`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli providers status --debug
@@ -47,13 +47,21 @@ bunx @senlys/cli providers status --debug
 bunx @senlys/cli providers status --json
 ```
 
-```txt title="Terminal output"
-Provider mode   none
-Configured      0 of 17 networks
-No payment network is configured. Use --debug to list the available networks.
+With `--json`, inspect `mode`, `networks` and `callbacks`. Each callback lists the provider, registration name, callback name and HTTP method. An automatic callback needs no manual setup.
+
+For Paystack, copy the `url` from the `webhook` entry into the matching Paystack environment. Use the complete URL, including the `/scopes/` segment in test mode. This live example uses the default merchant, route prefix and registration name.
+
+```json title="Live Paystack callback"
+{
+	"provider": "Paystack",
+	"registration": "paystack",
+	"name": "webhook",
+	"method": "POST",
+	"url": "https://shop.example.com/api/billing/providers/paystack/webhook"
+}
 ```
 
-With `--json`, the output includes `mode`, all networks with their `provider`, `network`, `slug`, `mode`, `state`, and `issues` fields, and `next` pointing to `doctor`.
+For [Daraja Paybill](/docs/cli/paybill), the report lists `c2bValidation` and `c2bConfirmation` when Paybill callbacks are enabled.
 
 ### When to use `providers status`, `doctor`, or `providers accept-account`
 

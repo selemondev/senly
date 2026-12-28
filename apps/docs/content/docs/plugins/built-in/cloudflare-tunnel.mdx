@@ -1,23 +1,24 @@
 ---
 title: "Cloudflare Tunnel"
-description: "Expose a local Senly server over HTTPS on a Cloudflare zone so payment provider callbacks reach localhost during development."
+description: "Receive test payment callbacks on a local development server."
 ---
 
-The `cloudflare` plugin assigns your local application a public HTTPS hostname on a Cloudflare zone and forwards payment provider callbacks directly to `localhost`. The plugin activates only when `NODE_ENV` is `development` or `dev`.
+The `cloudflare` plugin gives registered test callbacks a public HTTPS URL on your Cloudflare zone. It accepts only the registered method and path for each callback. The plugin requires `NODE_ENV=development` or `NODE_ENV=dev`.
 
 ## Requirements
 
-- A Cloudflare account with an active zone for the target hostname (such as `dev.acme.com` on `acme.com`).
-- A Cloudflare API token granted these permissions:
-  - Workers Scripts Write (account)
-  - Workers Routes Write (zone)
-  - DNS Write (zone)
-  - Zone Read (zone)
-  - Cloudflare Tunnel Read (account)
+Choose a hostname on an active Cloudflare zone, such as `dev.acme.com` on `acme.com`. The plugin uses a Cloudflare Worker. It does not start a [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
+Limit the [Cloudflare API token](https://developers.cloudflare.com/fundamentals/api/reference/template/) to the target account and zone. Grant these permissions.
+
+| Resource | Required permissions                          |
+| -------- | --------------------------------------------- |
+| Account  | Workers Scripts Write, Cloudflare Tunnel Read |
+| Zone     | Workers Routes Write, DNS Write, Zone Read    |
 
 ## Add the plugin
 
-Run `init --tunnel` to register the plugin in your billing file and add the required variables to `.env`.
+Run **`init --tunnel`** to register the plugin in your billing file and add the required variables to `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli init --tunnel
@@ -35,27 +36,21 @@ yarn dlx @senlys/cli init --tunnel
 bunx @senlys/cli init --tunnel
 ```
 
-To add the plugin manually, pass `cloudflare()` to the `plugins` array. It takes no options.
+To add the plugin manually, pass `cloudflare()` to the `plugins` array. This example uses the [Daraja sandbox](/docs/payments#daraja-and-paybill) and the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
 
-```ts title="src/billing.ts"
-import { createSenly } from "@senlys/core";
-import { cloudflare } from "@senlys/core/plugins";
-
-export const billing = createSenly({
-	version: "2026-11-26",
-	appName: "Acme",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	plugins: [cloudflare()],
-});
-```
+<include meta='twoslash title="src/billing.ts"'>
+	../../../../snippets/cloudflare-tunnel.ts
+</include>
 
 ## Configure
 
-Set your Cloudflare credentials and local target URL in `.env`:
+To share other pages on the development server, replace `plugins: [cloudflare()]` in the billing file with `plugins: [cloudflare({ expose: "app" })]`. This makes the entire application public, including routes outside the billing path. Test clock routes always return `404`.
+
+Set the local URL and Cloudflare variables in `.env`. Add the [provider credentials](/docs/payments#register-providers) for test mode.
 
 ```bash title=".env"
 SENLY_URL=http://localhost:3000
+NODE_ENV=development
 SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID=…
 SENLY_TUNNEL_CLOUDFLARE_TOKEN=…
 SENLY_TUNNEL_CLOUDFLARE_HOSTNAME=dev.acme.com
@@ -65,10 +60,10 @@ SENLY_TUNNEL_CLOUDFLARE_HOSTNAME=dev.acme.com
 | ------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
 | `SENLY_URL` or `baseURL`              | Yes      | Local application URL that receives forwarded tunnel traffic.                            |
 | `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`  | Yes      | Your Cloudflare account ID.                                                              |
-| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | Yes      | Cloudflare API token with the permissions listed above.                                  |
-| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | Yes      | Public HTTPS hostname mapped to your local server.                                       |
+| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | Yes      | Cloudflare API token with the [required permissions](#requirements).                     |
+| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | Yes      | Hostname without a scheme, port or path.                                                 |
 | `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | No       | Cloudflare Worker name (defaults to `senly-<app name>-<hostname>`, up to 63 characters). |
-| `CALLBACK_SOURCE_IPS`                 | No       | Comma-separated extra IPv4 addresses permitted to send provider callbacks.               |
+| `DARAJA_CALLBACK_SOURCE_IPS`          | No       | Up to 50 extra IPv4 addresses for Daraja callbacks, separated by commas.                 |
 
 On startup, Senly creates or updates a Worker, a DNS record, and a `<hostname>/*` route in your Cloudflare account. It takes over a hostname only when the DNS record is absent, is an `AAAA` record for `100::`, or points to a Senly-managed tunnel. Any existing record or route owned by another resource stops tunnel setup and names the conflict.
 
@@ -82,30 +77,35 @@ Tunnel connected: https://dev.acme.com
 ```
 
 - `GET /api/billing/tunnel/status` returns `{ state }` (`disabled`, `connecting`, `connected`, or `error`). When `connected`, the response also includes `url`, `workerName`, and `hostname`.
-- While connected, generated payment provider callback URLs automatically use the tunnel hostname.
+- In test mode, callback URLs use the tunnel hostname. For manual setup, copy the full URL from [provider status](/docs/cli/providers). Keep the `/scopes/` segment and the registration name. Senly sends the callback URL with each Daraja phone prompt.
+- In live mode, provider callbacks use the configured billing URL.
 - When `NODE_ENV` is `development`, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`.
-- [`senly listen`](/docs/cli/listen) prints the active callback URL and streams tunnel events.
+- [**`senly listen`**](/docs/cli/listen) streams tunnel and payment events.
 
 ## Callbacks while the app is stopped
 
-The Cloudflare hostname stays reachable even when your local server is offline. It buffers incoming callbacks until you reconnect.
+Each provider sets the delivery rules for its callbacks.
+
+- For events that support replay, the Worker checks the source IP and stores the request before it sends a receipt. It forwards queued events when the server reconnects.
+- For validation requests, the Worker waits up to five seconds for a decision. If the server is offline, times out or returns a server error, the Worker sends the provider’s rejection response or `503`. It never queues the decision.
+- For signed webhooks that require immediate verification, such as Paystack, the Worker forwards the original body and headers. These webhooks and browser returns get `503` while the server is offline.
 
 | Event                      | Trigger                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | `tunnel.callback_queued`   | A provider callback arrived while the application was offline and entered the buffer queue. |
 | `tunnel.callback_replayed` | A queued callback was delivered after the local application reconnected.                    |
 | `tunnel.callback_expired`  | A queued callback stayed undelivered past 7 days and was dropped.                           |
-| `tunnel.callback_dropped`  | The buffer reached its 10,000-callback capacity and dropped the incoming callback.          |
+| `tunnel.callback_dropped`  | The queue held 10,000 callbacks. The Worker refused the new request with `503`.             |
 | `tunnel.callback_refused`  | A callback arrived from an IP outside the provider allowlist and received `403`.            |
 | `tunnel.page_while_down`   | A non-callback request arrived while the application was offline and received a `503` page. |
 
-Callback payloads larger than 1 MB are rejected with `413`.
+The Worker rejects callback bodies larger than 65,536 bytes with `413`.
 
 ## Errors and limits
 
 | Condition           | Behavior                                                                                                                                                                            |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing variables   | The application still starts and logs which required tunnel variables are missing.                                                                                                  |
+| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                  |
 | Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`senly doctor`](/docs/cli/doctor). |
 | Production          | Outside development, the plugin logs that it is disabled and payment providers use your configured public URL.                                                                      |
 

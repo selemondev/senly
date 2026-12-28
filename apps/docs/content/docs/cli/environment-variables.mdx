@@ -49,25 +49,27 @@ Use `NO_COLOR` and `NO_MOTION` independently or together:
 
 ## Dev tunnel and local test chains
 
-| Variable                              | Used by                                        | Purpose                                                         |
-| ------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------- |
-| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`  | `doctor`, `listen`, `trigger`                  | Cloudflare account ID for the dev tunnel.                       |
-| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | `doctor`, `listen`, `trigger`                  | Cloudflare API token for managing the dev tunnel.               |
-| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | `doctor`, `listen`, `trigger`                  | Public hostname routed to the local dev server.                 |
-| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | tunnel plugin                                  | Optional custom Worker name for the Cloudflare relay tunnel.    |
-| `SENLY_EVM_LOCAL_ADDRESS`             | `init`, `dev`                                  | Receiving address for `evm_local` (`anvil`).                    |
-| `SENLY_EVM_LOCAL_RPC_URLS`            | `init`, `dev`, `dev fund`, `dev pay`, `doctor` | Local EVM RPC URL (defaults to `http://127.0.0.1:8545`).        |
-| `SENLY_SOLANA_LOCAL_ADDRESS`          | `init`, `dev`                                  | Receiving address for `solana_local` (`solana-test-validator`). |
-| `SENLY_SOLANA_LOCAL_RPC_URLS`         | `init`, `dev`, `dev fund`, `dev pay`, `doctor` | Local Solana RPC URL (defaults to `http://127.0.0.1:8899`).     |
+| Variable                              | Used by                                        | Purpose                                                                                                                       |
+| ------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`  | `doctor`, `listen`, `trigger`                  | Cloudflare account ID for the dev tunnel.                                                                                     |
+| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | `doctor`, `listen`, `trigger`                  | Cloudflare API token with the [required account and zone permissions](/docs/plugins/built-in/cloudflare-tunnel#requirements). |
+| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | `doctor`, `listen`, `trigger`                  | Public hostname routed to the local dev server.                                                                               |
+| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | tunnel plugin                                  | Optional custom Worker name for the Cloudflare relay tunnel.                                                                  |
+| `SENLY_EVM_LOCAL_ADDRESS`             | `init`, `dev`                                  | Receiving address for `evm_local` (`anvil`).                                                                                  |
+| `SENLY_EVM_LOCAL_RPC_URLS`            | `init`, `dev`, `dev fund`, `dev pay`, `doctor` | Local EVM RPC URL (defaults to `http://127.0.0.1:8545`).                                                                      |
+| `SENLY_SOLANA_LOCAL_ADDRESS`          | `init`, `dev`                                  | Receiving address for `solana_local` (`solana-test-validator`).                                                               |
+| `SENLY_SOLANA_LOCAL_RPC_URLS`         | `init`, `dev`, `dev fund`, `dev pay`, `doctor` | Local Solana RPC URL (defaults to `http://127.0.0.1:8899`).                                                                   |
 
 ## Diagnostic checks
 
-| Variable                         | Used by          | Purpose                                                                |
-| -------------------------------- | ---------------- | ---------------------------------------------------------------------- |
-| `DARAJA_BUSINESS_SHORT_CODE`     | `doctor`         | Read by `doctor` to compare registered callback URLs in `paybillUrls`. |
-| `SENLY_WALLETCONNECT_PROJECT_ID` | `doctor`         | Read when `walletConnectProjectId` is not set in `createSenly`.        |
-| `SENLY_X402_FACILITATOR_URL`     | `init`, `doctor` | Base URL probed for HTTPS (outside dev or test) and `/supported`.      |
-| `SENLY_X402_FACILITATOR_TOKEN`   | `doctor`         | Optional bearer token tested for printable characters without spaces.  |
+| Variable                         | Used by                 | Purpose                                                                                         |
+| -------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `DARAJA_BUSINESS_SHORT_CODE`     | `doctor`                | Read by `doctor` to compare registered callback URLs in `paybillUrls`.                          |
+| `DARAJA_C2B_ENABLED`             | `paybill register-urls` | Set to `true` to enable Paybill validation and confirmation callbacks.                          |
+| `DARAJA_C2B_VERIFICATION`        | Billing server          | Set to `pull` for [Paybill verification and reconciliation](/docs/payments#daraja-and-paybill). |
+| `SENLY_WALLETCONNECT_PROJECT_ID` | `doctor`                | Read when `walletConnectProjectId` is not set in `createSenly`.                                 |
+| `SENLY_X402_FACILITATOR_URL`     | `init`, `doctor`        | Base URL probed for HTTPS (outside dev or test) and `/supported`.                               |
+| `SENLY_X402_FACILITATOR_TOKEN`   | `doctor`                | Optional bearer token tested for printable characters without spaces.                           |
 
 ## Inspect loaded env files
 
