@@ -25,6 +25,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { databasePaymentRegistry } from "./database-payment-registry";
 import { createMySQLHarness, isTestedMysqlImage } from "./mysql-harness";
 import { partialFake } from "./partial-fake";
 import { provisionPostgresDatabase } from "./pg-harness";
@@ -143,6 +144,7 @@ const internalAdapterOn = async (
 		adapter,
 		internal: createInternalAdapter(adapter, {
 			instanceSecret: "migrated-database-instance-secret-0123456789",
+			paymentRegistry: databasePaymentRegistry(),
 			...internalOptions,
 		}),
 	};

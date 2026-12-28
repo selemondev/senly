@@ -14,6 +14,7 @@ import type { InternalAdapter, X402PaymentSave } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
@@ -62,7 +63,10 @@ const setupBackend = async (target: Target): Promise<Backend> => {
 		partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 	) as DBAdapter<SenlyOptions>;
 	return {
-		internal: createInternalAdapter(adapter, { apiVersion: DEFAULT_VERSION }),
+		internal: createInternalAdapter(adapter, {
+			paymentRegistry: databasePaymentRegistry(),
+			apiVersion: DEFAULT_VERSION,
+		}),
 		teardown: () => mysql.teardown(),
 	};
 };

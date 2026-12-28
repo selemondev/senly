@@ -20,6 +20,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { type ApiVersion, DEFAULT_VERSION } from "@/core/utils/version";
 
+import { databasePaymentRegistry } from "./database-payment-registry";
 import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 import { partialFake } from "./partial-fake";
 
@@ -286,7 +287,7 @@ const loadResetCatalog = async (pool: Pool): Promise<ResetCatalog> => {
 
 export const createTestDatabase = async (
 	version: ApiVersion = DEFAULT_VERSION,
-	paymentRegistry?: InternalAdapterOptions["paymentRegistry"],
+	paymentRegistry: InternalAdapterOptions["paymentRegistry"] = databasePaymentRegistry(),
 ): Promise<TestDatabase> => {
 	const { connectionString, release } = await provisionPostgresDatabase(
 		"senly_test",
