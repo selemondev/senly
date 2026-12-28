@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import {
 	createProviderRegistry,
@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { stripPrefix } from "@/core/db/utils";
 import {
 	openPromptRound,
 	isLivePaymentAttempt,
@@ -335,6 +336,27 @@ export async function createSettlementFixture(
 			apiVersion: ctx.options.version,
 		});
 	}
+	async function settlePurchase(
+		context: PaymentContext,
+		intent: { id: string; amount: number },
+	) {
+		const confirmed = await context.internalAdapter.confirmPaymentIntent(
+			intent.id,
+		);
+		if (!confirmed) throw new Error("Could not confirm the payment");
+		await settleConfiguredPrompt(context, {
+			provider: definition.id,
+			provider_account_id: account,
+			payment_intent_id: stripPrefix(intent.id),
+			provider_transaction_id: randomUUID(),
+			provider_receipt_number: randomUUID(),
+			provider_event_id: randomUUID(),
+			provider_event_payload_hash: randomUUID(),
+			result_code: 0,
+			result_description: "Success",
+			amount: intent.amount,
+		});
+	}
 	async function settleConfiguredRefund(
 		context: PaymentContext,
 		refundId: string,
@@ -406,6 +428,7 @@ export async function createSettlementFixture(
 		createSettlementDatabase,
 		successfulRefunds,
 		settleConfiguredRefund,
+		settlePurchase,
 		settleConfiguredPrompt,
 		initiateConfiguredPrompt,
 	};

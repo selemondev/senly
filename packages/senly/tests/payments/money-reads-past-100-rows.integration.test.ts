@@ -22,15 +22,16 @@ import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_DARAJA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
+const { settlementRegistry, settlePurchase, createSettlementDatabase } =
+	await createSettlementFixture();
+const secret = "test-instance-secret-0123456789abcdef";
 const skip = integrationUnavailableReason();
 const ROWS = 101;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,7 +52,7 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createSettlementDatabase(() => context, secret);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
@@ -59,6 +60,8 @@ describe.skipIf(skip !== null)(
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
+				secret,
+				paymentRegistry: settlementRegistry,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: { add: async (name: string) => ({ id: name }) },
@@ -288,14 +291,20 @@ describe.skipIf(skip !== null)(
 				)
 			).rows[0]?.id;
 			if (!invoiceId) throw new Error("the subscription has no invoice");
-			const [intentId] = await seedIntents({
-				customerId: customer.id,
-				invoiceId,
-				count: 1,
+			await kit.pool.query(
+				"update invoices set status = 'OPEN', number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)), amount_due = $2, amount_paid = $3, balance_applied = $3, finalized_at = now() where id = $1",
+				[invoiceId, input.intentAmount, input.balanceApplied],
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				customer_id: customer.id,
 				amount: input.intentAmount,
-				status: "SUCCEEDED",
+				currency: Currency.KES,
+				invoice_id: invoiceId,
+				phone_number: "+254711222333",
+				provider: "daraja",
 			});
-			if (!intentId) throw new Error("no payment intent");
+			await settlePurchase(context, intent);
+			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
 				`update invoices set status = 'PAID', period_start = $2, period_end = $3, finalized_at = now(),
 				   number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)),
