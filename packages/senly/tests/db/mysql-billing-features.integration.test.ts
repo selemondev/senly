@@ -54,6 +54,7 @@ import {
 	isWebhookEndpointDueForDisable,
 	resolveWebhookAutoDisable,
 } from "@/core/webhooks/endpoint-health";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
@@ -92,7 +93,9 @@ const silent = partialFake<PaymentContext["logger"]>({
 const bind = (runtime: DatabaseRuntime, query: Backend["query"]): Backend => {
 	const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
 	const adapter = drizzleAdapter(runtime)(options);
-	const internal = createInternalAdapter(adapter);
+	const internal = createInternalAdapter(adapter, {
+		paymentRegistry: databasePaymentRegistry(),
+	});
 	const context = partialFake<PaymentContext>({
 		options,
 		version: DEFAULT_VERSION,

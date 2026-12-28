@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { getAdapterOperations } from "@/core/db/hooks";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -21,9 +23,11 @@ const refusal = {
 
 describeIntegration("provider ids on write", () => {
 	let database: TestDatabase;
+	const registry = databasePaymentRegistry();
+	const operations = () => getAdapterOperations(database.adapter, registry);
 
 	beforeAll(async () => {
-		database = await createTestDatabase();
+		database = await createTestDatabase(DEFAULT_VERSION, registry);
 	}, 120_000);
 
 	afterAll(async () => {
@@ -47,7 +51,7 @@ describeIntegration("provider ids on write", () => {
 	};
 
 	it("stores a catalogue provider id as written", async () => {
-		await getAdapterOperations(database.adapter).create("payment_methods", {
+		await operations().create("payment_methods", {
 			customer_id: CUSTOMER,
 			payer_type: "phone",
 			payer_identifier: "254700000000",
@@ -59,7 +63,7 @@ describeIntegration("provider ids on write", () => {
 
 	it("refuses to create a row for a provider outside the catalogue", async () => {
 		await expect(
-			getAdapterOperations(database.adapter).create("payment_methods", {
+			operations().create("payment_methods", {
 				customer_id: CUSTOMER,
 				payer_type: "phone",
 				payer_identifier: "254700000000",
@@ -71,7 +75,7 @@ describeIntegration("provider ids on write", () => {
 	});
 
 	it("refuses to move a row to a provider outside the catalogue", async () => {
-		const ops = getAdapterOperations(database.adapter);
+		const ops = operations();
 		const method = await ops.create("payment_methods", {
 			customer_id: CUSTOMER,
 			payer_type: "phone",
