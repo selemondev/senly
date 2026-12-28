@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { SenlyError } from "@senly/errors";
+import { trimTrailing } from "@senly/shared";
 
 const DEFAULT_CHECKOUT_PATH = "/checkout";
 const PUBLIC_CHECKOUT_TOKEN_PREFIX = "cs_pub";
@@ -31,8 +32,7 @@ export const normalizeCheckoutBaseUrl = (baseUrl: string): string => {
 	parsedUrl.search = "";
 	parsedUrl.hash = "";
 
-	const normalizedPath =
-		parsedUrl.pathname === "/" ? "" : parsedUrl.pathname.replace(/\/+$/, "");
+	const normalizedPath = trimTrailing(parsedUrl.pathname, "/");
 
 	return `${parsedUrl.origin}${normalizedPath}`;
 };
@@ -43,9 +43,8 @@ export const normalizeCheckoutBasePath = (path?: string): string => {
 	const trimmedPath = path.trim();
 	if (!trimmedPath || trimmedPath === "/") return "/";
 
-	const normalizedPath = trimmedPath
+	const normalizedPath = trimTrailing(trimmedPath, "/")
 		.replace(/^\/+/, "")
-		.replace(/\/+$/, "")
 		.replace(/\/{2,}/g, "/");
 
 	return `/${normalizedPath}`;

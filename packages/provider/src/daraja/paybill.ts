@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { trimTrailing } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
 import { readConfig } from "../config";
@@ -60,7 +61,7 @@ export function paybillBaseURL(options: PaybillAddressOptions): string | null {
 		return null;
 	const path =
 		url.pathname !== "/" ? url.pathname : options.basePath || "/api/billing";
-	return url.origin + "/" + path.replace(/^\/+|\/+$/g, "");
+	return url.origin + "/" + trimTrailing(path.replace(/^\/+/, ""), "/");
 }
 
 function publicBase(base: string, mode: ProviderMode) {
@@ -128,11 +129,9 @@ export async function registerPaybillUrls({
 		mode === "test" && confirmation
 			? URL.parse(confirmation.url)?.origin
 			: undefined;
+	const billing = new URL(base);
 	const publicURL = publicBase(
-		((publicOrigin ?? new URL(base).origin) + new URL(base).pathname).replace(
-			/\/+$/,
-			"",
-		),
+		(publicOrigin ?? billing.origin) + trimTrailing(billing.pathname, "/"),
 		mode,
 	);
 	const scoped = callbackBase({ baseURL: publicURL, mode });

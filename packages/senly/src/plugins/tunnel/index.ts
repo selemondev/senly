@@ -1,4 +1,5 @@
 import { createTunnelTracker } from "@senly/machines/tunnel/tunnel.machine";
+import { trimTrailing } from "@senly/shared";
 import { getEnvVar, isStudioRun } from "@senly/std-env";
 
 import { createPaymentEndpoint } from "@/core/api";
@@ -40,7 +41,7 @@ const relayCallbacks = (
 	ctx: SenlyPluginContext,
 	hostname: string,
 ): RelayCallback[] => {
-	const prefix = new URL(ctx.baseURL).pathname.replace(/\/+$/, "") + "/";
+	const prefix = trimTrailing(new URL(ctx.baseURL).pathname, "/") + "/";
 	const callbacks: RelayCallback[] = [];
 	for (const callback of ctx.providerCallbacks ?? []) {
 		if (callback.mode !== "test") continue;

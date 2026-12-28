@@ -7,3 +7,4 @@ export * from "./money";
 export * from "./money-format";
 export * from "./package-quantity";
 export * from "./error-types";
+export * from "./trim-trailing";

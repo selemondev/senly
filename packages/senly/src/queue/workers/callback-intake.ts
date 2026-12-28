@@ -1,3 +1,4 @@
+import { trimTrailing } from "@senly/shared";
 import type { Job } from "bullmq";
 import * as z from "zod";
 
@@ -51,7 +52,7 @@ export const replayCallbackIntake = (ctx: PaymentContext) => {
 				`callback-intake job ${job.id} waits for the base URL. Set baseURL in createSenly or SENLY_URL.`,
 			);
 		}
-		const url = new URL(envelope.path, `${ctx.baseURL.replace(/\/+$/, "")}/`);
+		const url = new URL(envelope.path, `${trimTrailing(ctx.baseURL, "/")}/`);
 		deliver ??= Promise.all([
 			import("@/core/api"),
 			import("@/core/context/transaction"),

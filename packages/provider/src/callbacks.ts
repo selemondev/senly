@@ -1,3 +1,5 @@
+import { trimTrailing } from "@senly/shared";
+
 import type {
 	CallbackRelayByKind,
 	CallbackRelayPolicy,
@@ -139,7 +141,7 @@ function callbackBase(baseURL: string, mode: "live" | "test"): string {
 			"Use an absolute HTTPS callback base URL without credentials, query or fragment. HTTP is allowed on localhost in test mode.",
 		);
 	}
-	return url.href.replace(/\/+$/, "");
+	return trimTrailing(url.href, "/");
 }
 
 function snapshot(request: CallbackRequest): CallbackRequest {
