@@ -25,15 +25,15 @@ tester.run("senly/provider-names", rule, {
 			code: 'const stock = "STOCK"; const electron = "tronic";',
 		},
 		{
-			filename: "packages/senly/src/providers/daraja/client.ts",
+			filename: "packages/provider/src/daraja/client.ts",
 			code: 'export const stkPush = (shortCode: string) => "M-PESA";',
 		},
 		{
-			filename: "packages/senly/src/providers/stablecoins/evm.ts",
+			filename: "packages/provider/src/stablecoins/evm.ts",
 			code: 'import { createPublicClient } from "viem"; const optimismUsdc = "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85";',
 		},
 		{
-			filename: "packages/senly/src/providers/catalog.ts",
+			filename: "packages/provider/src/catalog.ts",
 			code: 'const key = "daraja"; const chain = "solana";',
 		},
 		{
@@ -47,7 +47,7 @@ tester.run("senly/provider-names", rule, {
 		},
 		{
 			filename: "packages/senly/src/payments/legacy.ts",
-			code: "const prompt = stkPrompt(); // STK prompt",
+			code: 'const previous = "stk";',
 		},
 		{
 			filename: "packages/senly/tests/payments/charge.test.ts",
@@ -59,6 +59,29 @@ tester.run("senly/provider-names", rule, {
 		},
 	],
 	invalid: [
+		{
+			filename: "packages/senly/src/payments/legacy.ts",
+			code: 'const previous = "stk"; const next = stkSend();',
+			errors: [named("stkSend", "daraja", "stk")],
+		},
+		{
+			filename: core,
+			code: "const result = paystackRefund();",
+			errors: [named("paystackRefund", "paystack", "paystack")],
+		},
+		{
+			filename: "packages/errors/src/providers/daraja/codes.ts",
+			code: 'const code = "DARAJA_TIMEOUT";',
+			errors: [named("DARAJA_TIMEOUT", "daraja", "daraja")],
+		},
+		{
+			filename: "packages/senly/src/providers/catalog.ts",
+			code: 'const key = "daraja"; const network = "solana";',
+			errors: [
+				named("daraja", "daraja", "daraja"),
+				named("solana", "chain", "solana"),
+			],
+		},
 		{
 			filename: core,
 			code: 'const flow = "stk";',
@@ -147,7 +170,7 @@ tester.run("senly/provider-names", rule, {
 		},
 		{
 			filename: "packages/senly/src/payments/legacy.ts",
-			code: 'const prompt = stkPrompt(); const provider = "DARAJA";',
+			code: 'const previous = "stk"; const provider = "DARAJA";',
 			errors: [named("DARAJA", "daraja", "daraja")],
 		},
 		{
