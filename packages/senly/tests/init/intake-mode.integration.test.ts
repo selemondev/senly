@@ -74,26 +74,6 @@ const provider = definePaymentProvider({
 	},
 });
 
-const DATABASE_CALLS = new Set([
-	"query",
-	"connect",
-	"execute",
-	"getConnection",
-]);
-
-const countingPool = <T extends object>(pool: T, calls: string[]): T =>
-	new Proxy(pool, {
-		get(object, key) {
-			// SAFETY: a Proxy get trap may read any key on its target; missing keys yield undefined.
-			const value = object[key as keyof T];
-			if (!(value instanceof Function)) return value;
-			return (...args: unknown[]) => {
-				if (DATABASE_CALLS.has(String(key))) calls.push(String(key));
-				return value.apply(object, args);
-			};
-		},
-	});
-
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"payment intake on %s",
 	(engine) => {
@@ -113,6 +93,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		}, 300_000);
 		afterEach(async () => {
 			await closeRunningSenly();
+			vi.restoreAllMocks();
 			vi.unstubAllEnvs();
 		});
 		afterAll(async () => {
@@ -137,8 +118,16 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			vi.stubEnv("SENLY_SECRET", SECRET);
 			vi.stubEnv("SENLY_INTAKE", "1");
 			vi.stubEnv("SENLY_STUDIO", undefined);
-			const calls: string[] = [];
-			const intake = boot(countingPool(db.pool, calls));
+			const pool = db.pool;
+			const reads =
+				"getConnection" in pool
+					? [
+							vi.spyOn(pool, "query"),
+							vi.spyOn(pool, "execute"),
+							vi.spyOn(pool, "getConnection"),
+						]
+					: [vi.spyOn(pool, "query"), vi.spyOn(pool, "connect")];
+			const intake = boot(() => db.adapter);
 			const ctx = await intake.$context;
 			const queue = ctx.internalQueues!.callbackIntake;
 			expect(ctx.serving?.status).toBe("intake");
@@ -164,7 +153,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const response = await post("event");
 			expect(response.status).toBe(202);
 			expect(await response.text()).toBe("received");
-			expect(calls).toEqual([]);
+			for (const read of reads) expect(read).not.toHaveBeenCalled();
 			const jobs = await queue.getJobs(["waiting"]);
 			expect(jobs).toHaveLength(1);
 			const job = jobs[0]!;

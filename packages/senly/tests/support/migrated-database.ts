@@ -6,7 +6,11 @@ import type {
 	SchemaIR,
 } from "@senly/schema/engine";
 import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
-import { type Connection, createPool } from "mysql2/promise";
+import {
+	type Connection,
+	createPool,
+	type Pool as MySqlPool,
+} from "mysql2/promise";
 import { Pool, types } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -14,7 +18,6 @@ import {
 	createInternalAdapter,
 	type InternalAdapterOptions,
 } from "@/core/db/adapters/internal-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
