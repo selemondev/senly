@@ -127,16 +127,16 @@
     "@sendgrid/mail": "^8.1.6",
     "@types/bun": "^1.5.0",
     "@types/nodemailer": "^8.0.2",
-    "mailersend": "^3.7.0",
-    "nodemailer": "^10.3.1",
+    "mailersend": "^3.9.1",
+    "nodemailer": "^10.6.10",
     "postmark": "^5.1.1",
-    "resend": "^6.37.0",
-    "typescript": "7.0.2"
+    "resend": "^6.50.1",
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "@aws-sdk/client-sesv2": "^3.1147.0",
     "@sendgrid/mail": "^8.1.6",
-    "mailersend": "^3.7.0",
+    "mailersend": "^3.9.1",
     "nodemailer": "^9.0.6 || ^10.0.0",
     "postmark": "^5.1.0",
     "resend": "^6.32.1"
