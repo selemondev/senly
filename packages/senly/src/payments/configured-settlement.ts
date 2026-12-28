@@ -307,9 +307,7 @@ async function capture(
 			const payable =
 				live &&
 				intent.status === PaymentIntentStatus.PROCESSING &&
-				(!session ||
-					(session.status === CheckoutSessionStatus.OPEN &&
-						session.expires_at > realClock.now()));
+				(!session || session.status === CheckoutSessionStatus.OPEN);
 			const review =
 				!linked || intent.amount_received !== 0 || (!payable && !expired);
 			await claimProof(context, binding, proof, intentId, sessionId);

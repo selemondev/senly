@@ -1370,6 +1370,30 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		});
 	});
 
+	it("settles an in-flight payment once while the checkout is still open past its deadline", async () => {
+		const p = await purchase();
+		await p.pay();
+		await database.pool.query(
+			"update checkout_sessions set expires_at=now()-interval '1 second'",
+		);
+		p.queryAs("paid");
+		await p.check();
+		await p.check();
+		expect(
+			(await database.pool.query("select status from checkout_sessions")).rows,
+		).toEqual([{ status: "COMPLETE" }]);
+		expect(
+			(
+				await database.pool.query(
+					"select amount::int,currency,status from payment_receipts",
+				)
+			).rows,
+		).toEqual([{ amount: 702, currency: "KES", status: "SETTLED" }]);
+		expect((await database.pool.query("select id from refunds")).rows).toEqual(
+			[],
+		);
+	});
+
 	it("keeps a verified late receipt for review after a failed payment", async () => {
 		const p = await purchase();
 		await p.pay();
