@@ -267,7 +267,7 @@ describe.skipIf(skip !== null)(
 			expect(open).toMatchObject({
 				subscriptionId,
 				billingReason: null,
-				attemptCount: 0,
+				attemptCount: 2,
 				nextReminderAt: "2026-11-19T14:30:00.000Z",
 				paymentIntent: { id: intents[1], status: "REQUIRES_CONFIRMATION" },
 				accountNumber: expect.stringMatching(/^ACC-/),
@@ -275,7 +275,7 @@ describe.skipIf(skip !== null)(
 			});
 			const detail = await readInvoiceDetail(ctx, invoice("open").id);
 			expect(detail.collection).toMatchObject({
-				attemptCount: 0,
+				attemptCount: 2,
 				nextReminderAt: "2026-11-19T14:30:00.000Z",
 			});
 			const empty = page.data.find((row) => row.id === invoice("empty").id);

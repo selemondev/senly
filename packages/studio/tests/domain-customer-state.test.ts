@@ -526,14 +526,11 @@ describe.skipIf(stateSkip !== null)(
 					properties: { meter_slug: "api-calls", units: 1000 },
 				},
 			})) as { id: string };
-			// SAFETY: test harness createPaymentIntent supplies default values for optional columns omitted here.
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount: 10_000,
 				currency: "KES",
-				phone_number: "+254700000002",
 				customer_id: ada,
-				provider: "DARAJA",
-			} as never);
+			});
 			// SAFETY: senly.$context resolves to the full SenlyContext required by grantBenefitsForPurchase; local type narrows it to DomainContext.
 			await grantBenefitsForPurchase((await senly.$context) as never, {
 				customerId: ada,
