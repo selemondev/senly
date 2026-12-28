@@ -47,6 +47,7 @@ import {
 } from "@/core/payments/observe/worker-heartbeat";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { loadProviders } from "@/core/providers/load";
+import { providerScope } from "@/core/providers/scope";
 import {
 	handleAttemptExpire,
 	type NeutralJobDependencies,
@@ -437,7 +438,6 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		const ctx = partialFake<PaymentContext>({
 			version: "2026-12-27",
 			paymentRegistry: registry,
-			redis,
 			options: { walletConnectProjectId: "project" },
 			internalAdapter: {
 				findAgentOrderByCheckoutSessionId: async () => null,
@@ -452,14 +452,16 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			alternate_currencies: [],
 			expires_at: 4_102_444_800,
 		});
+		const options = () =>
+			providerScope.run({ catalog: [], redis }, () =>
+				checkoutOptions(ctx, session, Currency.USD, 500),
+			);
 		const stop = await startWorkerHeartbeats({
 			redis,
 			paymentRegistry: registry,
 		});
 		try {
-			expect(await checkoutOptions(ctx, session, Currency.USD, 500)).toEqual(
-				[],
-			);
+			expect(await options()).toEqual([]);
 			await health.recordProviderNetworkHealth({
 				provider: EVM_PROVIDER_ID,
 				network: "base",
@@ -467,9 +469,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 				code: null,
 				checkedAt: new Date(),
 			});
-			expect(
-				await checkoutOptions(ctx, session, Currency.USD, 500),
-			).toMatchObject([
+			expect(await options()).toMatchObject([
 				{
 					type: "stablecoin",
 					currency: "USD",

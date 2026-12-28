@@ -1,3 +1,4 @@
+import { solana } from "@senly/provider/solana";
 import {
 	createSolanaTwin,
 	referenceMatchKey,
@@ -22,7 +23,10 @@ import {
 } from "@/core/ledger/ledger-reconciliation";
 import { closeLiveAttempts } from "@/core/payments/attempts/attempt-rounds";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	handleAttemptExpire,
+	type NeutralJobDependencies,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import { handleObserve } from "@/core/queue/workers/neutral-receipts";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -32,6 +36,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const skip = integrationUnavailableReason();
 const T0 = new Date("2026-11-26T10:00:00.000Z");
@@ -56,12 +61,19 @@ describe.skipIf(skip !== null)(
 	"Solana PAYER_TRANSFER match-key release and late-settlement amount enforcement (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
+		let restoreCatalog: (() => void) | undefined;
 
 		beforeAll(async () => {
+			restoreCatalog = installCatalog({
+				mode: "test",
+				providers: {},
+				transfers: [solana()],
+			});
 			kit = await createTestDatabase();
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await kit?.teardown();
 		});
 
@@ -99,7 +111,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				apiVersion: DEFAULT_VERSION,
 				signal: new AbortController().signal,
-			};
+			} satisfies NeutralJobDependencies;
 			const observe = (at: Date) =>
 				runWithClock(fixedClock(at), () =>
 					handleObserve(

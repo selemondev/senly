@@ -88,7 +88,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				internalAdapter: db.internal,
 				paymentRegistry: new ProviderRegistry(),
 			});
-			const deps = {
+			const deps: Parameters<typeof failAttemptAndIntent>[0] = {
 				context,
 				adapter: db.adapter,
 				internalAdapter: db.internal,
