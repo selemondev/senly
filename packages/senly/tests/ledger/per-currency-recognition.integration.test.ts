@@ -35,6 +35,7 @@ import { buildRevenueReport } from "@/core/reports/build";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import { createMySQLHarness } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
@@ -195,6 +196,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				options,
 			) as DBAdapter<SenlyOptions>;
 			const mysqlInternal = createInternalAdapter(mysqlAdapter, {
+				paymentRegistry: databasePaymentRegistry(),
 				instanceSecret: "mysql-harness-instance-secret-0123456789abcdef",
 			});
 

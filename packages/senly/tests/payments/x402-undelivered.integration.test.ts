@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { authorizationMatchKey } from "@senly/provider";
+import { evm } from "@senly/provider/evm";
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -48,7 +49,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 		let customerId: string;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({ providers: { evm: evm() } });
 			const customer = await app.context.internalAdapter.createCustomer({
 				email: `x402-undelivered-${randomUUID()}@example.com`,
 				first_name: "Agent",
@@ -230,7 +231,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 
 		it("refuses a keep while a refund is pending, and a refund after a keep", async () => {
 			const { intent, payment } = await undeliveredPayment();
-			const pending = await app.context.internalAdapter.createRefund({
+			const pending = await app.database.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customerId,
 				amount: 5,
@@ -268,7 +269,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 		it("debits CREDITS_LIABILITY when a refund of an undelivered payment settles", async () => {
 			const { intent, payment } = await undeliveredPayment();
 			const { internalAdapter } = app.context;
-			const created = await internalAdapter.createRefund({
+			const created = await app.database.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customerId,
 				amount: 5,
@@ -333,7 +334,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 		it("refuses to keep a payment with a partial refund that succeeded", async () => {
 			const { intent, payment } = await undeliveredPayment();
 			const { internalAdapter } = app.context;
-			const created = await internalAdapter.createRefund({
+			const created = await app.database.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customerId,
 				amount: 2,
@@ -387,7 +388,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 					undelivered: true,
 				}),
 			);
-			const created = await internalAdapter.createRefund({
+			const created = await app.database.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customerId,
 				amount: 5,
