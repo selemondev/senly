@@ -164,6 +164,26 @@ describeRedis("a Senly instance created again in the same process", () => {
 		for (const count of Object.values(counts)) expect(count).toBe(1);
 	});
 
+	it("replaces only workers on the same Redis database when a queue URL reloads", async () => {
+		const url = `redis://${redis.host}:${redis.port}`;
+		const first = await freshModules();
+		await boot(first.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}/1` },
+		});
+		await boot(first.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}/2` },
+		});
+
+		const second = await freshModules();
+		closeRunning = second.closeRunningSenly;
+		const reloaded = await boot(second.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}?db=1` },
+		});
+
+		const workers = await (await reloaded.$queues)?.webhook.getWorkers();
+		expect(workers?.map((worker) => worker.db).sort()).toEqual(["1", "2"]);
+	});
+
 	it("runs jobs with the reloaded instance's options after a hot reload", async () => {
 		const oldSends: string[] = [];
 		const newSends: string[] = [];

@@ -508,8 +508,17 @@ function queueOwner(options: SenlyOptions) {
 	);
 	if (!connection) return Symbol();
 	const address = "options" in connection ? connection.options : connection;
-	if (!("host" in address) || !address.host) return connection;
-	return JSON.stringify([address.host, address.port ?? 6379, address.db ?? 0]);
+	const url = address?.url ? URL.parse(address.url) : null;
+	const host = url?.hostname || address?.host;
+	if (!host) return connection;
+	const port = url?.port || (address.port ?? 6379);
+	const db =
+		url?.pathname.slice(1) || url?.searchParams.get("db") || (address.db ?? 0);
+	return JSON.stringify([
+		host.replace(/^\[|\]$/g, ""),
+		Number(port),
+		Number(db),
+	]);
 }
 
 export const init = async <Options extends SenlyOptions>(
