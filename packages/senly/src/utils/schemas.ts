@@ -210,27 +210,34 @@ const getOpenApiResponseTarget = (
 	return null;
 };
 
+const discountDetailSchema = (version: ApiVersion) => {
+	const { product_ids, price_ids, customer_ids } = getSchema(
+		version,
+		"discountCreateRequestSchema",
+	).shape;
+	return getSchema(version, "discountResponseSchema").extend({
+		product_ids: product_ids.unwrap(),
+		price_ids: price_ids.unwrap(),
+		customer_ids: customer_ids.unwrap(),
+	});
+};
+
+type VersionedResponseSchema =
+	| RegisteredSchemaModule[RegisteredSchemaName]
+	| ReturnType<typeof discountDetailSchema>;
+
 export const resolveResponseSchemaForVersion = (
 	version: ApiVersion,
 	options: EndpointOptions,
 	status: number,
-) => {
+): VersionedResponseSchema | null => {
 	const target = getOpenApiResponseTarget(options, status);
 	if (!target) {
 		return null;
 	}
 
-	if (target.kind === "discountDetail") {
-		const { product_ids, price_ids, customer_ids } = getSchema(
-			version,
-			"discountCreateRequestSchema",
-		).shape;
-		return getSchema(version, "discountResponseSchema").extend({
-			product_ids: product_ids.unwrap(),
-			price_ids: price_ids.unwrap(),
-			customer_ids: customer_ids.unwrap(),
-		});
-	}
+	if (target.kind === "discountDetail") return discountDetailSchema(version);
+
 	const schemaName = responseSchemaNameByComponentName.get(
 		target.kind === "list"
 			? `${target.componentName}ListResponse`
