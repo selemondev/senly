@@ -131,6 +131,7 @@ export const resolveSchemaValueForVersion = (
 };
 
 type OpenApiResponseSchemaTarget =
+	| { kind: "discountDetail" }
 	| { kind: "direct"; componentName: string }
 	| { kind: "list"; componentName: string };
 
@@ -138,15 +139,22 @@ const inlineResponse = z.object({
 	properties: z.object({
 		object: z.object({ enum: z.tuple([z.string()]) }),
 		currency: z.object({ enum: z.unknown().optional() }).optional(),
+		product_ids: z.unknown().optional(),
+		price_ids: z.unknown().optional(),
+		customer_ids: z.unknown().optional(),
 	}),
 });
 const directRefSchema = z.union([
 	z.object({ $ref: z.string() }),
 	inlineResponse,
 ]);
+const componentRef = "#/components/schemas/";
 const componentName = (schema: z.infer<typeof directRefSchema>) => {
-	if ("$ref" in schema)
-		return schema.$ref.match(/#\/components\/schemas\/(.+)$/)?.[1];
+	if ("$ref" in schema) {
+		const start = schema.$ref.indexOf(componentRef);
+		if (start < 0) return;
+		return schema.$ref.slice(start + componentRef.length);
+	}
 	if (schema.properties.object.enum[0] === "operator_approval")
 		return "OperatorApproval";
 	if (
@@ -178,6 +186,16 @@ const getOpenApiResponseTarget = (
 		? componentName(directParsed.data)
 		: undefined;
 	if (directComponentName) {
+		if (
+			directComponentName === "Discount" &&
+			directParsed.success &&
+			"properties" in directParsed.data
+		) {
+			const { product_ids, price_ids, customer_ids } =
+				directParsed.data.properties;
+			if (product_ids && price_ids && customer_ids)
+				return { kind: "discountDetail" };
+		}
 		return { kind: "direct", componentName: directComponentName };
 	}
 
@@ -196,12 +214,23 @@ export const resolveResponseSchemaForVersion = (
 	version: ApiVersion,
 	options: EndpointOptions,
 	status: number,
-): RegisteredSchemaModule[RegisteredSchemaName] | null => {
+) => {
 	const target = getOpenApiResponseTarget(options, status);
 	if (!target) {
 		return null;
 	}
 
+	if (target.kind === "discountDetail") {
+		const { product_ids, price_ids, customer_ids } = getSchema(
+			version,
+			"discountCreateRequestSchema",
+		).shape;
+		return getSchema(version, "discountResponseSchema").extend({
+			product_ids: product_ids.unwrap(),
+			price_ids: price_ids.unwrap(),
+			customer_ids: customer_ids.unwrap(),
+		});
+	}
 	const schemaName = responseSchemaNameByComponentName.get(
 		target.kind === "list"
 			? `${target.componentName}ListResponse`
