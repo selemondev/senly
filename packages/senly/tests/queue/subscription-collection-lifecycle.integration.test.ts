@@ -26,7 +26,10 @@ import {
 	handleInvoiceFinalize,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
-import { handleAttemptSend } from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	handleAttemptSend,
+	type NeutralJobDependencies,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
@@ -37,6 +40,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -44,6 +48,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
@@ -58,9 +63,16 @@ describe.skipIf(skip !== null)(
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
+		let uninstall: () => void;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			uninstall = installCatalog({
+				providers: { daraja: testDarajaProvider(darajaFixtureEnv()) },
+				transfers: [],
+				mode: "test",
+			});
+			const paymentRegistry = createTestPaymentRegistry();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => paymentRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -77,7 +89,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -90,6 +102,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			uninstall();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -157,7 +170,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
@@ -429,7 +442,7 @@ describe.skipIf(skip !== null)(
 				const intent = await store.createPaymentIntent({
 					amount: 25000,
 					currency: Currency.KES,
-					provider: "DARAJA",
+					provider: "daraja",
 					phone_number: "+254712345678",
 					customer_id: subscription.customer_id,
 					subscription_id: subscription.id,
@@ -437,7 +450,7 @@ describe.skipIf(skip !== null)(
 				});
 				const confirmed = await store.confirmPaymentIntent(intent.id);
 				const attemptId = confirmed!.latest_attempt!.id;
-				const deps = {
+				const deps: NeutralJobDependencies = {
 					context,
 					adapter: kit.adapter,
 					internalAdapter: store,

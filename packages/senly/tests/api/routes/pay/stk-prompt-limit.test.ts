@@ -30,7 +30,10 @@ import type {
 	PaymentContext,
 	PaymentRequestContext,
 } from "@/core/types/context";
-import type { PaymentJobData } from "@/core/types/queues.interface";
+import type {
+	AttemptSendJobData,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
@@ -42,15 +45,10 @@ import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import { installCatalog } from "@/test-support/provider-scope";
 
-type InitiationJob = Extract<
-	PaymentJobData,
-	{ type: "attempt_send" | "payment_initiation" }
->;
-
-const initiated: InitiationJob["data"][] = [];
+const initiated: AttemptSendJobData[] = [];
 const paymentQueue = {
 	async add(_name: string, job: PaymentJobData) {
-		if (job.type === "attempt_send" || job.type === "payment_initiation") {
+		if (job.type === "attempt_send") {
 			initiated.push(job.data);
 		}
 		return {};
