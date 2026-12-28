@@ -159,6 +159,26 @@ const git = (...args: string[]): string =>
 		stdio: ["ignore", "pipe", "pipe"],
 	}).trim();
 
+async function releaseChanges(cwd: string, lastTag: string | null) {
+	const compareFrom = lastTag ?? firstCommitHash(cwd);
+	const config = await loadChangelogConfig(cwd, {
+		from: compareFrom,
+		to: "HEAD",
+	});
+	const rawCommits = readRawGitCommits(lastTag ?? undefined, config.to, cwd);
+	const commits = parseCommits(rawCommits, config);
+
+	const inferredBump = determineSemverChange(commits, config) ?? "patch";
+	return { config, commits, inferredBump, atTag: rawCommits.length === 0 };
+}
+
+export async function peerGuideVersion(currentVersion: string, cwd: string) {
+	const lastTag = latestReleaseTag(cwd);
+	if (lastTag !== `v${currentVersion}`) return currentVersion;
+	const { atTag, inferredBump } = await releaseChanges(cwd, lastTag);
+	return atTag ? currentVersion : incrementSemver(currentVersion, inferredBump);
+}
+
 const main = async (): Promise<void> => {
 	const flags = parseFlags(process.argv.slice(2));
 	if (!flags.dryRun) {
@@ -179,19 +199,10 @@ const main = async (): Promise<void> => {
 	const packages = publishablePackages(REPO_ROOT);
 
 	const lastTag = latestReleaseTag(REPO_ROOT);
-	const compareFrom = lastTag ?? firstCommitHash(REPO_ROOT);
-	const config = await loadChangelogConfig(REPO_ROOT, {
-		from: compareFrom,
-		to: "HEAD",
-	});
-	const rawCommits = readRawGitCommits(
-		lastTag ?? undefined,
-		config.to,
+	const { config, commits, inferredBump } = await releaseChanges(
 		REPO_ROOT,
+		lastTag,
 	);
-	const commits = parseCommits(rawCommits, config);
-
-	const inferredBump = determineSemverChange(commits, config) ?? "patch";
 	const nextVersion =
 		flags.explicitVersion ??
 		incrementSemver(

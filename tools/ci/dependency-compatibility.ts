@@ -11,8 +11,10 @@ import {
 import {
 	type Manifest,
 	publicScope,
+	REPO_ROOT,
 	workspacePackages,
 } from "../release/packages.ts";
+import { peerGuideVersion } from "../release/release-version.ts";
 
 interface BaseLock {
 	workspaces: Record<string, LockedWorkspace>;
@@ -178,7 +180,7 @@ export function comparisonBase(sha: string | undefined): string {
 	return sha;
 }
 
-function check() {
+async function check() {
 	const base = comparisonBase(process.env.BASE_SHA);
 	const packages = workspacePackages();
 	const problems = packages.flatMap(({ dir, manifest }) =>
@@ -197,9 +199,12 @@ function check() {
 			workspace,
 		]),
 	);
-	const version = packages.find(({ dir }) => dir === ".")?.manifest.version;
-	if (!valid(version)) throw new Error("Invalid release version");
-	const guide = join(GUIDE_FOLDER, `${version}.md`);
+	const version = valid(
+		packages.find(({ dir }) => dir === ".")?.manifest.version,
+	);
+	if (!version) throw new Error("Invalid release version");
+	const guideVersion = await peerGuideVersion(version, REPO_ROOT);
+	const guide = join(GUIDE_FOLDER, `${guideVersion}.md`);
 	const migration = existsSync(guide) ? readFileSync(guide, "utf8") : "";
 	const priorGuide =
 		migration && git("ls-tree", base, "--", guide)
@@ -222,4 +227,4 @@ function check() {
 	);
 }
 
-if (import.meta.main) check();
+if (import.meta.main) await check();

@@ -28,6 +28,7 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+	{ version: "0.3.0", codemods: [] },
 	{
 		version: "2.0.0",
 		codemods: [REMOVE_OPTIONS_SECRET, PIN_API_VERSION, FLAG_PINNED_API_VERSION],
