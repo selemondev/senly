@@ -111,6 +111,15 @@ export const PAYMENT_TEMPLATES = [
 		data: { type: "x402_lapsed_sweep" },
 	},
 	{
+		id: "reconcile_transfers",
+		label: "Reconcile transfers",
+		name: "reconcile-transfers",
+		data: {
+			type: "reconcile_transfers",
+			source: "reconciliation-source-id",
+		},
+	},
+	{
 		id: "receipt_verify",
 		label: "Verify payment receipt",
 		name: `receipt:verify:${NETWORK}`,
