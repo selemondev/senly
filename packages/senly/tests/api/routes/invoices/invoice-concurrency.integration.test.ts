@@ -69,11 +69,13 @@ describe.skipIf(skip !== null)(
 		let pushes: string[];
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => paymentRegistry);
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			const paymentQueue = {
 				add: async (_name: string, job: PaymentJobData) => {
-					if (job.type === "payment_initiation") {
+					if (job.type === "attempt_send") {
+						if (!job.data.payment_intent_id)
+							throw new Error("Missing payment intent on invoice prompt");
 						pushes.push(stripPrefix(job.data.payment_intent_id));
 					}
 					return { id: randomUUID() };
@@ -162,7 +164,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711000111" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return { customerId: customer.id, methodId: method.id };
 		};
@@ -347,7 +349,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254711000111",
 					customer_id: customerId,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: invoiceId,
 				});
 				await kit.pool.query("update invoices set status = $2 where id = $1", [
@@ -377,7 +379,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254711000111",
 				customer_id: customerId,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 			});
 			await kit.pool.query(
