@@ -3,7 +3,6 @@ import {
 	CheckoutSessionMode,
 	CollectionMethod,
 	Currency,
-	PaymentIntentStatus,
 	Price,
 	Product,
 	ProrationBehavior,
@@ -16,7 +15,6 @@ import {
 	describe,
 	expect,
 	test,
-	vi,
 } from "vitest";
 
 import { router } from "@/core/api";
@@ -41,24 +39,23 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
 } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
+const { settlementRegistry, settlePurchase, createSettlementDatabase } =
+	await createSettlementFixture();
+const secret = "test-instance-secret-0123456789abcdef";
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const CONCURRENCY = 20;
 
@@ -146,11 +143,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			[kit, redis] = await Promise.all([
-				createTestDatabase(),
+				createSettlementDatabase(() => context, secret),
 				createTestRedis(),
 			]);
 			queues = createQueues({
@@ -168,12 +162,12 @@ describe.skipIf(skip !== null)(
 				},
 				version: "2026-11-26",
 				appName: "test",
-				secret: "test-instance-secret-0123456789abcdef",
+				secret,
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				internalQueues: queues,
 				runtimeEvents: createRuntimeEvents(),
 				requestId: "idempotency-routes-test",
@@ -188,7 +182,6 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
-			vi.unstubAllEnvs();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -219,13 +212,9 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
-			);
+			await settlePurchase(context, intent);
 			return {
 				scope: `refund.create:${intent.id}`,
 				send: (body, key) =>
@@ -258,7 +247,7 @@ describe.skipIf(skip !== null)(
 								currency: Currency.KES,
 								customer_id: customer.id,
 								phone_number: customer.phone_number ?? "+254700000000",
-								provider: "DARAJA",
+								provider: "daraja",
 							},
 							context,
 						},
@@ -276,7 +265,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return {
 				scope: `payment_intent.confirm:${intent.id}`,
@@ -466,12 +455,12 @@ describe.skipIf(skip !== null)(
 			const first = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const second = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254722222222" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				currency: "KES",
@@ -701,7 +690,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
@@ -826,13 +815,9 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 				});
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-					{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
-				);
+				await settlePurchase(context, intent);
 				return intent;
 			};
 
@@ -913,7 +898,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customer.id,
 					phone_number: customer.phone_number ?? "+254700000000",
-					provider: "DARAJA",
+					provider: "daraja",
 					description: "School fees for Achieng\u0000",
 				};
 
