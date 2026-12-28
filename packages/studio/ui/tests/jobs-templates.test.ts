@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { z } from "zod";
 
+import type { betterAuth } from "@/core/plugins/better-auth";
+import type { discord } from "@/core/plugins/discord";
 import type { DiscordJobPayload } from "@/core/plugins/discord/types";
+import type { github } from "@/core/plugins/github";
 import type { GithubJobPayload } from "@/core/plugins/github/types";
+import type { slack } from "@/core/plugins/slack";
 import type { SlackJobPayload } from "@/core/plugins/slack/types";
 import type {
 	EmailJobData,
@@ -33,45 +34,21 @@ import type {
 	WEBHOOK_TEMPLATES,
 } from "../src/routes/jobs/templates";
 
-const senlySource = (path: string): string =>
-	readFileSync(new URL(`../../../senly/src/${path}`, import.meta.url), "utf8");
-
-const queuesInterface = senlySource("types/queues.interface.ts");
-
-const documentedUnion = (alias: string): Map<string, boolean> => {
-	const start = queuesInterface.indexOf(`type ${alias} =`);
-	expect(start, `${alias} is declared`).toBeGreaterThan(-1);
-	const block = queuesInterface.slice(
-		start,
-		queuesInterface.indexOf("\n\n", start),
-	);
-	return new Map(
-		block
-			.split(/[|=]\s*\{/)
-			.slice(1)
-			.map((member): [string, boolean] => {
-				const type = /type: "([^"]+)"/.exec(member)?.[1];
-				expect(type, `a ${alias} member has a type`).toBeDefined();
-				return [type ?? "", /\bdata:/.test(member)];
-			}),
-	);
+type CoreJobs = {
+	webhook: WebhookJobData;
+	payment: PaymentJobData;
+	invoice: InvoiceJobData;
+	subscription: SubscriptionJobData;
+	email: EmailJobData;
+	testClock: TestClockJobData;
 };
 
-const DISPATCHING_QUEUES = {
-	webhook: "WebhookJobData",
-	payment: "PaymentJobData",
-	invoice: "InvoiceJobData",
-	subscription: "SubscriptionJobData",
-	email: "EmailJobData",
-	testClock: "TestClockJobData",
-} as const;
-
-const PLUGIN_SOURCES = {
-	"plugin:discord": "plugins/discord/index.ts",
-	"plugin:github": "plugins/github/index.ts",
-	"plugin:slack": "plugins/slack/index.ts",
-	"plugin:betterAuth": "plugins/better-auth/index.ts",
-} as const;
+type PluginJobs = {
+	"plugin:discord": ReturnType<ReturnType<typeof discord>["jobs"]>;
+	"plugin:github": ReturnType<ReturnType<typeof github>["jobs"]>;
+	"plugin:slack": ReturnType<ReturnType<typeof slack>["jobs"]>;
+	"plugin:betterAuth": ReturnType<ReturnType<typeof betterAuth>["jobs"]>;
+};
 
 type BetterAuthJobPayload =
 	| {
@@ -91,13 +68,20 @@ const isPlainObject = (value: unknown): boolean =>
 	Object.getPrototypeOf(value) === Object.prototype;
 
 describe("job templates", () => {
-	it("covers every core queue and every bundled plugin queue", () => {
-		expect(Object.keys(JOB_TEMPLATES).sort()).toEqual(
-			[
-				...Object.keys(DISPATCHING_QUEUES),
-				...Object.keys(PLUGIN_SOURCES),
-			].sort(),
-		);
+	it("offers each core job type and each bundled plugin queue", () => {
+		expectTypeOf<keyof typeof JOB_TEMPLATES>().toEqualTypeOf<
+			keyof CoreJobs | keyof PluginJobs
+		>();
+		expectTypeOf<{
+			[K in keyof CoreJobs]: (typeof JOB_TEMPLATES)[K][number]["data"]["type"];
+		}>().toEqualTypeOf<{
+			[K in keyof CoreJobs]: CoreJobs[K]["type"];
+		}>();
+		expectTypeOf<{
+			[K in keyof PluginJobs]: (typeof JOB_TEMPLATES)[K][number]["name"];
+		}>().toEqualTypeOf<{
+			[K in keyof PluginJobs]: keyof PluginJobs[K];
+		}>();
 	});
 
 	it("gives every template a JSON object payload that survives a round trip", () => {
@@ -105,6 +89,11 @@ describe("job templates", () => {
 			expect(templates.length, queue).toBeGreaterThan(0);
 			for (const template of templates) {
 				expect(isPlainObject(template.data), template.id).toBe(true);
+				if (queue.startsWith("plugin:")) {
+					expect(template.data).not.toHaveProperty("type");
+				} else {
+					expect(template.data).toHaveProperty("type", template.id);
+				}
 				expect(JSON.parse(JSON.stringify(template.data))).toEqual(
 					template.data,
 				);
@@ -115,49 +104,11 @@ describe("job templates", () => {
 		}
 	});
 
-	it.each(Object.entries(DISPATCHING_QUEUES))(
-		"matches %s payload types to %s",
-		(queue, alias) => {
-			const union = documentedUnion(alias);
-			const templates = templatesForQueue(queue);
-			for (const template of templates) {
-				const parsedType = z.string().safeParse(template.data.type);
-				expect(parsedType.success, template.id).toBe(true);
-				const type = parsedType.success ? parsedType.data : "";
-				expect(template.id).toBe(type);
-				expect(union.has(type), `${type} is in ${alias}`).toBe(true);
-				expect(isPlainObject(template.data.data), `${template.id} data`).toBe(
-					union.get(type),
-				);
-			}
-			const expected = [...union.keys()];
-			expect(templates.map((template) => template.id).sort()).toEqual(
-				expected.sort(),
-			);
-		},
-	);
-
 	it("names email jobs the way the email queue does", () => {
 		for (const template of EMAIL_TEMPLATES) {
 			expect(template.name).toBe(`email:${template.data.type}`);
 		}
 	});
-
-	it.each(Object.entries(PLUGIN_SOURCES))(
-		"names %s jobs after the plugin's job definitions",
-		(queue, path) => {
-			const defined = [
-				...senlySource(path).matchAll(/^\t+(\w+): defineSenlyJob\b/gm),
-			].map((match) => match[1]);
-			const templates = templatesForQueue(queue);
-			expect(templates.map((template) => template.name).sort()).toEqual(
-				defined.sort(),
-			);
-			for (const template of templates) {
-				expect(template.data.type, template.id).toBeUndefined();
-			}
-		},
-	);
 
 	it("type-checks each payload against Senly's job data", () => {
 		expectTypeOf<
