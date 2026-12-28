@@ -6,6 +6,7 @@ import { PaymentIntentStatus, PayoutStatus, RefundStatus } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { createSenly } from "@/core/init";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
@@ -33,7 +34,10 @@ import { closeRunningSenly } from "@/core/runtime/instance";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { refundFixture } from "@/test-support/configured-refunds";
+import {
+	refundFixture,
+	refundNetwork,
+} from "@/test-support/configured-refunds";
 import { createDarajaRegistry, darajaFixtureEnv } from "@/test-support/daraja";
 import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
@@ -225,14 +229,17 @@ describe.skipIf(skip !== null)(
 				},
 			);
 
-			const settledForRefund = await internalAdapter.createPaymentIntent({
+			const refundStore = createInternalAdapter(adapter, {
+				paymentRegistry: () => refunds.paymentRegistry,
+				instanceSecret: refunds.secret,
+			});
+			const settledForRefund = await refundStore.createPaymentIntent({
 				customer_id: customerId,
 				amount: 50_000,
 				currency: "KES",
-				phone_number: "254712345678",
-				provider: "daraja",
+				provider: refundNetwork.provider,
 			});
-			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+			await refundStore.updatePaymentIntentStatusIfCurrent(
 				settledForRefund.id,
 				[
 					PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -243,7 +250,8 @@ describe.skipIf(skip !== null)(
 			await postLedgerGroup(
 				adapter,
 				paymentCapturedPosting({
-					...KES_MPESA,
+					currency: "KES",
+					network: refundNetwork,
 					sourceId: settledForRefund.id,
 					amount: 50_000,
 				}),
@@ -251,6 +259,7 @@ describe.skipIf(skip !== null)(
 			const unsentRefund = await refunds.prepare(
 				{
 					...context,
+					internalAdapter: refundStore,
 					secret: refunds.secret,
 					paymentRegistry: refunds.paymentRegistry,
 				},
