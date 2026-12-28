@@ -1,3 +1,4 @@
+import { daraja } from "@senly/provider/daraja";
 import {
 	CollectionMethod,
 	Currency,
@@ -10,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -49,11 +51,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
-			const noop = () => {};
 			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
+			const twin = ClockPrompt.from("daraja", daraja(), kit);
+			if (!twin) throw new Error("Missing simulated payment channel");
+			registry.registerTwin(twin);
+			const noop = () => {};
+
 			context = partialFake<PaymentContext & { requestId: string }>({
-				options: { version: DEFAULT_VERSION },
+				options: { version: DEFAULT_VERSION, testClocks: true },
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -129,7 +135,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: methodPhone },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return { customer, method };
 		};
@@ -235,7 +241,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				await kit.pool.query(
 					"update payment_intents set status = 'PROCESSING' where id = $1",
@@ -245,8 +251,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					options.notBeforeInMs === undefined
 						? undefined
 						: new Date(Date.now() + options.notBeforeInMs);
-				await seedStkRound(kit, intent.id, notBefore);
-				if (options.notBeforeOnOlderRound) await seedStkRound(kit, intent.id);
+				await seedStkRound(context, intent.id, notBefore);
+				if (options.notBeforeOnOlderRound)
+					await seedStkRound(context, intent.id);
 				await kit.pool.query(
 					"update payment_intents set updated_at = $2 where id = $1",
 					[stripPrefix(intent.id), new Date(Date.now() - options.updatedAgoMs)],

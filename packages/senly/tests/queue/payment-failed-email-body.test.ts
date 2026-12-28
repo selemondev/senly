@@ -1,7 +1,19 @@
-import { describe, expect, test } from "vitest";
+import { daraja } from "@senly/provider/daraja";
+import { beforeAll, afterAll, describe, expect, test } from "vitest";
 
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
 import { classifyRetryCode } from "@/core/subscriptions/retry-policy";
+import { installCatalog } from "@/test-support/provider-scope";
+
+let restoreCatalog: () => void;
+beforeAll(() => {
+	restoreCatalog = installCatalog({
+		providers: { daraja: daraja() },
+		mode: "test",
+		transfers: [],
+	});
+});
+afterAll(() => restoreCatalog());
 
 describe("invoice.payment_failed email for an invalid-amount decline", () => {
 	test("invalid_amount tells the customer the invoice cannot be charged automatically and formats the amount with currency", () => {

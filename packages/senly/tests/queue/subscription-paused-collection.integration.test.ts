@@ -1,3 +1,4 @@
+import { daraja } from "@senly/provider/daraja";
 import {
 	CollectionMethod,
 	Currency,
@@ -40,11 +41,13 @@ import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
@@ -65,9 +68,16 @@ describe.skipIf(skip !== null)(
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
+		let restoreCatalog: () => void;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			restoreCatalog = installCatalog({
+				providers: { daraja: daraja() },
+				mode: "test",
+				transfers: [],
+			});
+			const paymentRegistry = createTestPaymentRegistry();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => paymentRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -83,6 +93,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry,
 				internalQueues: queues,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
@@ -96,6 +107,8 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
+			context?.paymentRegistry.shutdown();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
