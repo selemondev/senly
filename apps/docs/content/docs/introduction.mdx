@@ -269,13 +269,14 @@ Senly supports independently configured payment rails.
 Applications can activate one or combine multiple supported
 payment integrations within the same deployment.
 
-| Payment rail  | Network               | Asset or currency                    |
-| ------------- | --------------------- | ------------------------------------ |
-| Mobile money  | M-PESA through Daraja | KES                                  |
-| Stablecoins   | EVM networks          | USDC                                 |
-| Stablecoins   | Solana                | USDC                                 |
-| Stablecoins   | Tron                  | USDT                                 |
-| HTTP payments | x402                  | Supported facilitator configurations |
+| Payment rail    | Network                                      | Asset or currency                    |
+| --------------- | -------------------------------------------- | ------------------------------------ |
+| Hosted checkout | [Paystack](/docs/payments#paystack-checkout) | NGN, GHS, KES, ZAR, USD, XOF         |
+| Mobile money    | M-PESA through Daraja                        | KES                                  |
+| Stablecoins     | EVM networks                                 | USDC, USDT                           |
+| Stablecoins     | Solana                                       | USDC, USDT                           |
+| Stablecoins     | Tron                                         | USDT                                 |
+| HTTP payments   | x402                                         | Supported facilitator configurations |
 
 Payment credentials remain within your application's server-side
 infrastructure. Senly does not take custody of funds or charge a
@@ -304,9 +305,9 @@ See the [Redis documentation](/docs/redis) for supported
 deployment topologies, adapters, and background job connection
 requirements.
 
-You do not need a payment provider account to start. In development
-mode, Senly includes a built-in simulator for local checkout,
-payment confirmation, invoicing, and webhooks.
+You do not need a payment provider account to start. In development,
+[register a simulator](/docs/test-clocks#turn-on-test-clocks) to test checkout,
+payment confirmation, invoicing and webhooks.
 
 Independently usable packages have their own requirements.
 See their respective documentation for installation and configuration.

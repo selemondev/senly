@@ -27,7 +27,7 @@ The local sandbox executes mobile money and stablecoin flows on your development
 | Workflow                                      | Use                                                           | Why                                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Day-to-day local dev and automated tests      | `@senlys/sandbox`                                             | Executes day-to-day local tests for mobile money and stablecoins.                                   |
-| Remote Studio access                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Exposes your local Senly server so a hosted Studio session can connect to it.                       |
+| Remote Studio access                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Use `cloudflare({ expose: "app" })` to share the development server with a hosted Studio session.   |
 | Final pre-launch test against a real provider | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Forwards real callbacks from Safaricom's hosted servers or other external providers to `localhost`. |
 
 ## Quick start
@@ -60,7 +60,7 @@ By default, the sandbox listens on `http://127.0.0.1:8989`. Pass `--port` and `-
 
 ### Point Senly at the sandbox
 
-Set `DARAJA_API_URL` to the sandbox address and use the printed test credentials. Test phone numbers determine the prompt results.
+[Register Daraja](/docs/payments#register-providers) with `mode: "test"`. Run the billing server and sandbox on the same machine. Use the credentials printed by the sandbox, set a private random `DARAJA_CALLBACK_TOKEN_SECRET` and set `DARAJA_API_URL` to the local server address. Test phone numbers determine the prompt results.
 
 ```bash title=".env"
 SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
@@ -69,18 +69,16 @@ SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 DARAJA_API_URL=http://127.0.0.1:8989
 DARAJA_CONSUMER_KEY=local
 DARAJA_CONSUMER_SECRET=local
+DARAJA_CALLBACK_TOKEN_SECRET=
 DARAJA_BUSINESS_SHORT_CODE=174379
 DARAJA_PASS_KEY=bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919
 ```
 
-When `DARAJA_API_URL` points at a loopback address (`127.0.0.1`, `localhost`, or `[::1]`) in non-production mode:
-
-- Senly sends callbacks directly to its own local base URL without needing a tunnel.
-- Senly accepts callbacks arriving from `127.0.0.1` and `::1` (enable `trustSocketAddress: true` in `createSenly` or trust the `x-forwarded-for` header the sandbox sends).
+For local HTTP callbacks, use a loopback billing URL and set `trustSocketAddress: true` on a server that accepts direct connections. No tunnel is required when both services run on the same machine.
 
 <Callout type="warn" title="Production safety">
-	When `DARAJA_API_URL` uses a loopback address or plain `http://`, a production
-	Senly instance refuses to start.
+	Use `DARAJA_API_URL` only for a local sandbox in test mode outside production.
+	Remove it before connecting to Safaricom.
 </Callout>
 
 </Step>
@@ -152,15 +150,12 @@ Embed `@senlys/sandbox` inside automated integration tests on port `0` so every 
 
 ```ts title="tests/checkout.integration.test.ts"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SANDBOX_PASSKEY } from "@senlys/sandbox";
 import { type SandboxServer, serve } from "@senlys/sandbox/server";
 
 let sandbox: SandboxServer;
 
 beforeAll(async () => {
 	sandbox = await serve({ port: 0, callbackDelayMs: 0 });
-	process.env.DARAJA_API_URL = sandbox.url;
-	process.env.DARAJA_PASS_KEY = SANDBOX_PASSKEY;
 });
 
 beforeEach(() => {

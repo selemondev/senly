@@ -29,7 +29,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 ## 2. Database and migrations
 
 - Apply migrations in CI/CD before deploying. Run `npx @senlys/cli migrate --dry-run` on pull requests. Run `npx @senlys/cli migrate` during deployment so schema changes apply before new application containers receive traffic.
-- Inspect the database mode lock. Production databases lock to `live` mode so sandbox credentials can never write into live tables. See [Environments](/docs/concepts/environments).
+- [Register the live providers](/docs/payments#switching-from-simulator-to-live-payments), set `mode: "live"` and use a separate database for live payments. `NODE_ENV=production` alone does not select live payments.
 - Turn on Redis persistence and TLS. Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
 
 ## 3. Network, reverse proxy, and checkout hardening

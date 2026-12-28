@@ -34,7 +34,7 @@ Senly mounts on 15 TypeScript frameworks and runtimes. Select your stack to insp
 
 <FrameworkPicker />
 
-Every `createSenly` call requires an [API version](/docs/configuration#app). The CLI sets `version: "2026-11-26"` in the billing file.
+Every `createSenly` call requires an [API version](/docs/configuration#app). The CLI sets `version: "2026-12-27"` in the billing file.
 
 ## Complete your first local payment
 
@@ -68,27 +68,39 @@ bunx @senlys/cli init
 - `.env` with a generated `SENLY_SECRET` and `SENLY_URL`
 - Database tables through [`migrate`](/docs/cli/migrate)
 
-<Callout type="info">
-	Leave payment provider prompts blank during local setup. The built-in
-	simulator processes checkout, payment settlement, invoicing, and webhooks
-	without live provider credentials.
-</Callout>
+For local M-PESA payments, add the provider package and leave the provider credentials blank.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/provider
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/provider
+```
+
+```bash tab="yarn"
+yarn add @senlys/provider
+```
+
+```bash tab="bun"
+bun add @senlys/provider
+```
 
 </Step>
 <Step>
 
 ### Configure Local Email
 
-The simulated M-PESA renewal needs an email adapter to request payment. An email adapter sends outgoing email for Senly. If you already have an adapter, skip this step.
+The M-PESA simulator runs on test clocks in development. A renewal with an amount due also needs an email adapter. If the app already sends billing emails, keep the existing adapter.
 
 Edit `src/billing.ts` and keep the settings generated for your app. The example below uses PostgreSQL and `ioredis` on a local server without a proxy.
 
-- Add `type SenlyOptions` to the `@senlys/core` import.
-- Define `email` above `billing`.
-- Add `email,` right below `testClocks` inside your `createSenly` call to pass the `email` adapter you defined above.
+Register `simulator(daraja())` in development. The local email adapter below accepts messages without sending them.
 
 ```ts twoslash title="src/billing.ts"
 import { createSenly, type SenlyOptions } from "@senlys/core";
+import { daraja } from "@senlys/provider/daraja";
+import { simulator } from "@senlys/provider/testing";
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
@@ -104,8 +116,12 @@ const email: SenlyOptions["email"] =
 		: undefined;
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	testClocks: process.env.NODE_ENV === "development",
+	providers:
+		process.env.NODE_ENV === "development"
+			? { daraja: simulator(daraja()) }
+			: undefined,
 	email,
 	database: new Pool({ connectionString: process.env.DATABASE_URL }),
 	trustSocketAddress: true,
@@ -255,8 +271,8 @@ bunx @senlys/cli doctor && NODE_ENV=development bunx @senlys/studio ./src/billin
 		title="Payment Providers"
 		description={
 			<>
-				Connect live payment providers in <code>.env</code> when you are ready
-				for production traffic.
+				Register providers in <code>createSenly</code> and set credentials on
+				the server.
 			</>
 		}
 		href="/docs/payments"
