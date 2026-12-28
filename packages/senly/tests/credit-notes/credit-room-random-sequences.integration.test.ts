@@ -2,14 +2,9 @@ import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import {
-	AuditActor,
-	CreditNoteOutcome,
-	Currency,
-	PaymentIntentStatus,
-} from "@senly/shared";
+import { AuditActor, CreditNoteOutcome, Currency } from "@senly/shared";
 import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createCreditNote } from "@/core/api/routes/credit-notes/index";
@@ -18,19 +13,21 @@ import { voidCreditNote } from "@/core/credit-notes/credit-notes";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import { billingFuzzSeed } from "@/test-support/billing-fuzz";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-11-26";
+const {
+	provider,
+	settlementRegistry: paymentRegistry,
+	createSettlementDatabase,
+	settleConfiguredPrompt,
+} = await createSettlementFixture();
 const TOTAL = 174_000;
 const TAX = 24_000;
 const RUNS = 1_000;
@@ -44,7 +41,7 @@ const rateLimiters = partialFake<RateLimiters>({
 });
 
 const writer = {
-	apiVersion: VERSION,
+	apiVersion: DEFAULT_VERSION,
 	audit: { actor_type: AuditActor.API },
 };
 
@@ -94,16 +91,14 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
+			const secret = randomUUID();
+			kit = await createSettlementDatabase(() => context, secret);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
-					version: VERSION,
+					version: DEFAULT_VERSION,
 					redis: { get: async () => null, set: async () => {} },
 				},
-				version: VERSION,
+				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -121,12 +116,12 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry,
+				secret,
 			});
 		}, 180_000);
 
 		afterAll(async () => {
-			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 
@@ -165,24 +160,6 @@ describe.skipIf(skip !== null)(
 				])
 			).rows[0]!;
 
-		const settle = async (
-			invoiceId: string,
-			amount: number,
-			columns: string,
-		) => {
-			await kit.pool.query(
-				`update invoices
-				    set amount_paid = amount_paid + $2,
-				        amount_due = amount_due - $2,
-				        status = case when amount_due - $2 = 0 then 'PAID' else status end,
-				        paid_at = case when amount_due - $2 = 0 then now() else paid_at end,
-				        ${columns}
-				        updated_at = now()
-				  where id = $1`,
-				[invoiceId, amount],
-			);
-		};
-
 		const pay = async (
 			invoice: { customerId: string; invoiceId: string },
 			units: number,
@@ -198,22 +175,27 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700500001",
 				customer_id: invoice.customerId,
-				provider: "DARAJA",
+				provider: provider.id,
 				invoice_id: invoice.invoiceId,
 			});
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
-					completed_at: new Date(),
-				},
 			);
-			await settle(
-				invoice.invoiceId,
+			if (!confirmed) throw new Error("Could not confirm invoice payment");
+			await settleConfiguredPrompt(context, {
+				provider: provider.id,
+				provider_account_id: "600000",
+				payment_intent_id: stripPrefix(intent.id),
+				provider_transaction_id: randomUUID(),
+				provider_receipt_number: randomUUID(),
+				provider_event_id: randomUUID(),
+				provider_event_payload_hash: randomUUID(),
+				result_code: 0,
+				result_description: "Success",
 				amount,
-				`payment_intent_id = '${stripPrefix(intent.id)}',`,
+			});
+			expect((await invoiceRow(invoice.invoiceId)).amount_due).toBe(
+				row.amount_due - amount,
 			);
 		};
 
@@ -221,10 +203,16 @@ describe.skipIf(skip !== null)(
 			const row = await invoiceRow(invoiceId);
 			const amount = Math.min(units * 100, row.amount_due);
 			if (row.status !== "OPEN" || amount <= 0) return;
-			await settle(
-				invoiceId,
-				amount,
-				`balance_applied = balance_applied + ${amount},`,
+			await kit.pool.query(
+				`update invoices
+				    set amount_paid = amount_paid + $2,
+				        amount_due = amount_due - $2,
+				        status = case when amount_due - $2 = 0 then 'PAID' else status end,
+				        paid_at = case when amount_due - $2 = 0 then now() else paid_at end,
+				        balance_applied = balance_applied + $2,
+				        updated_at = now()
+				  where id = $1`,
+				[invoiceId, amount],
 			);
 		};
 
@@ -416,8 +404,8 @@ describe.skipIf(skip !== null)(
 				),
 				{ seed: billingFuzzSeed(69052), numRuns: RUNS, endOnFailure: true },
 			);
-			for (const count of Object.values(accepted)) {
-				expect(count).toBeGreaterThan(0);
+			for (const [kind, count] of Object.entries(accepted)) {
+				expect(count, kind).toBeGreaterThan(0);
 			}
 		}, 1_800_000);
 	},
