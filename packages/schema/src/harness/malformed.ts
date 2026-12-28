@@ -1263,6 +1263,26 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 		},
 	},
 	{
+		code: "invalid_guard_operation",
+		description: "a guard that reads a previous row during insert",
+		input: {
+			tables: {
+				t: table("insert_guard", {
+					mutationGuard: {
+						kind: "mutation_guard",
+						name: "insert_guard",
+						operations: ["insert"],
+						predicate: {
+							kind: "old_column_in",
+							column: "id",
+							values: ["1"],
+						},
+					},
+				}),
+			},
+		},
+	},
+	{
 		code: "empty_guard_operations",
 		description: "a mutation guard with no guarded operations",
 		input: {
