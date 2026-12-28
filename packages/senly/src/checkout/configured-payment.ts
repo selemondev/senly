@@ -2,38 +2,43 @@ import { createHash } from "node:crypto";
 
 import {
 	ApiError,
-	IdempotencyKeyReuseError,
 	IdempotencyKeyRequiredError,
+	IdempotencyKeyReuseError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import {
+	AuditActor,
 	CheckoutSessionMode,
+	currencyExponent,
 	EventsEnum,
 	PaymentIntentStatus,
 	Price,
-	currencyExponent,
 	parseCurrency,
 } from "@senly/shared";
 
 import { newRequestId } from "@/core/api/middlewares/request-id";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { runWithTransaction } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { idempotencyRequestHashes } from "@/core/idempotency";
+import {
+	cancelUnsentPaymentIntentInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+} from "@/core/invoices/void-invoice";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
+import type { CheckoutPayment } from "@/core/payments/configured-charge";
 import {
 	chargeView,
+	isConfiguredCharge,
 	readCharge,
 	sealCharge,
 	sendCharge,
-	isConfiguredCharge,
 } from "@/core/payments/configured-charge";
-import type { CheckoutPayment } from "@/core/payments/configured-charge";
 import { consumePromptAllowance } from "@/core/payments/prompt-limit";
 import {
 	priceAvailability,
@@ -41,8 +46,8 @@ import {
 } from "@/core/prices/availability";
 import { checkProviderState } from "@/core/providers/configured";
 import {
-	CheckoutSessionRetrieveRequestSchema,
 	type CheckoutSessionResponse,
+	CheckoutSessionRetrieveRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
@@ -78,6 +83,37 @@ async function configuredSession(ctx: PaymentContext, id: string) {
 	);
 	if (!session) throw missing();
 	return session;
+}
+
+async function lockUnconfirmedSwitchIntent(
+	ctx: PaymentContext,
+	session: CheckoutSessionResponse,
+) {
+	const id = session.payment_intent_id;
+	if (!id) return null;
+	const store = ctx.internalAdapter;
+	await store.lockPaymentIntent(id);
+	const intent = await store.findPaymentIntentById(id);
+	if (
+		intent?.status === PaymentIntentStatus.FAILED ||
+		intent?.status === PaymentIntentStatus.CANCELED
+	)
+		return null;
+	if (
+		intent?.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION ||
+		intent.metadata?.checkout_session_id !== session.id ||
+		intent.customer_id !== session.customer_id ||
+		intent.currency !== session.currency ||
+		intent.amount_received !== 0 ||
+		intent.invoice_id ||
+		intent.subscription_id ||
+		intent.test_clock_id ||
+		(await store.lockPaymentAttemptsForIntent(id)).length !== 0
+	)
+		throw conflict();
+	const payer = await store.findPaymentIntentPayer(id);
+	if (payer?.provider !== null || payer.phone_number !== null) throw conflict();
+	return intent;
 }
 
 export async function requireChargeable(
@@ -147,16 +183,7 @@ export async function collectCheckoutPayment(
 				return { view: chargeView(ctx, attempt) };
 			}
 			const payments = await requireChargeable(ctx, session);
-			if (session.payment_intent_id) {
-				const current = await store.findPaymentIntentById(
-					session.payment_intent_id,
-				);
-				if (
-					current?.status !== PaymentIntentStatus.FAILED &&
-					current?.status !== PaymentIntentStatus.CANCELED
-				)
-					throw conflict();
-			}
+			const switched = await lockUnconfirmedSwitchIntent(ctx, session);
 			const lines = await store.priceCheckoutSessionLineItems(session.id);
 			const currency = parseCurrency(session.currency);
 			for (const line of lines) {
@@ -243,6 +270,29 @@ export async function collectCheckoutPayment(
 					paymentLinkId: session.id,
 					testClockId: null,
 				});
+			if (switched) {
+				const canceled = await cancelUnsentPaymentIntentInTransaction(
+					ctx,
+					switched,
+					{
+						apiVersion: ctx.version,
+						requestId,
+						audit: {
+							actor_type: AuditActor.API,
+							metadata: { request_id: requestId },
+						},
+					},
+					"payment_superseded",
+				);
+				if (!canceled) throw conflict();
+				await queueAfterTransactionHook(() =>
+					runCanceledInvoicePaymentIntentEffects(
+						ctx,
+						[canceled],
+						"payment_superseded",
+					),
+				);
+			}
 			const { result: intent } = await atomicStateChange(adapter, store, {
 				execute: () =>
 					store.createPaymentIntent({
