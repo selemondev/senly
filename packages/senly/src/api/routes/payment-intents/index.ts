@@ -2385,7 +2385,9 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 					await ctx.context.internalAdapter.listPaymentAttemptsForIntent(
 						intent.id,
 					);
-				const paidAttempt = attempts.find((a) => a.status === "SUCCEEDED");
+				const paidAttempt =
+					attempts.find((a) => a.status === "SUCCEEDED") ??
+					attempts.find((a) => a.status === "SUCCEEDED_LATE");
 				const intentProvider =
 					paidAttempt?.provider ??
 					(await ctx.context.internalAdapter.findPaymentIntentPayer(intent.id))
@@ -2396,8 +2398,23 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						"PAYMENT_CAPABILITY_UNSUPPORTED",
 						409,
 					);
-				const chainPaid = paidAttempt?.flow === "PAYER_TRANSFER";
-				if (chainPaid) {
+				const transfer =
+					paidAttempt?.flow === "PAYER_TRANSFER" ||
+					paidAttempt?.flow === "UNSOLICITED";
+				const owner = transfer
+					? ctx.context.paymentRegistry
+							.router()
+							.byNetwork(paidAttempt.network, {
+								testClock: intent.test_clock_id != null,
+							})
+					: null;
+				if (transfer && owner?.adapter.id !== intentProvider)
+					throw new ApiError(
+						"The original payment network is unavailable for this provider.",
+						"PAYMENT_CAPABILITY_UNSUPPORTED",
+						409,
+					);
+				if (owner?.network.flow === "PAYER_TRANSFER") {
 					if (
 						refundModeOf(
 							ctx.context.paymentRegistry,
