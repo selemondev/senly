@@ -20,13 +20,14 @@ export const bankErrors = defineProviderError("bank", {
 		match: { payout: ["46"] },
 	},
 });
-export async function payoutRegistry(
-	ports: {
-		send?(input: PayoutInput): Promise<StartResult>;
-		query?(input: QueryInput): Promise<QueryResult>;
-		balance?(input: { reference: string }): Promise<StartResult>;
-	} = {},
-) {
+type BankPorts = {
+	send?(input: PayoutInput): Promise<StartResult>;
+	query?(input: QueryInput): Promise<QueryResult>;
+	balance?(input: { reference: string }): Promise<StartResult>;
+};
+
+export function payoutBank(currency: "KES" | "USD", ports: BankPorts = {}) {
+	const step = currency === "KES" ? 100 : 1;
 	const bank = definePaymentProvider({
 		id: "bank",
 		name: "Test bank",
@@ -34,7 +35,12 @@ export async function payoutRegistry(
 		errors: bankErrors,
 		callbacks: { report: { kind: "event", path: "/report", method: "POST" } },
 		methods: {
-			bank: { type: "bank", name: "Bank", flow: "HOSTED", currencies: ["KES"] },
+			bank: {
+				type: "bank",
+				name: "Bank",
+				flow: "HOSTED",
+				currencies: [currency],
+			},
 		},
 		create() {
 			return {
@@ -47,8 +53,8 @@ export async function payoutRegistry(
 						},
 					},
 				},
-				payoutCurrencies: ["KES"],
-				payoutRules: { KES: { step: 100, min: 100, max: 25000000 } },
+				payoutCurrencies: [currency],
+				payoutRules: { [currency]: { step, min: step, max: 25000000 } },
 				normalizeRecipient: tryNormalizePhoneNumber,
 				payout: {
 					send:
@@ -82,8 +88,12 @@ export async function payoutRegistry(
 			};
 		},
 	});
+	return bank();
+}
+
+export async function payoutRegistry(ports: BankPorts = {}) {
 	const configured = await createProviderRegistry({
-		providers: { treasury: bank() },
+		providers: { treasury: payoutBank("KES", ports) },
 		mode: "test",
 		baseURL: "https://merchant.example.com",
 	});

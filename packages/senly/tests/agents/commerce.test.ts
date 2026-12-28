@@ -63,7 +63,7 @@ const tableAdapter = (tables: Record<string, TableRow[]>) => ({
 });
 
 describe("agent authorization policy", () => {
-	test("defaults the provider allowlist and quote provider to Daraja", () => {
+	test("leaves provider selection to the configured instance", () => {
 		const parsedPolicy = agentAuthorizationPolicyCreateRequestSchema.parse({
 			agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
 			name: "Purchasing limit",
@@ -81,8 +81,8 @@ describe("agent authorization policy", () => {
 			],
 		});
 
-		expect(parsedPolicy.allowed_providers).toEqual(["DARAJA"]);
-		expect(quote.provider).toBe("DARAJA");
+		expect(parsedPolicy.allowed_providers).toBeUndefined();
+		expect(quote.provider).toBeUndefined();
 		expect(parsedPolicy.required_approvals).toBe(1);
 		expect(parsedPolicy.approval_window_minutes).toBe(1440);
 	});

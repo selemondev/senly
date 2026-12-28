@@ -335,7 +335,7 @@ describe.skipIf(unavailable !== null)(
 				masked: true,
 				repeatedSameIntent: true,
 				listed: [[saved.id, true]],
-				intent: [100, "254714009012"],
+				intent: [100, "+254714009012"],
 			});
 		}, 120_000);
 
@@ -571,7 +571,7 @@ describe.skipIf(unavailable !== null)(
 				intents: [
 					{
 						amount: 12_500,
-						phone_number: SUCCESS_PHONE,
+						phone_number: `+${SUCCESS_PHONE}`,
 						status: PaymentIntentStatus.SUCCEEDED,
 					},
 				],

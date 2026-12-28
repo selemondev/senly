@@ -43,7 +43,8 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 	const paymentJobs = vi.fn();
 
 	beforeAll(async () => {
-		kit = await createTestDatabase();
+		const registry = createTestPaymentRegistry();
+		kit = await createTestDatabase(undefined, () => registry);
 		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
 				version: "2026-11-26",
@@ -72,7 +73,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 				warn: () => {},
 				error: () => {},
 			},
-			paymentRegistry: createTestPaymentRegistry(),
+			paymentRegistry: registry,
 		});
 	}, 120_000);
 
@@ -280,7 +281,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const method = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: customer.phone_number ?? "+254700000000" },
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		await kit.internalAdapter.finalizeInvoice(invoice.id);
 		const stale = await kit.internalAdapter.createPaymentIntent({
@@ -288,7 +289,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: "DARAJA",
+			provider: "daraja",
 			description: "Charge from before a credit",
 			invoice_id: invoice.id,
 		});
