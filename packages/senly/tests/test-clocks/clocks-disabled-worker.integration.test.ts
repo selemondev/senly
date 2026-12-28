@@ -107,7 +107,13 @@ describe.skipIf(unavailable !== null)(
 				mode: "test",
 				telemetry: { enabled: false },
 			});
-			await senly.$context;
+			return (await senly.$context).internalAdapter;
+		};
+
+		const restartWithoutClocks = async () => {
+			await senly.close();
+			resetRedis();
+			return start(false);
 		};
 
 		afterEach(async () => {
@@ -163,8 +169,7 @@ describe.skipIf(unavailable !== null)(
 			"fails only an unsent phone prompt without retrying or calling the provider (%s)",
 			async (dispatch) => {
 				const sent = dispatch === "outcome unknown";
-				await start(true);
-				const internalAdapter = database.internalAdapter;
+				const internalAdapter = await start(true);
 				const clock = await internalAdapter.createTestClock({
 					name: "left on",
 					frozen_time: new Date("2030-01-01T00:00:00Z"),
@@ -213,11 +218,9 @@ describe.skipIf(unavailable !== null)(
 						[stripPrefix(pending.latest_attempt.id)],
 					);
 				}
-				await senly.close();
-				resetRedis();
-				await start(false);
+				const restarted = await restartWithoutClocks();
 				await expectProcessedOnce(jobId, sent ? "completed" : "failed");
-				const intent = await internalAdapter.findPaymentIntentById(pending.id);
+				const intent = await restarted.findPaymentIntentById(pending.id);
 				if (!intent) throw new Error("Missing payment intent");
 				if (sent) {
 					expect(intent.latest_attempt?.status).toBe("OUTCOME_UNKNOWN");
@@ -248,8 +251,7 @@ describe.skipIf(unavailable !== null)(
 			"fails only an unsent refund without retrying or calling the provider (%s)",
 			async (dispatch) => {
 				const sent = dispatch !== "unsent";
-				await start(false);
-				const internalAdapter = database.internalAdapter;
+				const internalAdapter = await start(true);
 				const clock = await internalAdapter.createTestClock({
 					name: "left on for a refund",
 					frozen_time: new Date("2030-01-01T00:00:00Z"),
@@ -289,7 +291,6 @@ describe.skipIf(unavailable !== null)(
 					],
 				);
 
-				const queues = await requireQueues();
 				if (dispatch === "receipt recorded") {
 					await database.pool.query(
 						"update refunds set provider_receipt='REV0000123' where id=$1",
@@ -301,17 +302,20 @@ describe.skipIf(unavailable !== null)(
 						[refundId],
 					);
 				}
-				await enqueueRefundSendJob(queues, { refund_id: refundId });
+				await enqueueRefundSendJob(await requireQueues(), {
+					refund_id: refundId,
+				});
+				const restarted = await restartWithoutClocks();
 				await expectProcessedOnce(
 					refundSendJobId(refundId),
 					sent ? "completed" : "failed",
 				);
-				const refund = await internalAdapter.findRefundById(refundId);
+				const refund = await restarted.findRefundById(refundId);
 				if (!refund) throw new Error("Missing refund");
 				if (sent) {
 					expect(refund.status).toBe(RefundStatus.PROCESSING);
 					expect(
-						(await internalAdapter.findRefundSendState(refund.id))?.send_status,
+						(await restarted.findRefundSendState(refund.id))?.send_status,
 					).toBe(
 						dispatch === "receipt recorded" ? "not_sent" : "outcome_unknown",
 					);

@@ -577,7 +577,7 @@ describe.skipIf(unavailable !== null)(
 				(row) => row.period_start.getTime() === FEB_1.getTime(),
 			);
 			expect(
-				await database.internalAdapter.findInvoiceById(renewal!.id),
+				await context.internalAdapter.findInvoiceById(renewal!.id),
 			).toMatchObject({
 				status: InvoiceStatus.OPEN,
 				attempt_count: 0,

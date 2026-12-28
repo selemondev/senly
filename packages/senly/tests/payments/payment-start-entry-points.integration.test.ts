@@ -21,7 +21,7 @@ import {
 const skip = testClockUnavailable();
 const START = new Date("2030-01-01T00:00:00Z");
 const KES_1500 = 150_000;
-const PAYBILL = "174379";
+const SIMULATED_ACCOUNT = "simulation:mobile";
 
 type Attempt = {
 	amount: string;
@@ -76,7 +76,7 @@ describe.skipIf(skip !== null)(
 			).rows;
 
 		const openInvoice = async (customerId: string) => {
-			const { internalAdapter } = app.database;
+			const { internalAdapter } = app.context;
 			const draft = await internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customerId,
@@ -98,13 +98,13 @@ describe.skipIf(skip !== null)(
 
 		const paidInvoice = (invoiceId: string) =>
 			app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 
 		const succeededIntent = (intentId: string) =>
 			app.waitFor(
-				() => app.database.internalAdapter.findPaymentIntentById(intentId),
+				() => app.context.internalAdapter.findPaymentIntentById(intentId),
 				(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
 			);
 
@@ -115,7 +115,7 @@ describe.skipIf(skip !== null)(
 					amount: String(amount),
 					currency: Currency.KES,
 					payment_intent_id: expect.any(String),
-					account: PAYBILL,
+					account: SIMULATED_ACCOUNT,
 				},
 			]);
 			return attempts;
@@ -294,10 +294,9 @@ describe.skipIf(skip !== null)(
 		test("payment link pay writes one attempt for a KES 1,500 invoice", async () => {
 			const { customer, phone } = await buyer();
 			const invoice = await openInvoice(customer.id);
-			const token =
-				await app.database.internalAdapter.ensureInvoicePaymentToken(
-					stripPrefix(invoice.id),
-				);
+			const token = await app.context.internalAdapter.ensureInvoicePaymentToken(
+				stripPrefix(invoice.id),
+			);
 
 			const paid = await app.request("POST", `/pay/${token}`, {
 				phone_number: phone,

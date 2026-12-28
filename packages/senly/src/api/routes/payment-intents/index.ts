@@ -1730,7 +1730,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					intent: existing,
 					paymentMethod: payment_method ?? {
 						provider:
-							storedPayer?.provider ?? promptProvider(existing.currency),
+							storedPayer?.provider ??
+							promptProvider(
+								existing.currency,
+								ctx.context.paymentRegistry.catalog,
+								existing.test_clock_id,
+							),
 						phone: phone_number ?? storedPayer?.phone_number ?? null,
 					},
 					audience: "operator",

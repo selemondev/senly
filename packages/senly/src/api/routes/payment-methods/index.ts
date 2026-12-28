@@ -276,8 +276,21 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 					provider: requested,
 					metadata,
 				} = ctx.body;
+				const customer =
+					await ctx.context.internalAdapter.findCustomerById(customer_id);
+
+				if (!customer) {
+					throw new ApiError(
+						`No customer found with id: '${customer_id}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
 				const catalog = ctx.context.paymentRegistry.catalog;
-				const provider = requested ?? promptProvider(undefined, catalog);
+				const provider =
+					requested ??
+					promptProvider(undefined, catalog, customer.test_clock_id);
 				const registration = catalog.filter(
 					(entry) => entry.adapterId === provider,
 				);
@@ -296,23 +309,13 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 					phone,
 					undefined,
 					registration,
+					customer.test_clock_id,
 				);
 				if (!phone_number) {
 					throw new ApiError(
 						"This provider does not support the phone number.",
 						"INVALID_PHONE_NUMBER",
 						400,
-					);
-				}
-
-				const customer =
-					await ctx.context.internalAdapter.findCustomerById(customer_id);
-
-				if (!customer) {
-					throw new ApiError(
-						`No customer found with id: '${customer_id}'`,
-						"CUSTOMER_NOT_FOUND",
-						404,
 					);
 				}
 

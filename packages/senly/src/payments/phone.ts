@@ -1,21 +1,18 @@
 import { E164_PHONE_PATTERN } from "@senly/shared";
 
-import { currentCatalog } from "@/core/providers/catalog";
+import { currentCatalog, promptChannels } from "@/core/providers/catalog";
 
 export function normalizePromptPhone(
 	input: string,
 	currency?: string,
 	catalog = currentCatalog(),
+	testClockId?: string | null,
 ) {
-	const candidates = catalog.flatMap((provider) =>
-		provider.networks.filter(
-			(network) =>
-				network.flow === "PUSH_PROMPT" &&
-				(!currency || network.assets.some((asset) => asset.unit === currency)),
-		),
+	const [only, other] = promptChannels(currency, catalog, testClockId);
+	return normalizeChannelPhone(
+		input,
+		other ? undefined : only?.network.normalizePhone,
 	);
-	const [only, other] = candidates;
-	return normalizeChannelPhone(input, other ? undefined : only?.normalizePhone);
 }
 
 export function normalizeChannelPhone(

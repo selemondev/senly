@@ -50,6 +50,7 @@ import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit"
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { storedPhone } from "@/core/payments/stored-phone";
 import { promptProvider } from "@/core/providers/catalog";
+import type { Catalog } from "@/core/providers/types";
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	BuyerReportTransactionRequest,
@@ -612,14 +613,18 @@ const phoneInputSchema = z.string();
 const parseBuyerPaymentMethod = (
 	body: BuyerPayRequestBody | undefined,
 	currency: string,
+	catalog: Catalog,
+	testClockId: string | null,
 ): WirePaymentMethod => {
 	const explicit = parseExplicitBuyerPaymentMethod(body);
 	if (explicit !== null) return explicit;
 	const phone = requirePaymentPhoneNumber(
 		{ phone_number: body?.phone_number },
 		currency,
+		catalog,
+		testClockId,
 	);
-	return { provider: promptProvider(currency), phone };
+	return { provider: promptProvider(currency, catalog, testClockId), phone };
 };
 
 export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
@@ -713,7 +718,12 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
-			const paymentMethod = parseBuyerPaymentMethod(ctx.body, invoice.currency);
+			const paymentMethod = parseBuyerPaymentMethod(
+				ctx.body,
+				invoice.currency,
+				ctx.context.paymentRegistry.catalog,
+				invoice.test_clock_id,
+			);
 			const outcome = await runWithOptionalBuyerIdempotency(
 				ctx,
 				{
@@ -774,7 +784,14 @@ export const startInvoiceTokenPayment = async (
 	const phoneInput = phoneInputSchema.safeParse(paymentMethodInput);
 	// SAFETY: phoneInputSchema.safeParse handles every string input, leaving only WirePaymentMethod.
 	const paymentMethod: WirePaymentMethod = phoneInput.success
-		? { provider: promptProvider(invoice.currency), phone: phoneInput.data }
+		? {
+				provider: promptProvider(
+					invoice.currency,
+					ctx.context.paymentRegistry.catalog,
+					invoice.test_clock_id,
+				),
+				phone: phoneInput.data,
+			}
 		: (paymentMethodInput as WirePaymentMethod);
 
 	if (invoice.amount_due <= 0) {
