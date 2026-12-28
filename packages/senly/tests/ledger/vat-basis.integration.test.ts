@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { PublicLogger } from "@senly/logger";
+import { evm } from "@senly/provider/evm";
 import {
 	CollectionMethod,
 	Currency,
@@ -43,6 +44,7 @@ import {
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const silentLogger: PublicLogger = {
 	set: () => {},
@@ -126,7 +128,15 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		let db: MigratedDatabase;
 
 		beforeAll(async () => {
-			db = await startMigratedDatabase(engine, schemaWithout([]));
+			const registry = createTestPaymentRegistry();
+			db = await startMigratedDatabase(engine, schemaWithout([]), {
+				paymentRegistry: () => ({
+					catalog: [...registry.catalog, evm().catalog()],
+					configured: registry.configured,
+					router: () => registry.router(),
+					timing: (provider, clock) => registry.timing(provider, clock),
+				}),
+			});
 		}, 300_000);
 
 		afterAll(async () => {
@@ -193,7 +203,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				currency: Currency.KES,
 				phone_number: "+254700200001",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: open!.id,
 			});
 			await runWithTransaction(
@@ -325,7 +335,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				currency: Currency.KES,
 				phone_number: "+254700200001",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: open!.id,
 			});
 			await db.internal.updatePaymentIntentStatusIfCurrent(
@@ -342,7 +352,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_intent_id: heldIntent.id,
 				amount: 50_000,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_reference: `HELD_TX_${randomUUID().slice(0, 8)}`,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
@@ -351,7 +361,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				paymentIntentId: heldIntent.id,
 				amount: 50_000,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "daraja",
 				transactionId: heldTx.id,
 			});
 
@@ -379,7 +389,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const receiptId = randomUUID();
 			await db.insert("payment_receipts", {
 				id: receiptId,
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: `BAL_${randomUUID().slice(0, 8)}`,
 				payment_reference: open!.number!,
 				amount: 40_000,
@@ -401,7 +411,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				currency: Currency.KES,
 				phone_number: "+254700200001",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			await db.internal.updatePaymentIntentStatusIfCurrent(
 				balanceIntent.id,
@@ -463,9 +473,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const usdIntent = await db.internal.createPaymentIntent({
 				amount: 11_600,
 				currency: Currency.USD,
-				phone_number: "+254700200001",
 				customer_id: usdCustomer.id,
-				provider: "DARAJA",
+				provider: "EVM",
 				invoice_id: usdOpen!.id,
 			});
 			await runWithTransaction(
@@ -477,7 +486,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 							[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 							{
 								status: PaymentIntentStatus.SUCCEEDED,
-								provider_transaction_id: `USD_${randomUUID().slice(0, 8)}`,
 								completed_at: new Date(),
 							},
 						);

@@ -130,6 +130,7 @@ describe.skipIf(unavailable !== null)(
 
 		it("caps CUSTOMER_BALANCE credit note VAT after a direct refund on a cash-VAT mixed taxable/exempt invoice so VAT_PAYABLE never goes negative", async () => {
 			const cashAdapter = createInternalAdapter(app.database.adapter, {
+				paymentRegistry: () => app.context.paymentRegistry,
 				vatBasis: "cash",
 			});
 			const { customer, phone } = await createCustomer();
@@ -241,7 +242,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			for (let i = 0; i < 3; i += 1) {
 				await recordExternalReversal(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						paymentIntentId: pi.id,
@@ -425,7 +426,7 @@ describe.skipIf(unavailable !== null)(
 
 			const [cnResult, revResult] = await Promise.allSettled([
 				createCreditNote(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						invoice_id: finalized.id,
@@ -436,7 +437,7 @@ describe.skipIf(unavailable !== null)(
 					writer,
 				),
 				recordExternalReversal(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						paymentIntentId: pi2.id,
@@ -490,7 +491,7 @@ describe.skipIf(unavailable !== null)(
 			await post(`/invoices/${finalized.id}/void`, {});
 
 			const errCode = await recordExternalReversal(
-				app.database.internalAdapter,
+				app.context.internalAdapter,
 				app.database.adapter,
 				{
 					paymentIntentId: pi.id,

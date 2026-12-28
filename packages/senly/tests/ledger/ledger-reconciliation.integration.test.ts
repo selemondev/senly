@@ -26,6 +26,7 @@ import {
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { credit, debit, writer } from "@/test-support/ledger-fixture";
 import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -40,7 +41,8 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
 		}, 120_000);
 		afterAll(async () => {
 			await kit?.teardown();
@@ -251,7 +253,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -284,7 +286,7 @@ describe.skipIf(skip !== null)(
 				customer_id: payment.customerId,
 				amount,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return async () => {
 				await kit.pool.query(
