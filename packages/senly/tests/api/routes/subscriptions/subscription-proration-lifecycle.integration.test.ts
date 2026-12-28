@@ -52,7 +52,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -70,7 +71,7 @@ describe.skipIf(skip !== null)(
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				logger: {
 					info: () => {},
 					warn: () => {},
@@ -139,7 +140,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return kit.internalAdapter.createSubscription({
 				customer_id: customer.id,

@@ -234,7 +234,7 @@ describeIntegration("instance in-process api surface", () => {
 	describe("refunds", () => {
 		const seedSucceededIntent = async () => {
 			seq += 1;
-			const store = database.internalAdapter;
+			const store = (await senly.$context).internalAdapter;
 			const clock = await store.createTestClock({
 				name: "Flat refund",
 				frozen_time: new Date("2030-01-01T00:00:00Z"),

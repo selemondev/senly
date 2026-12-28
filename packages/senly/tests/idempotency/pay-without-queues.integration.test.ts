@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
 import {
 	CheckoutSessionMode,
 	CollectionMethod,
@@ -45,6 +46,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -138,9 +140,16 @@ describe.skipIf(skip !== null)(
 		let withoutQueues: PaymentContext;
 		let allowanceCalls = 0;
 
+		let restoreCatalog: () => void;
 		beforeAll(async () => {
+			restoreCatalog = installCatalog({
+				providers: { daraja: daraja() },
+				transfers: [],
+				mode: "test",
+			});
+			const registry = createTestPaymentRegistry();
 			[kit, redis] = await Promise.all([
-				createTestDatabase(),
+				createTestDatabase(undefined, () => registry),
 				createTestRedis(),
 			]);
 			queues = createQueues({
@@ -164,7 +173,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				internalQueues: queues,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "pay-without-queues-test",
@@ -181,6 +190,7 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			restoreCatalog();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -215,7 +225,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				currency: "KES",
@@ -331,7 +341,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254711111111",
 					customer_id: seed.customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: seed.invoice.id,
 				});
 				await kit.internalAdapter.updateInvoice(seed.invoice.id, {
@@ -370,7 +380,7 @@ describe.skipIf(skip !== null)(
 				const pay = (context: PaymentContext) =>
 					call(initiatePaymentEndpoint(), {
 						params: { token },
-						body: { phone_number: "0711222333" },
+						body: { phone_number: "+254711222333" },
 						context,
 					});
 
@@ -437,7 +447,7 @@ describe.skipIf(skip !== null)(
 				const pay = (context: PaymentContext) =>
 					call(payCheckoutSessionEndpoint(), {
 						params: { token: publicToken },
-						body: { phone_number: "0711222333" },
+						body: { phone_number: "+254711222333" },
 						context,
 					});
 
@@ -539,7 +549,7 @@ describe.skipIf(skip !== null)(
 							run: () =>
 								initiatePaymentEndpoint()({
 									params: { token },
-									body: { phone_number: "0711222333" },
+									body: { phone_number: "+254711222333" },
 									context,
 									request: new Request("https://merchant.example.com", {
 										method: "POST",
@@ -558,7 +568,7 @@ describe.skipIf(skip !== null)(
 							run: () =>
 								payCheckoutSessionEndpoint()({
 									params: { token },
-									body: { phone_number: "0711222333" },
+									body: { phone_number: "+254711222333" },
 									context,
 									request: new Request("https://merchant.example.com", {
 										method: "POST",
