@@ -1,4 +1,5 @@
 import { ProviderUnavailableError } from "@senly/errors";
+import { trimTrailing } from "@senly/shared";
 import * as z from "zod";
 
 import type { ChainFamily, DoctorResult, ObservedTransfer } from "../contract";
@@ -184,7 +185,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		const target: Target = {
 			network,
 			source,
-			url: sourceConfig.url.replace(/\/+$/, ""),
+			url: trimTrailing(sourceConfig.url, "/"),
 			apiKey: sourceConfig.apiKey,
 		};
 		return { entry, target };

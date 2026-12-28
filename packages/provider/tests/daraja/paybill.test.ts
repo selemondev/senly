@@ -68,6 +68,15 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
 });
+
+test("paybill URLs preserve internal slashes and trim only the path boundaries", () => {
+	const path = "payments" + "/".repeat(262_144) + "notify";
+	expect(paybillBaseURL({ baseURL, basePath: "///" + path + "///" })).toBe(
+		baseURL + "/" + path,
+	);
+	expect(paybillBaseURL({ baseURL, basePath: "///" })).toBe(baseURL + "/");
+});
+
 test("paybill routes are opt-in, paybill-only and require verified account and source", async () => {
 	vi.stubEnv("DARAJA_C2B_ENABLED", "false");
 	expect((await connect()).callbacks.map((c) => c.name)).toEqual([

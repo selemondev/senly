@@ -1,3 +1,4 @@
+import { trimTrailing } from "@senly/shared";
 export const PUBLIC_NO_STORE_PREFIXES = [
 	"/checkout/sessions/public/",
 	"/pay/",
@@ -23,7 +24,7 @@ export const isPublicNoStorePath = (path: string): boolean =>
 
 const routePath = (request: Request, basePath: string): string => {
 	const pathname = new URL(request.url).pathname;
-	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+	const base = trimTrailing(basePath, "/");
 	return base && pathname.startsWith(`${base}/`)
 		? pathname.slice(base.length)
 		: pathname;

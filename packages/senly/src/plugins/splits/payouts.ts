@@ -1,5 +1,10 @@
 import { ApiError } from "@senly/errors";
-import { compareMoney, DEFAULT_CURRENCY, money } from "@senly/shared";
+import {
+	compareMoney,
+	DEFAULT_CURRENCY,
+	money,
+	trimTrailing,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { runInSavepoint, runWithTransaction } from "@/core/context";
@@ -184,7 +189,7 @@ const buildCallbackUrl = (
 	path: string,
 	token: string | null,
 ): string => {
-	const normalizedBase = baseURL.replace(/\/+$/, "");
+	const normalizedBase = trimTrailing(baseURL, "/");
 	const url = new URL(`${normalizedBase}${path}`);
 	if (token) {
 		url.searchParams.set("t", token);

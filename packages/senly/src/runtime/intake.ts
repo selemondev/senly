@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import { trimTrailing } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -79,7 +80,7 @@ export const answerIntakeRequest = async (
 	request: Request,
 	{ maxWaitingJobs = MAX_WAITING_INTAKE_JOBS } = {},
 ): Promise<Response | null> => {
-	const basePath = new URL(ctx.baseURL).pathname.replace(/\/+$/, "");
+	const basePath = trimTrailing(new URL(ctx.baseURL).pathname, "/");
 	const url = new URL(request.url);
 	if (request.method !== "POST") return null;
 	const entry = collectPluginCallbackIntake(ctx.options.plugins).find(

@@ -1,3 +1,5 @@
+import { trimTrailing } from "@senly/shared";
+
 import { providerNetworkPinKey } from "../account-match";
 import { invalidVariable } from "../reasons";
 import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
@@ -36,7 +38,7 @@ const sourceHref = (raw: string): string | null => {
 	try {
 		const url = new URL(raw);
 		url.hash = "";
-		url.hostname = url.hostname.replace(/\.+$/, "");
+		url.hostname = trimTrailing(url.hostname, ".");
 		return url.protocol === "https:" || url.protocol === "http:"
 			? url.href
 			: null;

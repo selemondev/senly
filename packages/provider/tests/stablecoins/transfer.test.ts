@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 
-import { evm, evmSimulatedAccount, toEip55Address } from "../../src/evm";
+import {
+	evm,
+	evmSimulatedAccount,
+	isPublicRpcHost,
+	parseRpcUrls,
+	toEip55Address,
+} from "../../src/evm";
 import { solana, solanaSimulatedAccount } from "../../src/solana";
 import { tron, tronSimulatedAccount } from "../../src/tron";
 
@@ -13,6 +19,16 @@ const nile = {
 function reader(env: Readonly<Record<string, string | undefined>>) {
 	return (name: string) => env[name];
 }
+
+test("RPC checks ignore trailing dots and preserve internal dots", () => {
+	const host = "node" + ".".repeat(262_144) + "example";
+	const network = { public_rpc_hosts: [host, "RPC.EXAMPLE..."] };
+	expect(isPublicRpcHost("https://rpc.example./", network)).toBe(true);
+	expect(isPublicRpcHost("https://node.example/", network)).toBe(false);
+	expect(parseRpcUrls("https://rpc.example.,https://RPC.EXAMPLE")).toEqual({
+		ok: false,
+	});
+});
 
 test("an explicit empty asset list never enables the default assets", () => {
 	const { report } = tron().inspect(
