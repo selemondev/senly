@@ -289,11 +289,17 @@ function createDemoTransport(
 					})),
 				}
 			: STABLECOIN_OPTION;
-	const options: readonly CheckoutPaymentOption[] = kesOnly
-		? [MOBILE_OPTION]
-		: invoice
-			? [stablecoin]
-			: [MOBILE_OPTION, stablecoin];
+	const options: readonly CheckoutPaymentOption[] =
+		scenario === "hosted" || scenario === "hosted-return"
+			? [
+					MOBILE_OPTION,
+					{ type: "hosted", id: "demo-card", label: "Card", currency: "KES" },
+				]
+			: kesOnly
+				? [MOBILE_OPTION]
+				: invoice
+					? [stablecoin]
+					: [MOBILE_OPTION, stablecoin];
 
 	const stored = readStored(persist);
 	let currentCurrency =
@@ -417,6 +423,21 @@ function createDemoTransport(
 			)
 				throw new Error("Expected the saved renewal phone");
 			payKeys.push(input.idempotencyKey);
+			if ("type" in input.selection && input.selection.type === "hosted") {
+				currentAttempt = {
+					type: "hosted",
+					id: "demo-attempt",
+					reference: null,
+					stage: "pending",
+				};
+				return {
+					nextAction: {
+						type: "popup",
+						provider: "demo",
+						accessCode: "demo-session",
+					},
+				};
+			}
 			const cached = attemptsByKey.get(input.idempotencyKey);
 			if (cached?.type === "stablecoin") {
 				currentAttempt = cached;
@@ -460,7 +481,8 @@ function createDemoTransport(
 				type: "mobile_money",
 				id: `att_demo_mm_${attemptsByKey.size + 1}`,
 				stage: "awaiting_approval",
-				network: "id" in input.selection ? "mpesa" : input.selection.network,
+				network:
+					"network" in input.selection ? input.selection.network : "mpesa",
 				reference: null,
 				expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
 				serverTime: new Date().toISOString(),
@@ -524,7 +546,37 @@ export function createFixtureClient(
 	if (!invoice && apiURL && token) {
 		return createCheckoutClient({ apiURL, token });
 	}
+	const transport = createDemoTransport(params, walletLog, persist, invoice);
+	const returning = params.get("scenario") === "hosted-return";
+	let opened = false;
 	return createCheckoutClient({
-		transport: createDemoTransport(params, walletLog, persist, invoice),
+		popups: [
+			{
+				id: "demo",
+				async open(action) {
+					opened = action.accessCode === "demo-session";
+				},
+			},
+		],
+		transport: {
+			...transport,
+			async paymentOptions(signal) {
+				const result = await transport.paymentOptions(signal);
+				return returning ? { ...result, pending: { label: "Card" } } : result;
+			},
+			async attempt(signal) {
+				if (returning)
+					return {
+						type: "hosted",
+						id: "demo-return",
+						stage: "succeeded",
+						reference: "RETURN-0042",
+					};
+				const attempt = await transport.attempt(signal);
+				return opened && attempt?.type === "hosted"
+					? { ...attempt, stage: "succeeded", reference: "CARD-0042" }
+					: attempt;
+			},
+		},
 	});
 }

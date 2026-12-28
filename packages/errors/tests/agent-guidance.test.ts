@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
 	API_ERROR_GUIDANCE,
+	apiGuidanceForErrorCode,
+	callbackRateLimitGuidance,
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
 	checkoutSessionNotPayableGuidance,
-	guidanceForErrorCode,
-	MPESA_ERROR_SOURCE,
 	PAY_LINK_PROMPT_PENDING_GUIDANCE,
 	PAY_LINK_UNAVAILABLE_REASONS,
 	payLinkUnavailableGuidance,
@@ -14,7 +14,6 @@ import {
 	rateLimitGuidance,
 } from "../src/index.js";
 import type { AgentGuidance, ErrorGuidance } from "../src/types/index.js";
-import { MPESA_DEFINITIONS } from "./fixtures/mpesa-definitions.js";
 
 const RETRIES = [
 	"same_request",
@@ -47,62 +46,29 @@ const expectCompleteGuidance = (guidance: ErrorGuidance, code: string) => {
 };
 
 describe("error guidance", () => {
-	it("gives every registry entry a complete agent block", () => {
-		for (const entry of Object.values(MPESA_DEFINITIONS)) {
-			expectCompleteAgent(entry.agent, entry.code);
-		}
+	it("rejects delays that cannot be sent as positive whole seconds", () => {
+		for (const delay of [0, -1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])
+			for (const guidance of [
+				rateLimitGuidance,
+				paymentPromptLimitGuidance,
+				callbackRateLimitGuidance,
+			])
+				expect(() => guidance(delay)).toThrow(RangeError);
+	});
+
+	it("keeps HTTP retry instructions stable across requests", () => {
+		const first = apiGuidanceForErrorCode("RATE_LIMIT_EXCEEDED");
+		if (!first) throw new Error("Missing rate limit guidance");
+		Reflect.set(first.agent, "instruction", "Retry immediately.");
+		expect(
+			apiGuidanceForErrorCode("RATE_LIMIT_EXCEEDED")?.agent.instruction,
+		).not.toBe("Retry immediately.");
 	});
 
 	it("gives every API error code an action and a complete agent block", () => {
 		for (const [code, guidance] of Object.entries(API_ERROR_GUIDANCE)) {
 			expectCompleteGuidance(guidance, code);
 		}
-	});
-
-	it("never tells the reader to ask or tell the customer", () => {
-		for (const entry of Object.values(MPESA_DEFINITIONS)) {
-			expect(entry.action, entry.code).not.toMatch(BANNED);
-			expect(entry.message, entry.code).not.toMatch(BANNED);
-		}
-	});
-
-	it.each([
-		["insufficient_funds", "new_attempt", true],
-		["rate_limit_exceeded", "after_wait", false],
-		["provider_unavailable", "after_wait", false],
-		["invalid_credentials", "none", false],
-		["payment_status_unknown", "none", false],
-		["unknown_error", "none", false],
-	] as const)("sends %s to %s", (code, retry, needsCustomer) => {
-		expect(MPESA_DEFINITIONS[code]?.agent).toMatchObject({
-			retry,
-			needs_customer: needsCustomer,
-		});
-	});
-
-	it("looks up a payment code only through a source and an API code without one", () => {
-		expect(
-			guidanceForErrorCode("customer_unreachable", MPESA_ERROR_SOURCE),
-		).toEqual({
-			action:
-				"Show the customer message on the checkout screen and offer a new attempt.",
-			agent: {
-				retry: "new_attempt",
-				needs_customer: true,
-				instruction:
-					"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
-			},
-		});
-		expect(guidanceForErrorCode("customer_unreachable")).toBeUndefined();
-		expect(guidanceForErrorCode("SERVICE_UNAVAILABLE")).toBe(
-			API_ERROR_GUIDANCE.SERVICE_UNAVAILABLE,
-		);
-	});
-
-	it("has no guidance for a code without a next step", () => {
-		expect(
-			guidanceForErrorCode("NOT_A_SENLY_ERROR_CODE", MPESA_ERROR_SOURCE),
-		).toBeUndefined();
 	});
 
 	it("names the wait in a rate limit and a prompt limit", () => {

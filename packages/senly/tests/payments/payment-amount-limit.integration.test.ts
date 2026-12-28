@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { DARAJA_PROVIDER_ID } from "@senly/provider/daraja";
 import { Currency } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import { createDarajaRegistry } from "@/test-support/daraja";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -20,10 +21,10 @@ describe.skipIf(skip !== null)(
 	"M-PESA per-payment amount limit (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
-		const paymentRegistry = createDarajaRegistry();
+		const paymentRegistry = createTestPaymentRegistry();
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => paymentRegistry);
 		}, 120_000);
 
 		afterAll(async () => {
@@ -42,7 +43,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "254712345678",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: DARAJA_PROVIDER_ID,
 			});
 		};
 
@@ -53,7 +54,7 @@ describe.skipIf(skip !== null)(
 				{
 					intent,
 					paymentMethod: {
-						provider: "DARAJA",
+						provider: DARAJA_PROVIDER_ID,
 						phone: "254712345678",
 					},
 				},

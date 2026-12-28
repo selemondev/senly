@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import type { PublicLogger } from "@senly/logger";
+import { authorizationMatchKey } from "@senly/provider";
+import {
+	createEvmAdapter,
+	EVM_NETWORKS,
+	type ViemModule,
+} from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { Currency, Price, Product } from "@senly/shared";
 import { encodeFunctionData, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -29,7 +36,6 @@ import type {
 } from "@/core/invariants/types";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import { transferReceiptKey } from "@/core/payments/contract";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import { CURSOR_EXPIRY_LAG_MS } from "@/core/payments/observe/thresholds";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
@@ -43,11 +49,6 @@ import {
 	type X402ProtectOptions,
 } from "@/core/payments/x402/protect";
 import { loadCatalogPeer } from "@/core/providers/catalog";
-import {
-	createEvmAdapter,
-	EVM_NETWORKS,
-	type ViemModule,
-} from "@/core/providers/stablecoins";
 import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { sweepLapsedX402Payments } from "@/core/queue/workers/x402-lapsed-sweep";
@@ -623,7 +624,10 @@ describe.skipIf(unavailable !== null)(
 			twin = await createFacilitatorTwin({ anvil, network: X402_NETWORK });
 			app = await createTestClockApp();
 			// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-			const viem = (await loadCatalogPeer("evm")) as ViemModule;
+			const viem = (await loadCatalogPeer(
+				"evm",
+				STABLECOIN_CATALOG,
+			)) as ViemModule;
 			registry = new ProviderRegistry().register(
 				createEvmAdapter({
 					viem,

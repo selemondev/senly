@@ -57,6 +57,7 @@ import { useWriteDialog } from "../../components/use-write-dialog";
 import { WriteForm } from "../../components/write-form";
 import { isStaleCreditNoteWrite } from "../../lib/domain-errors";
 import { formatMoney } from "../../lib/domain-format";
+import { amountExample } from "../../lib/money-input";
 import { useCreateCreditNote, useVoidCreditNote } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -92,7 +93,7 @@ export const CreditNoteSheet = ({
 }: {
 	invoice: InvoiceFull;
 	lines: readonly InvoiceLine[];
-	notes: readonly CreditNoteSummary[] | null;
+	notes: readonly CreditNoteSummary[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
@@ -103,8 +104,8 @@ export const CreditNoteSheet = ({
 	const [draft, setValues] = useState<CreditNoteFormValues>(() =>
 		emptyCreditNoteForm(firstOutcome),
 	);
-	const left = notes === null ? null : creditLeft(invoice, notes);
-	const creditable = creditableLines(lines, notes ?? []);
+	const left = creditLeft(invoice, notes);
+	const creditable = creditableLines(lines, notes);
 	const firstCreditable = creditable.find((line) => line.remaining > 0);
 	const values: CreditNoteFormValues =
 		firstCreditable === undefined && draft.mode === "lines"
@@ -215,9 +216,7 @@ export const CreditNoteSheet = ({
 				<SheetHeader>
 					<SheetTitle>Issue credit note</SheetTitle>
 					<SheetDescription>
-						{left === null
-							? description
-							: `${description} · ${money(left)} left to credit`}
+						{`${description} · ${money(left)} left to credit`}
 					</SheetDescription>
 				</SheetHeader>
 				<WriteForm submit={submit} explicit>
@@ -289,7 +288,7 @@ export const CreditNoteSheet = ({
 											id={amountId}
 											inputMode="decimal"
 											value={values.amount}
-											placeholder="1,500.00"
+											placeholder={amountExample(1500, invoice.currency)}
 											disabled={pending}
 											autoComplete="off"
 											spellCheck={false}
@@ -329,7 +328,7 @@ export const CreditNoteSheet = ({
 																? ""
 																: (values.lines[line.id] ?? "")
 														}
-														placeholder="0.00"
+														placeholder={amountExample(0, invoice.currency)}
 														disabled={pending || line.remaining === 0}
 														autoComplete="off"
 														spellCheck={false}

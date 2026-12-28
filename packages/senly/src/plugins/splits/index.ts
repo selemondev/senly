@@ -281,7 +281,8 @@ export const splits = (options?: SplitsPluginOptions) => {
 		}
 
 		const parsedBody = await readCallbackJsonBody(request, kind);
-		const token = request ? new URL(request.url).searchParams.get("t") : null;
+		const tokens = request ? new URL(request.url).searchParams.getAll("t") : [];
+		const token = tokens.length === 1 ? tokens[0] : null;
 		const receivedAt = getCallbackReceivedAt(request);
 		const result = await settleSplitPayoutCallback(
 			ctx,

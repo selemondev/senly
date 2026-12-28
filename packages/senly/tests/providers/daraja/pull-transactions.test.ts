@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vitest";
-
 import {
 	PULL_EMPTY_RESPONSE_CODE,
 	parsePullTransactionsResponse,
-} from "@/core/providers/daraja/contracts";
+} from "@senly/provider/daraja/contracts";
+import { describe, expect, it } from "vitest";
 
 describe("parsePullTransactionsResponse", () => {
 	it("flattens the double-nested Response array and normalizes amount to minor units", () => {

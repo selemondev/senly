@@ -1,112 +1,88 @@
 import { Buffer } from "node:buffer";
 
-import { describe, expect, it } from "vitest";
+import { DARAJA_CATALOG_NETWORK } from "@senly/provider/catalog";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createProviderCalls } from "@/core/circuit-breaker/provider-call-policy";
+import { checkProviderNetworks } from "@/core/context/init";
 import type { NetworkCheckInput } from "@/core/payments/contract";
 import {
 	foldNetworkChecks,
 	type NetworkCheckRow,
 	runNetworkChecks,
 } from "@/core/providers/check";
-import {
-	createDarajaAdapter,
-	DARAJA_NETWORK_ID,
-	type DarajaProbeFetch,
-} from "@/core/providers/daraja";
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
 import type { ProvidersReport } from "@/core/providers/types";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
+import { routeProbe } from "@/test-support/payment-registry";
 
-import {
-	createFakeDarajaClient,
-	TEST_DARAJA_SETTINGS,
-} from "../../support/daraja";
+type Respond = (url: string, init: RequestInit) => Promise<Response>;
 
-const SETTINGS: DarajaSettings = {
-	...TEST_DARAJA_SETTINGS,
-	collect: {
-		...TEST_DARAJA_SETTINGS.collect,
-		consumerKey: "check-key",
-		consumerSecret: "check-secret",
-	},
-};
-
-const adapterWith = (
-	fetch: DarajaProbeFetch,
-	settings: DarajaSettings = SETTINGS,
-) => createDarajaAdapter({ client: createFakeDarajaClient(), settings, fetch });
-
-const check = (fetch: DarajaProbeFetch, settings?: DarajaSettings) =>
-	createProviderCalls(adapterWith(fetch, settings), {
-		settings: { timeoutMs: { check: 200 } },
-	}).check({ network: DARAJA_NETWORK_ID });
+async function check(respond: Respond, mode: "test" | "live" = "test") {
+	vi.stubGlobal("fetch", respond);
+	const mobile = testDarajaProvider({
+		...darajaFixtureEnv(),
+		DARAJA_CONSUMER_KEY: "check-key",
+		DARAJA_CONSUMER_SECRET: "check-secret",
+		DARAJA_BUSINESS_SHORT_CODE: "600001",
+		DARAJA_INITIATOR_NAME: undefined,
+		DARAJA_SECURITY_CREDENTIAL: undefined,
+	});
+	const result = await checkProviderNetworks({
+		baseURL: "https://merchant.example",
+		providers: { mobile },
+		mode,
+		timeoutMs: 200,
+	});
+	return result.networks;
+}
 
 describe("Daraja network check", () => {
-	it("passes when the environment's host issues a token for the collect keys", async () => {
-		const requests: { url: string; authorization: string | null }[] = [];
+	afterEach(() => vi.unstubAllGlobals());
 
-		const result = await check(async (input, init) => {
-			requests.push({
-				url: String(input),
-				authorization: new Headers(init?.headers).get("authorization"),
-			});
-			return Response.json({ access_token: "token", expires_in: "3599" });
-		});
-
-		expect(result).toEqual({
-			ok: true,
-			value: {
-				outcome: "passed",
-				code: null,
-				results: [{ id: "token", status: "pass", code: null }],
-				latestTime: null,
-			},
-		});
-		expect(requests).toEqual([
-			{
-				url: "https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
-				authorization: `Basic ${Buffer.from("check-key:check-secret").toString("base64")}`,
-			},
-		]);
-	});
-
-	it("asks the production host for a production instance", async () => {
-		const urls: string[] = [];
-
-		await check(
-			async (input) => {
-				urls.push(String(input));
-				return Response.json({ access_token: "token" });
-			},
-			{ ...SETTINGS, environment: "production" },
-		);
-
-		expect(urls).toEqual([
-			"https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
-		]);
-	});
+	it.each([
+		{ mode: "test" as const, host: "sandbox.safaricom.co.ke" },
+		{ mode: "live" as const, host: "api.safaricom.co.ke" },
+	])(
+		"uses the collect keys for one OAuth request in $mode mode",
+		async ({ mode, host }) => {
+			const requests: {
+				url: string;
+				authorization: string | null;
+				method?: string;
+			}[] = [];
+			const result = await check(async (url, init) => {
+				requests.push({
+					url: String(url),
+					authorization: new Headers(init.headers).get("authorization"),
+					method: init.method,
+				});
+				return Response.json({ access_token: "token", expires_in: "3599" });
+			}, mode);
+			expect(result).toMatchObject([
+				{ provider: "mobile", network: "mpesa", outcome: "passed" },
+			]);
+			expect(requests).toEqual([
+				{
+					url: `https://${host}/oauth/v1/generate?grant_type=client_credentials`,
+					method: "GET",
+					authorization: `Basic ${Buffer.from("check-key:check-secret").toString("base64")}`,
+				},
+			]);
+		},
+	);
 
 	it.each([400, 401])(
-		"fails when Daraja answers %i to the keys",
+		"fails when Daraja rejects the keys with %i",
 		async (status) => {
 			const result = await check(
 				async () => new Response("denied", { status }),
 			);
-
-			expect(result).toMatchObject({
-				ok: true,
-				value: { outcome: "failed", code: "DARAJA_CREDENTIALS_REJECTED" },
-			});
+			expect(result).toMatchObject([
+				{ outcome: "failed", code: "DARAJA_CREDENTIALS_REJECTED" },
+			]);
 		},
 	);
 
-	const silent: DarajaProbeFetch = (_url, init) => {
-		const { promise, reject } = Promise.withResolvers<Response>();
-		init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-		return promise;
-	};
-
-	it.each<[string, DarajaProbeFetch]>([
+	it.each<[string, Respond]>([
 		[
 			"the request throws",
 			async () => {
@@ -115,14 +91,29 @@ describe("Daraja network check", () => {
 		],
 		["Daraja answers 503", async () => new Response("busy", { status: 503 })],
 		["the answer holds no token", async () => Response.json({})],
-		["Daraja does not answer in time", silent],
-	])("is inconclusive when %s", async (_name, fetch) => {
+		[
+			"the token is malformed",
+			async () => Response.json({ access_token: "invalid token" }),
+		],
+	])("is inconclusive when %s", async (_name, respond) => {
+		const fetch = vi.fn(respond);
 		const result = await check(fetch);
+		expect(result).toMatchObject([{ outcome: "inconclusive" }]);
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
 
-		expect(result).toMatchObject({
-			ok: true,
-			value: { outcome: "inconclusive" },
+	it("cancels an unanswered token request at the doctor deadline", async () => {
+		const signals: AbortSignal[] = [];
+		const result = await check((_url, init) => {
+			const { promise, reject } = Promise.withResolvers<Response>();
+			if (init.signal) signals.push(init.signal);
+			init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+			return promise;
 		});
+		expect(result).toMatchObject([
+			{ outcome: "inconclusive", code: "timeout" },
+		]);
+		expect(signals.map((signal) => signal.aborted)).toEqual([true]);
 	});
 });
 
@@ -166,7 +157,7 @@ describe("foldNetworkChecks", () => {
 
 describe("runNetworkChecks", () => {
 	const network = (state: "active" | "incomplete") => ({
-		id: DARAJA_NETWORK_ID,
+		id: DARAJA_CATALOG_NETWORK.id,
 		slug: "mpesa",
 		name: "M-PESA",
 		mode: "test" as const,
@@ -194,13 +185,20 @@ describe("runNetworkChecks", () => {
 		],
 	});
 
-	it("checks each active network and skips inactive providers", async () => {
-		const asked: string[] = [];
-		const adapterFor = async (adapterId: string) => {
-			asked.push(adapterId);
-			return adapterWith(async () => Response.json({ access_token: "t" }));
-		};
-
+	it("runs doctor probes on active networks and skips inactive providers", async () => {
+		const inputs: NetworkCheckInput[] = [];
+		const adapterFor = vi.fn(async () => ({
+			...routeProbe("POST", "/test"),
+			async check(input: NetworkCheckInput) {
+				inputs.push(input);
+				return {
+					outcome: "passed" as const,
+					code: null,
+					results: [],
+					latestTime: null,
+				};
+			},
+		}));
 		const active = await runNetworkChecks({
 			report: report("active"),
 			adapterFor,
@@ -216,7 +214,7 @@ describe("runNetworkChecks", () => {
 			{
 				provider: "daraja",
 				providerName: "M-PESA",
-				network: DARAJA_NETWORK_ID,
+				network: DARAJA_CATALOG_NETWORK.id,
 				networkName: "M-PESA",
 				outcome: "passed",
 				code: null,
@@ -224,24 +222,9 @@ describe("runNetworkChecks", () => {
 			},
 		]);
 		expect(inactive).toEqual([]);
-		expect(asked).toEqual(["DARAJA"]);
-	});
-
-	it("runs each network's check with the doctor-only probes", async () => {
-		const inputs: NetworkCheckInput[] = [];
-		const base = adapterWith(async () => Response.json({ access_token: "t" }));
-		await runNetworkChecks({
-			report: report("active"),
-			adapterFor: async () => ({
-				...base,
-				check: async (input, signal) => {
-					inputs.push(input);
-					return base.check(input, signal);
-				},
-			}),
-			timeoutMs: 200,
-		});
-
-		expect(inputs).toEqual([{ network: DARAJA_NETWORK_ID, doctor: true }]);
+		expect(adapterFor).toHaveBeenCalledTimes(1);
+		expect(inputs).toEqual([
+			{ network: DARAJA_CATALOG_NETWORK.id, doctor: true },
+		]);
 	});
 });

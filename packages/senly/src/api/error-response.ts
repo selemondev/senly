@@ -1,8 +1,9 @@
 import {
 	API_ERROR_GUIDANCE,
+	apiGuidanceForErrorCode,
 	ApiError,
 	EndpointError,
-	guidanceForErrorCode,
+	type ProviderErrors,
 } from "@senly/errors";
 import type { DatabaseDriverError, ErrorContext } from "@senly/errors/types";
 import type { Status } from "better-call";
@@ -12,6 +13,7 @@ import * as z from "zod";
 import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
 import { PaymentPromptEnqueueError } from "../payments/prompt-enqueue-error";
+import type { PaymentErrorRegistry } from "../payments/provider-errors";
 import { isSenlyPluginError } from "../plugins/runtime";
 import type { PaymentContext } from "../types/context";
 import { apiErrorType } from "./utils/error-type";
@@ -503,6 +505,8 @@ const responseHeaders = (
 
 export interface ErrorResponseOptions {
 	omitGuidance?: boolean;
+	paymentRegistry?: Pick<PaymentErrorRegistry, "errorWording">;
+	inboundErrors?: ProviderErrors;
 }
 
 const stripGuidance = (envelope: ApiErrorEnvelope): ApiErrorEnvelope => {
@@ -521,7 +525,13 @@ const apiErrorResponse = (
 	const parsedLocation = z.string().safeParse(location);
 	const validationErrors = validationErrorsSchema.safeParse(errors);
 	const guidance =
-		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
+		apiError.guidance ??
+		apiGuidanceForErrorCode(
+			apiError.errorCode,
+			apiError.providerId === undefined
+				? options?.inboundErrors
+				: options?.paymentRegistry?.errorWording(apiError.providerId)?.errors,
+		);
 	return {
 		status,
 		headers: responseHeaders(
@@ -633,7 +643,7 @@ export const errorResponse = (
 		const code = invalidJson
 			? "INVALID_JSON"
 			: String(error.body?.code ?? error.status);
-		const guidance = guidanceForErrorCode(code);
+		const guidance = apiGuidanceForErrorCode(code, options?.inboundErrors);
 		return {
 			status: error.statusCode,
 			body: {

@@ -92,6 +92,7 @@ import {
 	routableNavItems,
 } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
+import { PaymentProvidersDialog } from "./payment-providers";
 import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
@@ -385,6 +386,7 @@ const SettingsMenu = ({
 	gearRef,
 	handshake,
 	status,
+	onOpenProviders,
 	onOpenPersonalization,
 	onOpenReport,
 	onCheckConnection,
@@ -392,6 +394,7 @@ const SettingsMenu = ({
 }: {
 	handshake: Handshake;
 	status: ConnectionCheck | null;
+	onOpenProviders: () => void;
 	onOpenPersonalization: () => void;
 	onOpenReport: () => void;
 	onCheckConnection: () => Promise<Error | null>;
@@ -420,6 +423,14 @@ const SettingsMenu = ({
 					onOpen={() => {
 						setOpen(false);
 						onOpenPersonalization();
+					}}
+				/>
+				<SettingLinkRow
+					label="Payment providers"
+					description="Activation, channels and payout limits"
+					onOpen={() => {
+						setOpen(false);
+						onOpenProviders();
 					}}
 				/>
 				<SettingLinkRow
@@ -509,6 +520,7 @@ const ConnectedShell = ({
 	);
 	const jobsOn = useJobsAvailable() !== false;
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [providersOpen, setProvidersOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
 	const [confirmingUnpair, setConfirmingUnpair] = useState(false);
@@ -797,6 +809,11 @@ const ConnectedShell = ({
 						setDrawerOpen(false);
 						setPersonalizationOpen(true);
 					}}
+					onOpenProviders={() => {
+						if (compact) drawerExit.current = "dialog";
+						setDrawerOpen(false);
+						setProvidersOpen(true);
+					}}
 					onOpenReport={() => {
 						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
@@ -883,6 +900,11 @@ const ConnectedShell = ({
 				onOpenChange={setPersonalizationOpen}
 				preference={themePreference}
 				onSelectTheme={onSelectTheme}
+				finalFocus={compact ? triggerRef : gearRef}
+			/>
+			<PaymentProvidersDialog
+				open={providersOpen}
+				onOpenChange={setProvidersOpen}
 				finalFocus={compact ? triggerRef : gearRef}
 			/>
 			<ReportIssueDialog

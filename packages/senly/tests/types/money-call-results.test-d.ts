@@ -23,3 +23,31 @@ const createdRefund = await senly.refunds.create({
 });
 expectTypeOf(createdRefund.id).toEqualTypeOf<string>();
 expectTypeOf(createdRefund.amount).toEqualTypeOf<number>();
+
+declare const old: Payment<SenlyOptions & { version: "2026-11-26" }>;
+declare const current: Payment<SenlyOptions & { version: "2026-12-27" }>;
+
+expectTypeOf<
+	Parameters<typeof old.prices.create>[0]["currency"]
+>().toEqualTypeOf<"KES" | "USD">();
+expectTypeOf<
+	keyof NonNullable<Parameters<typeof old.prices.create>[0]["currency_options"]>
+>().toEqualTypeOf<"KES" | "USD">();
+expectTypeOf(current.prices.create).toBeCallableWith({
+	product_id: "prod_test",
+	unit_amount: 3500,
+	currency: "NGN",
+	currency_options: { JPY: { unit_amount: 900 } },
+});
+type OldAttempt = NonNullable<
+	Awaited<ReturnType<typeof old.paymentIntents.create>>["latest_attempt"]
+>;
+type CurrentAttempt = NonNullable<
+	Awaited<ReturnType<typeof current.paymentIntents.create>>["latest_attempt"]
+>;
+expectTypeOf<OldAttempt["flow"]>().toEqualTypeOf<
+	"PUSH_PROMPT" | "PAYER_TRANSFER" | "UNSOLICITED"
+>();
+expectTypeOf<CurrentAttempt["flow"]>().toEqualTypeOf<
+	OldAttempt["flow"] | "HOSTED" | "POPUP"
+>();

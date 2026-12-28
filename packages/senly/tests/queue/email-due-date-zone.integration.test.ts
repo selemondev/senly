@@ -26,7 +26,6 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -100,7 +99,7 @@ describe.skipIf(unavailable !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
+
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

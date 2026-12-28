@@ -306,10 +306,15 @@ export const atLeastOne = (
 	});
 
 /** Rejects UPDATE, DELETE and TRUNCATE with triggers; MySQL row-based replication and privileged DDL bypass it. */
-export const immutable = (): MutationGuardIR => ({
+export const immutable = (options?: {
+	allowInsert?: boolean;
+}): MutationGuardIR => ({
 	kind: "mutation_guard",
 	name: "immutable",
-	operations: ["update", "delete"],
+	operations:
+		options?.allowInsert === false
+			? ["insert", "update", "delete"]
+			: ["update", "delete"],
 	predicate: { kind: "all_rows" },
 	metadata: { guard: "immutable" },
 });

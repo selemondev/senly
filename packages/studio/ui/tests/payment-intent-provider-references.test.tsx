@@ -15,6 +15,7 @@ import type {
 	PaymentAttemptSummary,
 	PaymentIntentDetail,
 } from "../../src/lanes/domain/contract";
+import { AttemptTimelineCard } from "../src/routes/payment-intents/lifecycle-card";
 import { ProviderReferences } from "../src/routes/payment-intents/provider-references";
 
 let root: Root | null = null;
@@ -61,9 +62,10 @@ const attempt = (
 	payerMatchesSender: "none",
 	disputeFacts: null,
 	paymentLine: { text: `Base ${HASH}`, explorerUrl: EXPLORER },
+	providerReference: HASH,
 	transactionHash: HASH,
 	error: null,
-	receiptId: RECEIPT_ID,
+	receiptId: null,
 	expiresAt: null,
 	createdAt: "2026-11-20T09:00:00.000Z",
 	updatedAt: "2026-11-20T09:01:00.000Z",
@@ -107,6 +109,7 @@ const detail = (
 		...intent,
 	},
 	attempts: [],
+	attemptsTruncated: false,
 	callbacks: [],
 	transactions: [],
 	refunds: [],
@@ -149,6 +152,95 @@ afterEach(async () => {
 });
 
 describe("payment intent provider references", () => {
+	it("does not call a hosted checkout a card payment based on the first offered channel", async () => {
+		const checkout = attempt({
+			flow: "HOSTED",
+			provider: "gateway",
+			network: "card",
+			networkName: "Card",
+			providerReference: "order-42",
+			payer: null,
+			transactionHash: null,
+			paymentLine: { text: "order-42", explorerUrl: null },
+		});
+		const host = await mount(
+			<AttemptTimelineCard detail={detail({}, { attempts: [checkout] })} />,
+		);
+		expect(host.textContent).toContain("Hosted");
+		expect(host.textContent).not.toContain("Card");
+		expect(host.textContent).not.toContain("Payment line");
+	});
+
+	it.each(["HOSTED", "POPUP"])(
+		"shows only the winning %s checkout identifiers across retries",
+		async (flow) => {
+			const host = await mount(
+				<ProviderReferences
+					detail={detail(
+						{
+							provider: "gateway",
+							phoneNumber: "+254712345678",
+							providerTransactionId: "txn-42",
+							providerMetadata: {
+								checkout_request_id: "old-request",
+								access_code: "private",
+							},
+						},
+						{
+							attempts: [
+								attempt({
+									provider: "gateway",
+									network: "card",
+									networkName: "Card",
+									flow,
+									payer: null,
+									transactionHash: null,
+									providerReference: "order-42",
+									paymentLine: null,
+								}),
+								attempt({ status: "SUCCEEDED_LATE" }),
+								attempt({ status: "FAILED" }),
+							],
+						},
+					)}
+				/>,
+			);
+			expect(fieldValue(host, "Provider")?.textContent).toBe("Gateway");
+			expect(
+				fieldValue(host, "Provider reference")?.querySelector("button")?.title,
+			).toBe("order-42");
+			expect(
+				fieldValue(host, "Provider transaction ID")?.querySelector("button")
+					?.title,
+			).toBe("txn-42");
+			expect(labels(host)).not.toContain("Phone");
+			expect(labels(host)).not.toContain("Request ID");
+			expect(host.textContent).not.toContain("private");
+		},
+	);
+
+	it("keeps a transfer hash when the sender is unknown without using a phone as an address", async () => {
+		const host = await mount(
+			<ProviderReferences
+				detail={detail(
+					{ phoneNumber: "+254712345678", providerTransactionId: HASH },
+					{ attempts: [attempt({ payer: null })] },
+				)}
+			/>,
+		);
+		expect(fieldValue(host, "Transaction hash")?.textContent).toBe(HASH);
+		expect(labels(host)).toEqual(["Provider", "Transaction hash"]);
+	});
+
+	it("leaves out an empty group before a provider is selected", async () => {
+		const host = await mount(
+			<ProviderReferences
+				detail={detail({ provider: "", phoneNumber: null }, {})}
+			/>,
+		);
+		expect(host.textContent).toBe("");
+	});
+
 	it("labels a chain payer as the payer address and links the transaction hash to the explorer", async () => {
 		const host = await mount(
 			<ProviderReferences
@@ -161,7 +253,9 @@ describe("payment intent provider references", () => {
 
 		expect(labels(host)).toContain("Payer address");
 		expect(labels(host)).not.toContain("Phone");
-		expect(fieldValue(host, "Payer address")?.textContent).toBe(PAYER);
+		expect(
+			fieldValue(host, "Payer address")?.querySelector("button")?.title,
+		).toBe(PAYER);
 
 		const hash = fieldValue(host, "Transaction hash");
 		const link = hash?.querySelector("a");
@@ -177,7 +271,7 @@ describe("payment intent provider references", () => {
 		expect(labels(host)).not.toContain("Merchant request ID");
 	});
 
-	it("shows the chain transaction hash as text when the network has no explorer", async () => {
+	it("copies the full transaction hash when the network has no explorer", async () => {
 		const host = await mount(
 			<ProviderReferences
 				detail={detail(
@@ -194,7 +288,7 @@ describe("payment intent provider references", () => {
 		);
 
 		const hash = fieldValue(host, "Transaction hash");
-		expect(hash?.textContent).toBe(HASH);
+		expect(hash?.querySelector("button")?.title).toBe(HASH);
 		expect(hash?.querySelector("a")).toBeNull();
 		expect(labels(host)).not.toContain("Receipt");
 	});
@@ -206,13 +300,15 @@ describe("payment intent provider references", () => {
 					{
 						provider: "DARAJA",
 						currency: "KES",
-						phoneNumber: "+254712345678",
+						phoneNumber: "07••••5678",
 						providerMetadata: { provider_receipt_number: "TJK4H7Q2XP" },
 					},
 					{
 						attempts: [
 							attempt({
 								provider: "DARAJA",
+								flow: "PUSH_PROMPT",
+								providerReference: "TJK4H7Q2XP",
 								network: "mpesa",
 								payer: { type: "phone", display: "+254712345678" },
 								transactionHash: null,
@@ -228,7 +324,8 @@ describe("payment intent provider references", () => {
 		expect(labels(host)).toContain("Phone");
 		expect(labels(host)).not.toContain("Payer address");
 		expect(labels(host)).not.toContain("Transaction hash");
-		expect(fieldValue(host, "Phone")?.textContent).toBe("+254712345678");
+		expect(fieldValue(host, "Phone")?.textContent).toBe("07••••5678");
+		expect(labels(host)).not.toContain("Provider reference");
 		const receipt = fieldValue(host, "Receipt")?.querySelector("a");
 		expect(receipt?.textContent).toBe("TJK4H7Q2XP");
 		expect(receipt?.getAttribute("href")).toBe(`/receipts/${RECEIPT_ID}`);

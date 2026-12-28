@@ -1,147 +1,39 @@
 import { setDefaultTimeout } from "bun:test";
-import { setTimeout as delay } from "node:timers/promises";
 
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod, EventsEnum } from "@senly/shared";
-import { Redis } from "ioredis";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { EventsEnum } from "@senly/shared";
+import { describe, expect, test, vi } from "vitest";
 
-import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
-import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
-import type { C2BCallbackBody } from "@/core/providers/daraja/types";
-import type { PaymentContext } from "@/core/types/context";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { partialFake } from "@/test-support/partial-fake";
-import type { TestDatabase } from "@/test-support/pg-harness";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
-import { confirmedBy } from "@/test-support/settle-check";
+	paybill,
+	paybillUnavailable,
+	usePaybill,
+} from "@/test-support/configured-paybill";
+import { partialFake } from "@/test-support/partial-fake";
 
-const skip = integrationUnavailableReason();
-
-describe.skipIf(skip !== null)(
-	"payment_intent.succeeded for paybill payments (real PostgreSQL + Redis)",
+describe.skipIf(paybillUnavailable !== null)(
+	"payment_intent.succeeded for paybill payments (PostgreSQL + Redis)",
 	() => {
-		setDefaultTimeout(60_000);
-		let kit: TestDatabase;
-		let redis: TestRedis;
-		let raw: Redis;
-		let context: PaymentContext;
-
-		beforeAll(async () => {
-			kit = await createTestDatabase();
-			redis = await createTestRedis();
-			raw = new Redis({
-				host: redis.host,
-				port: redis.port,
-				lazyConnect: true,
-			});
-			await raw.connect();
-			stubDarajaCollectEnv();
-			context = partialFake<PaymentContext & { requestId: string }>({
-				options: {
-					version: DEFAULT_VERSION,
-					redis: ioRedisAdapter({
-						// SAFETY: ioredis Redis implements the IORedisClient command subset used by ioRedisAdapter.
-						client: raw as never,
-						keyPrefix: `c2b-succeeded-${Date.now()}:`,
-					}),
-				},
-				version: DEFAULT_VERSION,
-				appName: "test",
-				secret: "c2b-test-instance-secret-0123456789",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				requestId: "req_c2b_succeeded",
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			});
-		}, 120_000);
-
-		afterAll(async () => {
-			vi.unstubAllEnvs();
-			raw?.disconnect();
-			await redis?.teardown();
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-			await raw.flushdb();
-		});
-
-		const seedOpenInvoice = async (total: number) => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `c2b-succeeded-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: "+254700000001",
-			});
-			const invoice = await kit.internalAdapter.createInvoice({
-				currency: "KES",
-				customer_id: customer.id,
-				collection_method: CollectionMethod.SEND_INVOICE,
-			});
-			const number = "SUC-000001";
-			await kit.pool.query(
-				`update invoices
-				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       number = $3, finalized_at = now(), updated_at = now()
-				 where id = $2`,
-				[total, stripPrefix(invoice.id), number],
-			);
-			return { number, customerId: stripPrefix(customer.id) };
-		};
-
-		const paybill = (transId: string, billRef: string): C2BCallbackBody => ({
-			TransactionType: "Pay Bill",
-			TransID: transId,
-			TransTime: "20261105120000",
-			TransAmount: "100",
-			BusinessShortCode: "600000",
-			BillRefNumber: billRef,
-			InvoiceNumber: "",
-			OrgAccountBalance: "",
-			ThirdPartyTransID: "",
-			MSISDN: "254700000001",
-			FirstName: "Wanjiru",
-			MiddleName: "",
-			LastName: "",
-		});
+		setDefaultTimeout(60000);
+		const fixture = usePaybill();
+		const seedOpenInvoice = (total: number) =>
+			fixture().invoice("SUC-000001", total);
 
 		const succeededIntentEvents = async () => {
-			const { rows: intents } = await kit.pool.query<{ id: string }>(
+			const { rows: intents } = await fixture().kit.pool.query<{ id: string }>(
 				"select id::text as id from payment_intents where status = 'SUCCEEDED'",
 			);
 			expect(intents).toHaveLength(1);
-			const { rows } = await kit.pool.query<{ id: string; type: string }>(
+			const { rows } = await fixture().kit.pool.query<{
+				id: string;
+				type: string;
+			}>(
 				"select id::text as id, type from events where object_type = 'payment_intent' order by created_at",
 			);
 			const events = await Promise.all(
-				rows.map((row) => kit.internalAdapter.findEventById(row.id)),
+				rows.map((row) => fixture().kit.internalAdapter.findEventById(row.id)),
 			);
 			return events.filter(
 				(event) =>
@@ -152,27 +44,16 @@ describe.skipIf(skip !== null)(
 
 		const creditToBalance = async () => {
 			const invoice = await seedOpenInvoice(10_000);
-			const settle = paybill("QKBAL00001", "NO-SUCH-REF");
-			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
-			const outcome = await settleC2BConfirmationBody(
-				{ context, body: settle } as never,
-				settle,
-				confirmedBy("transaction_status"),
+			const receipt = await fixture().settle(
+				paybill("QKBAL00001", "NO-SUCH-REF"),
 			);
-			expect(outcome).toBe("unmatched");
-			const { rows } = await kit.pool.query<{ id: string }>(
-				"select id::text as id from payment_receipts where provider_transaction_id = 'QKBAL00001'",
-			);
-			await creditPaymentReceipt(
-				kit.internalAdapter,
-				kit.adapter,
-				{ receiptId: rows[0]!.id, customerId: invoice.customerId },
-				{ apiVersion: DEFAULT_VERSION, requestId: "req_credit" },
-			);
+			expect(receipt?.payment_intent_id).toBeNull();
+			const credit = await fixture().credit(receipt!.id, invoice.customerId);
+			expect(credit.status, JSON.stringify(credit.body)).toBe(200);
 		};
 
 		const succeededIntentAttempts = async () => {
-			const { rows } = await kit.pool.query<{
+			const { rows } = await fixture().kit.pool.query<{
 				flow: string;
 				status: string;
 				provider_reference: string | null;
@@ -183,16 +64,126 @@ describe.skipIf(skip !== null)(
 			return rows;
 		};
 
+		test("manual resolution cannot spend an unverified Paybill callback", async () => {
+			const { customerId } = await seedOpenInvoice(10000);
+			const { receive, credit } = fixture();
+			const { row } = await receive(paybill("QKCHECK003", "UNKNOWN"));
+			const response = await credit(row.id, customerId, "resolve");
+			expect(response).toMatchObject({
+				status: 409,
+				body: { error: { code: "PAYMENT_RECEIPT_UNVERIFIED" } },
+			});
+			expect(await succeededIntentAttempts()).toEqual([]);
+		});
+		test("a missing verification marker cannot authorize credit", async () => {
+			const { customerId } = await seedOpenInvoice(10000);
+			const { receive, credit, kit } = fixture();
+			const { row } = await receive(paybill("QKCHECK004", "UNKNOWN"));
+			const { verification, ...raw } = row.raw;
+			expect(verification).toBeDefined();
+			await kit.internalAdapter.updatePaymentReceipt(row.id, { raw });
+			expect(await credit(row.id, customerId)).toMatchObject({
+				status: 409,
+				body: { error: { code: "PAYMENT_RECEIPT_UNVERIFIED" } },
+			});
+			expect(await succeededIntentAttempts()).toEqual([]);
+		});
+		test("a deleted customer account still owns its reference", async () => {
+			const { customerId } = await seedOpenInvoice(10000);
+			const { receive, credit, kit, ledger } = fixture();
+			const customer = await kit.internalAdapter.createCustomer({
+				email: "retired@example.com",
+				first_name: "Retired",
+			});
+			const body = paybill("QKCHECK005", customer.account_reference!);
+			await kit.pool.query("update customers set deleted=true where id=$1", [
+				stripPrefix(customer.id),
+			]);
+			ledger.set(body.TransID, body);
+			const { row } = await receive(body);
+			expect(await credit(row.id, customerId)).toMatchObject({
+				status: 409,
+				body: { error: { code: "PAYMENT_RECEIPT_UNVERIFIED" } },
+			});
+			expect(await succeededIntentAttempts()).toEqual([]);
+		});
+		test("a missing or conflicting independent transaction never funds a balance", async () => {
+			const { customerId } = await seedOpenInvoice(10_000);
+			const { receive, credit, ledger } = fixture();
+			const body = paybill("QKCHECK001", "UNKNOWN");
+			const { row } = await receive(body);
+			const response = await credit(row.id, customerId);
+			expect(response).toMatchObject({
+				status: 409,
+				body: { error: { code: "PAYMENT_RECEIPT_UNVERIFIED" } },
+			});
+			ledger.set(body.TransID, { ...body, TransAmount: "400" });
+			expect(await credit(row.id, customerId)).toMatchObject({
+				status: 409,
+				body: { error: { code: "PAYMENT_RECEIPT_UNVERIFIED" } },
+			});
+			expect(await succeededIntentAttempts()).toEqual([]);
+			expect(
+				(await fixture().kit.pool.query("select id from transactions"))
+					.rowCount,
+			).toBe(0);
+		});
+		test("an operator cannot redirect a verified invoice payment to someone else", async () => {
+			const invoice = await seedOpenInvoice(10000);
+			const { kit, ledger, receive, credit } = fixture();
+			const other = await kit.internalAdapter.createCustomer({
+				first_name: "Other",
+				email: "other@example.com",
+			});
+			const body = paybill("QKCHECK002", invoice.number);
+			ledger.set(body.TransID, body);
+			const { row, verify } = await receive(body);
+			expect((await credit(row.id, other.id)).status).toBe(409);
+			expect(
+				(await kit.pool.query("select id from transactions")).rowCount,
+			).toBe(0);
+			await verify();
+			expect(
+				(await kit.internalAdapter.findInvoiceByNumber(invoice.number))?.status,
+			).toBe("PAID");
+			expect((await credit(row.id, other.id)).status).toBe(409);
+		});
+		test("ten simultaneous assignments of an unknown Paybill reference post one credit", async () => {
+			const { customerId } = await seedOpenInvoice(10_000);
+			const { settle, credit, kit } = fixture();
+			const receipt = await settle(paybill("QKLINK0001", "UNKNOWN"));
+			const results = await Promise.all(
+				Array.from({ length: 10 }, () => credit(receipt!.id, customerId)),
+			);
+			expect(results.map((r) => r.status)).toEqual(Array(10).fill(200));
+			expect(new Set(results.map((r) => r.body.payment_intent_id)).size).toBe(
+				1,
+			);
+			expect(
+				(
+					await kit.pool.query(
+						"select balance::int,currency from customer_balances",
+					)
+				).rows,
+			).toEqual([{ balance: 10000, currency: "KES" }]);
+			expect(
+				(await kit.pool.query("select id from transactions")).rowCount,
+			).toBe(1);
+			expect(
+				(
+					await kit.pool.query(
+						"select payment_intent_id from provider_event_records where event_type='provider.payment'",
+					)
+				).rows,
+			).toEqual([
+				{ payment_intent_id: stripPrefix(results[0]!.body.payment_intent_id) },
+			]);
+		});
 		test("a paybill payment that settles an invoice records one settled unsolicited attempt named by its receipt", async () => {
 			const invoice = await seedOpenInvoice(10_000);
 			const body = paybill("QKATTEMPT1", invoice.number);
 
-			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
-			await settleC2BConfirmationBody(
-				{ context, body } as never,
-				body,
-				confirmedBy("transaction_status"),
-			);
+			await fixture().settle(body);
 
 			expect(await succeededIntentAttempts()).toEqual([
 				{
@@ -219,12 +210,7 @@ describe.skipIf(skip !== null)(
 			const invoice = await seedOpenInvoice(10_000);
 			const body = paybill("QKSUCC0001", invoice.number);
 
-			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
-			await settleC2BConfirmationBody(
-				{ context, body } as never,
-				body,
-				confirmedBy("transaction_status"),
-			);
+			await fixture().settle(body);
 
 			const events = await succeededIntentEvents();
 			expect(events.map((event) => event?.type)).toContain(
@@ -257,14 +243,14 @@ describe.skipIf(skip !== null)(
 				if (event) {
 					await queuePluginLifecycleHookForEvent(
 						plugins,
-						kit.internalAdapter,
+						fixture().kit.internalAdapter,
 						event,
 					);
 				}
 			}
-			await delay(100);
-
-			expect(onPaymentSucceeded).toHaveBeenCalledTimes(1);
+			await vi.waitFor(() =>
+				expect(onPaymentSucceeded).toHaveBeenCalledTimes(1),
+			);
 		});
 	},
 );

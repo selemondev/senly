@@ -144,7 +144,11 @@ export const cancelUnsentPaymentIntentInTransaction = async (
 		cancellationReason,
 	);
 	if (canceled) {
-		await closeLiveAttempts(stores, canceled.paymentIntent.id, "SUPERSEDE");
+		await closeLiveAttempts(
+			stores,
+			canceled.paymentIntent.id,
+			cancellationReason === "payment_superseded" ? "REPLACE" : "SUPERSEDE",
+		);
 	}
 	return canceled;
 };

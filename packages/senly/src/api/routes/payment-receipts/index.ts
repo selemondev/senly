@@ -21,6 +21,7 @@ import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import {
+	violatesConstraint,
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	idempotencyRequestHashes,
@@ -28,10 +29,10 @@ import {
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
 import {
-	creditPaymentReceipt as creditReceiptToBalance,
 	describePaymentReceipt,
 	listPaymentReceipts as readPaymentReceipts,
 } from "@/core/payments/credit-payment-receipt";
+import { prepareReceiptCredit } from "@/core/payments/inbound/verify-transfer";
 import { validateOperatorActor } from "@/core/payments/operator-actor";
 import {
 	assetHighValueFrom,
@@ -144,16 +145,16 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		receipt_number: {
 			type: "string",
-			description: "M-PESA receipt number (TransID)",
+			description: "Receipt number from the provider",
 		},
 		account_reference: {
 			type: "string",
-			description: "Account number the payer entered (BillRefNumber)",
+			description: "Account reference the payer entered",
 		},
 		payer_name: {
 			type: "string",
 			nullable: true,
-			description: "Payer name as M-PESA reported it",
+			description: "Payer name from the provider",
 		},
 		payer_phone_number: {
 			type: "string",
@@ -391,7 +392,7 @@ const paymentReceiptExample = {
 	payer_name: "Jane Wanjiru",
 	payer_phone_number: "07••••5678",
 	payer: { type: "phone", display: "+254•••5678" },
-	payment_line: { text: "M-PESA TK81AB2CDE", explorer_url: null },
+	payment_line: { text: "Mobile money TK81AB2CDE", explorer_url: null },
 	status: "credited",
 	invoice_id: "in_01923f3a-7c2e-7000-8000-000000000042",
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
@@ -425,7 +426,7 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 					summary: "List payment receipts",
 					tags: ["Payment Receipts"],
 					description:
-						"List paybill payment receipts, newest first, with cursor-based pagination. Filters by status, customer and creation time.",
+						"List payment receipts, newest first, with cursor-based pagination. Filters by status, customer and creation time.",
 					responses: {
 						"200": {
 							description: "A paginated list of payment receipts",
@@ -533,7 +534,7 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "Retrieve a payment receipt",
 					tags: ["Payment Receipts"],
-					description: "Retrieve a paybill payment receipt by its ID.",
+					description: "Retrieve a payment receipt by its ID.",
 					parameters: [receiptIdParameter],
 					responses: {
 						"200": {
@@ -633,7 +634,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 					summary: "Credit a payment receipt",
 					tags: ["Payment Receipts"],
 					description:
-						"Credit an unmatched paybill receipt to a customer's balance. With apply_to_invoice, the balance then pays that invoice in full or in part. Sending the same request again returns the credited receipt and credits nothing twice.",
+						"Credit an unmatched payment receipt to a customer's balance. With apply_to_invoice, the balance then pays that invoice in full or in part. Sending the same request again returns the credited receipt and credits nothing twice.",
 					parameters: [receiptIdParameter],
 					requestBodyExample: {
 						customer: "cus_01923f3a-7c2e-7000-8000-000000000001",
@@ -666,7 +667,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 						),
 						"409": errorResponseOpenApi(
 							409,
-							"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
+							"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, still needs provider confirmation, or the invoice cannot take the balance now",
 							[
 								"PAYMENT_RECEIPT_ALREADY_APPLIED",
 								"PAYMENT_RECEIPT_RELOCATED_TRANSFER",
@@ -724,23 +725,19 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 						customer.test_clock_id,
 					),
 					async () => {
+						const applyCredit = await prepareReceiptCredit(
+							ctx.context,
+							{
+								receiptId: id,
+								customerId,
+								applyToInvoiceId: apply_to_invoice,
+							},
+							customer.test_clock_id ?? null,
+						);
 						const credit = await runWithTransaction(
 							ctx.context.adapter,
 							async () => {
-								const result = await creditReceiptToBalance(
-									ctx.context.internalAdapter,
-									ctx.context.adapter,
-									{
-										receiptId: id,
-										customerId,
-										applyToInvoiceId: apply_to_invoice,
-									},
-									{
-										apiVersion: ctx.context.version,
-										requestId: ctx.context.requestId,
-										paymentRegistry: ctx.context.paymentRegistry,
-									},
-								);
+								const result = await applyCredit();
 								if (result.created) {
 									const auditEntry: Parameters<
 										typeof ctx.context.internalAdapter.createAuditLog
@@ -811,6 +808,15 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				if (
+					violatesConstraint(error, "provider_event_records_provider_event_idx")
+				) {
+					throw new ApiError(
+						"This transfer has already been recorded.",
+						"PAYMENT_RECEIPT_ALREADY_APPLIED",
+						409,
+					);
+				}
 				emitReceiptFailure(ctx, {
 					action: "credit_failed",
 					route: "/payment_receipts/:id/credit",
@@ -894,6 +900,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 							"Receipt is not reviewable, safety confirmation flag is missing, target attempt is not applicable, or idempotency conflict",
 							[
 								"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+								"PAYMENT_RECEIPT_UNVERIFIED",
 								"PAYMENT_RECEIPT_RELOCATED_TRANSFER",
 								"PAYMENT_RECEIPT_COMPETING_HINTS",
 								"PAYMENT_RECEIPT_SCREENING_BLOCKED",

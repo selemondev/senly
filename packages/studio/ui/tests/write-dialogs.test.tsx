@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { SenlyOptions } from "@senly/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	createMemoryHistory,
@@ -27,7 +28,7 @@ import { SessionProvider } from "../src/shell/session";
 const HANDSHAKE: Handshake = {
 	connectorVersion: "1.0.0",
 	protocolVersion: "1.0",
-	apiVersion: "2026-09-01",
+	apiVersion: "2026-11-26" satisfies SenlyOptions["version"],
 	appName: "Fixture",
 	environment: "development",
 	readOnly: false,
@@ -280,7 +281,7 @@ describe("write sheets", () => {
 		await open(true);
 		await type("name", PRODUCT.name);
 		await check("Add a first price");
-		await type("currency", "KES");
+		await pick("Currency", "KES");
 		await pick("Pricing model", "Graduated");
 		await type("tierRows.0.unitAmount", "10");
 		await click("Create product");

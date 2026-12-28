@@ -83,7 +83,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 		subscriptionId: string,
 		discountId: string,
 	): Promise<boolean> => {
-		const redemptions = await findMany("discount_redemptions", [
+		const redemptions = await findAll("discount_redemptions", [
 			{ field: "subscription_id", value: subscriptionId },
 			{ field: "discount_id", value: discountId },
 		]);
@@ -303,7 +303,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 		periodInvoice: DbInvoice,
 	): Promise<boolean> => {
 		const redemptions = (
-			await findMany("discount_redemptions", [
+			await findAll("discount_redemptions", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "discount_id", value: discountId },
 			])
@@ -419,7 +419,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 		subscriptionId: string,
 		invoiceId: string,
 	) => {
-		const pending = await findMany("discount_redemptions", [
+		const pending = await findAll("discount_redemptions", [
 			{ field: "subscription_id", value: subscriptionId },
 			{ field: "invoice_id", value: null },
 		]);

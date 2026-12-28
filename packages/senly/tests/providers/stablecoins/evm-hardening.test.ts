@@ -1,19 +1,5 @@
 import { ProviderUnavailableError } from "@senly/errors";
-import { Currency } from "@senly/shared";
-import { describe, expect, it, vi } from "vitest";
-
-import { openStkRound } from "@/core/payments/attempts/attempt-rounds";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import {
-	transferReceiptKey,
-	type ChainFamily,
-	type ObservedTransfer,
-	type TransferFact,
-} from "@/core/payments/contract";
-import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { activate } from "@/core/providers/activation";
-import { evmCatalogEntry } from "@/core/providers/catalog";
+import type { HexString, ViemPublicClient } from "@senly/provider/evm";
 import {
 	canonicalEvmAddress,
 	classifyTransportError,
@@ -27,12 +13,23 @@ import {
 	parseRpcUrls,
 	SourcePool,
 	type ViemModule,
-} from "@/core/providers/stablecoins";
-import { foldSourceChecks } from "@/core/providers/stablecoins/adapter";
-import type {
-	HexString,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
+	foldSourceChecks,
+} from "@senly/provider/stablecoins";
+import { evmCatalogEntry } from "@senly/provider/stablecoins/catalog";
+import { Currency } from "@senly/shared";
+import { describe, expect, it, vi } from "vitest";
+
+import { openPromptRound } from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import {
+	transferReceiptKey,
+	type ChainFamily,
+	type ObservedTransfer,
+	type TransferFact,
+} from "@/core/payments/contract";
+import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { activate } from "@/core/providers/activation";
 import type { EnvSnapshot } from "@/core/providers/types";
 import {
 	handleReceiptRecheck,
@@ -531,7 +528,7 @@ describe("offset reservation and payment_attempt_match_keys persistence", () => 
 					paymentMethod: { type: "stablecoin", network: "base", asset: "USDC" },
 				},
 			);
-			return openStkRound(
+			return openPromptRound(
 				{ adapter: dbAdapter, internalAdapter, paymentRegistry: registry },
 				{
 					id: intentId,

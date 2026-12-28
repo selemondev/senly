@@ -4,7 +4,7 @@ import type {
 	PayerTransferWindow,
 	ProviderNetwork,
 	ProviderTiming,
-} from "@/core/payments/contract/network";
+} from "@/core/payments/contract";
 
 export type AttemptWindowMs = {
 	expiresAfterMs: number;
@@ -20,8 +20,8 @@ export type StablecoinWindowConfig = {
 	reservationMs: number;
 };
 
-const STK_PROMPT_EXPIRES_AFTER_MS = 5 * 60_000;
-const STK_PROMPT_WATCH_AFTER_MS = 24 * 60 * 60_000;
+const PROMPT_EXPIRES_AFTER_MS = 5 * 60_000;
+const PROMPT_WATCH_AFTER_MS = 24 * 60 * 60_000;
 
 export const STABLECOIN_RESERVATION_DEFAULT_SECONDS = 900;
 export const STABLECOIN_RESERVATION_MIN_SECONDS = 300;
@@ -58,12 +58,12 @@ export const stablecoinWindowConfig = (
 		) * 1000,
 });
 
-export const stkPromptTiming = (): Pick<
+export const promptTiming = (): Pick<
 	ProviderTiming,
 	"promptExpiresAfterMs" | "promptWatchAfterMs"
 > => ({
-	promptExpiresAfterMs: STK_PROMPT_EXPIRES_AFTER_MS,
-	promptWatchAfterMs: STK_PROMPT_WATCH_AFTER_MS,
+	promptExpiresAfterMs: PROMPT_EXPIRES_AFTER_MS,
+	promptWatchAfterMs: PROMPT_WATCH_AFTER_MS,
 });
 
 export const promptWindowMs = (

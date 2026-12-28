@@ -337,9 +337,11 @@ export const settleCheckoutForPaidIntent = async (
 
 		const completedSession = checkoutSessionCompleted.result;
 		if (discountRefusedEvent) {
-			await runPostCommitEffects(
-				{ context },
-				{ event: discountRefusedEvent, scope: "checkout_session.expired" },
+			await queueAfterTransactionHook(() =>
+				runPostCommitEffects(
+					{ context },
+					{ event: discountRefusedEvent, scope: "checkout_session.expired" },
+				),
 			);
 		}
 
@@ -388,23 +390,25 @@ export const settleCheckoutForPaidIntent = async (
 		} else {
 			// New completions commit benefit work with the event. Only replays need repair.
 			completedCheckoutSession = null;
-			await runPostCommitEffects(
-				{ context },
-				{
-					event: checkoutSessionCompleted.event,
-					scope: "checkout_session.completed",
-					task: async () => {
-						emitEvent(context, {
-							type: "checkout_session.completed",
-							data: buildEventData({
-								domain: "checkout_session",
-								action: "completed",
-								resource: completedSession,
-								apiEvent: apiEventMeta(checkoutSessionCompleted.event),
-							}),
-						});
+			await queueAfterTransactionHook(() =>
+				runPostCommitEffects(
+					{ context },
+					{
+						event: checkoutSessionCompleted.event,
+						scope: "checkout_session.completed",
+						task: async () => {
+							emitEvent(context, {
+								type: "checkout_session.completed",
+								data: buildEventData({
+									domain: "checkout_session",
+									action: "completed",
+									resource: completedSession,
+									apiEvent: apiEventMeta(checkoutSessionCompleted.event),
+								}),
+							});
+						},
 					},
-				},
+				),
 			);
 		}
 	}

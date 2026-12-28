@@ -1,140 +1,154 @@
-import { vi } from "vitest";
+import { createProviderRegistry, type PaymentProvider } from "@senly/provider";
+import { daraja } from "@senly/provider/daraja";
+import {
+	createDarajaClient,
+	type DarajaClientOptions,
+} from "@senly/provider/daraja/client";
+import type { DarajaClient } from "@senly/provider/daraja/contracts";
+import {
+	type DarajaSettings,
+	PAYMENT_INTENT_CALLBACK_PATH,
+	resolveDarajaPathUrl,
+	SANDBOX_SHORT_CODE,
+} from "@senly/provider/daraja/protocol";
 
 import {
-	type CircuitBreakerHandle,
 	createProviderCircuitBreakers,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createDarajaAdapter,
-	createDarajaClient,
-	createInactiveDarajaAdapter,
-	DARAJA_NETWORK_ID,
-	DARAJA_PROVIDER_ID,
-	type DarajaAdapter,
-} from "@/core/providers/daraja";
-import {
-	type DarajaSettings,
-	SIMULATOR_DARAJA_SETTINGS,
-} from "@/core/providers/daraja/settings";
-import type { DarajaClient } from "@/core/providers/daraja/types";
-import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
-
-import { createInactivePaymentRegistry } from "./inactive-payment-registry";
+import { createPaymentRegistry } from "@/core/payments/provider-registry";
+import { buildProviderCatalog } from "@/core/providers/catalog";
+import { inspectConfigured } from "@/core/providers/configured";
 
 export const DARAJA_BREAKER_RESET_MS =
 	PROVIDER_CALL_SETTINGS.breaker.resetTimeout;
-
-export const TEST_DARAJA_SETTINGS: DarajaSettings = SIMULATOR_DARAJA_SETTINGS;
+export const NO_CANCEL = { signal: new AbortController().signal };
+const baseURL = "https://merchant.example/api/billing";
+const initiator = {
+	name: "test-initiator",
+	securityCredential: "test-credential",
+	password: undefined,
+};
 
 export const TEST_DARAJA_COLLECT_ONLY_SETTINGS: DarajaSettings = {
-	environment: SIMULATOR_DARAJA_SETTINGS.environment,
-	stkTarget: SIMULATOR_DARAJA_SETTINGS.stkTarget,
-	callbackSourceIps: SIMULATOR_DARAJA_SETTINGS.callbackSourceIps,
-	callbackTokenSecret: undefined,
-	collect: SIMULATOR_DARAJA_SETTINGS.collect,
+	environment: "sandbox",
+	stkTarget: { transactionType: "paybill" },
+	callbackSourceIps: ["203.0.113.8"],
+	callbackTokenSecret: "test-callback-secret-unique-to-the-merchant",
+	collect: {
+		consumerKey: "test-consumer-key",
+		consumerSecret: "test-consumer-secret",
+		passKey: "test-pass-key",
+		businessShortCode: SANDBOX_SHORT_CODE,
+	},
 };
 
-export const NO_CANCEL = { signal: new AbortController().signal };
-
-const unstubbed = (method: keyof DarajaClient) => (): never => {
-	throw new Error(`The fake Daraja client has no ${method} stub.`);
+export const TEST_DARAJA_SETTINGS: DarajaSettings = {
+	...TEST_DARAJA_COLLECT_ONLY_SETTINGS,
+	refund: { initiator },
+	balance: { initiator },
+	payout: {
+		tokenApp: "primary",
+		shortCode: SANDBOX_SHORT_CODE,
+		consumerKey: TEST_DARAJA_COLLECT_ONLY_SETTINGS.collect.consumerKey,
+		consumerSecret: TEST_DARAJA_COLLECT_ONLY_SETTINGS.collect.consumerSecret,
+		initiator,
+	},
 };
+
+export function darajaClientOptions(
+	request: DarajaClientOptions["request"],
+	publicBaseURL = () => baseURL,
+): DarajaClientOptions {
+	return {
+		request,
+		settings: () => TEST_DARAJA_SETTINGS,
+		callbackURL: () =>
+			resolveDarajaPathUrl(PAYMENT_INTENT_CALLBACK_PATH, publicBaseURL()),
+		publicBaseURL,
+		markRequestNotSent: () => {},
+		now: () => new Date(),
+	};
+}
 
 export const createFakeDarajaClient = (
 	overrides: Partial<DarajaClient> = {},
 ): DarajaClient => ({
-	...createDarajaClient({ settings: () => TEST_DARAJA_SETTINGS }),
-	stkPush: unstubbed("stkPush"),
-	stkQuery: unstubbed("stkQuery"),
-	registerC2BUrls: unstubbed("registerC2BUrls"),
-	simulateC2B: unstubbed("simulateC2B"),
-	registerPullUrls: unstubbed("registerPullUrls"),
-	pullTransactions: unstubbed("pullTransactions"),
-	transactionStatusQuery: unstubbed("transactionStatusQuery"),
-	reversalRequest: unstubbed("reversalRequest"),
-	b2cPayment: unstubbed("b2cPayment"),
-	accountBalance: unstubbed("accountBalance"),
+	...createDarajaClient(
+		darajaClientOptions(async ({ path }) => {
+			throw new Error("Unexpected Daraja request: " + path);
+		}),
+	),
 	...overrides,
 });
 
-export const createTestDarajaAdapter = (
-	client: Partial<DarajaClient> = createDarajaClient(),
-	settings: DarajaSettings = TEST_DARAJA_SETTINGS,
-): DarajaAdapter =>
-	createDarajaAdapter({ client: createFakeDarajaClient(client), settings });
+export function testDarajaProvider(
+	values: Readonly<Record<string, string | undefined>>,
+): PaymentProvider {
+	const provider = daraja();
+	const readEnv = (name: string) => values[name];
+	return {
+		...provider,
+		inspect: () => provider.inspect(readEnv),
+		connect: (input) => provider.connect({ ...input, readEnv }),
+	};
+}
 
-export const testDarajaAdapterFor =
-	(client: Partial<DarajaClient> | DarajaAdapter): DarajaAdapterResolver =>
-	() =>
-		"directClient" in client ? client : createTestDarajaAdapter(client);
+export function darajaFixtureEnv() {
+	const { collect, callbackTokenSecret, callbackSourceIps } =
+		TEST_DARAJA_SETTINGS;
+	return {
+		DARAJA_CONSUMER_KEY: collect.consumerKey,
+		DARAJA_CONSUMER_SECRET: collect.consumerSecret,
+		DARAJA_BUSINESS_SHORT_CODE: collect.businessShortCode,
+		DARAJA_PASS_KEY: collect.passKey,
+		DARAJA_CALLBACK_TOKEN_SECRET: callbackTokenSecret,
+		DARAJA_CALLBACK_SOURCE_IPS: callbackSourceIps.join(","),
+		DARAJA_INITIATOR_NAME: initiator.name,
+		DARAJA_SECURITY_CREDENTIAL: initiator.securityCredential,
+	};
+}
 
-export const createTestInactiveDarajaAdapter = (
-	client: Partial<DarajaClient>,
-	registry: ProviderRegistry = createInactivePaymentRegistry(),
-): DarajaAdapter =>
-	createInactiveDarajaAdapter(
-		() => registry.refusal(DARAJA_PROVIDER_ID, "operator"),
-		createFakeDarajaClient(client),
-	);
+export async function darajaRegistryFactory(
+	values: Readonly<Record<string, string | undefined>> = darajaFixtureEnv(),
+) {
+	const { input, report } = inspectConfigured({
+		providers: { daraja: testDarajaProvider(values) },
+		mode: "test",
+		baseURL,
+	});
+	const registry = await createProviderRegistry({
+		providers: input.providers,
+		mode: input.mode,
+		baseURL,
+	});
+	return () =>
+		createPaymentRegistry(
+			{ registry, report },
+			input.providers,
+			buildProviderCatalog(input),
+		);
+}
 
-export const createDarajaRegistry = (
-	adapter: DarajaAdapter = createTestDarajaAdapter(),
-): ProviderRegistry => new ProviderRegistry().register(adapter);
+export async function createDarajaRegistry(
+	values?: Readonly<Record<string, string | undefined>>,
+) {
+	const create = await darajaRegistryFactory(values);
+	return create();
+}
 
 export const createPaybillRegistry = (businessShortCode: string) =>
-	createDarajaRegistry(
-		createTestDarajaAdapter(undefined, {
-			...TEST_DARAJA_SETTINGS,
-			collect: { ...TEST_DARAJA_SETTINGS.collect, businessShortCode },
-		}),
-	);
-
-export const stubDarajaReversal = (
-	registry: ProviderRegistry,
-	reversalRequest: DarajaClient["reversalRequest"],
-) => {
-	const darajaAdapter = createTestDarajaAdapter({ reversalRequest });
-	return vi
-		.spyOn(registry, "adapter")
-		.mockImplementation((id, testClockId) =>
-			id === DARAJA_PROVIDER_ID
-				? darajaAdapter
-				: ProviderRegistry.prototype.adapter.call(registry, id, testClockId),
-		);
-};
-
-export const createDarajaBreakers = (
-	adapter: DarajaAdapter = createTestDarajaAdapter(),
-): ProviderCircuitBreakers =>
-	createProviderCircuitBreakers(createDarajaRegistry(adapter));
+	createDarajaRegistry({
+		...darajaFixtureEnv(),
+		DARAJA_BUSINESS_SHORT_CODE: businessShortCode,
+		DARAJA_C2B_ENABLED: "true",
+	});
 
 export const createPassThroughBreakers = (): ProviderCircuitBreakers =>
 	createProviderCircuitBreakers();
-
-export const darajaBreaker = (
-	breakers: ProviderCircuitBreakers,
-): CircuitBreakerHandle =>
-	breakers.providers.calls(DARAJA_PROVIDER_ID).breaker(DARAJA_NETWORK_ID);
 
 export const shutdownBreakers = (breakers: ProviderCircuitBreakers): void => {
 	breakers.providers.shutdown();
 	breakers.webhook.shutdown();
 };
-
-export const fakeDarajaBreaker = (
-	guard: <T>(run: (signal: AbortSignal) => Promise<T>) => Promise<T>,
-) => ({
-	providers: {
-		has: () => true,
-		calls: () => ({
-			callThroughBreaker: <T>(
-				_network: string,
-				_method: string,
-				run: (signal: AbortSignal) => Promise<T>,
-			) => guard(run),
-		}),
-	},
-});

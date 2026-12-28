@@ -10,7 +10,7 @@ import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
 import {
 	pendingSteps,
-	schemaTablesOf,
+	schemaScopeOf,
 	stepsBeforeDiff,
 } from "../migrations/run-steps";
 import { MIGRATION_STEPS } from "../migrations/steps";
@@ -140,7 +140,7 @@ export default defineCommand({
 						dialect,
 						steps: MIGRATION_STEPS,
 						rerun,
-						schemaTables: schemaTablesOf(loaded),
+						...schemaScopeOf(loaded),
 					}),
 			},
 			passthrough,
@@ -185,7 +185,7 @@ export default defineCommand({
 						dialect: database.dialect,
 						steps: MIGRATION_STEPS,
 						rerun: rerun(),
-						schemaTables: schemaTablesOf(loaded),
+						...schemaScopeOf(loaded),
 					})
 				).map((step) => step.id);
 				const notices: Warning[] = [

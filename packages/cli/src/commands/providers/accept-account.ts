@@ -5,8 +5,8 @@ import {
 	accountsMatch,
 	DEFAULT_VERSION,
 	isValidOperatorActor,
-	PROVIDER_CATALOG,
 } from "@senly/core";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import type { QueryFn } from "@senly/schema/engine";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 

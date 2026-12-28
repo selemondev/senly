@@ -1,9 +1,11 @@
 import { ApiError } from "@senly/errors";
+import { isCurrency } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
-import { getAdapterOperations } from "@/core/db/hooks";
+import { getAdapterOperations, type CompleteRows } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { requireSaleCurrency } from "@/core/payments/sale-currency";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type {
 	DbPrice,
@@ -11,8 +13,6 @@ import type {
 	DbPriceTier,
 	DbPriceTierCurrencyOption,
 } from "@/core/types/db/schema/db";
-
-const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
 export type PriceCurrencyOptionLike = {
 	currency: string;
@@ -36,13 +36,31 @@ export type PriceTierWithOptions = {
 	currency_options?: readonly PriceTierCurrencyOptionLike[] | undefined;
 };
 
+const schedule = Symbol("tier schedule");
+type Schedule<
+	T,
+	Stage extends "catalog" | "resolved",
+> = readonly Readonly<T>[] & {
+	readonly [schedule]: Stage;
+};
+
+const completeSchedule = <T, Stage extends "catalog" | "resolved">(
+	tiers: T[],
+	stage: Stage,
+): Schedule<T, Stage> => {
+	for (const tier of tiers) Object.freeze(tier);
+	Object.defineProperty(tiers, schedule, { value: stage });
+	// SAFETY: only the catalog loader and currency resolution create schedules.
+	return Object.freeze(tiers) as Schedule<T, Stage>;
+};
+
 export type PriceWithCurrencyOptions = {
 	model: string;
 	currency: string;
 	unit_amount: number;
 	billing_threshold_amount_gte: number | null;
 	currency_options?: readonly PriceCurrencyOptionLike[] | undefined;
-	tiers?: readonly PriceTierWithOptions[] | undefined;
+	tiers?: Schedule<PriceTierWithOptions, "catalog"> | undefined;
 	tier_currency_options?:
 		| readonly (PriceTierCurrencyOptionLike & {
 				price_tier_id: number;
@@ -88,20 +106,6 @@ const toPriceInput = (row: DbPrice): PriceWithCurrencyOptions => ({
 			: Number(row.billing_threshold_amount_gte),
 });
 
-export const priceFromRows = (
-	price: DbPrice,
-	rows: {
-		options: readonly DbPriceCurrencyOption[];
-		tiers: readonly DbPriceTier[];
-		tierOptions: readonly DbPriceTierCurrencyOption[];
-	},
-): PriceWithCurrencyOptions => ({
-	...toPriceInput(price),
-	currency_options: rows.options.map(toPriceOption),
-	tiers: rows.tiers.map(toPriceTier),
-	tier_currency_options: rows.tierOptions.map(toPriceTierOption),
-});
-
 const withTransaction = async <T>(
 	adapter: DBAdapter | DBTransactionAdapter,
 	fn: () => Promise<T>,
@@ -116,6 +120,8 @@ export type ResolvedPriceTierAmount = {
 	currency: string;
 };
 
+export type ResolvedTiers = Schedule<ResolvedPriceTierAmount, "resolved">;
+
 export type ResolvedPriceAmount =
 	| {
 			kind: "unit";
@@ -126,7 +132,7 @@ export type ResolvedPriceAmount =
 	| {
 			kind: "tiered";
 			currency: string;
-			tiers: ResolvedPriceTierAmount[];
+			tiers: ResolvedTiers;
 			billing_threshold_amount_gte: number | null;
 	  };
 
@@ -149,39 +155,31 @@ const compareTiers = (
 	return left.id - right.id;
 };
 
-const assertValidCurrency = (currency: string): void => {
-	if (!CURRENCY_CODE_RE.test(currency)) {
-		throw new ApiError(
-			`Currency '${currency}' must be a 3-letter uppercase ISO code`,
-			"VALIDATION_ERROR",
-			400,
-			{ param: "currency" },
-		);
-	}
-};
-
 export const priceAmountIn = (
 	price: PriceWithCurrencyOptions,
 	currency: string,
 ): ResolvedPriceAmount | null => {
-	if (!CURRENCY_CODE_RE.test(currency)) return null;
+	if (!isCurrency(currency)) return null;
 
 	if (isTieredModel(price.model)) {
-		const tiers = [...(price.tiers ?? [])].sort(compareTiers);
-		if (tiers.length === 0) return null;
+		const tiers = price.tiers;
+		if (!tiers?.length || tiers.at(-1)?.up_to !== null) return null;
 
 		if (price.currency === currency) {
 			if (tiers.some((tier) => tier.currency !== currency)) return null;
 			return {
 				kind: "tiered",
 				currency,
-				tiers: tiers.map((tier) => ({
-					id: tier.id,
-					up_to: tier.up_to,
-					unit_amount: tier.unit_amount,
-					flat_amount: tier.flat_amount,
-					currency,
-				})),
+				tiers: completeSchedule(
+					tiers.map((tier) => ({
+						id: tier.id,
+						up_to: tier.up_to,
+						unit_amount: tier.unit_amount,
+						flat_amount: tier.flat_amount,
+						currency,
+					})),
+					"resolved",
+				),
 				billing_threshold_amount_gte:
 					price.billing_threshold_amount_gte ?? null,
 			};
@@ -211,7 +209,7 @@ export const priceAmountIn = (
 		return {
 			kind: "tiered",
 			currency,
-			tiers: resolvedTiers,
+			tiers: completeSchedule(resolvedTiers, "resolved"),
 			billing_threshold_amount_gte:
 				priceOption?.billing_threshold_amount_gte ?? null,
 		};
@@ -239,64 +237,81 @@ export const priceAmountIn = (
 	};
 };
 
+const groupTiers = (rows: CompleteRows<DbPriceTier>) =>
+	Map.groupBy(rows, (tier) => tier.price_id);
+
+export const loadPriceInputs = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	prices: readonly DbPrice[],
+	currency?: string,
+): Promise<ReadonlyMap<string, PriceWithCurrencyOptions>> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const optionIds = prices.flatMap((price) =>
+		price.currency === currency ? [] : [price.id],
+	);
+	const tieredIds = prices.flatMap((price) =>
+		isTieredModel(price.model) ? [price.id] : [],
+	);
+	const target = currency ? [{ field: "currency", value: currency }] : [];
+	const options = optionIds.length
+		? await findAll("price_currency_options", [
+				{ field: "price_id", operator: "in", value: optionIds },
+				...target,
+			])
+		: [];
+	const byPrice = Map.groupBy(options, (option) => option.price_id);
+	const tiers = tieredIds.length
+		? groupTiers(
+				await findAll(
+					"price_tiers",
+					[{ field: "price_id", operator: "in", value: tieredIds }],
+					{ sortBy: { field: "id", direction: "asc" } },
+				),
+			)
+		: new Map<string, DbPriceTier[]>();
+	const tierIds = optionIds.flatMap(
+		(id) => tiers.get(id)?.map((tier) => tier.id) ?? [],
+	);
+	const tierOptions = tierIds.length
+		? await findAll("price_tier_currency_options", [
+				{ field: "price_tier_id", operator: "in", value: tierIds },
+				...target,
+			])
+		: [];
+	const byTier = Map.groupBy(tierOptions, (option) => option.price_tier_id);
+	return new Map(
+		prices.map((price) => {
+			const schedule = tiers
+				.get(price.id)
+				?.map((tier) => ({
+					...toPriceTier(tier),
+					currency_options: byTier.get(tier.id)?.map(toPriceTierOption),
+				}))
+				.sort(compareTiers);
+			return [
+				price.id,
+				{
+					...toPriceInput(price),
+					currency_options: byPrice.get(price.id)?.map(toPriceOption),
+					tiers: schedule && completeSchedule(schedule, "catalog"),
+				},
+			];
+		}),
+	);
+};
+
 export const findPriceAmountIn = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	priceId: string,
 	currency: string,
 ): Promise<ResolvedPriceAmount | null> => {
-	if (!CURRENCY_CODE_RE.test(currency)) return null;
-	const { findOne, findMany } = getAdapterOperations(adapter);
-	const rawPriceId = stripPrefix(priceId);
-	const price = await findOne("prices", [{ field: "id", value: rawPriceId }]);
-	if (!price) return null;
-
-	const basePrice = toPriceInput(price);
-	if (!isTieredModel(basePrice.model)) {
-		if (basePrice.currency === currency) {
-			return priceAmountIn(basePrice, currency);
-		}
-		const option = await findOne("price_currency_options", [
-			{ field: "price_id", value: price.id },
-			{ field: "currency", value: currency },
-		]);
-		return priceAmountIn(
-			{
-				...basePrice,
-				currency_options: option ? [toPriceOption(option)] : [],
-			},
-			currency,
-		);
-	}
-
-	const tiers = (
-		await findMany("price_tiers", [{ field: "price_id", value: price.id }])
-	).map(toPriceTier);
-	if (basePrice.currency === currency) {
-		return priceAmountIn({ ...basePrice, tiers }, currency);
-	}
-
-	const tierIds = tiers.map((tier) => tier.id);
-	const priceOption = await findOne("price_currency_options", [
-		{ field: "price_id", value: price.id },
-		{ field: "currency", value: currency },
+	if (!isCurrency(currency)) return null;
+	const price = await getAdapterOperations(adapter).findOne("prices", [
+		{ field: "id", value: stripPrefix(priceId) },
 	]);
-	const tierOptions =
-		tierIds.length > 0
-			? await findMany("price_tier_currency_options", [
-					{ field: "price_tier_id", operator: "in", value: tierIds },
-					{ field: "currency", value: currency },
-				])
-			: [];
-
-	return priceAmountIn(
-		{
-			...basePrice,
-			currency_options: priceOption ? [toPriceOption(priceOption)] : [],
-			tiers,
-			tier_currency_options: tierOptions.map(toPriceTierOption),
-		},
-		currency,
-	);
+	if (!price) return null;
+	const prices = await findPriceAmountsIn(adapter, [price], currency);
+	return prices.get(price.id) ?? null;
 };
 
 export const findPriceAmountsIn = async (
@@ -305,57 +320,9 @@ export const findPriceAmountsIn = async (
 	currency: string,
 ): Promise<Map<string, ResolvedPriceAmount | null>> => {
 	const amounts = new Map<string, ResolvedPriceAmount | null>();
-	if (!CURRENCY_CODE_RE.test(currency)) return amounts;
-	const { findMany } = getAdapterOperations(adapter);
-	const foreignIds = prices.flatMap((price) =>
-		price.currency === currency ? [] : [price.id],
-	);
-	const tieredIds = prices.flatMap((price) =>
-		isTieredModel(String(price.model)) ? [price.id] : [],
-	);
-	const options =
-		foreignIds.length > 0
-			? await findMany(
-					"price_currency_options",
-					[
-						{ field: "price_id", value: foreignIds, operator: "in" },
-						{ field: "currency", value: currency },
-					],
-					{ limit: foreignIds.length },
-				)
-			: [];
-	const tiers =
-		tieredIds.length > 0
-			? await findMany("price_tiers", [
-					{ field: "price_id", value: tieredIds, operator: "in" },
-				])
-			: [];
-	const foreign = new Set(foreignIds);
-	const foreignTierIds = tiers.flatMap((tier) =>
-		foreign.has(tier.price_id) ? [tier.id] : [],
-	);
-	const tierOptions =
-		foreignTierIds.length > 0
-			? await findMany("price_tier_currency_options", [
-					{ field: "price_tier_id", operator: "in", value: foreignTierIds },
-					{ field: "currency", value: currency },
-				])
-			: [];
-	const tierPriceIds = new Map(tiers.map((tier) => [tier.id, tier.price_id]));
-	for (const price of prices) {
-		amounts.set(
-			price.id,
-			priceAmountIn(
-				priceFromRows(price, {
-					options: options.filter((option) => option.price_id === price.id),
-					tiers: tiers.filter((tier) => tier.price_id === price.id),
-					tierOptions: tierOptions.filter(
-						(option) => tierPriceIds.get(option.price_tier_id) === price.id,
-					),
-				}),
-				currency,
-			),
-		);
+	if (!isCurrency(currency)) return amounts;
+	for (const [id, price] of await loadPriceInputs(adapter, prices, currency)) {
+		amounts.set(id, priceAmountIn(price, currency));
 	}
 	return amounts;
 };
@@ -369,7 +336,7 @@ export const setPriceCurrencyOption = async (
 		billing_threshold_amount_gte?: number | null;
 	},
 ): Promise<DbPriceCurrencyOption> => {
-	assertValidCurrency(input.currency);
+	requireSaleCurrency(input.currency);
 	if (
 		input.unit_amount !== undefined &&
 		input.unit_amount !== null &&
@@ -497,7 +464,7 @@ export const setPriceTierCurrencyOption = async (
 		flat_amount?: number;
 	},
 ): Promise<DbPriceTierCurrencyOption> => {
-	assertValidCurrency(input.currency);
+	requireSaleCurrency(input.currency);
 	if (!Number.isSafeInteger(input.unit_amount) || input.unit_amount < 0) {
 		throw new ApiError(
 			"unit_amount must be a non-negative integer",

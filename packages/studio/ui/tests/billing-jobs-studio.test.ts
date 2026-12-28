@@ -27,17 +27,15 @@ describe("advance failure on an incomplete-expiry event", () => {
 	});
 });
 
-describe("M-PESA job templates", () => {
-	it.each(["payment_initiation", "status_check"])(
-		"%s carries a string initiation_attempt",
+describe("payment job templates", () => {
+	it.each(["attempt_send", "attempt_check"] as const)(
+		"%s identifies the payment attempt",
 		(id) => {
 			const template = PAYMENT_TEMPLATES.find((entry) => entry.id === id);
-			// SAFETY: payment_initiation and status_check templates always wrap payload in `{ data: { initiation_attempt } }`.
-			const outer = template?.data as
-				| { data?: { initiation_attempt?: string } }
-				| undefined;
-			expect(outer?.data?.initiation_attempt).toEqual(expect.any(String));
-			expect(outer?.data?.initiation_attempt?.length ?? 0).toBeGreaterThan(0);
+			expect(template?.data).toMatchObject({
+				type: id,
+				data: { attempt_id: expect.stringMatching(/^pa_.+/) },
+			});
 		},
 	);
 });

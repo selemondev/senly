@@ -6,22 +6,21 @@ import {
 	Price,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import {
-	createTestClockApp,
 	payOpenSubscriptionInvoice,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
 
+import { createClockBillingApp } from "../subscriptions/clock-prompts";
+
 type Json = string | number | boolean | null | Json[] | JsonObject;
 type JsonObject = { [key: string]: Json };
 
 const unavailable = testClockUnavailable();
-const realCreateSimulatorFetch = simulatorFetch.createSimulatorFetch;
 const START = new Date("2030-01-01T00:00:00Z");
 const RENEWAL = new Date("2030-02-01T00:00:00Z");
 const PRO = 150_000;
@@ -43,29 +42,16 @@ describe.skipIf(unavailable !== null)(
 	() => {
 		let app: TestClockApp;
 		const stkAmounts: number[] = [];
-		const spy = vi.spyOn(simulatorFetch, "createSimulatorFetch");
 		let phoneSeq = 0;
 
 		beforeAll(async () => {
-			spy.mockImplementation((deps) => {
-				const inner = realCreateSimulatorFetch(deps);
-				return async (path, init) => {
-					if (path === "/mpesa/stkpush/v1/processrequest") {
-						// SAFETY: the Daraja client always sends a JSON string built from its STK payload.
-						const payload = JSON.parse(init?.body ?? "{}") as {
-							Amount: number;
-						};
-						stkAmounts.push(payload.Amount);
-					}
-					return inner(path, init);
-				};
-			});
-			app = await createTestClockApp();
+			app = await createClockBillingApp(({ amount }) =>
+				stkAmounts.push(amount),
+			);
 		}, 120_000);
 
 		afterAll(async () => {
 			await app?.teardown();
-			spy.mockRestore();
 		}, 120_000);
 
 		const created = async <T>(path: string, body: JsonObject): Promise<T> => {

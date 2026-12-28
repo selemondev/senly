@@ -7,6 +7,7 @@ import {
 	moneyOptionForCurrency,
 	validateMoneyOptions,
 } from "@/core/init/money-options";
+import { resolveSchemaVersion } from "@/core/schemas/registry";
 import type { SenlyOptions } from "@/core/types/init";
 import { partialFake } from "@/test-support/partial-fake";
 
@@ -82,7 +83,7 @@ describe("per-currency money options validation", () => {
 		expect(() =>
 			validateMoneyOptions(
 				JSON.parse(
-					'{"invoices":{"minimumPartialPayment":[{"amount":500,"currency":"EUR"}]}}',
+					'{"invoices":{"minimumPartialPayment":[{"amount":500,"currency":"XYZ"}]}}',
 				),
 			),
 		).toThrow("currency");
@@ -92,6 +93,8 @@ describe("per-currency money options validation", () => {
 		const entries = [
 			{ amount: 50_000, currency: Currency.KES },
 			{ amount: 500, currency: Currency.USD },
+			{ amount: 9, currency: Currency.JPY },
+			{ amount: 9876, currency: Currency.KWD },
 		] as const;
 
 		expect(() =>
@@ -103,6 +106,24 @@ describe("per-currency money options validation", () => {
 
 		expect(moneyOptionForCurrency(entries, Currency.KES)).toBe(50_000);
 		expect(moneyOptionForCurrency(entries, Currency.USD)).toBe(500);
+		expect(moneyOptionForCurrency(entries, Currency.JPY)).toBe(9);
+		expect(moneyOptionForCurrency(entries, Currency.KWD)).toBe(9876);
+		expect(moneyOptionForCurrency(entries, Currency.NGN)).toBeUndefined();
 		expect(moneyOptionForCurrency(undefined, Currency.KES)).toBeUndefined();
 	});
+});
+
+test("invoice limits do not widen the currencies on the November API", () => {
+	const previous = resolveSchemaVersion("2026-11-26").publishedCurrencySchema;
+	const current = resolveSchemaVersion("2026-12-27").publishedCurrencySchema;
+	expect(previous.options).toEqual(["KES", "USD"]);
+	for (const code of [Currency.JPY, Currency.KWD, Currency.NGN]) {
+		expect(() =>
+			validateMoneyOptions({
+				invoices: { minimumPartialPayment: [{ currency: code, amount: 1 }] },
+			}),
+		).not.toThrow();
+		expect(previous.safeParse(code).success).toBe(false);
+		expect(current.parse(code)).toBe(code);
+	}
 });

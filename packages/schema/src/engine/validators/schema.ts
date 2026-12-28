@@ -655,6 +655,15 @@ const validateMutationGuards = (
 		}
 
 		if (guard.predicate.kind === "old_column_in") {
+			if (guard.operations.includes("insert")) {
+				issues.push({
+					level: "error",
+					code: "invalid_guard_operation",
+					message: `Table "${table.name}" cannot inspect the previous row on insert.`,
+					table: table.name,
+					constraint: guard.name,
+				});
+			}
 			const guardColumn = findColumnByName(table, guard.predicate.column);
 			if (!guardColumn) {
 				issues.push({

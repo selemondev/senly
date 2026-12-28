@@ -1,5 +1,8 @@
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 
 import { cliWebhookSecret, tunnelEventsToken } from "@senly/core/security";
 import type { CliCommandProperties } from "@senly/telemetry";
@@ -56,6 +59,19 @@ afterEach(async () => {
 	if (savedSecret === undefined) delete process.env.SENLY_SECRET;
 	else process.env.SENLY_SECRET = savedSecret;
 });
+
+const registerCallbacks = async (basePath: string, mode: "live" | "test") => {
+	const { resolve } = createRequire(import.meta.url);
+	await writeFile(
+		join(project.dir, "src/billing.ts"),
+		`import { paystack } from ${JSON.stringify(resolve("@senly/provider/paystack"))};
+		import { daraja } from ${JSON.stringify(resolve("@senly/provider/daraja"))};
+		export const billing = { $schema: {}, options: {
+			basePath: ${JSON.stringify(basePath)}, mode: ${JSON.stringify(mode)},
+			providers: { cards: paystack({ channel: "card" }), mobile: daraja() }
+		} };`,
+	);
+};
 
 const fastReconnect = (): void => {
 	reconnect.baseMs = 5;
@@ -465,6 +481,7 @@ describe("listen", () => {
 		process.env.SENLY_SECRET = "from-env";
 		await project.cleanup();
 		project = await makeProject({ basePath: "/api/billing" });
+		await registerCallbacks("/api/billing", "test");
 		app = await streamingApp([...failedSequence, ...succeededSequence]);
 
 		const running = stream(["--url", app.url]);
@@ -473,8 +490,8 @@ describe("listen", () => {
 		expect(await interrupt(running)).toBe(130);
 		expect(running.out()).toBe("");
 		const err = running.err();
-		expect(err).toContain(
-			"https://pay-dev.example.com/api/billing/payment_intents/callback",
+		expect(err).toMatch(
+			/https:\/\/pay-dev\.example\.com\/api\/billing\/scopes\/[^/]+\/providers\/cards\/webhook/,
 		);
 		const lines = [
 			`${clock("2026-10-31T13:20:30.000Z")}  Prompt requested     KES 1.00 to 07••••3813 · payment ${PI_FAILED} · checkout ${CHECKOUT}`,
@@ -576,13 +593,13 @@ describe("listen", () => {
 			frame("tunnel.callback_queued", {
 				id: "evt_1",
 				at: "2026-11-13T09:15:02.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_replayed", {
 				id: "evt_2",
 				at: "2026-11-13T09:16:30.000Z",
 				arrivedAt: "2026-11-13T09:15:02.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_refused", {
 				id: "evt_3",
@@ -593,12 +610,12 @@ describe("listen", () => {
 			frame("tunnel.callback_expired", {
 				id: "evt_4",
 				at: "2026-11-13T09:18:00.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_dropped", {
 				id: "evt_7",
 				at: "2026-11-13T09:18:30.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.page_while_down", {
 				id: "evt_5",
@@ -614,11 +631,11 @@ describe("listen", () => {
 
 		expect(await interrupt(running)).toBe(130);
 		for (const line of [
-			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/payment_intents/callback · waiting for the app to start`,
-			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/payment_intents/callback · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
+			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/providers/mobile/stk · waiting for the app to start`,
+			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/providers/mobile/stk · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
 			`${clock("2026-11-13T09:17:00.000Z")}  Callback refused     from 203.0.113.5 · /api/senly/providers/daraja/c2b/confirmation · source IP not allowed`,
-			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/payment_intents/callback · dropped after 7 days in the queue`,
-			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/payment_intents/callback · dropped because the queue was full`,
+			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/providers/mobile/stk · dropped after 7 days in the queue`,
+			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/providers/mobile/stk · dropped because the queue was full`,
 			`${clock("2026-11-13T09:19:00.000Z")}  Page while down      GET /pay/abc · the app was not running`,
 		])
 			expect(running.err()).toContain(line);
@@ -660,8 +677,7 @@ describe("listen", () => {
 		expect(documents).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 			{
 				event: "payment.cancelled",
@@ -855,8 +871,7 @@ describe("listen", () => {
 		).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 		]);
 		const document = errorDocument(result.stderr);
@@ -948,16 +963,14 @@ describe("listen", () => {
 		).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 			{ event: "stopped", reason: "timeout", timeoutMs: 300 },
 		]);
 	});
 
 	it("builds the callback URL without a double slash when the base path is /", async () => {
-		await project.cleanup();
-		project = await makeProject({ basePath: "/", secret: "s3cret" });
+		await registerCallbacks("/", "live");
 		app = await startDevApp((request, response) => {
 			if (request.path === "/tunnel/status")
 				return json(response, 200, CONNECTED);
@@ -966,12 +979,17 @@ describe("listen", () => {
 		});
 
 		const running = stream(["--url", app.url, "--json"]);
-		await vi.waitFor(() => expect(running.out()).toContain("callbackUrl"));
+		await vi.waitFor(() => expect(running.out()).toContain("listening"));
 
 		expect(await interrupt(running)).toBe(130);
-		expect(JSON.parse(running.out().split("\n")[0] ?? "").callbackUrl).toBe(
-			"https://pay-dev.example.com/payment_intents/callback",
-		);
+		const url = "https://pay-dev.example.com/providers/cards/webhook";
+		expect(JSON.parse(running.out().split("\n")[0] ?? "")).toEqual({
+			event: "listening",
+			callbackUrl: url,
+			callbacks: [
+				{ registration: "cards", name: "webhook", method: "POST", url },
+			],
+		});
 	});
 
 	it("sends no telemetry after Ctrl+C", async () => {
@@ -991,7 +1009,7 @@ describe("listen", () => {
 		};
 
 		const running = stream(["--url", app.url, "--json"], telemetry);
-		await vi.waitFor(() => expect(running.out()).toContain("callbackUrl"));
+		await vi.waitFor(() => expect(running.out()).toContain("listening"));
 
 		expect(await interrupt(running)).toBe(130);
 		expect(sent).toEqual([]);

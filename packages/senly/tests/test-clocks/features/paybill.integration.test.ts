@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -81,14 +80,6 @@ describe.skipIf(unavailable !== null)(
 			};
 		};
 
-		const captureValidations = () => {
-			const seen: SenlyRuntimeEvent[] = [];
-			const stop = app.context.runtimeEvents.subscribe((event) => {
-				if (event.type === "daraja.c2b.validation.processed") seen.push(event);
-			});
-			return { seen, stop };
-		};
-
 		it("pays the open invoice when the paybill account is its number", async () => {
 			const { clock, customer, invoice } = await openInvoiceOnClock(
 				"paybill",
@@ -103,7 +94,12 @@ describe.skipIf(unavailable !== null)(
 				amount: invoice.amount_due,
 				payer: "254708000001",
 			});
-			expect(paid).toMatchObject({ matched: true, invoice_id: invoice.id });
+			expect(paid).toMatchObject({
+				accepted: true,
+				provider_code: "0",
+				matched: true,
+				invoice_id: invoice.id,
+			});
 
 			const settled = await app.waitFor(
 				() => getInvoice(invoice.id),
@@ -113,7 +109,7 @@ describe.skipIf(unavailable !== null)(
 
 			const receipt =
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"mobile",
 					"mpesa",
 					paid.trans_id,
 				);
@@ -143,29 +139,24 @@ describe.skipIf(unavailable !== null)(
 				"unknown account",
 				"254708100001",
 			);
-			const validations = captureValidations();
 			const confirmedBefore = (await app.events()).length;
 
-			const rejected = await app.senly.testClocks
-				.simulateTransfer({
-					id: clock.id,
-					network: "mpesa",
-					account: "NOSUCHACCOUNT",
-					amount: invoice.amount_due,
-					payer: "254708100001",
-				})
-				.finally(validations.stop);
-			expect(rejected).toMatchObject({ matched: false, invoice_id: null });
-
-			expect(validations.seen).toHaveLength(1);
-			expect(validations.seen[0]?.data).toMatchObject({
-				details: {
-					validation_response: { ResultCode: "C2B00012" },
-				},
+			const rejected = await app.senly.testClocks.simulateTransfer({
+				id: clock.id,
+				network: "mpesa",
+				account: "NOSUCHACCOUNT",
+				amount: invoice.amount_due,
+				payer: "254708100001",
+			});
+			expect(rejected).toMatchObject({
+				matched: false,
+				accepted: false,
+				provider_code: "C2B00012",
+				invoice_id: null,
 			});
 			expect(
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"mobile",
 					"mpesa",
 					rejected.trans_id,
 				),

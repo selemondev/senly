@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import { authorizationMatchKey } from "@senly/provider";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { postPaymentCapture } from "@/core/payments/capture";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,

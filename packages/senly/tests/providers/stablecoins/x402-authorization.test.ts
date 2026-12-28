@@ -1,3 +1,14 @@
+import {
+	createEvmAdapter,
+	type ViemModule,
+	type ViemPublicClient,
+} from "@senly/provider/evm";
+import {
+	authorizationMatchKey,
+	matchKeysForAttempt,
+	matchKeysForTransfer,
+	findEvmNetworkById,
+} from "@senly/provider/stablecoins";
 import { maxUint256 } from "viem";
 import { describe, expect, it } from "vitest";
 
@@ -10,17 +21,6 @@ import {
 	ProviderRegistrationError,
 	ProviderRegistry,
 } from "@/core/payments/provider-registry";
-import {
-	authorizationMatchKey,
-	matchKeysForAttempt,
-	matchKeysForTransfer,
-} from "@/core/providers/stablecoins";
-import { createEvmAdapter } from "@/core/providers/stablecoins/evm";
-import type {
-	ViemModule,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import { partialFake } from "@/test-support/partial-fake";
 
 const RECEIVING = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";

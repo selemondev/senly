@@ -51,7 +51,6 @@ export const createSubscriptionItemsMethods = (
 		cursorPage,
 		endOrRemoveSubscriptionItem,
 		findAll,
-		findMany,
 		findOne,
 		lockModifiableSubscription,
 		prorateItemChange,
@@ -99,13 +98,13 @@ export const createSubscriptionItemsMethods = (
 				await refuseLiveItemOnPrice(item.subscription_id, price.id, null);
 				await refuseIncompleteTierSets([price]);
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id, true);
-				const previousItems = await findMany("subscription_items", [
+				const previousItems = await findAll("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
 				const siblingPrices =
 					previousItems.length > 0
-						? await findMany("prices", [
+						? await findAll("prices", [
 								{
 									field: "id",
 									value: previousItems.map((previous) => previous.price_id),
@@ -220,7 +219,7 @@ export const createSubscriptionItemsMethods = (
 					price?.meter_id ?? null,
 					price !== null && price.id !== locked.price_id,
 				);
-				const previousItems = await findMany("subscription_items", [
+				const previousItems = await findAll("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
@@ -230,7 +229,7 @@ export const createSubscriptionItemsMethods = (
 						.map((previous) => previous.price_id);
 					const siblingPrices =
 						siblingIds.length > 0
-							? await findMany("prices", [
+							? await findAll("prices", [
 									{ field: "id", value: siblingIds, operator: "in" },
 								])
 							: [];
@@ -348,7 +347,7 @@ export const createSubscriptionItemsMethods = (
 					throw subscriptionItemGone(itemId);
 				}
 				await lockModifiableSubscription(existing.subscription_id);
-				const previousItems = await findMany("subscription_items", [
+				const previousItems = await findAll("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
@@ -410,7 +409,7 @@ export const createSubscriptionItemsMethods = (
 		},
 
 		findSubscriptionItemsBySubscription: async (subscriptionId) => {
-			const result = await findMany("subscription_items", [
+			const result = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);

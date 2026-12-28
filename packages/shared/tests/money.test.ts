@@ -54,6 +54,13 @@ describe("money module", () => {
 		expect(() => money(1.5, "KES")).toThrow(RangeError);
 		expect(() => money(2 ** 53, "KES")).toThrow(RangeError);
 		expect(() => money(100, "kes")).toThrow(RangeError);
+		expect(() => money(100, "ZZZ")).toThrow(RangeError);
+		expect(() =>
+			compareMoney(
+				{ amount: 10, currency: "ZZZ" },
+				{ amount: 20, currency: "ZZZ" },
+			),
+		).toThrow(RangeError);
 		expect(() =>
 			addMoney(money(Number.MAX_SAFE_INTEGER, "KES"), money(1, "KES")),
 		).toThrow(RangeError);

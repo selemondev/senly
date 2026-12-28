@@ -1,49 +1,32 @@
 import { randomUUID } from "node:crypto";
 
-import {
-	ApiError,
-	MPESA_ERROR_SOURCE,
-	providerPaymentError,
-} from "@senly/errors";
+import { ProviderRequestStatus } from "@senly/machines";
+import type {
+	PayoutInput,
+	QueryInput,
+	QueryResult,
+	StartResult,
+} from "@senly/provider";
 import { Currency } from "@senly/shared";
 import type { Mock } from "vitest";
 import { vi } from "vitest";
 
-import {
-	createProviderCircuitBreakers,
-	type ProviderCircuitBreakers,
-} from "@/core/circuit-breaker";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import type { DarajaAdapter } from "@/core/providers/daraja";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import type {
-	B2CPaymentRequest,
-	B2CPaymentResponse,
-	DarajaClient,
-} from "@/core/providers/daraja/types";
-import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
+import { preparePayout } from "@/core/payouts/provider";
 import type {
 	PaymentContext,
 	PaymentRequestContext,
 	PayoutRecord,
 } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
-import type {
-	InternalQueues,
-	PayoutResultJobData,
-} from "@/core/types/queues.interface";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-import {
-	createFakeDarajaClient,
-	createTestDarajaAdapter,
-	darajaBreaker,
-} from "./daraja";
 import { partialFake } from "./partial-fake";
+import { payoutRegistry, payoutSecret } from "./payout-registry";
 import type { TestDatabase } from "./pg-harness";
 import { createTestDatabase } from "./pg-harness";
 
@@ -51,7 +34,7 @@ export type JsonObject = Record<string, JsonRecordValue>;
 
 export const PAYOUT_AMOUNT = 50_000;
 
-export const PAYOUT_PHONE = "+254712345678";
+export const PAYOUT_PHONE = "254712345678";
 
 export interface QueuedJob {
 	name: string;
@@ -63,6 +46,7 @@ export type SeedStatus = "PENDING" | "PROCESSING" | "FAILED" | "CANCELED";
 
 export interface SeedPayoutOptions {
 	status?: SeedStatus;
+	sendStatus?: ProviderRequestStatus;
 	amount?: number;
 	description?: string;
 	providerMetadata?: JsonObject | null;
@@ -73,48 +57,15 @@ export interface SeedPayoutOptions {
 	originatorConversationId?: string;
 }
 
-export const ack = (
-	request: Pick<B2CPaymentRequest, "originator_conversation_id">,
-): B2CPaymentResponse => ({
-	OriginatorConversationID: request.originator_conversation_id,
-	ConversationID: `AG_${randomUUID()}`,
-	ResponseCode: "0",
-	ResponseDescription: "Accept the service request successfully.",
-});
-
-export const b2cRefusal = (resultCode: string) => {
-	const refusal = providerPaymentError(
-		"payout",
-		resultCode,
-		new Date(),
-		MPESA_ERROR_SOURCE,
-	).error;
-	return new ApiError(refusal.message, refusal.code, 502, {
-		type: refusal.type,
-		action: refusal.action,
-		url: refusal.url,
-		provider_code: refusal.provider_code,
-	});
-};
-
-export const breakerRefusal = () =>
-	Object.assign(new Error("Breaker is open"), { code: "EOPENBREAKER" });
-
 export interface PayoutHarness {
 	kit: TestDatabase;
 	context: PaymentContext;
-	breakers: ProviderCircuitBreakers;
-	darajaAdapter: DarajaAdapter;
-	darajaAdapterFor: DarajaAdapterResolver;
 	queues: InternalQueues;
 	jobs: QueuedJob[];
 	redisStore: Map<string, unknown>;
 	logged: { warn: unknown[]; error: unknown[] };
-	client: {
-		b2cPayment: Mock<DarajaClient["b2cPayment"]>;
-		transactionStatusQuery: Mock<DarajaClient["transactionStatusQuery"]>;
-	};
-	darajaClientFor: (testClockId: string | null) => DarajaClient;
+	send: Mock<(request: PayoutInput) => Promise<StartResult>>;
+	query: Mock<(request: QueryInput) => Promise<QueryResult>>;
 	setFee: (
 		fee: NonNullable<SenlyOptions["payouts"]>["fee"] | undefined,
 	) => void;
@@ -122,10 +73,6 @@ export interface PayoutHarness {
 	failQueueAdd: (predicate: ((name: string) => boolean) | null) => void;
 	seedPayout: (options?: SeedPayoutOptions) => Promise<PayoutRecord>;
 	reload: (payoutId: string) => Promise<PayoutRecord>;
-	resultJob: (
-		payout: Pick<PayoutRecord, "id" | "amount">,
-		overrides?: Partial<PayoutResultJobData>,
-	) => PayoutResultJobData;
 	eventTypes: (payoutId: string) => Promise<string[]>;
 	reviewEvents: (payoutId: string) => Promise<Array<{ data: JsonObject }>>;
 	ledgerRows: (sourceId: string) => Promise<
@@ -140,15 +87,21 @@ export interface PayoutHarness {
 	teardown: () => Promise<void>;
 }
 
-const defaultTransactionStatusQuery = async () => ({
-	OriginatorConversationID: `q_${randomUUID()}`,
-	ConversationID: `AG_${randomUUID()}`,
-	ResponseCode: "0",
-	ResponseDescription: "Accept the service request successfully.",
-});
-
 export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	const kit = await createTestDatabase();
+	const send = vi.fn<PayoutHarness["send"]>();
+	const query = vi.fn<PayoutHarness["query"]>();
+	const paymentRegistry = await payoutRegistry({
+		send,
+		query,
+		async balance() {
+			return { kind: "started", providerReference: "balances" };
+		},
+	});
+	kit.internalAdapter = createInternalAdapter(kit.adapter, {
+		paymentRegistry: () => paymentRegistry,
+		instanceSecret: payoutSecret,
+	});
 	const jobs: QueuedJob[] = [];
 	const redisStore = new Map<string, unknown>();
 	const logged: PayoutHarness["logged"] = { warn: [], error: [] };
@@ -195,7 +148,8 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		adapter: kit.adapter,
 		internalAdapter: kit.internalAdapter,
 		internalQueues: queues,
-		paymentRegistry: createTestPaymentRegistry(),
+		paymentRegistry,
+		secret: payoutSecret,
 		requestId: "payout-test",
 		plugins: [],
 		pluginEvents: {},
@@ -210,18 +164,6 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		}),
 	};
 
-	const client = {
-		b2cPayment: vi.fn<DarajaClient["b2cPayment"]>(),
-		transactionStatusQuery: vi.fn<DarajaClient["transactionStatusQuery"]>(),
-	};
-	const fakeClient = createFakeDarajaClient(client);
-	const darajaAdapter = createTestDarajaAdapter(fakeClient);
-	const breakers = createProviderCircuitBreakers(
-		new ProviderRegistry(null, {
-			settings: { breaker: { volumeThreshold: Number.MAX_SAFE_INTEGER } },
-		}).register(darajaAdapter),
-	);
-
 	const resetState = async () => {
 		await kit.reset();
 		jobs.length = 0;
@@ -229,16 +171,12 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		logged.warn.length = 0;
 		logged.error.length = 0;
 		failAdd = null;
-		darajaBreaker(breakers).close();
 		delete options.payouts;
-		client.b2cPayment.mockReset();
-		client.b2cPayment.mockImplementation(async (request) => ack(request));
-		client.transactionStatusQuery.mockReset();
-		client.transactionStatusQuery.mockImplementation(
-			defaultTransactionStatusQuery,
-		);
+		send
+			.mockReset()
+			.mockResolvedValue({ kind: "started", providerReference: "remote" });
+		query.mockReset().mockResolvedValue({ status: "pending" });
 	};
-
 	let seeded = 0;
 	const seedPayout = async (seed: SeedPayoutOptions = {}) => {
 		seeded += 1;
@@ -250,12 +188,19 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		});
 		const payoutInput: Parameters<typeof kit.internalAdapter.createPayout>[0] =
 			{
+				...(await preparePayout(
+					context,
+					seed.amount ?? PAYOUT_AMOUNT,
+					Currency.KES,
+					PAYOUT_PHONE,
+					customer.id,
+					false,
+					false,
+				)),
 				customer_id: customer.id,
 				amount: seed.amount ?? PAYOUT_AMOUNT,
 				currency: Currency.KES,
 				recipient_identifier: PAYOUT_PHONE,
-				originator_conversation_id:
-					seed.originatorConversationId ?? `oc-${randomUUID()}`,
 			};
 		if (seed.description) payoutInput.description = seed.description;
 		const created = await kit.internalAdapter.createPayout(payoutInput);
@@ -270,7 +215,8 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		const now = new Date();
 		await kit.pool.query(
 			`update payouts set status = $2::payout_status,
-			   provider_metadata = $3::jsonb,
+			   provider_metadata = provider_metadata || coalesce($3::jsonb,'{}'::jsonb),
+send_status=$10::provider_request_status,
 			   conversation_id = $4,
 			   last_error = $5::jsonb,
 			   failed_at = $6,
@@ -290,6 +236,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 				status === "CANCELED" ? now : null,
 				testClockId,
 				seed.minutesSinceUpdate ?? 0,
+				seed.sendStatus ?? ProviderRequestStatus.ANSWERED,
 			],
 		);
 		return reload(created.id);
@@ -301,26 +248,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		return payout;
 	};
 
-	const resultJob = (
-		payout: Pick<PayoutRecord, "id" | "amount">,
-		overrides: Partial<PayoutResultJobData> = {},
-	): PayoutResultJobData => ({
-		payout_id: payout.id,
-		provider: "DARAJA",
-		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-		provider_event_id: `evt_${randomUUID()}`,
-		provider_event_payload_hash: `hash_${randomUUID()}`,
-		source: "result",
-		result_code: 0,
-		result_description: "The service request is processed successfully.",
-		provider_transaction_id: `QGR${randomUUID().slice(0, 8).toUpperCase()}`,
-		paid_amount: payout.amount,
-		receiver_party_public_name: "254712345678 - AKINYI OTIENO",
-		...overrides,
-	});
-
 	const idForms = (payoutId: string) => [payoutId, stripPrefix(payoutId)];
-
 	const eventTypes = async (payoutId: string) => {
 		const { rows } = await kit.pool.query<{ type: string }>(
 			`select type from events
@@ -371,15 +299,12 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	return {
 		kit,
 		context,
-		breakers,
-		darajaAdapter,
-		darajaAdapterFor: () => darajaAdapter,
 		queues,
 		jobs,
 		redisStore,
 		logged,
-		client,
-		darajaClientFor: () => fakeClient,
+		send,
+		query,
 		setFee: (fee) => {
 			if (fee) options.payouts = { fee };
 			else delete options.payouts;
@@ -390,14 +315,13 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		},
 		seedPayout,
 		reload,
-		resultJob,
+
 		eventTypes,
 		reviewEvents,
 		ledgerRows,
 		providerEventStatuses,
-		teardown: () => {
-			breakers.providers.shutdown();
-			breakers.webhook.shutdown();
+		teardown: async () => {
+			await context.paymentRegistry.configured?.shutdown();
 			return kit.teardown();
 		},
 	};

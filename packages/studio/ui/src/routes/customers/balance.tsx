@@ -33,18 +33,10 @@ import { Skeleton } from "@senly/ui/react/skeleton";
 import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
-import {
-	BALANCE_TRANSACTION_AMOUNT_MAX,
-	BALANCE_TRANSACTION_DESCRIPTION_MAX,
-	publishedCurrencySchema,
-} from "../../../../src/lanes/domain/contract";
-import type {
-	CustomerBalanceTransaction,
-	CustomerBalanceTransactionCreateInput,
-} from "../../../../src/lanes/domain/contract";
+import type { CustomerBalanceTransaction } from "../../../../src/lanes/domain/contract";
 import type { DomainColumn } from "../../components/domain-columns";
 import { DomainPager } from "../../components/domain-pager";
 import { verdictErrors } from "../../components/field-errors";
@@ -59,12 +51,14 @@ import { DomainLaneError } from "../../lib/domain-client";
 import type { DomainClient } from "../../lib/domain-client";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import { BALANCE_TRANSACTION_TYPE_LABELS } from "../../lib/domain-labels";
+import { amountExample, CURRENCY_REQUIRED } from "../../lib/money-input";
 import {
 	useCreateCustomerBalanceTransaction,
 	useCustomerBalanceTransactions,
-	useProviderReport,
 } from "../../lib/queries";
-import { AMOUNT_TOO_LARGE, toMinorUnits } from "../prices/price-form";
+import { useBillingCurrencies } from "../../lib/use-billing-currencies";
+import { emptyAdjustValues, isDirection, validateAdjust } from "./balance-form";
+import type { AdjustValues } from "./balance-form";
 import { useDomainClient } from "./client";
 import { DomainErrorPanel } from "./errors";
 import { DiscardGuard } from "./write";
@@ -360,86 +354,6 @@ export const BalanceHistoryCard = ({
 	);
 };
 
-type Direction = "grant" | "debit";
-
-const isDirection = (value: unknown): value is Direction =>
-	value === "grant" || value === "debit";
-
-type AdjustValues = {
-	direction: Direction;
-	currency: string;
-	amount: string;
-	description: string;
-};
-
-type AdjustErrors = {
-	currency?: string;
-	amount?: string;
-	description?: string;
-};
-
-const emptyAdjustValues = (currency: string): AdjustValues => ({
-	direction: "grant",
-	currency,
-	amount: "",
-	description: "",
-});
-
-const CURRENCY_REQUIRED = "Choose a currency";
-const AMOUNT_REQUIRED = "Enter an amount";
-const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
-const AMOUNT_ZERO = "Enter an amount above 0";
-const DESCRIPTION_TOO_LONG = `Use ${BALANCE_TRANSACTION_DESCRIPTION_MAX} characters or fewer`;
-
-const validateAdjust = (
-	values: AdjustValues,
-	balances: Readonly<Record<string, number>>,
-):
-	| { state: "invalid"; errors: AdjustErrors }
-	| {
-			state: "ready";
-			input: Omit<CustomerBalanceTransactionCreateInput, "idempotencyKey">;
-	  } => {
-	const errors: AdjustErrors = {};
-	const currency = publishedCurrencySchema.safeParse(
-		values.currency.trim().toUpperCase(),
-	);
-	if (!currency.success) errors.currency = CURRENCY_REQUIRED;
-	const text = values.amount.trim();
-	const minor = toMinorUnits(text);
-	if (text === "") errors.amount = AMOUNT_REQUIRED;
-	else if (text.startsWith("-") || minor === 0) errors.amount = AMOUNT_ZERO;
-	else if (minor === null) errors.amount = AMOUNT_FORMAT;
-	else if (minor > BALANCE_TRANSACTION_AMOUNT_MAX) {
-		errors.amount = AMOUNT_TOO_LARGE;
-	} else if (currency.success && values.direction === "debit") {
-		const balance = balances[currency.data] ?? 0;
-		if (minor > balance)
-			errors.amount = `Debit at most ${formatMoney(balance, currency.data)}`;
-	}
-	const description = values.description.trim();
-	if (description.length > BALANCE_TRANSACTION_DESCRIPTION_MAX) {
-		errors.description = DESCRIPTION_TOO_LONG;
-	}
-	if (
-		minor === null ||
-		!currency.success ||
-		errors.amount !== undefined ||
-		errors.description !== undefined
-	) {
-		return { state: "invalid", errors };
-	}
-	const amount = values.direction === "grant" ? minor : -minor;
-	return {
-		state: "ready",
-		input:
-			description === ""
-				? { amount, currency: currency.data }
-				: { amount, currency: currency.data, description },
-	};
-};
-
 export const BalanceAdjustSheet = ({
 	customerId,
 	customerName,
@@ -454,20 +368,10 @@ export const BalanceAdjustSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const report = useProviderReport(client);
-	const currencies = useMemo(() => {
-		const set = new Set<string>();
-		for (const currency of Object.keys(balances)) {
-			set.add(currency.toUpperCase());
-		}
-		for (const currency of report.data?.currencies ?? []) {
-			set.add(currency.toUpperCase());
-		}
-		return [...set]
-			.filter((code) => publishedCurrencySchema.safeParse(code).success)
-			.sort();
-	}, [balances, report.data]);
-	const defaultCurrency = currencies[0] ?? "";
+	const { currencies: currencyOptions, defaultCurrency: preferred } =
+		useBillingCurrencies(client);
+	const defaultCurrency =
+		currencyOptions.find((code) => Object.hasOwn(balances, code)) ?? preferred;
 	const create = useCreateCustomerBalanceTransaction(
 		client,
 		customerId,
@@ -478,11 +382,6 @@ export const BalanceAdjustSheet = ({
 	);
 	const activeCurrency =
 		values.currency === "" ? defaultCurrency : values.currency;
-	const currencyOptions =
-		currencies.length &&
-		(!activeCurrency || currencies.includes(activeCurrency))
-			? currencies
-			: publishedCurrencySchema.options;
 	const selectedBalance = balances[activeCurrency] ?? 0;
 	const dirty =
 		values.direction !== "grant" ||
@@ -630,7 +529,7 @@ export const BalanceAdjustSheet = ({
 										id={amountId}
 										inputMode="decimal"
 										value={values.amount}
-										placeholder="1,500.00"
+										placeholder={amountExample(1500, activeCurrency)}
 										disabled={pending}
 										autoComplete="off"
 										spellCheck={false}

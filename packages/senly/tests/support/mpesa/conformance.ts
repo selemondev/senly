@@ -1,5 +1,18 @@
+import { inspect } from "node:util";
+
+import type {
+	ConnectedProvider,
+	ProviderFact,
+	QueryResult,
+	SendInput,
+	StartResult,
+} from "@senly/provider";
+import type { DarajaFetchResponse } from "@senly/provider/daraja/client";
+import type { DarajaSettings } from "@senly/provider/daraja/protocol";
+import { expect, vi } from "vitest";
 import * as z from "zod";
 
+import { assertInvariants } from "@/core/invariants";
 import type {
 	LedgerLeg,
 	PaymentAttemptRow,
@@ -11,21 +24,10 @@ import type {
 	Snapshot,
 	StatusTransition,
 } from "@/core/invariants";
-import {
-	createDarajaAdapter,
-	DARAJA_PULL_STREAM_ID,
-	type DarajaProbeFetch,
-} from "@/core/providers/daraja";
-import {
-	createDarajaClient,
-	type DarajaFetch,
-	type DarajaFetchResponse,
-} from "@/core/providers/daraja/client";
-import { shareDarajaTokenThrough } from "@/core/providers/daraja/constant";
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
+import { testDarajaProvider } from "@/test-support/daraja";
 
 import type {
-	AdapterConformanceHarness,
+	ConformanceCase,
 	ConformanceProvider,
 	EffectKind,
 	ProviderFault,
@@ -56,7 +58,7 @@ const SETTINGS: DarajaSettings = {
 		tokenApp: "primary",
 		consumerKey: "ck-conformance-7f3a20",
 		consumerSecret: "cs-conformance-91bd44",
-		shortCode: "600985",
+		shortCode: "600984",
 		initiator: {
 			name: "init-b2c-conformance-6d02",
 			securityCredential: "sc-b2c-conformance-a37c",
@@ -124,29 +126,6 @@ const c2bCallback = {
 	LastName: "",
 };
 
-const stkUnknownCodeCallback = {
-	Body: {
-		stkCallback: {
-			MerchantRequestID: "21605-295434-9",
-			CheckoutRequestID: "ws_CO_04112017184930999",
-			ResultCode: 999999,
-			ResultDesc: "Unlisted provider result code",
-		},
-	},
-};
-
-const inboundRequest = (
-	route: string,
-	body: typeof stkCallback | typeof stkUnknownCodeCallback | typeof c2bCallback,
-) => ({
-	route,
-	method: "POST" as const,
-	sourceIp: TRUSTED_IP,
-	headers: { "content-type": "application/json" },
-	query: {},
-	body: new TextEncoder().encode(JSON.stringify(body)),
-});
-
 const conversationAck = (originator: string) => ({
 	OriginatorConversationID: originator,
 	ConversationID: `AG_20261120_${originator.slice(-8)}`,
@@ -155,6 +134,7 @@ const conversationAck = (originator: string) => ({
 });
 
 const darajaRequestSchema = z.object({
+	CallBackURL: z.string().optional(),
 	CheckoutRequestID: z.string().default(""),
 	TransactionID: z.string().default(""),
 	OriginatorConversationID: z.string().default(""),
@@ -175,7 +155,9 @@ const createFakeDaraja = () => {
 	let fault: ProviderFault = "none";
 	let requests = 0;
 	let sequence = 0;
-	let cachedToken: string | null = null;
+	let callback = "";
+	let resultCode = "4999";
+
 	let cacheLoads = 0;
 	const effects: Record<EffectKind, Map<string, number>> = {
 		collect: new Map(),
@@ -183,23 +165,16 @@ const createFakeDaraja = () => {
 		payout: new Map(),
 	};
 
-	const ensureToken = () => {
-		if (cachedToken !== null) return cachedToken;
-		cacheLoads += 1;
-		cachedToken = `token-${cacheLoads}`;
-		return cachedToken;
-	};
-
-	const minorUnitsOf = (amountShillings: number) =>
-		Math.max(100, Math.round(amountShillings * 100));
+	const minorUnitsOf = (amountShillings: number) => amountShillings * 100;
 
 	const answer = (path: string, body: DarajaRequest) => {
 		sequence += 1;
 		if (path === "/mpesa/stkpush/v1/processrequest") {
-			const checkout = `ws_CO_20261120${String(sequence).padStart(6, "0")}`;
-			effects.collect.set(checkout, minorUnitsOf(body.Amount));
+			const checkout = stkCallback.Body.stkCallback.CheckoutRequestID;
+			callback = body.CallBackURL ?? "";
+			effects.collect.set(checkout + sequence, minorUnitsOf(body.Amount));
 			return {
-				MerchantRequestID: `29115-${sequence}`,
+				MerchantRequestID: stkCallback.Body.stkCallback.MerchantRequestID,
 				CheckoutRequestID: checkout,
 				ResponseCode: "0",
 				ResponseDescription: "Success. Request accepted for processing",
@@ -211,9 +186,9 @@ const createFakeDaraja = () => {
 				ResponseCode: "0",
 				ResponseDescription:
 					"The service request has been accepted successsfully",
-				MerchantRequestID: `29115-${sequence}`,
+				MerchantRequestID: stkCallback.Body.stkCallback.MerchantRequestID,
 				CheckoutRequestID: body.CheckoutRequestID,
-				ResultCode: "4999",
+				ResultCode: resultCode,
 				ResultDesc: "The transaction is still under processing",
 			};
 		}
@@ -245,7 +220,10 @@ const createFakeDaraja = () => {
 		path === "/mpesa/b2c/v3/paymentrequest" &&
 		effects.payout.has(body.OriginatorConversationID);
 
-	const fetch: DarajaFetch = async (path, init) => {
+	const requestProvider = async (
+		path: string,
+		init: { body: string },
+	): Promise<DarajaFetchResponse> => {
 		requests += 1;
 		const body = darajaRequestSchema.parse(JSON.parse(init.body));
 		switch (fault) {
@@ -273,7 +251,7 @@ const createFakeDaraja = () => {
 							ResponseCode: "0",
 							ResponseDescription:
 								"The service request has been accepted successfully",
-							MerchantRequestID: `29115-${sequence + 1}`,
+							MerchantRequestID: stkCallback.Body.stkCallback.MerchantRequestID,
 							CheckoutRequestID: body.CheckoutRequestID,
 							ResultCode: "999999",
 							ResultDesc: "Unlisted provider result code",
@@ -299,43 +277,12 @@ const createFakeDaraja = () => {
 					error: null,
 				};
 			case "lost_response":
-				ensureToken();
 				if (!isDuplicatePayout(path, body)) answer(path, body);
 				throw new TypeError("fetch failed");
 			case "none":
-				ensureToken();
 				return isDuplicatePayout(path, body)
 					? darajaError("500.002.1001", "Duplicate OriginatorConversationID")
 					: { data: answer(path, body), error: null };
-		}
-	};
-
-	const probe: DarajaProbeFetch = async (_url, init) => {
-		requests += 1;
-		switch (fault) {
-			case "unreachable":
-			case "lost_response":
-				throw new TypeError("fetch failed");
-			case "hang": {
-				const { promise, reject } = Promise.withResolvers<Response>();
-				init.signal?.addEventListener(
-					"abort",
-					() => reject(init.signal?.reason),
-					{
-						once: true,
-					},
-				);
-				return promise;
-			}
-			case "server_error":
-			case "unknown_code":
-				return new Response("", { status: 500 });
-			case "unreadable":
-				return new Response("<html></html>", { status: 200 });
-			case "none": {
-				const access_token = ensureToken();
-				return Response.json({ access_token, expires_in: "3599" });
-			}
 		}
 	};
 
@@ -516,66 +463,351 @@ const createFakeDaraja = () => {
 		requests: () => requests,
 		effects: (kind) => effects[kind].size,
 		cacheLoads: () => cacheLoads,
-		clearCache: () => {
-			cachedToken = null;
-			shareDarajaTokenThrough(null);
-		},
 		snapshot: buildSnapshot,
 	};
-	return { provider, fetch, probe };
+	return {
+		provider,
+		callback: () => callback,
+		result: (code: string) => {
+			resultCode = code;
+		},
+		fault: () => fault,
+		async request(url: string | Request | URL, init?: RequestInit) {
+			const path = new URL(String(url)).pathname;
+			if (path === "/oauth/v1/generate") {
+				cacheLoads++;
+				return Response.json({ access_token: "token", expires_in: "3599" });
+			}
+			const { data, error } = await requestProvider(path, {
+				body: z.string().parse(init?.body),
+			});
+			if (error) return Response.json(error, { status: 500 });
+			return Response.json(data);
+		},
+	};
 };
 
-export const darajaConformanceHarness: AdapterConformanceHarness = {
-	name: "M-PESA (Daraja)",
-	optionValues: OPTION_VALUES,
-	samples: {
-		payer: "0712345678",
-		receipt: "SKC82PACB8",
-		recipient: "254712345678",
-		providerReference: "ws_CO_04112017184930742",
-		transaction: "SKC82PACB8",
-		untrustedSourceIp: "203.0.113.9",
-		inbound: [
-			inboundRequest("stk", stkCallback),
-			inboundRequest("c2b_validation", c2bCallback),
-			inboundRequest("c2b_confirmation", c2bCallback),
-		],
-		unknownInbound: inboundRequest("stk", stkUnknownCodeCallback),
-		failedEvents: [
-			{
-				route: "stk",
-				receivedAt: new Date("2026-11-20T09:00:00.000Z"),
-				facts: { result_code: 1032, receipt: null, amount: null },
-			},
-		],
-		scan: {
-			stream: DARAJA_PULL_STREAM_ID,
-			after: {
-				order: BigInt(Date.parse("2026-11-20T08:50:00.000Z")),
-				token: "2026-11-20 11:50:00",
-			},
-			upTo: {
-				order: BigInt(Date.parse("2026-11-20T09:00:00.000Z")),
-				token: "2026-11-20 12:00:00",
-			},
-			pending: [],
-		},
-	},
-	create: () => {
-		const { provider, fetch, probe } = createFakeDaraja();
-		const client = createDarajaClient({
-			baseURL: BASE_URL,
-			getTunnelURL: () => BASE_URL,
-			fetch,
-			settings: () => SETTINGS,
-		});
-		return {
-			adapter: createDarajaAdapter({
-				client,
-				settings: SETTINGS,
-				fetch: probe,
-			}),
-			provider,
-		};
-	},
+const settings = {
+	DARAJA_CONSUMER_KEY: SETTINGS.collect.consumerKey,
+	DARAJA_CONSUMER_SECRET: SETTINGS.collect.consumerSecret,
+	DARAJA_BUSINESS_SHORT_CODE: SETTINGS.collect.businessShortCode,
+	DARAJA_PASS_KEY: SETTINGS.collect.passKey,
+	DARAJA_INITIATOR_NAME: SETTINGS.refund!.initiator.name,
+	DARAJA_SECURITY_CREDENTIAL: SETTINGS.refund!.initiator.securityCredential,
+	DARAJA_B2C_INITIATOR_NAME: SETTINGS.payout!.initiator.name,
+	DARAJA_B2C_SECURITY_CREDENTIAL: SETTINGS.payout!.initiator.securityCredential,
+	DARAJA_CALLBACK_SOURCE_IPS: TRUSTED_IP,
+	DARAJA_CALLBACK_TOKEN_SECRET: SETTINGS.callbackTokenSecret,
+	DARAJA_C2B_ENABLED: "true",
+	DARAJA_C2B_VERIFICATION: "pull",
 };
+
+type Fake = ReturnType<typeof createFakeDaraja>;
+export type DarajaMutation = {
+	patch?(connected: ConnectedProvider, fault: Fake["fault"]): ConnectedProvider;
+	snapshot?(): Snapshot;
+};
+type Run = (
+	provider: ConnectedProvider,
+	fake: Fake,
+	reconnect: () => Promise<ConnectedProvider>,
+) => Promise<void>;
+
+const operation = {
+	reference: "ref1",
+	idempotencyKey: "once",
+	money: { amount: 100, currency: "KES" as const },
+};
+const collect: SendInput = {
+	...operation,
+	method: "mpesa",
+	payer: { phone: "0706506361" },
+};
+const send = (p: ConnectedProvider, signal: AbortSignal) =>
+	p.collect!.send(collect, signal);
+const refund = (p: ConnectedProvider, signal: AbortSignal) =>
+	p.refund!.send({ ...operation, originalTransactionId: "SKC82PACB8" }, signal);
+const payout = (p: ConnectedProvider, signal: AbortSignal) =>
+	p.payout!.send({ ...operation, destination: "254712345678" }, signal);
+const balance = (p: ConnectedProvider, signal: AbortSignal) =>
+	p.maintenance!.balance!(operation, signal);
+const signal = new AbortController().signal;
+const check = { reference: operation.reference, providerReference: null };
+const attempts = { collect: send, refund, payout, balance };
+
+const assertPrivate = (
+	result: StartResult | QueryResult | readonly ProviderFact[],
+) => {
+	const output = inspect(result, { depth: null });
+	for (const value of OPTION_VALUES) expect(output).not.toContain(value);
+};
+
+export function darajaConformanceCases(
+	mutation: DarajaMutation = {},
+): ConformanceCase[] {
+	const cases: ConformanceCase[] = [];
+	const add = (name: string, run: Run) => {
+		cases.push({
+			name,
+			async run() {
+				const fake = createFakeDaraja();
+				const spy = vi
+					.spyOn(globalThis, "fetch")
+					.mockImplementation(fake.request);
+				const providers: ConnectedProvider[] = [];
+				try {
+					const connect = async () => {
+						const connected = await testDarajaProvider(settings).connect({
+							baseURL: BASE_URL,
+							mode: "test",
+						});
+						providers.push(connected);
+						return mutation.patch?.(connected, fake.fault) ?? connected;
+					};
+					await run(await connect(), fake, connect);
+					assertInvariants(
+						mutation.snapshot?.() ?? (await fake.provider.snapshot!()),
+					);
+				} finally {
+					spy.mockRestore();
+					for (const provider of providers) await provider.shutdown?.();
+				}
+			},
+		});
+	};
+	add(
+		"describe: supported money, prompt lifetime and payout bounds",
+		async (p) => {
+			const method = p.methods.mpesa!;
+			expect(method.flow).toBe("PUSH_PROMPT");
+			expect(method.currencies).toEqual(["KES"]);
+			expect(method.amountStep?.KES).toBe(100);
+			expect(method.minimumAmount?.KES).toBe(100);
+			expect(method.maximumAmount?.KES).toBeGreaterThan(100);
+			expect(p.payoutRules?.KES?.step).toBe(100);
+			const before = Date.now();
+			const started = await send(p, signal);
+			if (
+				started.kind !== "started" ||
+				started.nextAction.type !== "approve_on_phone"
+			)
+				throw Error("No payment prompt");
+			expect(started.nextAction.expiresAt.getTime()).toBeGreaterThan(before);
+		},
+	);
+	add(
+		"normalizePayer and prepare are local and reject unsupported amounts",
+		async (p, f) => {
+			const prepare = p.preparePayer!;
+			const input = { ...collect, channel: ["mpesa"] };
+			expect(prepare(input)).toEqual({
+				kind: "ready",
+				payer: { phone: "254706506361" },
+			});
+			expect(prepare({ ...input, payer: { phone: "254706506361" } })).toEqual(
+				prepare(input),
+			);
+			expect(prepare({ ...input, payer: { phone: "bad" } }).kind).toBe(
+				"refused",
+			);
+			for (const amount of [
+				0,
+				1,
+				101,
+				p.methods.mpesa!.maximumAmount!.KES! + 100,
+			]) {
+				expect(
+					prepare({ ...input, money: { amount, currency: "KES" } }).kind,
+				).toBe("refused");
+			}
+			expect(
+				prepare({ ...input, money: { amount: 100, currency: "USD" } }).kind,
+			).toBe("refused");
+			expect(f.provider.requests()).toBe(0);
+		},
+	);
+	for (const [name, act] of Object.entries(attempts)) {
+		add(
+			"call policy: " +
+				name +
+				" sends once per reference, including lost replies",
+			async (p, f) => {
+				for (const fault of [
+					"none",
+					"lost_response",
+					"server_error",
+					"unreachable",
+					"unreadable",
+					"unknown_code",
+					"hang",
+				] as const) {
+					f.provider.fault(fault);
+					const before = f.provider.requests();
+					const outcome = await act(
+						p,
+						fault === "hang" ? AbortSignal.timeout(100) : signal,
+					);
+					if (f.provider.requests() !== before + 1)
+						throw Error(name + ".send under " + fault);
+					assertPrivate(outcome);
+					expect(outcome.kind).toBe(
+						fault === "none" ? "started" : "outcome_unknown",
+					);
+				}
+			},
+		);
+	}
+	add(
+		"refund.send reports outcome_unknown for an unrecognised acknowledgement",
+		async (p, f) => {
+			f.provider.fault("unknown_code");
+			expect(await refund(p, signal)).toEqual({ kind: "outcome_unknown" });
+			expect(f.provider.effects("refund")).toBe(0);
+		},
+	);
+	add(
+		"abort during a hung send never creates a second prompt",
+		async (p, f) => {
+			f.provider.fault("hang");
+			expect(await send(p, AbortSignal.timeout(100))).toEqual({
+				kind: "outcome_unknown",
+			});
+			expect(f.provider.requests()).toBe(1);
+		},
+	);
+	add(
+		"error model rejects unexpected exceptions and never exposes options",
+		async (p) => {
+			try {
+				assertPrivate(await p.collect!.query(check, signal));
+			} catch (error) {
+				throw Error(
+					"collect.query: " + (error instanceof Error ? error.name : "unknown"),
+				);
+			}
+		},
+	);
+	add(
+		"no option value appears in returned facts, errors or raw fields",
+		async (p) => {
+			for (const port of [p.collect!, p.refund!, p.payout!]) {
+				assertPrivate(await port.query(check, signal));
+			}
+		},
+	);
+	add(
+		"inbound verification rejects invalid tokens and confirms a repeated signed prompt only with a matching query",
+		async (p, f) => {
+			const started = await send(p, signal);
+			if (started.kind !== "started" || !started.evidence)
+				throw Error("Missing acceptance");
+			const query = {
+				...check,
+				providerReference: started.providerReference,
+				evidence: [started.evidence],
+			};
+			expect((await p.collect!.query(query, signal)).status).toBe("pending");
+			const route = p.callbacks.find((c) => c.name === "stk")!;
+			const request = {
+				body: new TextEncoder().encode(JSON.stringify(stkCallback)),
+				query: new URL(f.callback()).searchParams,
+				headers: new Headers(),
+				sourceIp: TRUSTED_IP,
+				receivedAt: new Date(),
+			};
+			for (const patch of [
+				{ sourceIp: "203.0.113.9" },
+				{ query: new URLSearchParams() },
+				{ body: new Uint8Array() },
+			]) {
+				expect(
+					(await route.dispatch({ ...request, ...patch }, signal)).kind,
+				).toBe("untrusted");
+			}
+			const first = await route.dispatch(request, signal);
+			const next = await route.dispatch(request, signal);
+			if (first.kind !== "event" || next.kind !== "event" || !first.evidence)
+				throw Error("Missing signed callback");
+			expect(next.eventId).toEqual(first.eventId);
+			assertPrivate(first.facts);
+			query.evidence.push(first.evidence, first.evidence);
+			f.result("0");
+			expect(await p.collect!.query(query, signal)).toMatchObject({
+				status: "succeeded",
+				money: collect.money,
+				transactionId: "LK451H35OP",
+			});
+			f.result("1032");
+			expect((await p.collect!.query(query, signal)).status).toBe("review");
+		},
+	);
+	add(
+		"unknown response codes remain pending without another send",
+		async (p, f) => {
+			const started = await send(p, signal);
+			if (started.kind !== "started" || !started.evidence)
+				throw Error("Missing acceptance");
+			f.provider.fault("unknown_code");
+			const result = await p.collect!.query(
+				{
+					...check,
+					providerReference: started.providerReference,
+					evidence: [started.evidence],
+				},
+				signal,
+			);
+			expect(result.status).toBe("pending");
+			expect(f.provider.effects("collect")).toBe(1);
+		},
+	);
+	add(
+		"Paybill validation and confirmation reject untrusted senders and replay idempotently",
+		async (p) => {
+			for (const name of ["c2bValidation", "c2bConfirmation"]) {
+				const route = p.callbacks.find((c) => c.name === name)!;
+				const request = {
+					body: new TextEncoder().encode(JSON.stringify(c2bCallback)),
+					query: new URLSearchParams(),
+					headers: new Headers(),
+					sourceIp: TRUSTED_IP,
+					receivedAt: new Date(),
+				};
+				expect(
+					(await route.dispatch({ ...request, sourceIp: null }, signal)).kind,
+				).toBe("untrusted");
+				const first = await route.dispatch(request, signal);
+				const second = await route.dispatch(request, signal);
+				expect(first.kind).toBe(
+					name === "c2bValidation" ? "validation" : "event",
+				);
+				if (first.kind === "event" && second.kind === "event")
+					expect(second.eventId).toEqual(first.eventId);
+			}
+		},
+	);
+	add(
+		"fresh provider instances recover an in-flight query without sharing OAuth tokens",
+		async (p, f, reconnect) => {
+			const started = await send(p, signal);
+			if (started.kind !== "started" || !started.evidence)
+				throw Error("Missing acceptance");
+			const loads = f.provider.cacheLoads!();
+			const fresh = await reconnect();
+			expect(
+				(
+					await fresh.collect!.query(
+						{
+							...check,
+							providerReference: started.providerReference,
+							evidence: [started.evidence],
+						},
+						signal,
+					)
+				).status,
+			).toBe("pending");
+			expect(f.provider.cacheLoads!()).toBeGreaterThan(loads);
+			expect(f.provider.effects("collect")).toBe(1);
+		},
+	);
+	return cases;
+}

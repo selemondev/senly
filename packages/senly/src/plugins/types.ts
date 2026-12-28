@@ -1,4 +1,5 @@
 import type { LogFieldInput } from "@senly/logger";
+import type { CallbackRelayPolicy, SplitPayoutFactory } from "@senly/provider";
 import type { TableBuilder, TableIR } from "@senly/schema/engine";
 import type { TaxBehavior } from "@senly/shared";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
@@ -42,6 +43,10 @@ export type SenlyPluginEndpointScope = "rpc" | "server" | "http";
 export type SenlyPluginCallbackIntakeVerifier = "payout" | "collect";
 
 export type SenlyPluginCallbackIntake = {
+	readonly relay?: Pick<
+		Extract<CallbackRelayPolicy, { delivery: "queue" }>,
+		"allowedIps" | "responseBody" | "label"
+	>;
 	/** Relative POST path without leading slash (e.g. "splits/callbacks/mobile-money/result"). */
 	readonly path: string;
 	/** Active payment provider port whose inbound verifier validates callback source trust during intake. */
@@ -231,7 +236,16 @@ export type SenlyPluginContext = {
 	namespace: string;
 	appName: string;
 	baseURL: string;
+	readonly splitPayouts?: readonly SplitPayoutFactory[];
 	readonly tunnelURL?: string | undefined;
+	/** Registered routes without any payment-specific query parameters. */
+	readonly providerCallbacks?: readonly {
+		relay: CallbackRelayPolicy;
+		providerId: string;
+		mode: "test" | "live";
+		kind: "event" | "return" | "validation";
+		url: string;
+	}[];
 	version: string;
 	secret: string;
 	options: SenlyOptions;

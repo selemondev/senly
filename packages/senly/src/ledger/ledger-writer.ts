@@ -3,7 +3,7 @@ import type {
 	LedgerAccount,
 	ProviderLedgerAccount,
 } from "@senly/shared";
-import { LedgerDirection } from "@senly/shared";
+import { isCurrency, LedgerDirection } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
 import { runWithTransaction } from "@/core/context";
@@ -58,6 +58,12 @@ export const postLedgerGroup = async (
 	}
 
 	const firstCurrency = legs[0]!.currency;
+	if (!isCurrency(firstCurrency)) {
+		throw new LedgerGroupInvalidError(
+			"The ledger group must use a registered currency.",
+			{ sourceType: group.sourceType, sourceId: group.sourceId },
+		);
+	}
 	let debitTotal = 0n;
 	let creditTotal = 0n;
 

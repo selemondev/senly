@@ -57,6 +57,7 @@ import {
 } from "../refunds/write";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { AttemptTimelineCard } from "./lifecycle-card";
+import { ProviderReferences } from "./provider-references";
 import { ReconciliationCard } from "./reconciliation";
 import {
 	REFUND_TABLE_COLUMNS,
@@ -72,6 +73,7 @@ const TABLE = "payment_intents";
 
 const SKELETON: SkeletonLayout = {
 	main: [
+		{ kind: "fields", title: "Provider references", count: 2 },
 		{ kind: "fields", title: "Attempt timeline", count: 3 },
 		{ kind: "table", title: "Callbacks", rows: 1 },
 		{ kind: "table", title: "Transactions", rows: 1 },
@@ -123,14 +125,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		refundTarget,
 		checkoutSessionId,
 	} = detail.data;
-	const target = refundTarget ?? {
-		mode: "provider" as const,
-		network: null,
-		networkName: null,
-		payer: null,
-		step: 1,
-		refundable: intent.amount,
-	};
+
 	const amount = formatMoney(intent.amount, intent.currency);
 
 	const customerId = intent.customerId;
@@ -187,7 +182,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													/>
 												),
 												disabledReason:
-													readOnly ?? refundDisabledReason(target),
+													readOnly ?? refundDisabledReason(refundTarget),
 												onSelect: () => setCreatingRefund(true),
 											},
 										]
@@ -228,6 +223,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
+					<ProviderReferences detail={detail.data} />
 					<AttemptTimelineCard detail={detail.data} />
 
 					<ReconciliationCard key={intent.id} intent={intent} />
@@ -298,7 +294,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					<RefundCreateSheet
 						paymentIntentId={intent.id}
 						currency={intent.currency}
-						target={target}
+						target={refundTarget}
 						existingRefunds={refunds}
 						open={creatingRefund}
 						onOpenChange={setCreatingRefund}

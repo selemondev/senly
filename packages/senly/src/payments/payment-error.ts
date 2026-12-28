@@ -6,6 +6,7 @@ import { isBreakerRefusal } from "@/core/circuit-breaker";
 
 import {
 	type PaymentErrorContext,
+	neutralPaymentErrorSource,
 	type PaymentErrorOwner,
 	paymentErrorSource,
 	providerResultError,
@@ -34,7 +35,7 @@ const causeErrorCode = (cause: unknown, fallback: string): string => {
 /** The payment error for a failed provider call; `fallback` covers a failure without a provider result. */
 export const paymentErrorFromCause = (
 	context: PaymentErrorContext,
-	owner: PaymentErrorOwner,
+	owner: PaymentErrorOwner | null,
 	cause: unknown,
 	at: Date,
 	fallback: string,
@@ -52,7 +53,7 @@ export const paymentErrorFromCause = (
 				? providerFailure.context?.provider_code
 				: null,
 		);
-	if (providerCode.success) {
+	if (owner && providerCode.success) {
 		return providerResultError(
 			context,
 			owner,
@@ -64,6 +65,8 @@ export const paymentErrorFromCause = (
 	return paymentErrorFor(
 		causeErrorCode(cause, fallback),
 		at,
-		paymentErrorSource(context.paymentRegistry, owner),
+		owner
+			? paymentErrorSource(context.paymentRegistry, owner)
+			: neutralPaymentErrorSource,
 	);
 };

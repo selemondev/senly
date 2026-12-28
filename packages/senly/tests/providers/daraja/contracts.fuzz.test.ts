@@ -1,14 +1,13 @@
-import fc from "fast-check";
-import { describe, it } from "vitest";
-
 import {
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
-} from "@/core/providers/daraja/contracts";
+} from "@senly/provider/daraja/contracts";
 import {
 	normalizePhoneNumber,
 	normalizeShortCode,
-} from "@/core/providers/daraja/utils";
+} from "@senly/provider/daraja/protocol";
+import fc from "fast-check";
+import { describe, it } from "vitest";
 
 const isUncontrolledCrash = (cause: unknown): boolean =>
 	cause instanceof TypeError ||

@@ -1,3 +1,7 @@
+import {
+	latestAccountBalanceResponseSchema,
+	accountBalanceRequestResponseSchema,
+} from "@senly/core/schemas";
 import { TransformQuantityRound } from "@senly/shared";
 import * as z from "zod";
 
@@ -37,14 +41,20 @@ import {
 	paymentMethodCreateInputSchema,
 	paymentMethodIdSchema,
 	paymentMethodUpdateInputSchema,
+	accountBalanceSnapshotSchema,
 	payoutCreateInputSchema,
+	payoutAmountIssue,
+	payoutNeedsReview,
 	payoutIdSchema,
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
 	productIdSchema,
 	productUpdateInputSchema,
+	refundAllowsAttachTransaction,
 	refundAttachTransactionInputSchema,
+	allowsRefundMode,
+	allowsRefundStep,
 	refundCreateInputSchema,
 	refundIdSchema,
 	subscriptionCancelChangeInputSchema,
@@ -63,6 +73,7 @@ import {
 	webhookEndpointRotateSecretInputSchema,
 } from "./contract";
 import type {
+	AccountBalanceApp,
 	AccountBalanceRequested,
 	AccountBalanceSnapshot,
 	BenefitDeleted,
@@ -88,6 +99,8 @@ import type {
 	MeterUsageQuery,
 	PaymentMethodDeleted,
 	PaymentMethodDetail,
+	PayoutCreateInput,
+	PayoutTerms,
 	PayoutDetail,
 	PriceArchived,
 	PriceCreateResult,
@@ -98,6 +111,7 @@ import type {
 	ReceiptDetail,
 	ReceiptResolveInput,
 	RefundDetail,
+	RefundTarget,
 	SubscriptionCancelResult,
 	SubscriptionCredit,
 	SubscriptionPauseInput,
@@ -916,6 +930,7 @@ const payoutIdOrThrow = (payoutId: string): void => {
 };
 
 type PayoutCreateBody = {
+	expected_phone_number: string;
 	customer_id: string;
 	amount: number;
 	currency: string;
@@ -966,6 +981,9 @@ export const createPayout = async (
 	api: DomainWriteCallables,
 	input: unknown,
 	detailOf: PayoutDetailOf,
+	termsFor: (
+		input: PayoutCreateInput,
+	) => Promise<PayoutTerms | "replay" | null>,
 ): Promise<PayoutDetail> => {
 	const parsed = payoutCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
@@ -979,7 +997,26 @@ export const createPayout = async (
 		idempotencyKey,
 	} = parsed.data;
 	const payouts = payoutsOf(api);
+	const terms = await termsFor(parsed.data);
+	const issue =
+		terms === "replay" ? null : payoutAmountIssue(terms, parsed.data);
+	if (issue === "currency")
+		throw new StudioDomainError(
+			"payout_initiator_not_configured",
+			"No payout provider supports this currency for this customer.",
+		);
+	if (issue === "max")
+		throw new StudioDomainError(
+			"payout_amount_above_limit",
+			"The amount exceeds the payout limit for this currency.",
+		);
+	if (issue)
+		throw new StudioDomainError(
+			"payout_amount_not_whole",
+			"The amount does not meet the provider's minimum or increment.",
+		);
 	const body: PayoutCreateBody = {
+		expected_phone_number: parsed.data.expectedPhoneNumber,
 		customer_id: customerId,
 		amount,
 		currency,
@@ -996,25 +1033,42 @@ export const createPayout = async (
 	return detailOf(id);
 };
 
+const checkPayoutAction = async (
+	id: string,
+	detailOf: PayoutDetailOf,
+	action: "process" | "cancel",
+) => {
+	const { payout } = await detailOf(id);
+	if (payoutNeedsReview(payout))
+		throw new StudioDomainError(
+			"payout_outcome_unknown",
+			"Reconcile this payout before taking another action.",
+		);
+	if (
+		payout.status !== "PENDING" &&
+		!(action === "cancel" && payout.status === "FAILED")
+	)
+		throw new StudioDomainError(
+			"payout_status_changed",
+			"This payout no longer allows that action.",
+		);
+	if (
+		action === "process" &&
+		(payout.sendStatus !== "not_sent" || !payout.canProcess)
+	)
+		throw new StudioDomainError(
+			"payout_initiator_not_configured",
+			"This payout cannot be sent with the current provider configuration.",
+		);
+};
+
 export const processPayout = async (
 	api: DomainWriteCallables,
 	payoutId: string,
 	detailOf: PayoutDetailOf,
 ): Promise<PayoutDetail> => {
 	payoutIdOrThrow(payoutId);
-	const before = await detailOf(payoutId).catch(() => null);
-	if (
-		before !== null &&
-		(before.payout.sendStatus === "outcome_unknown" ||
-			(before.payout.notices ?? []).some(
-				(notice) => notice.kind === "outcome_unknown",
-			))
-	) {
-		throw new StudioDomainError(
-			"payout_outcome_unknown",
-			"This payout's start outcome is unknown; Senly will not send a second start for the same reference.",
-		);
-	}
+	await checkPayoutAction(payoutId, detailOf, "process");
 	const payouts = payoutsOf(api);
 	const id = await payoutIdFrom(() =>
 		payouts.process({ params: { id: payoutId } }),
@@ -1028,6 +1082,7 @@ export const cancelPayout = async (
 	detailOf: PayoutDetailOf,
 ): Promise<PayoutDetail> => {
 	payoutIdOrThrow(payoutId);
+	await checkPayoutAction(payoutId, detailOf, "cancel");
 	const payouts = payoutsOf(api);
 	const id = await payoutIdFrom(() =>
 		payouts.cancel({ params: { id: payoutId }, body: {} }),
@@ -1035,22 +1090,19 @@ export const cancelPayout = async (
 	return detailOf(id);
 };
 
-const sdkLatestAccountBalanceSchema = z.object({
-	app: z.string().optional(),
-	read_at: z.number().int().nullable(),
-	completed_at: z.number().int().nullable(),
-	accounts: z.array(
-		z.object({
-			name: z.string(),
-			currency: z.string(),
-			available: z.number().int(),
-		}),
-	),
-});
-
-const sdkAccountBalanceRequestSchema = z.object({
-	requested_at: z.number().int(),
-});
+const balanceTime = z.number().int().nonnegative().max(253402300799);
+const sdkLatestAccountBalanceSchema = latestAccountBalanceResponseSchema
+	.extend({
+		app: accountBalanceSnapshotSchema.shape.app,
+		accounts: accountBalanceSnapshotSchema.shape.accounts,
+		read_at: balanceTime.nullable(),
+		completed_at: balanceTime.nullable(),
+	})
+	.refine(
+		(response) => response.read_at !== null || response.accounts.length === 0,
+	);
+const sdkAccountBalanceRequestSchema =
+	accountBalanceRequestResponseSchema.extend({ requested_at: balanceTime });
 
 const accountBalanceCallable = (
 	api: DomainWriteCallables,
@@ -1068,24 +1120,24 @@ const accountBalanceCallable = (
 
 export const readAccountBalance = async (
 	api: DomainWriteCallables,
-	app?: string,
+	app: AccountBalanceApp,
 ): Promise<AccountBalanceSnapshot> => {
 	const latest = accountBalanceCallable(api, "latestAccountBalance");
 	let raw: unknown;
 	try {
-		raw = await latest({ query: app === undefined ? {} : { app } });
+		raw = await latest({ query: { app } });
 	} catch (error) {
 		throw toPayoutDomainError(error);
 	}
 	const answer = sdkLatestAccountBalanceSchema.safeParse(raw);
-	if (!answer.success) {
+	if (!answer.success || answer.data.app !== app) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a balance read with something that is not an account balance.",
 		);
 	}
 	return {
-		app: answer.data.app ?? app ?? null,
+		app: answer.data.app,
 		readAt: isoFromUnixOrNull(answer.data.read_at),
 		completedAt: isoFromUnixOrNull(answer.data.completed_at),
 		accounts: answer.data.accounts,
@@ -1094,17 +1146,17 @@ export const readAccountBalance = async (
 
 export const requestAccountBalance = async (
 	api: DomainWriteCallables,
-	app?: string,
+	app: AccountBalanceApp,
 ): Promise<AccountBalanceRequested> => {
 	const request = accountBalanceCallable(api, "accountBalance");
 	let raw: unknown;
 	try {
-		raw = await request({ body: app === undefined ? {} : { app } });
+		raw = await request({ body: { app } });
 	} catch (error) {
 		throw toPayoutDomainError(error);
 	}
 	const answer = sdkAccountBalanceRequestSchema.safeParse(raw);
-	if (!answer.success) {
+	if (!answer.success || answer.data.app !== app) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a balance request with something that is not a balance request.",
@@ -1128,6 +1180,10 @@ export const createRefund = async (
 	api: DomainWriteCallables,
 	input: unknown,
 	detailOf: RefundDetailOf,
+	targetOf: (
+		id: string,
+		idempotencyKey?: string,
+	) => Promise<RefundTarget | null>,
 	existingUnknownReference?: (
 		reference: string,
 		paymentIntentId: string,
@@ -1136,6 +1192,22 @@ export const createRefund = async (
 	const parsed = refundCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const data = parsed.data;
+	const target = await targetOf(data.paymentIntentId, data.idempotencyKey);
+	if (target === null || !allowsRefundMode(target, data.mode)) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This payment does not support the selected refund mode.",
+		);
+	}
+	if (
+		(data.amount !== undefined && !target.partialRefunds) ||
+		!allowsRefundStep(target, data.mode, data.amount ?? target.refundable)
+	) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This payment does not support that refund amount.",
+		);
+	}
 	if (
 		data.mode === "provider" &&
 		data.reference !== undefined &&
@@ -1256,6 +1328,17 @@ export const processRefund = async (
 			"This refund's start outcome is unknown; Senly will not send a second start for the same reference.",
 		);
 	}
+	if (
+		current.refund.mode !== "provider" ||
+		current.refund.supportedMode !== "provider" ||
+		current.refund.transferStatus !== null ||
+		(current.refund.status !== "PENDING" && current.refund.status !== "FAILED")
+	) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"The provider cannot send this refund.",
+		);
+	}
 	const process = api.refunds?.process;
 	if (process === undefined) {
 		throw new StudioDomainError(
@@ -1309,10 +1392,10 @@ export const attachRefundTransaction = async (
 		);
 	}
 	const network = current.refund.network;
-	if (network === null) {
+	if (network === null || !refundAllowsAttachTransaction(current.refund)) {
 		throw new StudioDomainError(
 			"invalid_input",
-			"This refund is not on a network that records refunds, so it takes no transfer.",
+			"This refund cannot accept a transfer right now.",
 		);
 	}
 	const process = api.refunds?.process;
@@ -2158,6 +2241,9 @@ const paymentMethodCall = async (
 };
 
 export const createPaymentMethod = async (
+	networksFor: (
+		customerId: string,
+	) => Promise<readonly { provider: string; slug: string }[]>,
 	api: DomainWriteCallables,
 	input: unknown,
 	detailOf: PaymentMethodDetailOf,
@@ -2165,13 +2251,25 @@ export const createPaymentMethod = async (
 	const parsed = paymentMethodCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const raw = parsed.data;
+	const available = await networksFor(raw.customer_id);
+	const [choice, other] = available.filter(
+		(network) =>
+			(raw.provider === undefined || network.provider === raw.provider) &&
+			(raw.type === undefined || raw.network === network.slug),
+	);
+	if (!choice || other) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"Choose an active network that accepts mobile money phone numbers.",
+		);
+	}
 	const body =
 		raw.type === undefined
-			? raw
+			? { ...raw, provider: choice.provider }
 			: {
 					customer_id: raw.customer_id,
 					phone_number: raw.phone_number,
-					provider: raw.provider,
+					provider: choice.provider,
 					metadata: { ...raw.metadata, type: raw.type, network: raw.network },
 				};
 
@@ -2192,11 +2290,19 @@ export const updatePaymentMethod = async (
 	const parsed = paymentMethodUpdateInputSchema.safeParse(patch);
 	if (!parsed.success) throw invalidInput(parsed.error);
 
+	// The SDK replaces the metadata map. Preserve the network recorded at creation.
+	const { network } = (await detailOf(paymentMethodId)).paymentMethod;
+	const body =
+		network === null
+			? parsed.data
+			: {
+					metadata: { ...parsed.data.metadata, network },
+				};
 	const answer = await paymentMethodCall(
 		() =>
 			api.paymentMethods.update({
 				params: { id: paymentMethodId },
-				body: parsed.data,
+				body,
 			}),
 		"unknown_payment_method",
 	);

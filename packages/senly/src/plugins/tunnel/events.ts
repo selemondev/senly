@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { AgentGuidance } from "@senly/errors/types";
+import { readAgentGuidance, type AgentGuidance } from "@senly/shared";
 import * as z from "zod";
 
 import { createPaymentEndpoint } from "@/core/api";
@@ -18,7 +18,6 @@ import type {
 	SenlyRuntimeEvents,
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
-import { agentGuidanceSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 import { devApiAccess } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -177,7 +176,7 @@ const tunnelErrorSchema = z.object({
 	code: z.string().min(1),
 	message: z.string().optional().catch(undefined),
 	action: z.string().optional().catch(undefined),
-	agent: agentGuidanceSchema.optional().catch(undefined),
+	agent: z.unknown().transform(readAgentGuidance),
 	url: z.string().optional().catch(undefined),
 });
 

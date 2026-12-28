@@ -2,6 +2,8 @@ import { setDefaultTimeout } from "bun:test";
 
 import { flushRuntimeLogs } from "@senly/logger";
 import { getRecentLogs } from "@senly/logger/stream";
+import { createProviderRegistry } from "@senly/provider";
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import {
@@ -16,20 +18,11 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
-import { describeProviders } from "@/core/providers/catalog";
-import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
-import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
-import {
-	requireDarajaSettings,
-	resolveDarajaEnvironment,
-} from "@/core/providers/daraja/settings";
-import {
-	configuredDarajaShortCode,
-	generatePassword,
-} from "@/core/providers/daraja/utils";
+import { inspectConfigured } from "@/core/providers/configured";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -46,7 +39,7 @@ const emptyAdapterFactory = () => ({
 		return null;
 	},
 	async findMany() {
-		return { rows: [], total: 0 };
+		return [];
 	},
 	async count() {
 		return 0;
@@ -79,7 +72,8 @@ describeRedis("provider activation at startup", () => {
 		const senly = createSenly({
 			version: "2026-11-26",
 			appName: "provider-activation-test",
-			baseURL: "http://127.0.0.1:0",
+			baseURL: "https://merchant.example",
+			providers: { daraja: daraja() },
 			database: emptyAdapterFactory,
 			redis: ioRedisAdapter({ client: client as never }),
 			telemetry: { enabled: false },
@@ -113,14 +107,15 @@ describeRedis("provider activation at startup", () => {
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		);
 		vi.stubEnv("NODE_ENV", "test");
-		for (const { variables } of describeProviders()) {
-			for (const { name } of variables) vi.stubEnv(name, undefined);
-		}
+		for (const { name } of Object.values(daraja().config))
+			vi.stubEnv(name, undefined);
+		vi.stubEnv("SENLY_STUDIO", undefined);
 	});
 
 	afterEach(async () => {
 		await closeRunningSenly();
 		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 	});
 
@@ -129,40 +124,69 @@ describeRedis("provider activation at startup", () => {
 		await redis?.teardown();
 	});
 
-	it("starts with only SENLY_SECRET and prints M-PESA inactive at error with the four collect variables", async () => {
-		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
-		const message =
-			"Payment providers: M-PESA inactive (no variables set): missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY; EVM inactive (no variables set); Solana inactive (no variables set); Tron inactive (no variables set).";
-
-		const { lines } = await start();
-
-		expect(lines).toEqual([{ level: "error", message }]);
-		expect(
-			printed.mock.calls.some(([text]) => String(text).includes(message)),
-		).toBe(true);
+	const report = () =>
+		inspectConfigured({
+			providers: { daraja: daraja() },
+			baseURL: "https://merchant.example",
+		}).report.providers[0]!;
+	it("reports all five missing Daraja variables and refuses to start an explicitly configured provider without credentials", async () => {
+		const variables = [
+			"DARAJA_CONSUMER_KEY",
+			"DARAJA_CONSUMER_SECRET",
+			"DARAJA_BUSINESS_SHORT_CODE",
+			"DARAJA_PASS_KEY",
+			"DARAJA_CALLBACK_TOKEN_SECRET",
+		];
+		const inspected = report();
+		expect(inspected.status).toBe("inactive");
+		expect(inspected.networks[0]?.reasons).toEqual(
+			variables.map((variable) => ({ kind: "missing_variable", variable })),
+		);
+		await expect(start()).rejects.toThrow(variables.join(", "));
 	});
-
-	it("starts without DARAJA_PASS_KEY and names it as missing_variable", async () => {
-		vi.stubEnv("DARAJA_CONSUMER_KEY", "ck_acme_7f3a");
-		vi.stubEnv("DARAJA_CONSUMER_SECRET", "cs_acme_91bd");
+	it("names the missing passkey on inspection and startup without disclosing the other credentials", async () => {
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "test-key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "never-print-this-secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
-
-		const { lines } = await start();
-
-		expect(lines.map((line) => line.message)).toEqual([
-			"Payment providers: M-PESA inactive: missing_variable DARAJA_PASS_KEY.",
+		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "secret-for-tests");
+		expect(report().networks[0]?.reasons).toEqual([
+			{ kind: "missing_variable", variable: "DARAJA_PASS_KEY" },
 		]);
+		expect(JSON.stringify(report())).not.toContain("never-print-this-secret");
+		await expect(start()).rejects.toThrow(
+			"Missing provider environment variables: DARAJA_PASS_KEY",
+		);
 	});
-
 	it("keeps the credentials read at createSenly when process.env changes later", async () => {
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "ck_acme_7f3a");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "cs_acme_91bd");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pk_acme_c42e");
 		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "cbt_acme_5d");
-		const printed = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const requests: {
+			url: string;
+			body: {
+				BusinessShortCode: string;
+				Password: string;
+				Timestamp: string;
+				CallBackURL: string;
+			};
+		}[] = [];
+		const auth: string[] = [];
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			if (init.method === "GET") {
+				auth.push(new Headers(init.headers).get("authorization") ?? "");
+				return Response.json({ access_token: "mock", expires_in: 3600 });
+			}
+			requests.push({ url, body: JSON.parse(String(init.body)) });
+			return Response.json({
+				ResponseCode: "0",
+				MerchantRequestID: "merchant",
+				CheckoutRequestID: "checkout",
+			});
+		});
 
-		const { lines } = await start(() => {
+		const { senly, lines } = await start(() => {
 			process.env.DARAJA_CONSUMER_KEY = "ck_changed";
 			process.env.DARAJA_PASS_KEY = "pk_changed";
 			process.env.DARAJA_BUSINESS_SHORT_CODE = "600999";
@@ -170,22 +194,80 @@ describeRedis("provider activation at startup", () => {
 			process.env.DARAJA_ENVIRONMENT = "production";
 		});
 
-		const settings = requireDarajaSettings();
-		expect(generatePassword(settings.collect, "20261119120000")).toBe(
-			Buffer.from("600123pk_acme_c42e20261119120000").toString("base64"),
-		);
-		expect(darajaConsumerCredentials(settings, "primary")).toEqual({
-			key: "ck_acme_7f3a",
-			secret: "cs_acme_91bd",
+		const registry = (await senly.$context).paymentRegistry.configured;
+		if (!registry) throw new Error("Missing registered provider");
+		const quote = {
+			sessionId: "purchase",
+			money: { amount: 10000, currency: "KES" as const },
+		};
+		const plan = await registry.payments.prepare({
+			...quote,
+			optionId: registry.payments.options(quote)[0]!.id,
+			reference: "purchase",
+			idempotencyKey: "once",
+			payer: { phone: "+254712345678" },
 		});
-		expect(getCallbackTokenSecret()).toBe("cbt_acme_5d");
-		expect(configuredDarajaShortCode()).toBe("600123");
-		expect(resolveDarajaEnvironment()).toBe("sandbox");
-		const message =
-			"Payment providers: M-PESA active (ports collect; warnings: missing_variable DARAJA_INITIATOR_NAME | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD).";
-		expect(lines).toEqual([{ level: "warn", message }]);
+		if (plan.kind !== "ready") throw new Error("Expected a valid payer");
 		expect(
-			printed.mock.calls.some(([text]) => String(text).includes(message)),
-		).toBe(true);
+			await registry.payments.collect(
+				plan.attempt,
+				new AbortController().signal,
+			),
+		).toMatchObject({ kind: "started" });
+		expect(auth).toEqual([
+			"Basic " + Buffer.from("ck_acme_7f3a:cs_acme_91bd").toString("base64"),
+		]);
+		expect(requests).toHaveLength(1);
+		const { url, body } = requests[0]!;
+		expect(new URL(url).hostname).toBe("sandbox.safaricom.co.ke");
+		expect(String(body.BusinessShortCode)).toBe("600123");
+		expect(body.Password).toBe(
+			Buffer.from("600123pk_acme_c42e" + body.Timestamp).toString("base64"),
+		);
+		const callback = new URL(body.CallBackURL);
+		const verifier = await createProviderRegistry({
+			providers: {
+				daraja: testDarajaProvider({
+					...darajaFixtureEnv(),
+					DARAJA_BUSINESS_SHORT_CODE: "600123",
+					DARAJA_CALLBACK_TOKEN_SECRET: "cbt_acme_5d",
+				}),
+			},
+			baseURL: "https://merchant.example/api/billing",
+			mode: "test",
+		});
+		try {
+			const result = await verifier.dispatch(
+				{
+					path: callback.pathname,
+					query: callback.searchParams,
+					headers: new Headers(),
+					receivedAt: new Date(),
+					method: "POST",
+					sourceIp: "203.0.113.8",
+					body: new TextEncoder().encode(
+						JSON.stringify({
+							Body: {
+								stkCallback: {
+									MerchantRequestID: "merchant",
+									CheckoutRequestID: "checkout",
+									ResultCode: 1032,
+									ResultDesc: "Cancelled",
+								},
+							},
+						}),
+					),
+				},
+				new AbortController().signal,
+			);
+			expect(result.kind).toBe("event");
+		} finally {
+			await verifier.shutdown();
+		}
+
+		expect(lines).toContainEqual({
+			level: "info",
+			message: "Payment providers: M-PESA active (ports collect).",
+		});
 	});
 });

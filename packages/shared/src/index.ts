@@ -6,3 +6,4 @@ export * from "./currency";
 export * from "./money";
 export * from "./money-format";
 export * from "./package-quantity";
+export * from "./error-types";

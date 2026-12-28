@@ -250,6 +250,24 @@ function clientPaymentMethods(
 	const known = defaultNetworks();
 	const result: CheckoutPaymentMethod[] = [];
 	for (const option of options) {
+		if (option.type === "free") {
+			result.push({
+				id: "free",
+				kind: "free",
+				label: CHECKOUT_DEFAULTS.noPaymentRequiredTitle,
+				currency: option.currency,
+			});
+			continue;
+		}
+		if (option.type === "hosted") {
+			result.push({
+				id: option.id,
+				kind: "hosted",
+				label: option.label,
+				currency: option.currency,
+			});
+			continue;
+		}
 		const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
 		if (result.some((method) => method.kind === kind)) continue;
 		const label = checkoutMethodLabel(
@@ -476,6 +494,13 @@ watch(
 		if (!client) flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
 	},
 	{ flush: "sync" },
+);
+watch(
+	[() => props.client, () => clientOptions.value?.pending],
+	([client, pending]) => {
+		if (client && pending) submission.resume(client, updateSubmission);
+	},
+	{ immediate: true },
 );
 const mobileAttempt = computed(() =>
 	clientSnapshot.value?.attempt?.type === "mobile_money"
@@ -1516,7 +1541,13 @@ const hasThumbs = computed(() =>
 											</span>
 										</span>
 									</label>
-									<template v-if="method.kind === 'saved'" />
+									<template
+										v-if="
+											method.kind === 'saved' ||
+											method.kind === 'hosted' ||
+											method.kind === 'free'
+										"
+									/>
 									<template v-else-if="method.kind === 'stablecoin'">
 										<MethodCollapse
 											v-if="client"
@@ -1785,6 +1816,7 @@ const hasThumbs = computed(() =>
 											paymentMethodLabel ??
 											stablecoinReceipt?.paidWith ??
 											paidWith ??
+											clientOptions?.pending?.label ??
 											selectedMethod.label
 										"
 									/>

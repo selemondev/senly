@@ -38,7 +38,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
-import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceFull,
 	InvoiceLine,
@@ -52,6 +51,7 @@ import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { WriteForm } from "../../components/write-form";
 import { isStaleInvoiceWrite, toastDomainError } from "../../lib/domain-errors";
+import { amountExample } from "../../lib/money-input";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateInvoice,
@@ -61,11 +61,11 @@ import {
 	useMarkInvoiceUncollectible,
 	usePrice,
 	useProduct,
-	useProviderReport,
 	useUpdateInvoice,
 	useUpdateInvoiceLine,
 	useVoidInvoice,
 } from "../../lib/queries";
+import { useBillingCurrencies } from "../../lib/use-billing-currencies";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import { invoiceNumberLabel } from "./format";
@@ -238,15 +238,7 @@ export const InvoiceCreateSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const report = useProviderReport(client);
-	const currencies = useMemo(
-		() =>
-			report.data?.currencies.filter(
-				(code) => publishedCurrencySchema.safeParse(code).success,
-			) ?? [],
-		[report.data],
-	);
-	const defaultCurrency = currencies[0] ?? "";
+	const { currencies, defaultCurrency } = useBillingCurrencies(client);
 	const navigate = useNavigate();
 	const create = useCreateInvoice(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<InvoiceFormValues>(() =>
@@ -260,17 +252,9 @@ export const InvoiceCreateSheet = ({
 				: current,
 		);
 	}, [defaultCurrency]);
-	const currencyOptions = useMemo(() => {
-		const set = new Set<string>(
-			currencies.length ? currencies : publishedCurrencySchema.options,
-		);
-		const current = values.currency.trim().toUpperCase();
-		if (current !== "") set.add(current);
-		return [...set];
-	}, [currencies, values.currency]);
 	const currencyItems = useMemo(
-		() => Object.fromEntries(currencyOptions.map((code) => [code, code])),
-		[currencyOptions],
+		() => Object.fromEntries(currencies.map((code) => [code, code])),
+		[currencies],
 	);
 	const dialog = useWriteDialog({
 		open,
@@ -358,7 +342,7 @@ export const InvoiceCreateSheet = ({
 											<SelectValue placeholder="Choose currency" />
 										</SelectTrigger>
 										<SelectContent>
-											{currencyOptions.map((code) => (
+											{currencies.map((code) => (
 												<SelectItem key={code} value={code}>
 													{code}
 												</SelectItem>
@@ -553,8 +537,8 @@ const PricedLineVat = ({ priceId }: { priceId: string }): ReactElement => {
 
 type LineForm = { shown: LineFormValues; values: LineFormValues };
 
-const lineFormFor = (line: InvoiceLine | null): LineForm => {
-	const shown = line === null ? emptyLineForm() : lineFormFrom(line);
+const lineFormFor = (line: InvoiceLine | null, currency: string): LineForm => {
+	const shown = line === null ? emptyLineForm() : lineFormFrom(line, currency);
 	return { shown, values: shown };
 };
 
@@ -571,19 +555,21 @@ export const InvoiceLineSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const lineId = line?.id ?? null;
-	const [form, setForm] = useState<LineForm>(() => lineFormFor(line));
+	const [form, setForm] = useState<LineForm>(() =>
+		lineFormFor(line, invoice.currency),
+	);
 	const savedForm = useRef(form);
-	const reseed = (): void => setForm(lineFormFor(line));
+	const reseed = (): void => setForm(lineFormFor(line, invoice.currency));
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
-		dirty: lineFormDirty(form.shown, form.values),
+		dirty: lineFormDirty(form.shown, form.values, invoice.currency),
 		values: form,
 		check: (next) =>
 			verdictErrors(
 				line === null
 					? validateLineCreate(next.values, invoice.currency)
-					: lineUpdatePatch(next.shown, next.values),
+					: lineUpdatePatch(next.shown, next.values, invoice.currency),
 				{},
 			),
 		noErrors: {},
@@ -635,7 +621,7 @@ export const InvoiceLineSheet = ({
 			});
 			return;
 		}
-		const verdict = lineUpdatePatch(form.shown, form.values);
+		const verdict = lineUpdatePatch(form.shown, form.values, invoice.currency);
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -683,7 +669,11 @@ export const InvoiceLineSheet = ({
 									onPick={(pick) =>
 										setForm((current) => ({
 											...current,
-											values: withPickedPrice(current.values, pick),
+											values: withPickedPrice(
+												current.values,
+												pick,
+												invoice.currency,
+											),
 										}))
 									}
 								/>
@@ -726,7 +716,7 @@ export const InvoiceLineSheet = ({
 									name="unitAmount"
 									label={`Unit amount (${invoice.currency})`}
 									required
-									placeholder="0.00"
+									placeholder={amountExample(0, invoice.currency)}
 									value={form.values.unitAmount}
 									error={errors.unitAmount}
 									disabled={pending}

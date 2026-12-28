@@ -1,31 +1,59 @@
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { describe, expect, test } from "vitest";
 
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import {
-	createTestDarajaAdapter,
-	TEST_DARAJA_SETTINGS,
-} from "@/test-support/daraja";
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 
-const payWithReference = (stkTarget: typeof TEST_DARAJA_SETTINGS.stkTarget) => {
-	const network = createTestDarajaAdapter(undefined, {
-		...TEST_DARAJA_SETTINGS,
-		stkTarget,
-	}).describe().networks[0];
-	return network?.flow === "PUSH_PROMPT" ? network.payWithReference : null;
-};
-
-describe("Daraja paybill instructions follow the STK target", () => {
-	test("a paybill short code offers pay_with_reference", () => {
-		expect(payWithReference({ transactionType: "paybill" })).toEqual({
-			expiresAfterMs: 900_000,
-			minExpiresAfterMs: 300_000,
-			watchGraceMs: 3_600_000,
-			minWatchGraceMs: 600_000,
-		});
+const connect = (value: Record<string, string>) =>
+	testDarajaProvider({ ...darajaFixtureEnv(), ...value }).connect({
+		mode: "test",
+		baseURL: "https://merchant.example",
 	});
 
-	test("a Buy Goods till offers no pay_with_reference", () => {
+describe("Daraja paybill callbacks follow the STK target", () => {
+	test("a paybill accepts references only when C2B is enabled", async () => {
+		const provider = await connect({ DARAJA_C2B_ENABLED: "true" });
+		expect(provider.callbacks.map((route) => route.name)).toEqual(
+			expect.arrayContaining(["c2bValidation", "c2bConfirmation"]),
+		);
+		const off = await connect({});
+		expect(off.callbacks.some((route) => route.name.startsWith("c2b"))).toBe(
+			false,
+		);
+	});
+	test("a Buy Goods till cannot accept paybill references", async () => {
+		const till = {
+			DARAJA_TRANSACTION_TYPE: "till",
+			DARAJA_TILL_NUMBER: "123456",
+		};
+		const provider = await connect(till);
 		expect(
-			payWithReference({ transactionType: "till", tillNumber: "123456" }),
-		).toBeUndefined();
+			provider.callbacks.some((route) => route.name.startsWith("c2b")),
+		).toBe(false);
+		await expect(
+			connect({ ...till, DARAJA_C2B_ENABLED: "true" }),
+		).rejects.toThrow(/paybill/);
 	});
+});
+
+test.each(["buyer", "operator"] as const)(
+	"reports an unconfigured Daraja registration safely to the %s",
+	async (audience) => {
+		const registry = createInactivePaymentRegistry();
+		expect(
+			await inactiveRefusal(async () =>
+				registry.assertActive("daraja", audience),
+			),
+		).toEqual({ code: "PAYMENT_METHOD_INACTIVE", status: 400, audience });
+	},
+);
+
+test("the published catalog identifies the same provider as the connected Daraja registration", async () => {
+	const provider = await connect({});
+	expect(
+		PROVIDER_CATALOG.find((entry) => entry.key === "daraja")?.adapterId,
+	).toBe(provider.id);
 });

@@ -165,7 +165,7 @@ export const createAdapterFactory =
 			findMany: async ({
 				model,
 				where,
-				limit = 100,
+				limit,
 				sortBy,
 				offset,
 				lock,

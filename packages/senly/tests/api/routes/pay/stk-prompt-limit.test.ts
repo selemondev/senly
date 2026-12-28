@@ -7,6 +7,7 @@ import {
 	payLinkUnavailableGuidance,
 	paymentPromptLimitGuidance,
 } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
@@ -16,10 +17,12 @@ import {
 	retrievePaymentAttemptByToken,
 	retrievePaymentByToken,
 } from "@/core/api/routes/pay";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
-	STK_PROMPT_LIMITS,
-} from "@/core/payments/stk-prompt-limit";
+	PROMPT_LIMITS,
+} from "@/core/payments/phone-prompt-limit";
+import { captureProviders } from "@/core/providers/configured";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type {
@@ -37,6 +40,7 @@ import {
 } from "@/test-support/initiation-claim";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { installCatalog } from "@/test-support/provider-scope";
 
 type InitiationJob = Extract<
 	PaymentJobData,
@@ -319,10 +323,18 @@ const withAttemptStore = (fake: FakeInternalAdapter) => {
 let redis: ReturnType<typeof createMemoryRedis>;
 let internalAdapter: FakeInternalAdapter;
 let context: PaymentContext;
+let uninstall: () => void;
 
-afterEach(resetRedis);
+afterEach(() => {
+	uninstall();
+	resetRedis();
+});
 
 beforeEach(() => {
+	const provider = daraja();
+	uninstall = installCatalog(
+		captureProviders({ providers: { daraja: provider } }),
+	);
 	initiated.length = 0;
 	redis = createMemoryRedis();
 	internalAdapter = new FakeInternalAdapter();
@@ -359,6 +371,9 @@ beforeEach(() => {
 			error: () => {},
 		},
 	});
+	const twin = ClockPrompt.from("daraja", provider, context);
+	if (!twin) throw new Error("Expected a simulated phone payment provider");
+	context.paymentRegistry.registerTwin(twin);
 });
 
 const pay = async (token: string, phone: string) => {
@@ -410,7 +425,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		const phones = ["0711000001", "0711000002", "0711000003"];
 		for (
 			let attempt = 0;
-			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt < PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			attempt++
 		) {
 			const phone = phones[attempt % 3];
@@ -463,7 +478,7 @@ describe("STK prompt limits on /pay/:token", () => {
 	test("a used-up payment link does not spend the phone allowance", async () => {
 		for (
 			let attempt = 0;
-			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt < PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			attempt++
 		) {
 			await payThenCancel(

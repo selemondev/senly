@@ -86,7 +86,6 @@ export const createSubscriptionStateMethods = (
 		finalizationGraceMs,
 		findCurrentPeriodInvoices,
 		findAll,
-		findMany,
 		findOne,
 		internalAdapter,
 		netPaidOnInvoice,
@@ -94,7 +93,7 @@ export const createSubscriptionStateMethods = (
 		prorationCreditOnInvoice,
 		recordProrationRedemption,
 		refundUnusedPeriod,
-		roundInvoiceToWholeShilling,
+		roundInvoiceToPaymentStep,
 		settleEndingPeriodProrationCredits,
 		subscriptionsBillingUsage,
 		update,
@@ -133,7 +132,7 @@ export const createSubscriptionStateMethods = (
 				await requireDatabaseTransaction(adapter);
 			}
 
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
@@ -141,7 +140,7 @@ export const createSubscriptionStateMethods = (
 			const priceIds = items.map((i) => i.price_id);
 			const prices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", operator: "in", value: priceIds },
 						])
 					: [];
@@ -391,7 +390,7 @@ export const createSubscriptionStateMethods = (
 					);
 					let refunded = 0;
 					if (data?.refund && periodInvoices) {
-						await findMany(
+						await findAll(
 							"customer_meter_credit_balances",
 							[{ field: "customer_id", value: current.customer_id }],
 							{
@@ -469,7 +468,7 @@ export const createSubscriptionStateMethods = (
 			}
 
 			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
+				findAll,
 				prices.map((p) => p.id),
 			);
 			return {
@@ -519,7 +518,7 @@ export const createSubscriptionStateMethods = (
 			);
 			if (!result) return null;
 
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
@@ -527,15 +526,12 @@ export const createSubscriptionStateMethods = (
 			const priceIds = items.map((i) => i.price_id);
 			const prices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", operator: "in", value: priceIds },
 						])
 					: [];
 
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
-			);
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 			return subscriptionResponse(
 				result,
 				items,
@@ -554,7 +550,7 @@ export const createSubscriptionStateMethods = (
 			]);
 			if (!current) throw new Error(`Subscription ${subscriptionId} not found`);
 
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
@@ -562,7 +558,7 @@ export const createSubscriptionStateMethods = (
 			const priceIds = items.map((i) => i.price_id);
 			const prices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", operator: "in", value: priceIds },
 						])
 					: [];
@@ -647,7 +643,7 @@ export const createSubscriptionStateMethods = (
 					current.current_period_start !== null &&
 					current.trial_end.getTime() > current.current_period_start.getTime();
 				const priceOptions = await loadPriceCurrencyOptionsMap(
-					findMany,
+					findAll,
 					prices.map((p) => p.id),
 				);
 				return {
@@ -670,7 +666,7 @@ export const createSubscriptionStateMethods = (
 			}
 
 			const periodEndMs = current.current_period_end?.getTime() ?? null;
-			const billedInvoices = await findMany("invoices", [
+			const billedInvoices = await findAll("invoices", [
 				{ field: "subscription_id", value: subscriptionId },
 				{
 					field: "status",
@@ -804,11 +800,15 @@ export const createSubscriptionStateMethods = (
 
 							if (paymentMethod && chargePhone !== null) {
 								const chargeable =
-									(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
+									(await roundInvoiceToPaymentStep(invoice.id))?.amount_due ??
 									prorationAmount;
 								if (chargeable > 0) {
 									const paymentIntentTimestamps = createTimestampPair();
-									assertCatalogProvider(paymentMethod.payment_provider);
+									assertCatalogProvider(
+										paymentMethod.payment_provider,
+										undefined,
+										ctx.options.paymentRegistry?.().catalog,
+									);
 									const paymentIntent = await create("payment_intents", {
 										customer_id: result.customer_id,
 										test_clock_id: customer.test_clock_id,
@@ -843,7 +843,7 @@ export const createSubscriptionStateMethods = (
 			}
 
 			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
+				findAll,
 				prices.map((p) => p.id),
 			);
 			return {
@@ -887,7 +887,7 @@ export const createSubscriptionStateMethods = (
 				return null;
 			}
 
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);

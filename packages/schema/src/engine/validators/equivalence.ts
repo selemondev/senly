@@ -29,6 +29,7 @@ const comparableTable = (table: TableIR) => ({
 	checks: table.checks.map(stripExtraMetadata),
 	// The guard decides which DML is accepted, so adding `immutable()` must not compare as a no-op.
 	mutationGuard: table.mutationGuard,
+	initialRows: table.initialRows,
 });
 
 export const sameTable = (left: TableIR, right: TableIR): boolean => {

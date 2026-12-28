@@ -1,9 +1,10 @@
-import { MPESA_ERROR_SOURCE, paymentErrorFor } from "@senly/errors";
+import { paymentErrorFor } from "@senly/errors";
+import { MPESA_ERROR_SOURCE } from "@senly/provider/daraja/errors";
 import { Currency, PaymentIntentStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { noteLiveStkAttempt } from "@/core/payments/attempts/attempt-rounds";
+import { noteLivePromptAttempt } from "@/core/payments/attempts/attempt-rounds";
 import type {
 	JsonObject,
 	TestClockApp,
@@ -144,7 +145,7 @@ describe.skipIf(skip !== null)(
 			await app.context.internalAdapter.updatePaymentIntent(intentId, {
 				last_error: lastError,
 			});
-			await noteLiveStkAttempt(app.context, intentId, {
+			await noteLivePromptAttempt(app.context, intentId, {
 				last_error: lastError,
 			});
 			await app.database.pool.query(

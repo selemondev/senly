@@ -1,6 +1,6 @@
+import { createTronFamily } from "@senly/provider/stablecoins";
 import { describe, expect, test } from "vitest";
 
-import { createTronFamily } from "@/core/providers/stablecoins";
 import {
 	NILE_ID,
 	NILE_USDT,

@@ -1,25 +1,23 @@
-import {
-	MPESA_ERROR_SOURCE,
-	paymentErrorFor,
-	providerPaymentError,
-} from "@senly/errors";
+import { paymentErrorFor, providerPaymentError } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
+import { MPESA_ERROR_SOURCE } from "@senly/provider/daraja/errors";
 import { PaymentIntentStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
 	currentPromptRound,
-	failStkAttempt,
-	markStkAttemptOutcomeUnknown,
-	openStkRound,
+	failPromptAttempt,
+	markPromptAttemptOutcomeUnknown,
+	openPromptRound,
 	readAttemptRound,
-	recordStkAttemptPrompt,
-	releaseStkAttempt,
-	settleStkAttempt,
-	stkSendPhase,
+	recordSentPrompt,
+	releasePromptAttempt,
+	settlePromptAttempt,
+	promptSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
-import { stkResultMetadata } from "@/core/payments/provider-metadata";
+import { captureProviders } from "@/core/providers/configured";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -28,6 +26,7 @@ import {
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const AT = new Date("2026-11-20T09:00:00.000Z");
 
@@ -41,23 +40,33 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"a Daraja send after an unknown outcome on %s",
 	(engine) => {
 		let db: MigratedDatabase;
+		const paymentRegistry = createTestPaymentRegistry();
+		let restore: () => void;
 
 		beforeAll(async () => {
-			db = await startMigratedDatabase(engine, schemaWithout([]));
+			restore = installCatalog(
+				captureProviders({ providers: { daraja: daraja() }, mode: "test" }),
+			);
+			db = await startMigratedDatabase(engine, schemaWithout([]), {
+				paymentRegistry: () => paymentRegistry,
+				paymentErrorRegistry: () => paymentRegistry,
+			});
 		}, 300_000);
 
 		afterAll(async () => {
+			restore?.();
+			paymentRegistry.shutdown();
 			await db?.teardown();
 		}, 60_000);
 
 		const stores = () => ({
 			adapter: db.adapter,
 			internalAdapter: db.internal,
-			paymentRegistry: undefined,
+			paymentRegistry,
 		});
 
 		const phaseOf = async (id: string, key: string | undefined) =>
-			stkSendPhase(await readAttemptRound(db.internal, id), key);
+			promptSendPhase(await readAttemptRound(db.internal, id), key);
 
 		const confirmedIntent = async () => {
 			const customerId = uuidv7();
@@ -74,7 +83,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				amount: 150_000,
 				metadata: JSON.stringify({
 					_senly_phone_number: "254708374149",
-					_senly_provider: "DARAJA",
+					_senly_provider: "daraja",
 				}),
 			});
 			const id = `pi_${intentId}`;
@@ -91,7 +100,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		) => {
 			await db.internal.claimPaymentInitiationAttempt(id, key);
 			const intent = (await db.internal.findPaymentIntentById(id))!;
-			await markStkAttemptOutcomeUnknown(stores(), intent, key, {
+			await markPromptAttemptOutcomeUnknown(stores(), intent, key, {
 				lastError: UNKNOWN,
 			});
 		};
@@ -108,7 +117,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).error;
 
 			const beforeRelease = (await db.internal.findPaymentIntentById(id))!;
-			await releaseStkAttempt(stores(), beforeRelease, key, {
+			await releasePromptAttempt(stores(), beforeRelease, key, {
 				lastError: refusal,
 			});
 			const released = (await db.internal.findPaymentIntentById(id))!;
@@ -136,7 +145,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				await servePaymentIntent(
 					{
 						internalAdapter: db.internal,
-						paymentRegistry: createTestPaymentRegistry(),
+						paymentRegistry,
 					},
 					stored!,
 				),
@@ -151,7 +160,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				[PaymentIntentStatus.PROCESSING],
 				{ status: PaymentIntentStatus.FAILED },
 			);
-			await failStkAttempt(stores(), failed!, "", { lastError: UNKNOWN });
+			await failPromptAttempt(stores(), failed!, "", { lastError: UNKNOWN });
 
 			const settled = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
@@ -161,16 +170,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					completed_at: AT,
 				},
 			);
-			await settleStkAttempt(stores(), settled!, "ws_CO_late", {
-				result: stkResultMetadata(
-					{
-						provider_transaction_id: "ws_CO_late",
-						result_code: 0,
-						result_description: "Processed",
-						provider_callback_id: "pcb_ws_CO_late",
-					},
-					"m_ws_CO_late",
-				),
+			await settlePromptAttempt(stores(), settled!, "ws_CO_late", {
+				result: {
+					merchant_request_id: "m_ws_CO_late",
+					result_code: 0,
+					result_desc: "Processed",
+					provider_callback_id: "pcb_ws_CO_late",
+				},
 			});
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
@@ -198,7 +204,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		it("points latest_attempt_id to the earlier settled attempt when attempt 1 settles late after attempt 2 opened", async () => {
 			const { id, key: firstKey } = await confirmedIntent();
 			const firstIntent = (await db.internal.findPaymentIntentById(id))!;
-			await recordStkAttemptPrompt(stores(), firstIntent, firstKey, {
+			await recordSentPrompt(stores(), firstIntent, firstKey, {
 				checkoutRequestId: "ws_CO_first",
 				merchantRequestId: "m_ws_CO_first",
 				phoneNumber: "254708374149",
@@ -209,17 +215,17 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				[PaymentIntentStatus.PROCESSING],
 				{ status: PaymentIntentStatus.FAILED },
 			);
-			await failStkAttempt(stores(), failed!, "ws_CO_first");
+			await failPromptAttempt(stores(), failed!, "ws_CO_first");
 
 			const reopened = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
 				[PaymentIntentStatus.FAILED],
 				{ status: PaymentIntentStatus.PROCESSING },
 			);
-			const secondAttempt = await openStkRound(stores(), reopened!, {
+			const secondAttempt = await openPromptRound(stores(), reopened!, {
 				dunningAttempt: null,
 			});
-			await recordStkAttemptPrompt(stores(), reopened!, secondAttempt.id, {
+			await recordSentPrompt(stores(), reopened!, secondAttempt.id, {
 				checkoutRequestId: "ws_CO_second",
 				merchantRequestId: "m_ws_CO_second",
 				phoneNumber: "254708374149",
@@ -231,17 +237,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				[PaymentIntentStatus.PROCESSING],
 				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: AT },
 			);
-			await settleStkAttempt(stores(), settled!, "ws_CO_first", {
+			await settlePromptAttempt(stores(), settled!, "ws_CO_first", {
 				result: {
-					...stkResultMetadata(
-						{
-							provider_transaction_id: "ws_CO_first",
-							result_code: 0,
-							result_description: "Processed",
-							provider_callback_id: "pcb_ws_CO_first",
-						},
-						"m_ws_CO_first",
-					),
+					merchant_request_id: "m_ws_CO_first",
+					result_code: 0,
+					result_desc: "Processed",
+					provider_callback_id: "pcb_ws_CO_first",
 					provider_receipt_number: "STKFIRST01",
 				},
 			});
@@ -253,7 +254,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const served = await servePaymentIntent(
 				{
 					internalAdapter: db.internal,
-					paymentRegistry: createTestPaymentRegistry(),
+					paymentRegistry,
 				},
 				stored!,
 			);

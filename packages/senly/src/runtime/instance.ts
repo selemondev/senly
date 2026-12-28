@@ -1,15 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { LogFieldInput, PublicLogger } from "@senly/logger";
+import type { ConnectionOptions } from "bullmq";
 
 const RUNTIME = Symbol.for("senly.runtime");
 
+type RuntimeOwner = symbol | string | ConnectionOptions;
 type Close = () => Promise<void>;
 
 const PREVIOUS_CLOSE_WAIT_MS = 5_000;
 
 interface SenlyRuntime {
-	close: Close | undefined;
+	owners: Map<RuntimeOwner, Close>;
 	warned: Set<string>;
 }
 
@@ -19,7 +21,7 @@ const senlyRuntime = (): SenlyRuntime => {
 	const scope = globalThis as typeof globalThis & {
 		[RUNTIME]?: SenlyRuntime;
 	};
-	scope[RUNTIME] ??= { close: undefined, warned: new Set() };
+	scope[RUNTIME] ??= { owners: new Map(), warned: new Set() };
 	return scope[RUNTIME];
 };
 
@@ -29,13 +31,15 @@ export interface RunningSenly {
 	close: Close;
 }
 
-/** Makes the caller the process's running Senly instance after closing the instance it replaces. */
-export const replaceRunningSenly = async (): Promise<RunningSenly> => {
+/** Replace a previous worker for the same queue without closing other instances. */
+export const replaceRunningSenly = async (
+	owner: RuntimeOwner,
+): Promise<RunningSenly> => {
 	const runtime = senlyRuntime();
 	const closers: Close[] = [];
 	let closing: Promise<void> | undefined;
 	const close = (): Promise<void> => {
-		if (runtime.close === close) runtime.close = undefined;
+		if (runtime.owners.get(owner) === close) runtime.owners.delete(owner);
 		closing ??= (async () => {
 			for (const closer of closers.splice(0).reverse()) {
 				await Promise.allSettled([closer()]);
@@ -43,8 +47,8 @@ export const replaceRunningSenly = async (): Promise<RunningSenly> => {
 		})();
 		return closing;
 	};
-	const previous = runtime.close;
-	runtime.close = close;
+	const previous = runtime.owners.get(owner);
+	runtime.owners.set(owner, close);
 	// Closing workers stops them taking jobs at once; the wait is capped so a long job or a lost Redis cannot block startup.
 	if (previous) {
 		await Promise.race([
@@ -61,12 +65,10 @@ export const replaceRunningSenly = async (): Promise<RunningSenly> => {
 	};
 };
 
-/** Closes the running Senly instance's workers and queues, if one is running. */
+/** Close all currently running instances on process shutdown. */
 export const closeRunningSenly = async (): Promise<void> => {
-	const runtime = senlyRuntime();
-	const close = runtime.close;
-	runtime.close = undefined;
-	await close?.();
+	const owners = senlyRuntime().owners;
+	await Promise.all([...owners.values()].map((close) => close()));
 };
 
 /** Logs a startup warning the first time any Senly instance in this process reaches it. */

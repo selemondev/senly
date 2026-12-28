@@ -8,13 +8,12 @@ import type {
 	RefundRow,
 } from "../read";
 import {
-	readCallbackPayoutIds,
 	readFundingIntentIds,
 	toBenefitGrantSummaries,
 	toCreditNoteListRows,
 	toInvoiceListRows,
 	toPaymentIntentSummaries,
-	toProviderCallbackListRow,
+	toProviderCallbackListRows,
 	toReceiptSummaries,
 	toRefundSummary,
 	toSubscriptionSummaries,
@@ -72,15 +71,7 @@ const isoSeconds = (date: Date): string =>
 const callbackListRows = async (ctx: DomainContext, raw: RawRow[]) => {
 	// SAFETY: `callbackListRows` is only used by `provider_callbacks` relations, whose rows conform to `ProviderCallbackRow`.
 	const rows = raw as ProviderCallbackRow[];
-	const payoutIds = await readCallbackPayoutIds(ctx, rows);
-	return rows.map((row) =>
-		toProviderCallbackListRow(
-			row,
-			row.provider_reference === null
-				? null
-				: (payoutIds.get(row.provider_reference) ?? null),
-		),
-	);
+	return toProviderCallbackListRows(ctx, rows);
 };
 
 const CALLBACK_COLUMNS = { created: "created_at", outcome: "outcome" } as const;
@@ -332,8 +323,11 @@ export const BILLING_RELATIONS = {
 				limit: 1,
 			});
 			const reference = found?.originator_conversation_id;
-			if (reference === undefined || reference === "") return null;
-			return [{ field: "provider_reference", value: reference }];
+			if (!found?.provider || !reference) return null;
+			return [
+				{ field: "provider", value: found.provider },
+				{ field: "provider_reference", value: reference },
+			];
 		},
 		columns: CALLBACK_COLUMNS,
 		search: CALLBACK_SEARCH,
@@ -361,10 +355,11 @@ export const BILLING_RELATIONS = {
 				limit: 1,
 			});
 			const reference = found?.provider_reference;
-			if (reference === undefined || reference === null || reference === "") {
+			if (!found?.provider || !reference) {
 				return null;
 			}
 			return [
+				{ field: "provider", value: found.provider },
 				{ field: "provider_reference", value: reference },
 				{ field: "id", value: parentId, operator: "ne" },
 			];

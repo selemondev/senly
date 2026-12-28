@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import * as token from "@solana-program/token";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import {
 	createSolanaAdapter,
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_NETWORKS,
-} from "../../../senly/src/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
 import {
 	solanaValidatorBinary,
 	solanaValidatorUnavailableReason,

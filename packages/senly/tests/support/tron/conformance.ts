@@ -1,11 +1,12 @@
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
 	createTronAdapter,
 	createTronFamily,
 	type StablecoinRegistryAsset,
 	type TronFamilySource,
 	type TronRegistryNetwork,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import type {
 	AdapterConformanceHarness,

@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,10 +13,6 @@ import {
 	payerMatchesSender,
 } from "@/core/payments/operator-controls";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
 import { paymentAttemptResponseSchema } from "@/core/schemas";
 
 const SENDER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";

@@ -21,6 +21,7 @@ import type {
 import type {
 	AccountBalanceRequested,
 	AccountBalanceSnapshot,
+	BalanceApp,
 	BenefitCreateInput,
 	BenefitDeleted,
 	BenefitDetail,
@@ -200,6 +201,7 @@ import {
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { download } from "./download";
+import { invoiceCredits } from "./invoice-credits";
 import { JobsLaneError } from "./jobs-client";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
@@ -471,10 +473,11 @@ export const studioQueryKeys = {
 			"x402Payment",
 			id,
 		],
-		payoutBalance: (clientId: string): unknown[] => [
+		payoutBalance: (clientId: string, provider: string | null): unknown[] => [
 			"domain",
 			clientId,
 			"payout-balance",
+			provider,
 		],
 		subscriptions: (
 			clientId: string,
@@ -1762,6 +1765,23 @@ export const useCreditNoteList = (
 		retry: retryTransportOnly,
 	});
 
+export const useInvoiceCredits = (
+	client: DomainClient,
+	invoice: Pick<InvoiceDetail["invoice"], "id" | "currency">,
+	enabled: boolean,
+) =>
+	useQuery({
+		queryKey: [
+			...studioQueryKeys.domain.creditNotes(client.id, { invoice: invoice.id }),
+			"all",
+			invoice.currency,
+		],
+		queryFn: ({ signal }) => invoiceCredits(client, invoice, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
 export const useCreditNote = (
 	client: DomainClient,
 	id: string,
@@ -1835,11 +1855,16 @@ export const usePayout = (
 
 export const usePayoutBalance = (
 	client: DomainClient,
+	balance: BalanceApp | null,
 	pollMs: number | false,
 ): UseQueryResult<AccountBalanceSnapshot, Error> =>
 	useQuery({
-		queryKey: studioQueryKeys.domain.payoutBalance(client.id),
-		queryFn: ({ signal }) => client.getAccountBalance(signal),
+		queryKey: studioQueryKeys.domain.payoutBalance(
+			client.id,
+			balance?.app ?? balance?.provider ?? null,
+		),
+		enabled: balance !== null,
+		queryFn: ({ signal }) => client.getAccountBalance(signal, balance?.app),
 		staleTime: 5_000,
 		refetchInterval: pollMs,
 		retry: retryTransportOnly,
@@ -1847,8 +1872,11 @@ export const usePayoutBalance = (
 
 export const useRequestPayoutBalance = (
 	client: DomainClient,
+	app?: string,
 ): UseMutationResult<AccountBalanceRequested, Error, void> =>
-	useDomainWrite(client, "toast", () => client.requestAccountBalance());
+	useDomainWrite(client, "toast", () =>
+		client.requestAccountBalance(undefined, app),
+	);
 
 export const useCreatePayout = (
 	client: DomainClient,

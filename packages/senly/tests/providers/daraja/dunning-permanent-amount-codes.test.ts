@@ -1,4 +1,5 @@
-import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
+import { providerPaymentError } from "@senly/errors";
+import { MPESA_ERROR_SOURCE } from "@senly/provider/daraja/errors";
 import { describe, expect, test } from "vitest";
 
 import {

@@ -1,5 +1,8 @@
 import { setDefaultTimeout } from "bun:test";
 
+import { daraja } from "@senly/provider/daraja";
+import { evm, EVM_PROVIDER_ID } from "@senly/provider/evm";
+import { EVM_LOCAL_NETWORK_ID } from "@senly/provider/stablecoins";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { uuidv7 } from "uuidv7";
@@ -94,6 +97,7 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		await kit.pool.query("drop table if exists senly_migration_state");
 		vi.stubEnv("SENLY_SECRET", WEBHOOK_SECRET);
 		vi.stubEnv("NODE_ENV", "test");
+		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", WEBHOOK_SECRET);
 		vi.stubEnv("SENLY_STUDIO", undefined);
 		for (const { variables } of describeProviders()) {
 			for (const { name } of variables) vi.stubEnv(name, undefined);
@@ -106,10 +110,15 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		vi.restoreAllMocks();
 	});
 
-	const start = () =>
+	const start = (
+		providers: SenlyOptions["providers"] = {},
+		mode: "live" | "test" = "test",
+	) =>
 		// SAFETY: ioredis' overloads don't fit the adapter's structural client type.
 		createSenly({
 			version: "2026-11-26",
+			providers,
+			mode,
 			appName: "readiness-route-test",
 			baseURL: "https://billing.acme.co.ke",
 			database: kit.stockPool(),
@@ -258,8 +267,8 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
 		vi.stubEnv("DARAJA_PASS_KEY", SECRET_PASS_KEY);
 
-		const senly = start();
-		await senly.$context;
+		const senly = start({ mobile: daraja() }, "live");
+		await expect(senly.$context).rejects.toThrow();
 
 		const response = await senly.handler(new Request(`${BASE}/ready`));
 		const raw = await response.text();
@@ -305,18 +314,8 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600999");
 		vi.stubEnv("DARAJA_PASS_KEY", SECRET_PASS_KEY);
 
-		const senly = start();
-		const ctx = await senly.$context;
-
-		expect(ctx.paymentRegistry.has("DARAJA")).toBe(false);
-		expect(
-			ctx.paymentRegistry.activation?.providers[0]?.networks[0],
-		).toMatchObject({
-			id: "mpesa",
-			state: "account_pending",
-			reasons: [{ kind: "receiving_account_changed" }],
-		});
-
+		const senly = start({ mobile: daraja() });
+		await expect(senly.$context).rejects.toThrow();
 		const response = await senly.handler(new Request(`${BASE}/ready`));
 		const raw = await response.text();
 		expect(response.status).toBe(503);
@@ -327,13 +326,47 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		assertNoLeaks(raw, response.headers);
 	});
 
+	it("withdraws readiness when a transfer account changes beside a prompt provider", async () => {
+		vi.stubEnv(
+			"SENLY_EVM_LOCAL_ADDRESS",
+			"0x8ba1f109551bD432803012645Ac136ddd64DBA72",
+		);
+		vi.stubEnv("SENLY_EVM_LOCAL_RPC_URLS", "http://127.0.0.1:8545");
+		vi.stubEnv("DARAJA_CONSUMER_KEY", SECRET_CONSUMER_KEY);
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", SECRET_CONSUMER_SECRET);
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
+		vi.stubEnv("DARAJA_PASS_KEY", SECRET_PASS_KEY);
+		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", WEBHOOK_SECRET);
+		const senly = start({ evm: evm(), mobile: daraja() });
+		const ctx = await senly.$context;
+		expect(
+			ctx.paymentRegistry.networkAccount(EVM_PROVIDER_ID, EVM_LOCAL_NETWORK_ID),
+		).toBeTruthy();
+		expect((await senly.handler(new Request(`${BASE}/ready`))).status).toBe(
+			200,
+		);
+		await kit.pool.query(
+			"insert into provider_network_accounts (provider,network,account,accepted_by) values ($1,$2,$3,'ops_admin')",
+			[
+				EVM_PROVIDER_ID,
+				EVM_LOCAL_NETWORK_ID,
+				"0x1234567890123456789012345678901234567890",
+			],
+		);
+		const drifted = await senly.handler(new Request(`${BASE}/ready`));
+		expect(drifted.status).toBe(503);
+		expect(await drifted.json()).toEqual({
+			status: "not_ready",
+			reasons: ["account_guard"],
+		});
+	});
 	it("returns 503 when a live pinned-account drift happens after startup and leaks no address", async () => {
 		vi.stubEnv("DARAJA_CONSUMER_KEY", SECRET_CONSUMER_KEY);
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", SECRET_CONSUMER_SECRET);
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
 		vi.stubEnv("DARAJA_PASS_KEY", SECRET_PASS_KEY);
 
-		const senly = start();
+		const senly = start({ mobile: daraja() });
 		await senly.$context;
 
 		const initial = await senly.handler(new Request(`${BASE}/ready`));
@@ -359,7 +392,7 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
 		vi.stubEnv("DARAJA_PASS_KEY", SECRET_PASS_KEY);
 
-		const senly = start();
+		const senly = start({ mobile: daraja() });
 		const ctx = await senly.$context;
 		vi.spyOn(
 			ctx.internalAdapter,

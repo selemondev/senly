@@ -1,5 +1,6 @@
 import type { AsyncLocalStorage } from "../hooks";
 import { getAsyncLocalStorage } from "../hooks";
+import { withProviderScope } from "../providers/scope";
 import type { PaymentEndpointContext } from "../types/context";
 import { __getSenlyGlobal } from "./global";
 
@@ -37,4 +38,7 @@ export const getCurrentPaymentContext =
 export const runWithEndpointContext = async <T>(
 	context: PaymentEndpointContext,
 	fn: () => T,
-): Promise<T> => (await ensureAsyncStorage()).run(context, fn);
+): Promise<T> =>
+	(await ensureAsyncStorage()).run(context, () =>
+		withProviderScope(context.context.paymentRegistry, fn),
+	);

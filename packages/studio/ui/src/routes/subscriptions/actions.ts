@@ -4,6 +4,7 @@ import {
 	subscriptionLifecycle,
 } from "@senly/machines/subscription/subscription.transition.machine";
 import { SubscriptionStatus as LifecycleStatus } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 
 import type { SubscriptionStatus } from "../../../../src/lanes/domain/contract";
 
@@ -47,13 +48,22 @@ const can = (
 export const subscriptionActionsFor = (
 	status: SubscriptionStatus,
 	cancelAtPeriodEnd: boolean,
+	currency: Currency | null,
 ): SubscriptionActionOffer[] => {
 	const modifiable = MODIFIABLE_SUBSCRIPTION_STATUSES[status];
 	const offers: SubscriptionActionOffer[] = [];
 	if (modifiable) offers.push(offer(cancelAtPeriodEnd ? "keep" : "cancel"));
 	if (can(status, "PAUSE")) offers.push(offer("pause"));
 	if (can(status, "RESUME")) offers.push(offer("resume"));
-	if (modifiable) offers.push(offer("threshold"));
+	if (modifiable) {
+		offers.push({
+			action: "threshold",
+			disabledReason:
+				currency === null
+					? "A billing threshold needs a subscription currency."
+					: null,
+		});
+	}
 	if (!modifiable && can(status, "CANCEL")) offers.push(offer("cancel_now"));
 	return offers;
 };

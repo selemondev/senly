@@ -1,5 +1,10 @@
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
+import type {
+	PaymentProvider,
+	ProviderMode,
+	TransferProvider,
+} from "@senly/provider";
 import type { Currency, Money } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 
@@ -15,6 +20,10 @@ import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
+	/** Register payment providers by key. Omit to run without payment providers. */
+	providers?: Readonly<Record<string, PaymentProvider | TransferProvider>>;
+	/** Use test or live credentials for registered providers. Defaults to test. */
+	mode?: ProviderMode;
 	appName?: string | undefined;
 
 	baseURL?: string | undefined;
@@ -22,7 +31,7 @@ export type SenlyOptions = {
 	basePath?: string | undefined;
 
 	/**
-	 * Headers trusted for the client IP, used by M-Pesa callback checks and rate limits.
+	 * Headers trusted for the client IP, used by provider callback checks and rate limits.
 	 * @default ["cf-connecting-ip"] in development with the tunnel plugin, [] otherwise
 	 */
 	trustedIpHeaders?: string[] | undefined;
@@ -90,7 +99,7 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
-	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), M-PESA callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
+	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), provider callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
 	retention?: RetentionOptions | undefined;
 
 	/** Required to finalize mobile money renewals with a balance due. */
@@ -136,17 +145,17 @@ export type SenlyOptions = {
 				seller?: InvoiceSeller;
 				/** Whether an open invoice accepts payments smaller than its amount due; an invoice's own `partial_payments` wins. @default "allowed" */
 				partialPayments?: "allowed" | "disallowed";
-				/** Smallest partial payment per currency as `{ amount, currency }` entries, one per currency; the final payment of a smaller remainder is always accepted. @default [{ amount: 100, currency: "KES" }] */
+				/** Smallest partial payment per currency. Defaults to one payment increment. Customers can pay a smaller final balance in full. */
 				minimumPartialPayment?: readonly Money<Currency>[];
 				/** Whether issuing a credit note emails the customer its amount, reason and a link to the PDF. @default true */
 				creditNoteEmail?: boolean;
 		  }
 		| undefined;
 
-	/** M-PESA B2C payouts: the charge Senly books per payout, size limits and an authorization check. */
+	/** Payout fees, limits and authorization. */
 	payouts?:
 		| {
-				/** M-PESA's charge in minor units for a payout of `amount`, booked to the PROVIDER_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
+				/** Provider fee in minor units of the payout currency. Senly books this nonnegative integer to PROVIDER_FEES on success. @default no fee is booked */
 				fee?: (amount: Money<Currency>) => number;
 				/** Largest single payout per currency as `{ amount, currency }` entries, one per currency; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
 				maxAmount?: readonly Money<Currency>[];
@@ -171,7 +180,7 @@ export type SenlyOptions = {
 		  ) => ScreenTransferVerdict | Promise<ScreenTransferVerdict>)
 		| undefined;
 
-	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
+	/** Enables test clocks and simulated payments outside production. */
 	testClocks?: boolean | undefined;
 
 	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
@@ -187,7 +196,7 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
-	/** How many M-PESA prompts one payment link and one phone number receive in a window; 1 to 20 per link and 1 to 10 per phone, 10 to 1440 whole minutes; defaults to 5, 3 and 60. */
+	/** Limits payment prompts to 1–20 per link and 1–10 per phone over 10–1440 whole minutes. Defaults to 5 per link and 3 per phone over 60 minutes. */
 	promptLimits?:
 		| {
 				perPaymentLink?: number;
@@ -225,7 +234,7 @@ export type SenlyOptions = {
 
 	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
 
-	/** OpenTelemetry spans around routes, queue jobs and Daraja calls; uses `@opentelemetry/api` when it is installed. */
+	/** OpenTelemetry spans around routes, queue jobs and provider calls when `@opentelemetry/api` is installed. */
 	tracing?: SenlyTracingOptions | undefined;
 
 	/** WalletConnect project id exposed on browser-transport payment options; falls back to `SENLY_WALLETCONNECT_PROJECT_ID`. */

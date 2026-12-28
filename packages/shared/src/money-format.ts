@@ -10,13 +10,16 @@ interface LocaleFormat {
 
 const localeFormats = new Map<string, LocaleFormat>();
 
-const localeFormat = (locales: Intl.LocalesArgument): LocaleFormat => {
-	const key = String(locales);
+const localeFormat = (
+	locales: Intl.LocalesArgument,
+	useGrouping: boolean,
+): LocaleFormat => {
+	const key = JSON.stringify([locales, useGrouping]);
 	let format = localeFormats.get(key);
 	if (format === undefined) {
 		const whole = new Intl.NumberFormat(locales, {
 			maximumFractionDigits: 0,
-			useGrouping: true,
+			useGrouping,
 		});
 		const decimal =
 			new Intl.NumberFormat(locales)
@@ -32,6 +35,7 @@ const localeFormat = (locales: Intl.LocalesArgument): LocaleFormat => {
 export const formatMoney = (
 	value: Money,
 	locales: Intl.LocalesArgument = DEFAULT_LOCALE,
+	{ useGrouping = true }: { useGrouping?: boolean } = {},
 ): string => {
 	if (!Number.isSafeInteger(value.amount)) {
 		throw new RangeError(
@@ -39,7 +43,7 @@ export const formatMoney = (
 		);
 	}
 	const exponent = currencyExponent(value.currency);
-	const { whole, decimal } = localeFormat(locales);
+	const { whole, decimal } = localeFormat(locales, useGrouping);
 	const magnitude = BigInt(Math.abs(value.amount));
 	const scale = 10n ** BigInt(exponent);
 	const sign = value.amount < 0 ? "-" : "";

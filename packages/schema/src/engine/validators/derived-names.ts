@@ -17,7 +17,7 @@ export const guardFunctionName = (table: string): string =>
 /** Guard trigger for one operation. `truncate` is the PostgreSQL-only one. */
 export const guardTriggerName = (
 	table: string,
-	operation: "update" | "delete" | "truncate",
+	operation: "insert" | "update" | "delete" | "truncate",
 ): string => `senly_guard_${table}_${operation}`;
 
 /** MySQL trigger emulating a referential action, created on the parent table. */
@@ -127,7 +127,7 @@ export const derivedNamesForTable = (table: TableIR): DerivedName[] => {
 			source: table.name,
 			rule: guardNameRule(guard),
 		});
-		const operations: ("update" | "delete" | "truncate")[] = [
+		const operations: ("insert" | "update" | "delete" | "truncate")[] = [
 			...guard.operations,
 		];
 		if (guard.operations.includes("delete")) {

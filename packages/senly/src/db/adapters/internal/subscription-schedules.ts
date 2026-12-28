@@ -65,7 +65,7 @@ type SubscriptionScheduleMethodKeys =
 export interface SubscriptionScheduleMethodDeps {
 	ops: Pick<
 		AdapterOperations,
-		"create" | "findOne" | "findMany" | "update" | "count"
+		"create" | "findOne" | "findMany" | "findAll" | "update" | "count"
 	>;
 	lockSubscription: InternalAdapter["lockSubscription"];
 	endOrRemoveSubscriptionItem: (
@@ -163,7 +163,7 @@ export const createSubscriptionScheduleMethods = (
 		lockSubscription,
 		endOrRemoveSubscriptionItem,
 	} = deps;
-	const { create, findOne, findMany, update, count } = deps.ops;
+	const { create, findOne, findAll, findMany, update, count } = deps.ops;
 	const billingThresholds = createBillingThresholds(deps.ops);
 
 	const settle = async (
@@ -432,7 +432,7 @@ export const createSubscriptionScheduleMethods = (
 			const phase = phases[row.applied_phases];
 			if (!phase) return null;
 
-			const heldItems = await findMany(
+			const heldItems = await findAll(
 				"subscription_items",
 				[{ field: "subscription_id", value: subscriptionId }],
 				{ sortBy: { field: "created_at", direction: "asc" } },
@@ -448,7 +448,7 @@ export const createSubscriptionScheduleMethods = (
 			];
 			const prices = new Map(
 				(
-					await findMany("prices", [
+					await findAll("prices", [
 						{ field: "id", operator: "in", value: priceIds },
 					])
 				).map((price) => [price.id, price]),
@@ -626,7 +626,7 @@ export const createSubscriptionScheduleMethods = (
 				outcome: next ? "applied" : "completed",
 				previous: subscriptionScheduleResponse(row),
 				schedule: subscriptionScheduleResponse(settled),
-				usageItems: heldItems,
+				usageItems: [...heldItems],
 			};
 		},
 	};

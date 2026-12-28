@@ -550,6 +550,26 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(badCursor.message).not.toMatch(/select/i);
 	});
 
+	it("rejects ambiguous or malformed balance requests before accessing the SDK", async () => {
+		const url = new URL(
+			"http://127.0.0.1" + DOMAIN_LANE_BASE + "/payouts/balance",
+		);
+		const post = matchDomainRoute(routes, url, "POST");
+		if (!post.ok) throw new Error("missing balance route");
+		for (const body of [
+			null,
+			{ app: 12 },
+			{ app: "unknown" },
+			{ ap: "primary" },
+		])
+			expect((await post.route.handle(url, body)).status).toBe(400);
+		url.search = "?app=primary";
+		expect((await post.route.handle(url, { app: "b2c" })).status).toBe(400);
+		url.search = "?app=b2c&app=primary";
+		const get = matchDomainRoute(routes, url, "GET");
+		if (!get.ok) throw new Error("missing balance route");
+		expect((await get.route.handle(url)).status).toBe(400);
+	});
 	it("answers every route with its own status code", async () => {
 		const overview = routeFor(routes, `${DOMAIN_LANE_BASE}/overview`);
 		expect(await overview.route.handle(overview.url)).toMatchObject({

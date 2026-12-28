@@ -58,6 +58,14 @@
 	): CheckoutPaymentMethod[] {
 		const methods: CheckoutPaymentMethod[] = [];
 		for (const option of options) {
+			if (option.type === "free") {
+				methods.push({ id: "free", kind: "free", label: CHECKOUT_DEFAULTS.noPaymentRequiredTitle, currency: option.currency });
+				continue;
+			}
+			if (option.type === "hosted") {
+				methods.push({ id: option.id, kind: "hosted", label: option.label, currency: option.currency });
+				continue;
+			}
 			const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
 			if (methods.some((method) => method.kind === kind)) continue;
 			const label = checkoutMethodLabel(
@@ -388,6 +396,7 @@
 	$effect.pre(() => {
 		if (!client) flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
 	});
+	$effect(()=>{if(client && clientOptions?.pending)submission.resume(client,updateSubmission);});
 	const mobileAttempt = $derived(
 		clientSnapshot.current?.attempt?.type === "mobile_money" ? clientSnapshot.current.attempt : null,
 	);
@@ -1187,7 +1196,7 @@
 															><RenderNode node={option.logo} /></span
 														>{/each}</span
 												>{/if}</label
-										>{#if method.kind === "saved"}{:else if method.kind === "stablecoin"}{#if client}<MethodCollapse {open}
+										>{#if method.kind === "saved" || method.kind === "hosted" || method.kind === "free"}{:else if method.kind === "stablecoin"}{#if client}<MethodCollapse {open}
 													><div class="senly-checkout__method-body"
 														><StablecoinPayment
 															{client}
@@ -1334,6 +1343,7 @@
 											node={paymentMethodLabel ??
 												stablecoinReceipt?.paidWith ??
 												paidWith ??
+												clientOptions?.pending?.label ??
 												selectedMethod.label}
 										/></dd
 									></div

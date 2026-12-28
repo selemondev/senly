@@ -105,3 +105,14 @@ export function isOpenableHref(href: string): boolean {
 	}
 	return !BLOCKED_SCHEMES.has(scheme);
 }
+
+/** The provider validates local prefixes. Keep international numbers intact. */
+export function validatePortalPhone(
+	value: string,
+	requiredMessage: string,
+	invalidMessage: string,
+) {
+	const digits = value.replace(/\s+/g, "");
+	if (!digits) return requiredMessage;
+	return /^\+?\d{7,15}$/.test(digits) ? null : invalidMessage;
+}

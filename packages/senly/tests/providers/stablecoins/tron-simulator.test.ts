@@ -2,14 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ProviderUnavailableError } from "@senly/errors";
-import { afterAll, describe, expect, test } from "vitest";
-
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
 	createTronAdapter,
 	createTronFamily,
 	TRON_NETWORK_EVIDENCE,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import { afterAll, describe, expect, test } from "vitest";
+
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
 	adapterConformanceCases,
 	type ConformanceProvider,

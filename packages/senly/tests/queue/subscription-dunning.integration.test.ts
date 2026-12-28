@@ -29,7 +29,6 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { recoverInvoiceCharges } from "@/core/queue/workers/recover-invoice-charges";
 import { dispatchRenewalReminder } from "@/core/queue/workers/renewal-reminders";
 import {
@@ -47,9 +46,9 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -58,6 +57,9 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 import type { JsonObject } from "@/test-support/test-clock-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 type DunningRouteEndpoint =
 	| ReturnType<typeof payInvoice>
@@ -77,7 +79,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -97,7 +99,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -147,7 +149,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: `+2547${String(seq).padStart(8, "0")}` },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -230,7 +232,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 				subscription_id: subscriptionId,
 			});
@@ -251,24 +253,17 @@ describe.skipIf(skip !== null)(
 			const latest = attempts.at(-1);
 			const key = latest ? stripPrefix(latest.id) : intentId;
 			const checkoutRequestId = latest?.provider_reference ?? `ws_CO_${key}`;
-			return handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: checkoutRequestId,
-					provider_event_id: `EVT_${key}`,
-					provider_event_payload_hash: `hash_${key}`,
-					result_code: resultCode,
-					result_description:
-						resultCode === 0 ? "Success" : "Request cancelled",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			return settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: checkoutRequestId,
+				provider_event_id: `EVT_${key}`,
+				provider_event_payload_hash: `hash_${key}`,
+				result_code: resultCode,
+				result_description: resultCode === 0 ? "Success" : "Request cancelled",
+				amount: AMOUNT,
+			});
 		};
 
 		const runDunning = (
@@ -622,7 +617,7 @@ describe.skipIf(skip !== null)(
 			);
 			const blocked = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intentId,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "STARTED",

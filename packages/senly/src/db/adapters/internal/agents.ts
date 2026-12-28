@@ -63,6 +63,7 @@ export const createAgentsMethods = (
 		count,
 		create,
 		cursorPage,
+		findAll,
 		findMany,
 		findOne,
 		removeMany,
@@ -76,7 +77,7 @@ export const createAgentsMethods = (
 	> => {
 		const unique = [...new Set(policyIds)];
 		if (unique.length === 0) return new Map();
-		const rows = await findMany(
+		const rows = await findAll(
 			"agent_authorization_policy_limits",
 			[{ field: "policy_id", operator: "in", value: unique }],
 			{ sortBy: { field: "currency", direction: "asc" } },
@@ -166,7 +167,7 @@ export const createAgentsMethods = (
 					agent_identity_id: stripPrefix(policy.agent_identity_id),
 					name: policy.name,
 					active: policy.active ?? true,
-					allowed_providers: policy.allowed_providers ?? ["DARAJA"],
+					allowed_providers: policy.allowed_providers,
 					required_approvals: policy.required_approvals ?? 1,
 					approval_window_minutes: policy.approval_window_minutes ?? 1440,
 					metadata: policy.metadata ?? {},
@@ -196,7 +197,7 @@ export const createAgentsMethods = (
 		},
 
 		findAgentAuthorizationPolicyLimits: async (policyId) => {
-			const rows = await findMany(
+			const rows = await findAll(
 				"agent_authorization_policy_limits",
 				[{ field: "policy_id", value: policyId }],
 				{ sortBy: { field: "currency", direction: "asc" } },
@@ -522,7 +523,7 @@ export const createAgentsMethods = (
 				if (!page.length) break;
 				const clocked = new Set(
 					(
-						await findMany("customers", [
+						await findAll("customers", [
 							{
 								field: "id",
 								value: [...new Set(page.map((order) => order.customer_id))],

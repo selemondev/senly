@@ -1,10 +1,10 @@
+import { parseCurrency } from "./currency";
+
 /** An integer amount in the currency's minor units, paired with its ISO 4217 code. */
 export interface Money<C extends string = string> {
 	readonly amount: number;
 	readonly currency: C;
 }
-
-const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 const refuseUnsafeAmount = (amount: number, currency: string): void => {
 	if (!Number.isSafeInteger(amount)) {
@@ -20,18 +20,17 @@ const refuseCurrencyMix = (left: Money, right: Money): void => {
 			`Money in ${left.currency} cannot be combined with ${right.currency}`,
 		);
 	}
+	parseCurrency(left.currency);
 	refuseUnsafeAmount(left.amount, left.currency);
 	refuseUnsafeAmount(right.amount, right.currency);
 };
 
-/** Builds a money value; throws unless the amount is a safe integer and the code is three capital letters. */
+/** Builds a money value; throws unless the amount is a safe integer and the currency is registered. */
 export const money = <C extends string>(
 	amount: number,
 	currency: C,
 ): Money<C> => {
-	if (!CURRENCY_CODE.test(currency)) {
-		throw new RangeError(`Currency ${currency} is not a three-letter code`);
-	}
+	parseCurrency(currency);
 	refuseUnsafeAmount(amount, currency);
 	return { amount, currency };
 };

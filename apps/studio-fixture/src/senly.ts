@@ -1,4 +1,6 @@
-import { createSenly } from "@senly/core";
+import { createSenly, DEFAULT_VERSION } from "@senly/core";
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
@@ -13,9 +15,10 @@ process.env.SENLY_SECRET ??=
 const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";
 
 export const senly = createSenly({
-	version: "2026-11-26",
+	version: DEFAULT_VERSION,
 	appName: "Acme Payments",
 	testClocks: true,
+	providers: { daraja: simulator(daraja()) },
 	baseURL: process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000",
 	database: pool,
 	redis: ioRedisAdapter({

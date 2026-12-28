@@ -1,4 +1,5 @@
 import { ApiError, SenlyError } from "@senly/errors";
+import { isCurrency } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -36,10 +37,6 @@ export interface ReportingValue {
 	date: string;
 }
 
-const ISO_4217_CODE_RE = /^[A-Z]{3}$/;
-const ISO_4217_CODES: ReadonlySet<string> = new Set(
-	Intl.supportedValuesOf("currency"),
-);
 const DECIMAL_RATE_RE = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const NON_ZERO_DIGIT_RE = /[1-9]/;
 
@@ -48,12 +45,9 @@ const reportingResourceSchema = z.enum(REPORTING_RESOURCES);
 const reportingObjectIdSchema = z.string().min(1, "must be a non-empty string");
 
 export const reportingValueInputSchema = z.object({
-	currency: z
-		.string()
-		.refine(
-			(value) => ISO_4217_CODE_RE.test(value) && ISO_4217_CODES.has(value),
-			{ message: "must be a valid ISO 4217 currency code" },
-		),
+	currency: z.string().refine((value) => isCurrency(value), {
+		message: "must be a valid ISO 4217 currency code",
+	}),
 	amount: z
 		.number()
 		.refine(Number.isSafeInteger, { message: "must be a safe integer" }),

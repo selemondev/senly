@@ -2,6 +2,8 @@ import { setDefaultTimeout } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { evm } from "@senly/provider/evm";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -25,10 +27,8 @@ import { createRefund, processRefund } from "@/core/api/routes/refunds";
 import { simulateTestClockTransfer } from "@/core/api/routes/test-clocks";
 import { stripPrefix } from "@/core/db/utils";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
+import { captureProviders } from "@/core/providers/configured";
+import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleRefundCheck } from "@/core/queue/workers/neutral-refunds";
 import type { PaymentContext } from "@/core/types/context";
@@ -44,6 +44,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -106,6 +107,7 @@ describe.skipIf(skip !== null)(
 	() => {
 		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
+		let restoreCatalog: (() => void) | undefined;
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
@@ -114,6 +116,10 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			if (base === undefined) throw new Error("the registry has no Base");
+			restoreCatalog = installCatalog(
+				captureProviders({ providers: { evm: evm() }, mode: "test" }),
+			);
+			await loadBullmq();
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
@@ -142,13 +148,14 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				}),
-				paymentRegistry: new ProviderRegistry().register(
+				paymentRegistry: new ProviderRegistry().registerTwin(
 					createEvmTwin({ networks: [base] }),
 				),
 			});
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await Promise.all(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);

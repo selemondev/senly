@@ -1,15 +1,12 @@
-import { describe, expect, test } from "vitest";
-
-import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
-import {
-	createSolanaTwin,
-	SOLANA_NETWORKS,
-} from "@/core/providers/stablecoins";
 import {
 	canonicalSolanaAddress,
 	encodeBase58,
 	solanaDestinationProblem,
-} from "@/core/providers/stablecoins/solana/address";
+} from "@senly/provider/solana";
+import { createSolanaTwin, SOLANA_NETWORKS } from "@senly/provider/stablecoins";
+import { describe, expect, test } from "vitest";
+
+import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
 
 const NETWORK = SOLANA_NETWORKS[0]?.id ?? "";
 const PAYER = encodeBase58(new Uint8Array(32).fill(7));

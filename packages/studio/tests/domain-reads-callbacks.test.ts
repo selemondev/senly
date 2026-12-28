@@ -4,8 +4,7 @@ import type { DomainContext } from "../src/lanes/domain";
 import { correlationSearchQuerySchema } from "../src/lanes/domain/contract";
 import {
 	readCorrelationSearch,
-	readCallbackPayoutIds,
-	toProviderCallbackListRow,
+	toProviderCallbackListRows,
 } from "../src/lanes/domain/read";
 import type { PayoutRow, ProviderCallbackRow } from "../src/lanes/domain/read";
 
@@ -18,6 +17,7 @@ const callbackRow = (
 ): ProviderCallbackRow => ({
 	id: uuid(tail),
 	provider: "DARAJA",
+	currency: "KES",
 	route: "/daraja/callback",
 	kind: "stk",
 	source_ip: "196.201.214.200",
@@ -82,16 +82,14 @@ type Seed = {
 		created_at: Date;
 	}>;
 	intents?: Record<string, { id: string; status: string; created_at: number }>;
-	transactions?: Record<
-		string,
-		{
-			id: string;
-			status: string;
-			provider_reference: string;
-			payment_intent_id: string;
-			created_at: number;
-		}
-	>;
+	transactions?: Array<{
+		id: string;
+		status: string;
+		provider: string;
+		provider_reference: string;
+		payment_intent_id: string;
+		created_at: Date;
+	}>;
 };
 
 const contextOver = (seed: Seed) => {
@@ -104,6 +102,7 @@ const contextOver = (seed: Seed) => {
 				if (data.model === "provider_callbacks") return seed.callbacks ?? [];
 				if (data.model === "payouts") return seed.payouts ?? [];
 				if (data.model === "payment_receipts") return seed.receipts ?? [];
+				if (data.model === "transactions") return seed.transactions ?? [];
 				return [];
 			},
 		},
@@ -115,8 +114,6 @@ const contextOver = (seed: Seed) => {
 				const intent = seed.intents?.[value];
 				return intent ? { payment_intent_id: intent.id } : null;
 			},
-			findTransactionByProviderReference: async (value: string) =>
-				seed.transactions?.[value] ?? null,
 			findPaymentIntentById: async (id: string) =>
 				Object.values(seed.intents ?? {}).find((intent) => intent.id === id) ??
 				null,
@@ -143,15 +140,7 @@ const stkBody = {
 const listRows = async (seed: Seed) => {
 	const { ctx } = contextOver(seed);
 	const rows = seed.callbacks ?? [];
-	const payoutIds = await readCallbackPayoutIds(ctx, rows);
-	return rows.map((row) =>
-		toProviderCallbackListRow(
-			row,
-			row.provider_reference === null
-				? null
-				: (payoutIds.get(row.provider_reference) ?? null),
-		),
-	);
+	return toProviderCallbackListRows(ctx, rows);
 };
 
 describe("studio callback list rows", () => {
@@ -185,6 +174,28 @@ describe("studio callback list rows", () => {
 		});
 	});
 
+	it("only links a callback to its own provider's payout and masks raw payer digits", async () => {
+		const callbacks = [
+			callbackRow(9, {
+				provider_reference: "shared",
+				body: { PhoneNumber: 254712345678 },
+			}),
+			callbackRow(10, { provider: "OTHER", provider_reference: "shared" }),
+		];
+		const rows = await listRows({
+			callbacks,
+			payouts: [payoutRow(77, { originator_conversation_id: "shared" })],
+		});
+		expect(rows[1]?.object).toBeNull();
+		expect(rows[0]?.object).toEqual({ type: "payout", id: `po_${uuid(77)}` });
+		expect(rows[0]?.phone).toBe("••••5678");
+	});
+	it("never returns an unmasked number as a callback payer", async () => {
+		const rows = await listRows({
+			callbacks: [callbackRow(11, { body: { MSISDN: "+254712345678" } })],
+		});
+		expect(rows[0]?.phone).toBe("••••5678");
+	});
 	it("links a B2C result to the payout with the same originator conversation id", async () => {
 		const data = await listRows({
 			callbacks: [
@@ -233,15 +244,16 @@ describe("studio correlation search", () => {
 					created_at: 1_790_000_000,
 				},
 			},
-			transactions: {
-				ws_CO_0001: {
-					id: `txn_${uuid(70)}`,
+			transactions: [
+				{
+					id: uuid(70),
 					status: "COMPLETED",
+					provider: "DARAJA",
 					provider_reference: "ws_CO_0001",
-					payment_intent_id: intentId,
-					created_at: 1_790_000_001,
+					payment_intent_id: uuid(50),
+					created_at: new Date(1_790_000_001_000),
 				},
-			},
+			],
 			callbacks: [
 				callbackRow(1, {
 					provider_reference: "ws_CO_0001",
@@ -254,6 +266,34 @@ describe("studio correlation search", () => {
 			["payment_intent", "checkout_request_id"],
 			["transaction", "checkout_request_id"],
 		]);
+	});
+
+	it("keeps transactions with the same reference from different historical providers distinct", async () => {
+		const { ctx, wheres } = contextOver({
+			transactions: ["shop", "retired"].map((provider, index) => ({
+				id: uuid(70 + index),
+				provider,
+				provider_reference: "shared",
+				payment_intent_id: uuid(50 + index),
+				created_at: new Date("2026-11-13T12:00:00.000Z"),
+				status: "COMPLETED",
+			})),
+		});
+		const { hits } = await readCorrelationSearch(ctx, { q: "shared" });
+		expect(hits.map((hit) => hit.id)).toEqual([
+			`txn_${uuid(70)}`,
+			`txn_${uuid(71)}`,
+		]);
+		expect(wheres).toContainEqual({
+			model: "transactions",
+			where: [
+				{
+					field: "provider_reference",
+					operator: "in",
+					value: ["shared", "SHARED"],
+				},
+			],
+		});
 	});
 
 	it("finds the receipt and linked intent behind an M-PESA receipt", async () => {

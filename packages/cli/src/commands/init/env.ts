@@ -1,16 +1,11 @@
 import { randomBytes } from "node:crypto";
 
-import { describeProviders } from "@senly/core";
+import {
+	PROVIDER_ENVIRONMENT,
+	type ProviderEnvironment,
+} from "@senly/provider/catalog";
 
 import { parseEnv, parseEnvLines } from "../../core/project";
-import {
-	SOLANA_DEFAULT_RPC_URL,
-	SOLANA_LOCAL_MERCHANT_ADDRESS,
-} from "../dev/solana-accounts";
-import {
-	ANVIL_DEFAULT_RPC_URL,
-	ANVIL_MERCHANT_ADDRESS,
-} from "../dev/test-usdc";
 import type { DatabaseId, RedisId } from "./stack";
 
 export interface EnvKey {
@@ -26,15 +21,6 @@ export interface EnvBlock {
 export interface EnvAnswers {
 	databaseUrl?: string;
 }
-
-const SANDBOX_VALUES = new Map([
-	["DARAJA_ENVIRONMENT", "sandbox"],
-	["DARAJA_BUSINESS_SHORT_CODE", "174379"],
-	[
-		"DARAJA_PASS_KEY",
-		"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919",
-	],
-]);
 
 export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
@@ -70,57 +56,14 @@ export const envKeys = (input: {
 	...(input.tunnel ? TUNNEL_KEYS.map((key) => ({ key, value: "" })) : []),
 ];
 
-const EVM_INIT_KEYS: readonly EnvKey[] = [
-	{ key: "SENLY_EVM_LOCAL_ADDRESS", value: ANVIL_MERCHANT_ADDRESS },
-	{ key: "SENLY_EVM_LOCAL_RPC_URLS", value: ANVIL_DEFAULT_RPC_URL },
-	{ key: "SENLY_BASE_ADDRESS", value: "" },
-	{ key: "SENLY_BASE_RPC_URLS", value: "" },
-	{ key: "SENLY_X402_FACILITATOR_URL", value: "" },
-];
-
-const SOLANA_INIT_KEYS: readonly EnvKey[] = [
-	{ key: "SENLY_SOLANA_LOCAL_ADDRESS", value: SOLANA_LOCAL_MERCHANT_ADDRESS },
-	{ key: "SENLY_SOLANA_LOCAL_RPC_URLS", value: SOLANA_DEFAULT_RPC_URL },
-	{ key: "SENLY_SOLANA_DEVNET_ADDRESS", value: "" },
-	{ key: "SENLY_SOLANA_DEVNET_RPC_URLS", value: "" },
-	{ key: "SENLY_SOLANA_ADDRESS", value: "" },
-	{ key: "SENLY_SOLANA_RPC_URLS", value: "" },
-];
-
-const TRON_INIT_KEYS: readonly EnvKey[] = [
-	{ key: "SENLY_TRON_NILE_ADDRESS", value: "" },
-	{ key: "SENLY_TRON_NILE_API_KEY", value: "" },
-	{ key: "SENLY_TRON_ADDRESS", value: "" },
-	{ key: "SENLY_TRON_API_KEY", value: "" },
-];
-
-const FIXED_INIT_KEYS: ReadonlyMap<string, readonly EnvKey[]> = new Map([
-	["evm", EVM_INIT_KEYS],
-	["solana", SOLANA_INIT_KEYS],
-	["tron", TRON_INIT_KEYS],
-]);
-
-export const providerBlocks = (): EnvBlock[] =>
-	describeProviders().map((provider) => {
-		const fixed = FIXED_INIT_KEYS.get(provider.key);
-		if (fixed !== undefined) {
-			return {
-				title: provider.name,
-				keys: fixed.map((entry) => ({ ...entry })),
-			};
-		}
-		const keys: EnvKey[] = [];
-		for (const variable of provider.variables) {
-			if (variable.name.startsWith("SENLY_")) continue;
-			keys.push({
-				key: variable.name,
-				value: SANDBOX_VALUES.get(variable.name) ?? "",
-			});
-		}
-		return {
-			title: provider.name,
-			keys,
-		};
+export const providerBlocks = (
+	providers: readonly ProviderEnvironment[] = PROVIDER_ENVIRONMENT,
+): EnvBlock[] =>
+	providers.flatMap(({ name, template, variables }) => {
+		const keys =
+			template?.map((entry) => ({ ...entry })) ??
+			variables.map(({ name }) => ({ key: name, value: "" }));
+		return keys.length ? [{ title: name, keys }] : [];
 	});
 
 export const namesOnly = (keys: readonly EnvKey[]): EnvKey[] =>

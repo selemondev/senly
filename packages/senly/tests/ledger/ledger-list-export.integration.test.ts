@@ -156,8 +156,17 @@ describe.skipIf(skip !== null)(
 		const callRoute = async (
 			route: DirectEndpoint,
 			query: ListQuery,
+			version: "2026-11-26" | "2026-12-27" = "2026-11-26",
 		): Promise<Response> => {
-			const response = await route({ query, context, asResponse: true });
+			const response = await route({
+				query,
+				context: {
+					...context,
+					options: { ...context.options, version },
+					version,
+				},
+				asResponse: true,
+			});
 			if (!(response instanceof Response)) {
 				throw new TypeError("route did not return a Response");
 			}
@@ -418,6 +427,49 @@ describe.skipIf(skip !== null)(
 		test("an export of an empty ledger is the header alone", async () => {
 			const csv = await exportCsv();
 			expect(csv.split("\r\n")).toHaveLength(2);
+		});
+
+		test("reports the unsupported currency on the old version and returns the complete ledger on the new version", async () => {
+			await entries25();
+			await kit.pool.query(
+				`insert into ledger_entries
+					(currency, id, entry_group_id, account, direction, amount, source_type, source_id)
+				values
+					('JPY', $1, $3, 'CUSTOMER_RECEIVABLE', 'DEBIT', 901, 'invoice', 'inv_jpy'),
+					('JPY', $2, $3, 'REVENUE', 'CREDIT', 901, 'invoice', 'inv_jpy')`,
+				[uuidv7(), uuidv7(), uuidv7()],
+			);
+			for (const route of [listRoute, balancesRoute, exportRoute]) {
+				await expect(callRoute(route, {})).rejects.toMatchObject({
+					cause: {
+						errorCode: "LEDGER_CURRENCY_UNSUPPORTED",
+						statusCode: 409,
+						context: { currency: "JPY", api_version: "2026-11-26" },
+					},
+				});
+			}
+			const filtered = await exportCsv({ account: "PROVIDER_CLEARING" });
+			expect(filtered).toContain(",KES,");
+			expect(filtered).not.toContain(",JPY,");
+			const csv = await (await callRoute(exportRoute, {}, "2026-12-27")).text();
+			expect(csv).toContain(",CREDIT,901,JPY,");
+			expect(csv).toContain(",DEBIT,100,KES,");
+			const response = await callRoute(balancesRoute, {}, "2026-12-27");
+			const { data } = BalancesBodySchema.parse(await response.json());
+			expect(data).toContainEqual({
+				currency: "JPY",
+				account: "REVENUE",
+				credit: 901,
+				debit: 0,
+				net: 901,
+			});
+			expect(data).toContainEqual({
+				currency: "KES",
+				account: "PROVIDER_CLEARING",
+				credit: 0,
+				debit: 1_300,
+				net: -1_300,
+			});
 		});
 
 		test("ledger balances on 2026-11-26 publish provider-neutral account names per currency", async () => {

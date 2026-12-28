@@ -484,12 +484,12 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		if (lines.length === 0) return;
 
 		const priceIds = [...new Set(lines.map((line) => line.price_id!))];
-		const prices = await findMany("prices", [
+		const prices = await findAll("prices", [
 			{ field: "id", value: priceIds, operator: "in" },
 		]);
 		const productIds = [...new Set(prices.map((price) => price.product_id))];
 		const products = productIds.length
-			? await findMany("products", [
+			? await findAll("products", [
 					{ field: "id", value: productIds, operator: "in" },
 				])
 			: [];
@@ -577,7 +577,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		);
 	};
 
-	const roundInvoiceToWholeShilling = async (
+	const roundInvoiceToPaymentStep = async (
 		invoiceId: string,
 	): Promise<DbInvoice | null> => {
 		const invoice = await findOne("invoices", [
@@ -692,7 +692,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 	};
 
 	const findCurrentPeriodInvoices = async (subscription: DbSubscription) => {
-		const invoices = await findMany("invoices", [
+		const invoices = await findAll("invoices", [
 			{ field: "subscription_id", value: subscription.id },
 			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
 		]);
@@ -772,7 +772,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		}
 		const intentIds = [...allIntentIds].sort();
 		const intents = intentIds.length
-			? await findMany(
+			? await findAll(
 					"payment_intents",
 					[{ field: "id", value: intentIds, operator: "in" }],
 					{ lock: "update", sortBy: { field: "id", direction: "asc" } },
@@ -840,6 +840,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				invoiceCashRemaining -= refundable;
 				used.set(intent.id, (used.get(intent.id) ?? 0) + refundable);
 				const provider = providerOfIntent(intent);
+				if (provider === null) continue;
 				sources.push({
 					paymentIntentId: intent.id,
 					provider,
@@ -865,6 +866,13 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		const refunds: DbRefund[] = [];
 		for (const [paymentIntentId, amount] of totals) {
 			const intent = intentById.get(paymentIntentId)!;
+			const provider = providerOfIntent(intent);
+			if (provider === null) throw prorationRefundNotAvailable();
+			const prepared = await options.prepareRefund?.({
+				intentId: addPrefix("payment_intents", intent.id),
+				provider,
+				amount,
+			});
 			refunds.push(
 				await create("refunds", {
 					payment_intent_id: intent.id,
@@ -873,7 +881,13 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 					currency: intent.currency,
 					reason: "OTHER",
 					status: RefundStatus.PROCESSING,
-					provider: providerOfIntent(intent),
+					provider,
+					...(prepared && {
+						reference: prepared.reference,
+						provider_metadata: {
+							configured_refund: prepared.configured_refund,
+						},
+					}),
 					description: `Unused time on canceled subscription ${addPrefix("subscriptions", subscription.id)}`,
 					idempotency_key: `subscription_cancel:${subscription.id}:${intent.id}`,
 					test_clock_id: intent.test_clock_id,
@@ -1350,7 +1364,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		recalculateInvoiceTotals,
 		refundUnusedPeriod,
 		retaxPricedLines,
-		roundInvoiceToWholeShilling,
+		roundInvoiceToPaymentStep,
 		settleEndingPeriodProrationCredits,
 		syncStandaloneInvoiceDiscountRedemptions,
 		writeInvoiceFields,

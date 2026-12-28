@@ -570,6 +570,7 @@ describe.skipIf(skip !== null)(
 		it("links a payment intent's detail to the receipt that matched or claimed it", async () => {
 			const paid = await readPaymentIntentDetail(ctx, `pi_${INTENT_PAID}`);
 			expect(paid.paybillReceiptId).toBe(uuid("7000"));
+			expect(paid.intent.providerTransactionId).toBe("SLK4AAAA01");
 
 			const claimed = await readPaymentIntentDetail(ctx, `pi_${INTENT_CLAIM}`);
 			expect(claimed.paybillReceiptId).toBe(uuid("7002"));
@@ -584,6 +585,49 @@ describe.skipIf(skip !== null)(
 
 			const stk = await readTransactionDetail(ctx, `txn_${TXN_STK}`);
 			expect(stk.paybillReceiptId).toBeNull();
+			expect(stk.transaction).toMatchObject({
+				channel: null,
+				receiptNumber: null,
+			});
+			expect(paybill.transaction).toMatchObject({
+				channel: null,
+				receiptNumber: "SLK4AAAA01",
+			});
+		});
+
+		it("uses the attempt allocated to a receipt even after another flow was tried", async () => {
+			await kit.pool.query(
+				`insert into payment_attempts
+				 (id, payment_intent_id, provider, network, account, flow, status, amount, currency,
+				  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount, created_at, updated_at)
+				 values ($1, $3, 'DARAJA', 'mpesa', '600984', 'PUSH_PROMPT', 'SUCCEEDED',
+				  250000, 'KES', 'KES', 'KES', 2, 'KES', 250000, $4, $4),
+				 ($2, $3, 'DARAJA', 'mpesa', '600984', 'UNSOLICITED', 'SUCCEEDED_LATE',
+				  250000, 'KES', 'KES', 'KES', 2, 'KES', 250000, $5, $5)`,
+				[uuid("8000"), uuid("8001"), INTENT_PAID, at(0), at(MINUTE)],
+			);
+			await kit.pool.query(
+				`update payment_intents set latest_attempt_id = $1 where id = $2`,
+				[uuid("8001"), INTENT_PAID],
+			);
+			await kit.pool.query(
+				`insert into payment_receipt_allocations (id, receipt_id, payment_intent_id, attempt_id, amount, currency, created_at)
+				 values ($1, $2, $3, $4, 250000, 'KES', $5)`,
+				[uuid("9000"), uuid("7000"), INTENT_PAID, uuid("8000"), at(0)],
+			);
+			const { transaction } = await readTransactionDetail(ctx, `txn_${TXN}`);
+			expect(transaction.channel).toBe("push_prompt");
+			await kit.pool.query(
+				`update payment_receipts set transaction_record_id = null where id = $1`,
+				[uuid("7000")],
+			);
+			await kit.pool.query(
+				`update payment_attempts set receipt_id = $1, provider_reference = 'SLK4AAAA01' where id = $2`,
+				[uuid("7000"), uuid("8000")],
+			);
+			const fromAttempt = await readTransactionDetail(ctx, `txn_${TXN}`);
+			expect(fromAttempt.paybillReceiptId).toBe(uuid("7000"));
+			expect(fromAttempt.transaction.receiptNumber).toBe("SLK4AAAA01");
 		});
 	},
 );

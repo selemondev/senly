@@ -20,7 +20,6 @@ import {
 	PaymentIntentStatus,
 	Price,
 	SubscriptionStatus,
-	toKenyanPhoneNumber,
 } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -112,24 +111,32 @@ import {
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import {
+	isConfiguredCharge,
+	readCharge,
+} from "@/core/payments/configured-charge";
+import {
 	isOnAmountStep,
 	refuseAmountOffStep,
 } from "@/core/payments/money-scale";
-import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
+import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit";
+import { hasPromptStatusCheckEnded } from "@/core/payments/prompt-status-check";
 import {
 	paymentErrorSource,
 	type PaymentErrorRegistry,
 } from "@/core/payments/provider-errors";
-import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
+import { storedPhone } from "@/core/payments/stored-phone";
 import {
 	priceAvailability,
 	priceNotActiveError,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
-import { currencySupportsPushPrompt } from "@/core/providers/catalog";
+import {
+	currencySupportsPushPrompt,
+	promptProvider,
+} from "@/core/providers/catalog";
+import { checkProviderState } from "@/core/providers/configured";
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	BuyerReportTransactionRequest,
@@ -149,6 +156,7 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	CheckoutSessionLineAmount,
@@ -160,7 +168,6 @@ import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
 import {
-	buildBuyerPaymentOptions,
 	BUYER_ATTEMPT_POLL_LIMIT,
 	buyerAttemptResponse,
 	type BuyerPayRequestBody,
@@ -183,6 +190,13 @@ import {
 	RETRYABLE_PRIOR_INTENT_STATUSES,
 	supersedeEndedPrompt,
 } from "../pay/link-payment";
+import {
+	configuredCheckout,
+	checkoutOptions,
+	transferSelection,
+	freeSelection,
+	submitConfiguredCheckout,
+} from "./configured";
 
 const checkoutSessionExample = {
 	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
@@ -407,7 +421,9 @@ const priceSession = async (
 					...entry.discount,
 					percent_off: resolved.percent_off,
 					amount_off: resolved.amount_off,
-					currency: resolved.currency ? parseCurrency(resolved.currency) : null,
+					currency: resolved.currency
+						? parsePublishedCurrency(resolved.currency)
+						: null,
 					minimum_amount: resolved.minimum_amount,
 					maximum_discount_amount: resolved.maximum_discount_amount,
 				};
@@ -540,8 +556,7 @@ const findPublicPayment = async (
 	}
 	const failureCode = intent.latest_attempt?.last_error?.code ?? null;
 	const provider =
-		(await internalAdapter.findPaymentIntentPayer(intent.id))?.provider ??
-		"DARAJA";
+		(await internalAdapter.findPaymentIntentPayer(intent.id))?.provider ?? "";
 	return {
 		status: hasFailedAttempt ? PaymentIntentStatus.FAILED : intent.status,
 		failure_code: failureCode,
@@ -862,7 +877,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							}
 							implicitCurrency = price.currency;
 						}
-						const targetCurrency = sessionCurrency ?? price.currency;
+						const targetCurrency: Currency = sessionCurrency ?? price.currency;
 						sessionCurrency = targetCurrency;
 						const resolved = await findPriceAmountIn(
 							ctx.context.adapter,
@@ -1228,28 +1243,30 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 					const { totals } = await priceSession(ctx.context, session);
 					const currency =
 						totals.lines[0]?.currency ?? session.currency ?? PUBLISHED_CURRENCY;
-					const router = ctx.context.paymentRegistry.router();
-					const testClock = Boolean(session.test_clock_id);
-					const options = await filterBuyerPaymentOptions(
+					const configured = configuredCheckout(ctx.context, session);
+					if (configured) ctx.setHeader("Cache-Control", "no-store");
+					const options = await checkoutOptions(
 						ctx.context,
-						router,
-						buildBuyerPaymentOptions(
-							router,
-							{
-								currency,
-								alternateCurrencies: session.alternate_currencies,
-								testClock,
-							},
-							{
-								walletConnectProjectId:
-									ctx.context.options.walletConnectProjectId,
-							},
-						),
-						{ testClock },
+						session,
+						currency,
+						totals.total,
 					);
+					const pending =
+						configured && session.payment_intent_id
+							? (
+									await ctx.context.internalAdapter.findLatestPaymentAttempts([
+										session.payment_intent_id,
+									])
+								).get(session.payment_intent_id)
+							: null;
 					return ctx.json(
 						{
 							object: "payment_options" as const,
+							...(pending &&
+								isConfiguredCharge(pending) &&
+								isLivePaymentAttempt(pending) && {
+									pending: { label: readCharge(ctx.context, pending).label },
+								}),
 							currency,
 							amount_subtotal: totals.subtotal,
 							amount_discount: totals.discount,
@@ -1342,6 +1359,19 @@ export const retrieveCheckoutSessionAttemptByPublicToken = (
 						record?.id ?? `cs:${session.id}`,
 						BUYER_ATTEMPT_POLL_LIMIT,
 					);
+					if (record && isConfiguredCharge(record)) {
+						await checkProviderState(ctx.context);
+						if (
+							view &&
+							isLivePaymentAttempt(record) &&
+							!isCheckoutSessionOpen(session)
+						) {
+							return buyerAttemptResponse(ctx.request, {
+								...view,
+								stage: "expired",
+							});
+						}
+					}
 					return buyerAttemptResponse(ctx.request, view);
 				},
 			);
@@ -1404,7 +1434,7 @@ export const reportCheckoutSessionTransactionByPublicToken = (
 
 const normalizeRoutePhone = (route: PaymentRoute): string | null =>
 	route.network.payer.type === "phone" && route.payer !== null
-		? (toKenyanPhoneNumber(route.payer) ?? route.payer)
+		? (storedPhone(route.payer) ?? route.payer)
 		: null;
 
 const buyerPaymentMethodOpenApiSchema = {
@@ -1523,7 +1553,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						},
 						"200": {
 							description:
-								"Nothing to pay: a discount or a trial brings the session to KES 0, so the session completed without a payment",
+								"A discount or trial reduced the total to zero. The session completed without a payment.",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1549,7 +1579,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, an amount not in whole shillings or above the M-PESA limit, or a payment method inactive on this server",
+							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, an amount outside the provider's limits or payment increments, or a payment method inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
@@ -1594,19 +1624,43 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const explicitMethod = parseExplicitBuyerPaymentMethod(ctx.body);
+			const { internalAdapter } = ctx.context;
+			const session =
+				await internalAdapter.findCheckoutSessionByPublicToken(token);
+			const configured = session && configuredCheckout(ctx.context, session);
+			const free = configured && freeSelection.safeParse(ctx.body).success;
+			if (
+				session &&
+				configured &&
+				!free &&
+				ctx.body &&
+				Object.hasOwn(ctx.body, "selection") &&
+				!transferSelection.safeParse(ctx.body).success
+			) {
+				ctx.setHeader("Cache-Control", "no-store");
+				const result = await submitConfiguredCheckout(
+					ctx.context,
+					session,
+					ctx.body,
+					readIdempotencyKey(ctx) ?? undefined,
+					ctx.context.requestId,
+				);
+				return ctx.json(result, {
+					status: result.status === "pending" ? 202 : 200,
+				});
+			}
+			const explicitMethod = free
+				? null
+				: parseExplicitBuyerPaymentMethod(ctx.body);
 			const isStablecoinSelection =
 				explicitMethod !== null &&
 				"type" in explicitMethod &&
 				explicitMethod.type === "stablecoin";
+			if (configured && isStablecoinSelection)
+				await checkProviderState(ctx.context);
 			const isSavedSelection =
 				explicitMethod !== null && "id" in explicitMethod;
 			const phonePayload = extractBuyerPayPhone(ctx.body);
-			const { internalAdapter } = ctx.context;
-
-			const session =
-				await internalAdapter.findCheckoutSessionByPublicToken(token);
-
 			if (!session) {
 				if (!isStablecoinSelection && !isSavedSelection) {
 					requirePaymentPhoneNumber(phonePayload);
@@ -1656,13 +1710,15 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							session.mode === CheckoutSessionMode.SUBSCRIPTION &&
 							currencySupportsPushPrompt(session.currency);
 						const requiresRawPhone =
+							!free &&
 							!isStablecoinSelection &&
 							!isSavedSelection &&
 							(session.mode !== CheckoutSessionMode.SUBSCRIPTION ||
 								subscriptionUsesPushPrompt);
-						const phoneNumber = requiresRawPhone
-							? requirePaymentPhoneNumber(phonePayload)
-							: "";
+						const resolvePhoneNumber = () =>
+							requiresRawPhone
+								? requirePaymentPhoneNumber(phonePayload, session.currency)
+								: "";
 
 						if (
 							await internalAdapter.findAgentOrderByCheckoutSessionId(
@@ -1785,6 +1841,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							};
 						}
 
+						if (free) throw changedPromotionCodeRefusal();
 						const checkoutCurrency =
 							pricedLines[0]?.currency ?? session.currency;
 						if (!subscriptionMode) {
@@ -1796,20 +1853,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									.amountRules(checkoutCurrency),
 							);
 						}
-						const assertDarajaActive = () =>
+						const assertPromptActive = () =>
 							ctx.context.paymentRegistry.assertActive(
-								"DARAJA",
+								promptProvider(checkoutCurrency),
 								"buyer",
 								session.test_clock_id,
 							);
-						if (
-							!isStablecoinSelection &&
-							!isSavedSelection &&
-							(!subscriptionMode || (subscriptionUsesPushPrompt && amount > 0))
-						) {
-							assertDarajaActive();
-						}
-
 						const pendingResponse = async (paymentIntentId: string | null) => {
 							const { view } = await latestBuyerAttemptForIntent(
 								ctx.context,
@@ -1865,7 +1914,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							await refusePromptOnOtherPhone(
 								internalAdapter,
 								existingPaymentIntent,
-								phoneNumber,
+								resolvePhoneNumber(),
 								{
 									noun: "checkout session",
 									guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
@@ -1873,9 +1922,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							);
 							return await pendingResponse(existingPaymentIntent.id);
 						}
+						const phoneNumber = resolvePhoneNumber();
+						if (
+							!isStablecoinSelection &&
+							!isSavedSelection &&
+							(!subscriptionMode || (subscriptionUsesPushPrompt && amount > 0))
+						) {
+							assertPromptActive();
+						}
 						if (
 							existingPaymentIntent &&
-							(await hasStkStatusCheckEnded(
+							(await hasPromptStatusCheckEnded(
 								internalAdapter,
 								existingPaymentIntent,
 								checkedAt,
@@ -1893,7 +1950,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 										explicitMethod.type === "mobile_money"
 										? { ...explicitMethod, phone: phoneNumber }
 										: explicitMethod
-									: { provider: "DARAJA", phone: phoneNumber };
+									: { provider: promptProvider(currency), phone: phoneNumber };
 							return resolveConfirm(ctx.context, {
 								intent: {
 									id: null,
@@ -1964,7 +2021,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												if (
 													subscriptionUsesPushPrompt &&
 													!ctx.context.paymentRegistry.has(
-														"DARAJA",
+														promptProvider(checkoutCurrency),
 														session.test_clock_id,
 													) &&
 													(await findCheckoutSubscriptionInvoiceDue(
@@ -1972,7 +2029,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 														start.subscription.id,
 													))
 												) {
-													assertDarajaActive();
+													assertPromptActive();
 												}
 												return start;
 											},
@@ -2828,7 +2885,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								{
 									beforeEnqueue: resolvedPhone
 										? () =>
-												consumeStkPromptAllowance(ctx.context, {
+												consumePhonePromptAllowance(ctx.context, {
 													paymentLinkId: session.id,
 													phoneNumber: resolvedPhone,
 													testClockId: session.test_clock_id,

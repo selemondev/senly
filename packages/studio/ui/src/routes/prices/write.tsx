@@ -48,10 +48,7 @@ import {
 } from "react";
 import type { ChangeEvent, ReactElement, Ref } from "react";
 
-import {
-	priceUpdateInputSchema,
-	publishedCurrencySchema,
-} from "../../../../src/lanes/domain/contract";
+import { priceUpdateInputSchema } from "../../../../src/lanes/domain/contract";
 import type {
 	BillingInterval,
 	PriceCreateResult,
@@ -68,15 +65,16 @@ import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { WriteForm } from "../../components/write-form";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { amountExample, INTEGER_MAX } from "../../lib/money-input";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchivePrice,
 	useCreatePrice,
 	usePrice,
-	useProviderReport,
 	useUpdatePrice,
 	useUpdateProduct,
 } from "../../lib/queries";
+import { useBillingCurrencies } from "../../lib/use-billing-currencies";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard, MetadataEditor } from "../customers/write";
@@ -94,7 +92,6 @@ import {
 	boundFrom,
 	editTier,
 	emptyPriceForm,
-	INTEGER_MAX,
 	MAX_TRIAL_DAYS,
 	PRICING_MODELS,
 	priceAggregation,
@@ -393,7 +390,7 @@ export const PriceFormFields = ({
 	disabled,
 	lifecycle = true,
 	metadata = true,
-	currencies = [],
+	currencies,
 	onChange,
 	onErrors,
 }: {
@@ -402,7 +399,7 @@ export const PriceFormFields = ({
 	disabled: boolean;
 	lifecycle?: boolean;
 	metadata?: boolean;
-	currencies?: readonly string[];
+	currencies: readonly string[];
 	onChange: Patch;
 	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
 }): ReactElement => {
@@ -421,17 +418,9 @@ export const PriceFormFields = ({
 			plural ? many : one,
 		]),
 	);
-	const currencyOptions = useMemo(() => {
-		const set = new Set(
-			currencies.length ? currencies : publishedCurrencySchema.options,
-		);
-		const current = values.currency.trim().toUpperCase();
-		if (current !== "") set.add(current);
-		return [...set];
-	}, [currencies, values.currency]);
 	const currencyItems = useMemo(
-		() => Object.fromEntries(currencyOptions.map((code) => [code, code])),
-		[currencyOptions],
+		() => Object.fromEntries(currencies.map((code) => [code, code])),
+		[currencies],
 	);
 
 	return (
@@ -457,7 +446,7 @@ export const PriceFormFields = ({
 								<SelectValue placeholder="Choose currency" />
 							</SelectTrigger>
 							<SelectContent>
-								{currencyOptions.map((code) => (
+								{currencies.map((code) => (
 									<SelectItem key={code} value={code}>
 										{code}
 									</SelectItem>
@@ -537,7 +526,7 @@ export const PriceFormFields = ({
 								values.currency,
 							)}
 							required
-							placeholder="0.00"
+							placeholder={amountExample(0, values.currency)}
 							value={values.amount}
 							error={errors.amount}
 							disabled={disabled}
@@ -848,12 +837,7 @@ export const PriceCreateSheet = ({
 	onCreated: (result: PriceCreateResult, makeDefault: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const report = useProviderReport(client);
-	const currencies = useMemo(
-		() => report.data?.currencies ?? [],
-		[report.data],
-	);
-	const defaultCurrency = currencies[0] ?? "";
+	const { currencies, defaultCurrency } = useBillingCurrencies(client);
 	const source = prefill === undefined ? null : JSON.stringify(prefill);
 	const [form, setForm] = useState<CreateForm>(() =>
 		createFormFor(prefill, defaultCurrency),

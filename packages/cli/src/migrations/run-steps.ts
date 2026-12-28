@@ -37,13 +37,22 @@ const MYSQL_ISOLATION_LEVELS = new Map<string, string>([
 	["SERIALIZABLE", "serializable"],
 ]);
 
-export const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
-	new Set(
-		// SAFETY: withMigrationPlan diffs this $schema as a SchemaInput; toSchemaIR throws on anything else.
-		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
-			(table) => table.name,
+export const schemaScopeOf = (loaded: LoadedConfig) => {
+	// SAFETY: withMigrationPlan passes the same schema to diffSchema.
+	const { tables } = toSchemaIR(loaded.instance.$schema as SchemaInput);
+	return {
+		schemaTables: new Set(tables.map((table) => table.name)),
+		currencyColumns: new Set(
+			tables.flatMap((table) =>
+				table.foreignKeys
+					.filter((key) => key.references.table === "currencies")
+					.flatMap((key) =>
+						key.columns.map((column) => `${table.name}.${column.name}`),
+					),
+			),
 		),
-	);
+	};
+};
 
 export interface StepConnection {
 	query: QueryFn;
@@ -53,6 +62,7 @@ export interface StepConnection {
 export interface StepRun extends StepConnection {
 	steps: readonly MigrationStep[];
 	schemaTables: ReadonlySet<string>;
+	currencyColumns?: ReadonlySet<string>;
 	rerun: string;
 	instanceSecret?: string | undefined;
 	onWrite?: () => void;
@@ -238,8 +248,10 @@ export interface Retiring {
 	retiringColumns: StepColumn[];
 }
 
-export const retiringOf = async (run: StepRun): Promise<Retiring> => {
-	const pending = await pendingSteps(run);
+export const retiringOf = async (run: StepRun): Promise<Retiring> =>
+	retiringFor(await pendingSteps(run));
+
+export const retiringFor = (pending: readonly MigrationStep[]): Retiring => {
 	return {
 		retiring: pending.flatMap((step) => step.retires ?? []),
 		retiringColumns: pending.flatMap((step) => step.retiresColumns ?? []),
@@ -273,15 +285,45 @@ export const recordCreatedSteps = async (
 	return recorded;
 };
 
+const preflight = async (
+	run: StepRun,
+	pending: readonly MigrationStep[],
+	apply: boolean,
+): Promise<string[]> => {
+	const held: string[] = [];
+	for (const step of run.steps) {
+		if (
+			!step.preflight ||
+			!step.tables.every((name) => run.schemaTables.has(name))
+		)
+			continue;
+		const write = step.preflight({
+			dialect: run.dialect,
+			schemaTables: run.schemaTables,
+			currencyColumns: run.currencyColumns,
+			recorded: !pending.includes(step),
+		});
+		if (await write.done(run.query)) continue;
+		if (!apply) {
+			held.push(step.id);
+			continue;
+		}
+		run.onWrite?.();
+		await write.run(run.query);
+	}
+	return held;
+};
+
 export const stepsBeforeDiff = async (run: StepRun): Promise<string[]> => {
 	const held: string[] = [];
-	for (const step of await pendingSteps(run)) {
+	const pending = await pendingSteps(run);
+	for (const step of pending) {
 		if (step.position !== "before_diff") continue;
 		if (!(await allTablesExist(run, step.tables))) continue;
 		if (await step.isApplied(run.query, run.dialect)) continue;
 		held.push(step.id);
 	}
-	return held;
+	return held.length > 0 ? held : preflight(run, pending, false);
 };
 
 export const runPendingSteps = async (
@@ -291,7 +333,8 @@ export const runPendingSteps = async (
 	const { query, dialect } = run;
 	const applied: string[] = [];
 	const left: string[] = [];
-	for (const step of await pendingSteps(run)) {
+	const pending = await pendingSteps(run);
+	for (const step of pending) {
 		if (step.position !== position) continue;
 		if (!(await allTablesExist(run, step.tables))) {
 			left.push(step.id);
@@ -335,6 +378,7 @@ export const runPendingSteps = async (
 		await recordStep(run, step.id);
 		applied.push(step.id);
 	}
+	if (position === "before_diff") await preflight(run, pending, true);
 	return applied;
 };
 

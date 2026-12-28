@@ -249,10 +249,10 @@ export const listTransactionSiblingReceipts = async (
 		transaction: string;
 		lock?: "update";
 	},
-): Promise<DbPaymentReceipt[]> => {
+): Promise<readonly DbPaymentReceipt[]> => {
 	if (adapter.findMany === undefined) return [];
 	const ops = getAdapterOperations(adapter);
-	return ops.findMany(
+	return ops.findAll(
 		"payment_receipts",
 		[
 			{ field: "provider", value: input.provider },

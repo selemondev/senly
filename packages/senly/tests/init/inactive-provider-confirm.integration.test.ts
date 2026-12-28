@@ -1,9 +1,9 @@
 import { setDefaultTimeout } from "bun:test";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
-import { QueueEvents } from "bullmq";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -19,24 +19,22 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
-import {
-	currentPromptRound,
-	readAttemptRound,
-} from "@/core/payments/attempts/attempt-rounds";
-import { describeProviders } from "@/core/providers/catalog";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
+import { captureProviders } from "@/core/providers/configured";
+import { enqueueAttemptSendJob } from "@/core/queue/queues/jobs";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -60,11 +58,13 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let client: Redis;
+		const active = createTestPaymentRegistry();
+		let restoreCatalog: (() => void) | undefined;
 		const fetchCalls: string[] = [];
 
 		beforeAll(async () => {
 			[kit, redis] = await Promise.all([
-				createTestDatabase(),
+				createTestDatabase("2026-11-26", () => active),
 				createTestRedis(),
 			]);
 			client = new Redis({
@@ -76,6 +76,7 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			active.shutdown();
 			client?.disconnect();
 			await Promise.allSettled([kit?.teardown(), redis?.teardown()]);
 		}, 60_000);
@@ -87,20 +88,21 @@ describe.skipIf(skip !== null)(
 			);
 			vi.stubEnv("NODE_ENV", "test");
 			vi.stubEnv("SENLY_STUDIO", undefined);
-			for (const { variables } of describeProviders()) {
-				for (const { name } of variables) vi.stubEnv(name, undefined);
-			}
-			const realFetch = globalThis.fetch;
+			for (const { name } of Object.values(daraja().config))
+				vi.stubEnv(name, undefined);
 			vi.stubGlobal(
 				"fetch",
 				vi.fn((input: string | URL | Request, init?: RequestInit) => {
 					fetchCalls.push(input instanceof Request ? input.url : String(input));
-					return realFetch(input, init);
+					throw new Error(
+						"Unexpected network call during inactive-provider confirmation",
+					);
 				}),
 			);
 		});
 
 		afterEach(async () => {
+			restoreCatalog?.();
 			await closeRunningSenly();
 			vi.unstubAllEnvs();
 			vi.unstubAllGlobals();
@@ -126,13 +128,23 @@ describe.skipIf(skip !== null)(
 				redis: ioRedisAdapter({ client: client as never }),
 				telemetry: { enabled: false },
 			} as never) as Payment<SenlyOptions>;
-			return { context: await senly.$context, queues: await senly.$queues };
+			const runtime = await senly.$context;
+			restoreCatalog = installCatalog(
+				captureProviders({ providers: { daraja: daraja() } }),
+			);
+			return {
+				context: {
+					...runtime,
+					paymentRegistry: createInactivePaymentRegistry(),
+				},
+				queues: await senly.$queues,
+			};
 		};
 
 		it("starts with only SENLY_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
 			const { context, queues } = await start();
 
-			expect(context.paymentRegistry.has("DARAJA")).toBe(false);
+			expect(context.paymentRegistry.has("daraja")).toBe(false);
 
 			const customer = await kit.internalAdapter.createCustomer({
 				email: "wanjiku@example.com",
@@ -144,7 +156,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const waitingBefore = await queues?.payment.count();
 			const idempotencyBefore = await rowCount("idempotency_records");
@@ -188,7 +200,9 @@ describe.skipIf(skip !== null)(
 				statusCode: 400,
 				context: {
 					provider: "daraja",
-					networks: [expect.objectContaining({ id: "mpesa", state: "unset" })],
+					networks: [
+						expect.objectContaining({ id: "mpesa", state: "incomplete" }),
+					],
 				},
 			});
 			expect(mpesaRefusal.guidance?.action).toContain(
@@ -225,7 +239,7 @@ describe.skipIf(skip !== null)(
 			expect(fetchCalls.filter((url) => url.includes("safaricom"))).toEqual([]);
 		});
 
-		it("hands workers the inactive client: a queued STK job sends nothing and records payment_method_inactive", async () => {
+		it("defers a queued prompt when its provider is not configured at worker startup without sending or losing the attempt", async () => {
 			const { queues } = await start();
 			if (!queues) throw new Error("the instance started without queues");
 			const customer = await kit.internalAdapter.createCustomer({
@@ -238,48 +252,29 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345679",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 				created.id,
 			);
 			if (!confirmed) throw new Error("the intent could not be confirmed");
 
-			const events = new QueueEvents(queues.payment.name, {
-				connection: { host: redis.host, port: redis.port },
-				prefix: queues.payment.opts.prefix,
+			const attempt = confirmed.latest_attempt;
+			if (!attempt) throw new Error("Expected an unsent payment attempt");
+			const job = await enqueueAttemptSendJob(queues, {
+				attempt_id: attempt.id,
+				network: attempt.network,
+				explicit_confirmation: true,
 			});
-			await events.waitUntilReady();
-			const job = await enqueuePaymentInitiation(
-				queues,
-				{
-					payment_intent_id: confirmed.id,
-					provider: "DARAJA",
-					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-					amount: confirmed.amount,
-					currency: confirmed.currency,
-					initiation_attempt: currentPromptRound(
-						await readAttemptRound(kit.internalAdapter, confirmed.id),
-					),
-				},
-				{ attempts: 1 },
+			await vi.waitFor(
+				async () => expect(await job.getState()).toBe("delayed"),
+				{ timeout: 20000 },
 			);
-			let failure: Error | null = null;
-			try {
-				await job.waitUntilFinished(events, 20_000);
-			} catch (error) {
-				failure = error instanceof Error ? error : new Error(String(error));
-			}
-			await events.close();
-			const after = await kit.internalAdapter.findPaymentIntentById(
-				confirmed.id,
-			);
-
-			expect(failure).toMatchObject({
-				message: expect.stringContaining("M-PESA is inactive on this server:"),
-			});
-			expect(after?.latest_attempt?.last_error).toMatchObject({
-				code: "payment_method_inactive",
+			const after = await kit.internalAdapter.findPaymentAttempt(attempt.id);
+			expect(after).toMatchObject({
+				status: "STARTED",
+				sent_at: null,
+				provider_reference: null,
 			});
 			expect(fetchCalls.filter((url) => url.includes("safaricom"))).toEqual([]);
 		});

@@ -6,7 +6,6 @@ import { buildSchema } from "@senly/schema/engine";
 import { CollectionMethod, Currency, TaxBehavior } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import { addPrefix } from "@/core/db/utils";
 import { setDiscountCurrencyOption } from "@/core/discounts/currency-options";
 import {
@@ -54,7 +53,7 @@ const releasedCurrency: ColumnIR = defineTable("before", {
 		.notNull(),
 }).columns.currency;
 
-const current = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
+const previousTables = resolveSenlyTablesAtVersion("2026-11-26").tables;
 
 const oldPercentageRangeCheck = defineTable(
 	"discounts",
@@ -117,9 +116,9 @@ const released = (table: TableIR): TableIR => {
 };
 
 const releasedSchema = buildSchema({
-	schemaVersion: SENLY_TABLES_VERSION,
+	schemaVersion: "2026-11-26",
 	tables: Object.fromEntries(
-		Object.entries(current)
+		Object.entries(previousTables)
 			.filter(([, builder]) => !NEW_TABLES.has(builder.name))
 			.map(([key, builder]) => {
 				if (!("$ir" in builder)) return [key, builder];

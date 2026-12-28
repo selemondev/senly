@@ -1,11 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { inspectProviders } from "@senly/core";
 import { cliWebhookSecret, signsWithInstanceKey } from "@senly/core/security";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
 import { reportCancel } from "../core/abort";
 import { requireMatchingCore } from "../core/app-version";
-import { discoverConfig } from "../core/config";
+import { discoverConfig, providerSettings } from "../core/config";
 import {
 	apiErrorAgent,
 	apiErrorMessage,
@@ -418,6 +419,16 @@ export default defineCommand({
 		latencyMs: t.optional(t.number("Time the target took")),
 		error: t.optional(t.any("Failure of the forward or of the payment")),
 		callbackUrl: t.optional(t.string("Public callback URL")),
+		callbacks: t.optional(
+			t.array(
+				t.object({
+					registration: t.string(),
+					name: t.string(),
+					method: t.enum(["GET", "POST"]),
+					url: t.string(),
+				}),
+			),
+		),
 		forwardTo: t.optional(t.string("Forward target URL")),
 		secret: t.optional(
 			t.string("whsec_ secret that signs forwarded events, without --secret"),
@@ -525,11 +536,20 @@ export default defineCommand({
 			});
 		}
 
-		const callbackUrl = new URL(
-			"payment_intents/callback",
-			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,
-		).toString();
-		output.note(callbackUrl, "Callback URL");
+		const report = await inspectProviders({
+			...providerSettings(loaded),
+			baseURL: tunnel.url,
+			basePath: new URL(app.apiURL).pathname,
+			plugins: [],
+		});
+		const callbacks = report.providers.flatMap(({ key, callbacks }) =>
+			(callbacks ?? []).flatMap(({ name, method, url, automatic }) =>
+				automatic ? [] : [{ registration: key, name, method, url }],
+			),
+		);
+		const callbackUrl = callbacks.length === 1 ? callbacks[0]?.url : undefined;
+		for (const { registration, name, method, url } of callbacks)
+			output.note(url, `${registration} / ${name} (${method})`);
 		reportCancel({ state: "Stopped listening." });
 
 		let lastEventId: string | undefined;
@@ -579,7 +599,9 @@ export default defineCommand({
 						if (live) output.success(`Connected to ${app.origin}`);
 						output.info("Listening for payments. Press Ctrl+C to stop.");
 						if (output.json)
-							output.print(JSON.stringify({ event: "listening", callbackUrl }));
+							output.print(
+								JSON.stringify({ event: "listening", callbackUrl, callbacks }),
+							);
 					}
 					const parser = createSseParser();
 					const decoder = new TextDecoder();

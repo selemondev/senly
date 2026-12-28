@@ -1,7 +1,8 @@
+import type { ViemModule } from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { loadCatalogPeer } from "@/core/providers/catalog";
-import type { ViemModule } from "@/core/providers/stablecoins";
 import { adapterConformanceCases } from "@/test-support/conformance/adapter";
 import { familyConformanceCases } from "@/test-support/conformance/family";
 import {
@@ -25,7 +26,10 @@ describe.skipIf(unavailable !== null)("EVM conformance on real Anvil", () => {
 	beforeAll(async () => {
 		anvil = await createAnvilHarness({ chainId: 8453, slotsInAnEpoch: 1 });
 		// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-		const viem = (await loadCatalogPeer("evm")) as ViemModule;
+		const viem = (await loadCatalogPeer(
+			"evm",
+			STABLECOIN_CATALOG,
+		)) as ViemModule;
 		fixture = await seedAnvilForBaseUsdc(anvil, viem);
 	}, 120_000);
 

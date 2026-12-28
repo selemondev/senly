@@ -34,8 +34,8 @@ test("usage credits offset an exact intermediate total above the safe limit", ()
 		amount: Number.MAX_SAFE_INTEGER,
 		credited: 0,
 	};
-	expect(meteredRemainder(price, [], covered, 2, 2).amount).toBe(0);
-	expect(() => meteredRemainder(price, [], covered, 2, 1)).toThrow(
+	expect(meteredRemainder(price, undefined, covered, 2, 2).amount).toBe(0);
+	expect(() => meteredRemainder(price, undefined, covered, 2, 1)).toThrow(
 		"cannot be represented exactly",
 	);
 });

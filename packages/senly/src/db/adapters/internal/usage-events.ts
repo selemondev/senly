@@ -53,6 +53,7 @@ export const createUsageEventsMethods = (
 		billingThresholds,
 		create,
 		findLiveMeterCreditRemainders,
+		findAll,
 		findMany,
 		findOne,
 		invoicedItemForUsage,
@@ -155,7 +156,7 @@ export const createUsageEventsMethods = (
 
 			const activeMeters =
 				options?.resolved?.meters ??
-				(await findMany("meters", [
+				(await findAll("meters", [
 					{ field: "event_name", value: input.event_name },
 					{ field: "active", value: true },
 				]));
@@ -264,8 +265,7 @@ export const createUsageEventsMethods = (
 				);
 			}
 			const meters = (
-				await findMany("meters", [{ field: "event_name", value: event.name }], {
-					limit: 1000,
+				await findAll("meters", [{ field: "event_name", value: event.name }], {
 					sortBy: { field: "id", direction: "asc" },
 				})
 			).filter((meter) => meterAcceptsEvent(meter, event.properties));

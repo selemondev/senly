@@ -1,8 +1,11 @@
+import { DARAJA_PROVIDER_ID } from "@senly/provider/daraja/protocol";
 import { describe, expect, test } from "vitest";
 
-import { paymentErrorForOwner } from "@/core/payments/provider-errors";
+import {
+	paymentErrorForOwner,
+	storedErrorForOwner,
+} from "@/core/payments/provider-errors";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 
 const at = new Date("2026-11-23T08:00:00.000Z");
@@ -43,7 +46,7 @@ describe("payment error wording on a server with no active provider", () => {
 			paymentErrorForOwner(registry, owner, "unknown_error", at).message,
 		).toBe("M-PESA returned a result code Senly does not recognise.");
 		expect(
-			paymentErrorForOwner(registry, owner, "invalid_request_payload", at).code,
+			storedErrorForOwner(registry, owner, "invalid_request_payload", at).code,
 		).toBe("invalid_request_payload");
 	});
 
@@ -55,7 +58,7 @@ describe("payment error wording on a server with no active provider", () => {
 			paymentErrorForOwner(registry, owner, "unknown_error", at).message,
 		).toBe("Payment network returned a result code Senly does not recognise.");
 		expect(
-			paymentErrorForOwner(registry, owner, "invalid_request_payload", at).code,
+			storedErrorForOwner(registry, owner, "invalid_request_payload", at).code,
 		).toBe("unknown_error");
 		expect(
 			paymentErrorForOwner(registry, owner, "payment_method_inactive", at).code,

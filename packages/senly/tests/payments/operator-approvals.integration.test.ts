@@ -2,6 +2,7 @@ import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -23,10 +24,6 @@ import { approveOperatorApproval } from "@/core/api/routes/operator-approvals";
 import { createExternalReversal } from "@/core/api/routes/payment-intents";
 import { stripPrefix } from "@/core/db/utils";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type {

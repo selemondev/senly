@@ -19,7 +19,10 @@ import {
 	vi,
 } from "vitest";
 
-import { SCHEMA_CHECK_INTERVAL_MS } from "@/core/context/schema-guard";
+import {
+	refuseUnservableSchema,
+	SCHEMA_CHECK_INTERVAL_MS,
+} from "@/core/context/schema-guard";
 import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
@@ -205,6 +208,31 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 				prefix: queue.opts.prefix,
 			});
 		};
+
+		it("refuses a changed minor-unit precision even at the expected schema version", async () => {
+			await db.withConnection(async (query) => {
+				const reader = {
+					dialect: db.dialect,
+					rows: async (sql: string) => (await query(sql)).rows,
+				};
+				await refuseUnservableSchema(reader);
+				await query(
+					"create temporary table currencies (code varchar(3), exponent integer, active boolean)",
+				);
+				try {
+					await query("insert into currencies values ('KWD', 2, true)");
+					await expect(refuseUnservableSchema(reader)).rejects.toThrow(
+						/Unexpected currency definition for KWD/,
+					);
+				} finally {
+					await query(
+						dialect === "postgres"
+							? "drop table pg_temp.currencies"
+							: "drop temporary table currencies",
+					);
+				}
+			});
+		});
 
 		it("holds a start while the migrating row is set, senly doctor reports the row, and the start finishes once the row clears", async () => {
 			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });

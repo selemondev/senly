@@ -28,6 +28,9 @@ export const assertInvoiceNumberPrefix = (prefix: string): void => {
 	}
 };
 
+export const normalizeInvoiceNumber = (input: string) =>
+	input.trim().toUpperCase();
+
 export const formatInvoiceNumber = (prefix: string, value: number): string =>
 	`${prefix}${String(value).padStart(NUMBER_DIGITS, "0")}`;
 

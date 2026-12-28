@@ -21,11 +21,13 @@ import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { handleRefundResult } from "@/core/queue/workers/refunds";
 import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { KES_MPESA } from "@/test-support/ledger-network";
+import {
+	refundNetwork,
+	refundFixture,
+} from "@/test-support/configured-refunds";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -35,18 +37,25 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
-const PROVIDER = "DARAJA";
+const PROVIDER = refundNetwork.provider;
 
 describe.skipIf(skip !== null)(
 	"one-time purchase benefit grants (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
+		let fixture: Awaited<ReturnType<typeof refundFixture>>;
 		let context: PaymentContext;
 		let seq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			fixture = await refundFixture();
+			kit = await createTestDatabase(
+				DEFAULT_VERSION,
+				() => fixture.paymentRegistry,
+			);
 			context = partialFake<PaymentContext>({
+				secret: fixture.secret,
+				paymentRegistry: fixture.paymentRegistry,
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -66,6 +75,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			await fixture?.close();
 			await kit?.teardown();
 		});
 
@@ -99,7 +109,8 @@ describe.skipIf(skip !== null)(
 				await postLedgerGroup(
 					kit.adapter,
 					paymentCapturedPosting({
-						...KES_MPESA,
+						currency: Currency.KES,
+						network: refundNetwork,
 						amount: AMOUNT,
 						tax: 0,
 						sourceId: intent.id,
@@ -153,33 +164,12 @@ describe.skipIf(skip !== null)(
 			amount: number,
 		) => {
 			seq += 1;
-			const refund = await kit.internalAdapter.createRefund({
+			const refund = await fixture.send(context, {
 				payment_intent_id: paymentIntentId,
 				customer_id: customerId,
 				amount,
-				currency: Currency.KES,
-				provider: PROVIDER,
 			});
-			await kit.internalAdapter.updateRefundStatusIfCurrent(
-				refund.id,
-				[RefundStatus.PENDING],
-				{ status: RefundStatus.PROCESSING },
-			);
-			await handleRefundResult(
-				{
-					refund_id: refund.id,
-					provider: PROVIDER,
-					provider_account_id: "600000",
-					provider_event_id: `reversal-${Date.now()}-${seq}`,
-					provider_event_payload_hash: `hash-${seq}`,
-					result_code: 0,
-					result_description: "Reversal accepted",
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await fixture.check(context, refund.id);
 			const settled = await kit.internalAdapter.findRefundById(refund.id);
 			expect(settled?.status).toBe(RefundStatus.SUCCEEDED);
 		};

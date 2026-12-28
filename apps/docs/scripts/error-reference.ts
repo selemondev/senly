@@ -1,6 +1,5 @@
 import type { PaymentErrorDefinition } from "../../../packages/errors/src/payment-error-definitions";
 import { paymentErrorDefinitionFor } from "../../../packages/errors/src/payment-errors";
-import { MPESA_ERROR_SOURCE } from "../../../packages/errors/src/providers/daraja/provider-errors";
 import { SERVED_PAYMENT_ERROR_CODES } from "../../../packages/errors/src/served-payment-error-codes";
 import { GENERIC_CUSTOMER_REFUND_MESSAGE } from "../../../packages/errors/src/shared";
 import {
@@ -8,6 +7,7 @@ import {
 	ERROR_TYPE,
 	type ErrorType,
 } from "../../../packages/errors/src/types";
+import { MPESA_ERROR_SOURCE } from "../../../packages/provider/src/daraja/errors";
 
 /** A file of the error reference, with its path relative to the docs `content` folder. */
 export interface ErrorReferenceFile {

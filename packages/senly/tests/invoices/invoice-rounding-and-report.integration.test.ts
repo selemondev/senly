@@ -1,16 +1,14 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import * as z from "zod";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { formatInvoiceNumber } from "@/core/invoices/invoice-number";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
-
 import {
-	billingAppUnavailable,
-	startBillingApp,
-	type BillingApp,
-} from "../discounts/billing-app";
+	testClockUnavailable,
+	type TestClockApp,
+} from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "../subscriptions/clock-prompts";
 
 type Json = string | number | boolean | null | Json[] | JsonObject;
 type JsonObject = { [key: string]: Json | undefined };
@@ -46,40 +44,25 @@ type RevenuePeriod = {
 };
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
-const unavailable = billingAppUnavailable();
-const realCreateSimulatorFetch = simulatorFetch.createSimulatorFetch;
+const unavailable = testClockUnavailable();
 const describeLive = unavailable === null ? describe : describe.skip;
 
 describeLive(
 	"whole-shilling rounding and the invoiced report (PostgreSQL)",
 	() => {
-		let app: BillingApp;
+		let app: TestClockApp;
 		let seq = 0;
 		const stkAmounts: number[] = [];
-		const spy = vi.spyOn(simulatorFetch, "createSimulatorFetch");
 
 		beforeAll(async () => {
-			spy.mockImplementation((deps) => {
-				const inner = realCreateSimulatorFetch(deps);
-				return async (path, init) => {
-					if (path === "/mpesa/stkpush/v1/processrequest") {
-						const payload = z
-							.object({ Amount: z.number() })
-							.parse(JSON.parse(init?.body ?? "{}"));
-						stkAmounts.push(payload.Amount);
-					}
-					return inner(path, init);
-				};
-			});
-			app = await startBillingApp("pg");
+			app = await createClockBillingApp(({ amount }) =>
+				stkAmounts.push(amount),
+			);
 		}, 300_000);
 
 		afterAll(async () => {
 			await app?.teardown();
-			spy.mockRestore();
 		}, 120_000);
-
-		const clocks = () => app.clocks!;
 
 		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
@@ -110,8 +93,8 @@ describeLive(
 		const customerWithMethod = async (at: string) => {
 			seq += 1;
 			const phone = `254708${String(200_000 + seq).slice(-6)}`;
-			const clock = await clocks().clock(`rounding ${seq}`, new Date(at));
-			const customer = await clocks().customer(clock.id, phone);
+			const clock = await app.clock(`rounding ${seq}`, new Date(at));
+			const customer = await app.customer(clock.id, phone);
 			const method = await created<{ id: string }>("/payment_methods", {
 				customer_id: customer.id,
 				phone_number: `+${phone}`,
@@ -129,15 +112,15 @@ describeLive(
 
 		const lineTotals = async (invoiceId: string) =>
 			(
-				await app.rows<{
+				await app.database.pool.query<{
 					description: string;
 					amount: number;
 					tax_amount: number;
 				}>(
-					"select description, amount, tax_amount from invoice_line_items where invoice_id = ? order by description",
+					"select description, amount, tax_amount from invoice_line_items where invoice_id = $1 order by description",
 					[stripPrefix(invoiceId)],
 				)
-			).map((line) => [line.description, line.amount, line.tax_amount]);
+			).rows.map((line) => [line.description, line.amount, line.tax_amount]);
 
 		const sumOfTax = (lines: (string | number)[][]) =>
 			lines.reduce((sum, line) => sum + Number(line[2]), 0);
@@ -161,7 +144,7 @@ describeLive(
 				items: [{ price_id: priceId, quantity: 1 }],
 				payment_method_id: methodId,
 			});
-			const [invoice] = await clocks().waitFor(
+			const [invoice] = await app.waitFor(
 				() => invoicesOf(subscription.id),
 				(rows) => rows.length === 1 && rows[0]?.status !== "DRAFT",
 			);
@@ -200,7 +183,7 @@ describeLive(
 			);
 			const [intent] = await intentsOf(high.customer.id);
 			await created(`/payment_intents/${intent!.id}/confirm`, {});
-			await clocks().waitFor(
+			await app.waitFor(
 				async () => stkAmounts.slice(prompted.stkBefore),
 				(amounts) => amounts.length > 0,
 			);
@@ -221,10 +204,12 @@ describeLive(
 			const { customer, method } = await customerWithMethod(
 				"2030-01-01T00:00:00Z",
 			);
-			const [sequence] = await app.rows<{ last_value: number | string }>(
-				"select s.last_value from sequences s where s.scope = 'invoice_number' and s.key = ?",
-				["INV-"],
-			);
+			const [sequence] = (
+				await app.database.pool.query<{ last_value: number | string }>(
+					"select s.last_value from sequences s where s.scope = 'invoice_number' and s.key = $1",
+					["INV-"],
+				)
+			).rows;
 			const stkBefore = stkAmounts.length;
 			const invoice = await created<Invoice>("/invoices", {
 				customer_id: customer.id,
@@ -301,11 +286,11 @@ describeLive(
 		}, 180_000);
 
 		const finalizeJanuaryInvoice = async (year: number, phone: string) => {
-			const clock = await clocks().clock(
+			const clock = await app.clock(
 				`invoiced report ${year}`,
 				new Date(`${year}-01-10T00:00:00Z`),
 			);
-			const customer = await clocks().customer(clock.id, phone);
+			const customer = await app.customer(clock.id, phone);
 			const product = await created<{ id: string }>("/products", {
 				name: `Consulting ${year}`,
 				type: Product.SERVICE,
@@ -356,7 +341,7 @@ describeLive(
 			clockId: string,
 			invoiceId: string,
 		) => {
-			await clocks().advance(clockId, new Date(`${year}-02-10T00:00:00Z`));
+			await app.advance(clockId, new Date(`${year}-02-10T00:00:00Z`));
 			const voided = await app.request<Invoice>(
 				"POST",
 				`/invoices/${invoiceId}/void`,

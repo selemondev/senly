@@ -1,6 +1,10 @@
-import { describe, expect, test, vi } from "vitest";
+import {
+	parseStkCallbackBody,
+	redactCallbackBody,
+} from "@senly/provider/daraja/contracts";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 
 const stkSuccessWithBalanceItem = {
 	Body: {
@@ -60,169 +64,213 @@ const documentedReversalSuccess = {
 	},
 };
 
-const queues = () => ({
-	payment: {
-		add: vi.fn(async () => ({ id: "job_1" })),
-		getJob: vi.fn(async () => null),
-	},
-});
-
-const stkAttempt = {
-	id: "pat_1",
-	payment_intent_id: "pi_1",
-	provider: "DARAJA",
-	flow: "PUSH_PROMPT",
-	provider_reference: "ws_CO_04112017184930742",
-	payer_type: "phone",
-	payer_identifier: "254706506361",
-	raw: { merchant_request_id: "21605-295434-4" },
-	last_error: null,
-	sent_at: null,
+const signal = new AbortController().signal;
+const payment = {
+	reference: "attempt-sample",
+	idempotencyKey: "once",
+	money: { amount: 100, currency: "KES" as const },
 };
-
-const stkAdapter = () => ({
-	findPaymentAttemptByProviderReference: vi.fn(async () => stkAttempt),
-	findLatestPaymentAttempts: vi.fn(
-		async (ids: string[]) => new Map(ids.map((id) => [id, stkAttempt])),
-	),
-	findPaymentIntentPayer: vi.fn(async () => ({
-		provider: "DARAJA",
-		phone_number: "254706506361",
-	})),
-	findPaymentIntentById: vi.fn(async () => ({ id: "pi_1" })),
-});
+const callback = stkSuccessWithBalanceItem.Body.stkCallback;
+const items = callback.CallbackMetadata.Item;
+const stkBodyWith = (
+	Item: readonly { Name: string; Value?: string | number | null }[],
+) => ({ Body: { stkCallback: { ...callback, CallbackMetadata: { Item } } } });
+type StkSample = ReturnType<typeof stkBodyWith>;
+const capture = async () => {
+	const addresses = new Map<string, string>();
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (init.method === "GET")
+			return Response.json({ access_token: "test", expires_in: 3599 });
+		const data = JSON.parse(String(init.body));
+		if (url.endsWith("/mpesa/reversal/v1/request")) {
+			addresses.set("reversal", data.ResultURL);
+			const { ConversationID, OriginatorConversationID } =
+				documentedReversalSuccess.Result;
+			return Response.json({
+				ResponseCode: "0",
+				ConversationID,
+				OriginatorConversationID,
+			});
+		}
+		if (url.endsWith("/mpesa/stkpush/v1/processrequest"))
+			addresses.set("stk", data.CallBackURL);
+		const { MerchantRequestID, CheckoutRequestID } = callback;
+		return Response.json({
+			MerchantRequestID,
+			CheckoutRequestID,
+			ResponseCode: "0",
+			ResultCode: "0",
+		});
+	});
+	const provider = await testDarajaProvider(darajaFixtureEnv()).connect({
+		mode: "test",
+		key: "shop",
+		baseURL: "https://shop.example/billing",
+	});
+	const receive = (
+		name: "stk" | "reversal",
+		payload: StkSample | typeof documentedReversalSuccess,
+	) => {
+		const route = provider.callbacks.find((item) => item.name === name);
+		const address = addresses.get(name);
+		if (!route || !address) throw new Error("Missing callback address");
+		expect(address.split("?")[0]).toBe(route.url);
+		return route.dispatch(
+			{
+				query: new URL(address).searchParams,
+				headers: new Headers(),
+				sourceIp: "196.201.214.200",
+				receivedAt: new Date(),
+				body: new TextEncoder().encode(JSON.stringify(payload)),
+			},
+			signal,
+		);
+	};
+	return { provider, receive };
+};
+async function prompt() {
+	const { provider, receive } = await capture();
+	const port = provider.collect!;
+	const accepted = await port.send(
+		{ ...payment, method: "mpesa", payer: { phone: "254706506361" } },
+		signal,
+	);
+	if (accepted.kind !== "started" || !accepted.evidence)
+		throw new Error("Missing acceptance");
+	const { evidence, providerReference } = accepted;
+	return {
+		receive: (body: StkSample) => receive("stk", body),
+		query: (notice: string) =>
+			port.query(
+				{
+					reference: payment.reference,
+					providerReference,
+					evidence: [evidence, notice],
+				},
+				signal,
+			),
+	};
+}
+afterEach(() => vi.unstubAllGlobals());
 
 describe("Safaricom callback samples", () => {
-	test("a successful STK callback carrying a Balance item without a Value is matched with its amount and receipt", async () => {
-		const internalQueues = queues();
-		const context = {
-			internalAdapter: stkAdapter(),
-			internalQueues,
-			options: {},
-		};
-
-		await expect(
-			processDarajaCallback(
-				// SAFETY: the STK path reads only these context members.
-				context as never,
-				stkSuccessWithBalanceItem,
-			),
-		).resolves.toMatchObject({
-			kind: "stk",
-			matched: true,
-			payment_intent_id: "pi_1",
-			callback: { amount: 100, provider_receipt_number: "LK451H35OP" },
+	test("an authenticated STK callback with a valueless Balance item agrees with the independent query", async () => {
+		const { receive, query } = await prompt();
+		const event = await receive(stkSuccessWithBalanceItem);
+		if (event.kind !== "event" || !event.evidence)
+			throw new Error("Missing callback evidence");
+		expect(event.reference).toBe("attempt-sample");
+		expect(await query(event.evidence)).toMatchObject({
+			status: "succeeded",
+			money: { amount: 100, currency: "KES" },
+			transactionId: "LK451H35OP",
 		});
 	});
-
-	test("Safaricom's documented successful reversal Result is matched to its refund", async () => {
-		const internalQueues = queues();
-		const context = {
-			internalAdapter: {
-				findRefundByProviderReference: vi.fn(async () => ({
-					id: "re_1",
-					provider_metadata: {},
-				})),
-				findRefundById: vi.fn(async () => null),
-			},
-			internalQueues,
-			options: { redis: { get: vi.fn(async () => null) } },
-		};
-
-		await expect(
-			processDarajaCallback(
-				// SAFETY: the reversal path reads only these context members.
-				context as never,
-				documentedReversalSuccess,
+	test("the documented reversal result matches the signed request and the original receipt", async () => {
+		const { provider, receive } = await capture();
+		const port = provider.refund!;
+		const accepted = await port.send(
+			{ ...payment, originalTransactionId: "SKC82PACB8" },
+			signal,
+		);
+		if (accepted.kind !== "started" || !accepted.evidence)
+			throw new Error("Missing reversal acceptance");
+		const event = await receive("reversal", documentedReversalSuccess);
+		if (event.kind !== "event" || !event.evidence)
+			throw new Error("Missing callback evidence");
+		expect(event.reference).toBe("attempt-sample");
+		expect(
+			await port.query(
+				{
+					reference: payment.reference,
+					providerReference: accepted.providerReference,
+					evidence: [accepted.evidence, event.evidence],
+				},
+				signal,
 			),
-		).resolves.toMatchObject({
-			kind: "reversal",
-			matched: true,
-			refund_id: "re_1",
-			result: { amount: 100 },
+		).toMatchObject({
+			status: "succeeded",
+			transactionId: "SKE52PAWR9",
+			originalTransactionId: "SKC82PACB8",
+			money: { amount: 100, currency: "KES" },
 		});
 	});
-
-	const stkBodyWith = (items: unknown[]) => ({
-		Body: {
-			stkCallback: {
-				...stkSuccessWithBalanceItem.Body.stkCallback,
-				CallbackMetadata: { Item: items },
-			},
-		},
-	});
-
-	const stkContext = () => {
-		const internalQueues = queues();
-		const internalAdapter = stkAdapter();
-		return {
-			findPaymentAttemptByProviderReference:
-				internalAdapter.findPaymentAttemptByProviderReference,
-			internalQueues,
-			// SAFETY: the STK path reads only these context members.
-			context: { internalAdapter, internalQueues, options: {} } as never,
-		};
-	};
-
 	test.each(["Amount", "MpesaReceiptNumber"])(
-		"a successful STK callback whose %s item has no Value is rejected before it reaches the payment queue",
+		"refuses a success whose %s item has a missing or null value",
 		async (name) => {
-			const { context, findPaymentAttemptByProviderReference, internalQueues } =
-				stkContext();
-			const body = stkBodyWith(
-				stkSuccessWithBalanceItem.Body.stkCallback.CallbackMetadata.Item.map(
-					(item) => (item.Name === name ? { Name: name } : item),
-				),
-			);
-
-			await expect(processDarajaCallback(context, body)).rejects.toThrow();
-			expect(findPaymentAttemptByProviderReference).not.toHaveBeenCalled();
-			expect(internalQueues.payment.add).not.toHaveBeenCalled();
+			const { receive } = await prompt();
+			for (const Value of [undefined, null]) {
+				const body = stkBodyWith(
+					items.map((item) =>
+						item.Name === name ? { Name: name, Value } : item,
+					),
+				);
+				expect(await receive(body)).toEqual({ kind: "untrusted" });
+			}
 		},
 	);
-
-	test("a successful STK callback whose Amount item has a null Value is rejected", async () => {
-		const { context } = stkContext();
-		const body = stkBodyWith([
-			{ Name: "Amount", Value: null },
-			{ Name: "MpesaReceiptNumber", Value: "LK451H35OP" },
-		]);
-
-		await expect(processDarajaCallback(context, body)).rejects.toThrow();
-	});
-
 	test.each(["PhoneNumber", "TransactionDate"])(
-		"a successful STK callback whose %s item has no Value parses as if the item were missing",
+		"a valueless %s preserves amount and receipt but cannot independently prove a success",
 		async (name) => {
-			const { context } = stkContext();
+			const { receive, query } = await prompt();
 			const body = stkBodyWith(
-				stkSuccessWithBalanceItem.Body.stkCallback.CallbackMetadata.Item.map(
-					(item) => (item.Name === name ? { Name: name } : item),
-				),
+				items.map((item) => (item.Name === name ? { Name: name } : item)),
 			);
-
-			const result = await processDarajaCallback(context, body);
-
-			expect(result).toMatchObject({
-				kind: "stk",
-				callback: { amount: 100, provider_receipt_number: "LK451H35OP" },
+			const parsed = parseStkCallbackBody(body);
+			expect(parsed).toMatchObject({
+				amount: 100,
+				provider_receipt_number: "LK451H35OP",
 			});
-			expect(JSON.stringify(result)).not.toContain("undefined");
+			expect(JSON.stringify(parsed)).not.toContain("undefined");
+			const event = await receive(body);
+			if (event.kind !== "event" || !event.evidence)
+				throw new Error("Missing evidence");
+			expect(await query(event.evidence)).toMatchObject({
+				status: "review",
+				reason: "incomplete_evidence",
+			});
 		},
 	);
+	test("a null Balance item preserves amount and receipt", () => {
+		const body = stkBodyWith(
+			items.map((item) =>
+				item.Name === "Balance" ? { Name: "Balance", Value: null } : item,
+			),
+		);
+		expect(parseStkCallbackBody(body)).toMatchObject({
+			amount: 100,
+			provider_receipt_number: "LK451H35OP",
+		});
+	});
+});
 
-	test("a Balance item with a null Value parses", async () => {
-		const { context } = stkContext();
-		const body = stkBodyWith([
-			{ Name: "Amount", Value: 1 },
-			{ Name: "MpesaReceiptNumber", Value: "LK451H35OP" },
-			{ Name: "Balance", Value: null },
-		]);
-
-		await expect(processDarajaCallback(context, body)).resolves.toMatchObject({
-			kind: "stk",
-			matched: true,
-			callback: { amount: 100, provider_receipt_number: "LK451H35OP" },
+describe("callback redaction", () => {
+	test("keeps the receipt and only the last three digits of a nested STK phone", () => {
+		expect(redactCallbackBody(stkSuccessWithBalanceItem)).toEqual(
+			stkBodyWith(
+				items.map((item) =>
+					item.Name === "PhoneNumber" ? { ...item, Value: "****361" } : item,
+				),
+			),
+		);
+	});
+	test.each([
+		["254700000001", "****001"],
+		["a".repeat(64), "[redacted]"],
+	])("protects Paybill names and the payer's MSISDN %s", (MSISDN, expected) => {
+		const posted = {
+			TransID: "QKTRANS002",
+			MSISDN,
+			FirstName: "Wanjiru",
+			MiddleName: "Njeri",
+			LastName: "Kamau",
+		};
+		expect(redactCallbackBody(posted)).toEqual({
+			TransID: "QKTRANS002",
+			MSISDN: expected,
+			FirstName: "[redacted]",
+			MiddleName: "[redacted]",
+			LastName: "[redacted]",
 		});
 	});
 });

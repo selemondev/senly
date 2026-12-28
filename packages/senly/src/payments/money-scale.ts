@@ -1,20 +1,39 @@
 import { ApiError } from "@senly/errors";
 import {
 	currencyExponent,
-	DEFAULT_CURRENCY,
 	formatMoney,
 	money,
 	parseCurrency,
 } from "@senly/shared";
 
+import { publishedAmountStep } from "@/core/providers/published-provider";
 import { exactInteger } from "@/core/utils/exact-integer";
 
 import { fromBaseUnits } from "./asset-amount";
 import type { ProviderAsset } from "./contract";
 import type { AmountRules, PaymentMethodRouter } from "./payment-method-router";
 
-export const defaultAmountStep = (currency: string): number =>
-	currency === DEFAULT_CURRENCY ? 10 ** currencyExponent(currency) : 1;
+export const defaultAmountStep = publishedAmountStep;
+
+const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
+
+export const assetMinorStep = (asset: ProviderAsset): number => {
+	if (asset.step <= 0n) throw new RangeError("Asset step must be positive");
+	const digits = asset.decimals - currencyExponent(asset.unit);
+	const scale = 10n ** BigInt(Math.abs(digits));
+	return exactInteger(
+		digits < 0 ? asset.step * scale : asset.step / gcd(asset.step, scale),
+	);
+};
+
+export const assetMinorMinimum = (asset: ProviderAsset): number => {
+	const digits = asset.decimals - currencyExponent(asset.unit);
+	const min =
+		digits >= 0
+			? (asset.min + 10n ** BigInt(digits) - 1n) / 10n ** BigInt(digits)
+			: asset.min * 10n ** BigInt(-digits);
+	return Math.max(0, exactInteger(min));
+};
 
 export const providerAmountStep = (
 	router:
@@ -24,7 +43,7 @@ export const providerAmountStep = (
 	provider: string | undefined,
 	currency: string | undefined,
 ): number => {
-	if (!currency) return 100;
+	if (!currency) return publishedAmountStep();
 	if (provider && router) {
 		const rules = router.amountRulesForProvider(provider, currency);
 		if (rules) return rules.step;
@@ -117,15 +136,17 @@ export const refuseUnchargeableAmount = (
 		baseUnits % asset.step !== 0n ||
 		baseUnits < asset.min
 	) {
+		const step = assetMinorStep(asset);
+		const minimum = assetMinorMinimum(asset);
 		throw new ApiError(
-			`Amount is ${minorUnits} minor units, but ${asset.symbol} takes a multiple of ${minorOf(asset.step)} minor units of at least ${minorOf(asset.min)}`,
+			`Amount is ${minorUnits} minor units, but ${asset.symbol} takes a multiple of ${step} minor units of at least ${minimum}`,
 			"INVALID_AMOUNT",
 			400,
 			{
 				param: "amount",
 				amount: minorUnits,
-				step: minorOf(asset.step),
-				minimum: minorOf(asset.min),
+				step,
+				minimum,
 			},
 		);
 	}

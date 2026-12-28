@@ -152,13 +152,18 @@ export function parsePrepaidAmount(
 	currency?: string,
 ): number | null {
 	const compact = value.replace(/[\s,]/g, "");
-	if (!PREPAID_AMOUNT_PATTERN.test(compact)) return null;
-	const numeric = Number(compact);
-	if (!currency) return numeric;
+	if (currency === undefined) {
+		const amount = Number(compact);
+		return PREPAID_AMOUNT_PATTERN.test(compact) && Number.isFinite(amount)
+			? amount
+			: null;
+	}
+	if (!/^\d+(?:\.\d+)?$/.test(compact)) return null;
+	const [whole, fraction = ""] = compact.split(".");
 	const exponent = currencyExponent(currency);
-	return exponent === 0
-		? Math.round(numeric)
-		: Math.round(numeric * 10 ** exponent);
+	if (fraction.length > exponent) return null;
+	const amount = Number(whole + fraction.padEnd(exponent, "0"));
+	return Number.isSafeInteger(amount) ? amount : null;
 }
 
 /** A preset `defaultAmount` selects that preset; without one the second preset starts selected. */

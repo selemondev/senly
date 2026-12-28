@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import type { AccountBalanceSnapshot } from "../../src/lanes/domain/contract";
 import { payoutStatusSchema } from "../../src/lanes/domain/contract";
 import {
 	cancelDisabledReason,
 	isPayoutOutcomeUnknown,
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
+	hasNewBalanceReport,
 	payoutAccountsOf,
 	payoutAmount,
-	payoutNoticeTitle,
+	PAYOUT_NOTICE_TITLES,
 	payoutTimeline,
 	processDisabledReason,
 } from "../src/routes/payouts/format";
@@ -70,19 +72,17 @@ describe("payoutAmount", () => {
 	});
 });
 
-describe("payoutNoticeTitle", () => {
+describe("payout notice titles", () => {
 	it("titles each notice kind", () => {
-		expect(
-			payoutNoticeTitle({ kind: "reconciliation_pending", reason: null }),
-		).toBe("Reconciliation pending");
-		expect(payoutNoticeTitle({ kind: "outcome_unknown", reason: null })).toBe(
-			"outcome_unknown",
+		expect(PAYOUT_NOTICE_TITLES.reconciliation_pending).toBe(
+			"Reconciliation pending",
 		);
+		expect(PAYOUT_NOTICE_TITLES.outcome_unknown).toBe("Payout status unknown");
 	});
 });
 
 describe("payoutAccountsOf and unknown outcome guard", () => {
-	const snapshot = {
+	const snapshot: AccountBalanceSnapshot = {
 		app: "b2c",
 		readAt: "2026-11-06T21:20:00.000Z",
 		completedAt: null,
@@ -92,6 +92,17 @@ describe("payoutAccountsOf and unknown outcome guard", () => {
 		],
 	};
 
+	it("only stops waiting on a newer balance report from the request window", () => {
+		const old = "2026-11-06T21:20:00.000Z";
+		const requested = "2026-11-06T21:21:00.000Z";
+		const wait = { since: old, requestedAt: requested };
+		expect(hasNewBalanceReport(null, wait)).toBe(false);
+		expect(hasNewBalanceReport("2026-11-06T21:20:30.000Z", wait)).toBe(false);
+		expect(hasNewBalanceReport(old, { since: old, requestedAt: old })).toBe(
+			false,
+		);
+		expect(hasNewBalanceReport(requested, wait)).toBe(true);
+	});
 	it("returns every account reported by the balance response", () => {
 		expect(payoutAccountsOf(snapshot)).toEqual(snapshot.accounts);
 		expect(payoutAccountsOf({ ...snapshot, accounts: [] })).toEqual([]);

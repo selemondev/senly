@@ -68,6 +68,7 @@ import type {
 	EventResponse,
 	PaymentIntentResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type {
 	CheckoutSessionLineAmount,
 	PaymentAttemptStatus,
@@ -521,7 +522,7 @@ export const switchCheckoutSessionCurrency = async (
 						percent_off: resolved.percent_off,
 						amount_off: resolved.amount_off,
 						currency: resolved.currency
-							? parseCurrency(resolved.currency)
+							? parsePublishedCurrency(resolved.currency)
 							: null,
 						minimum_amount: resolved.minimum_amount,
 						maximum_discount_amount: resolved.maximum_discount_amount,
@@ -604,7 +605,7 @@ export const switchCheckoutSessionCurrency = async (
 			const ownedRedemptions: DbDiscountRedemption[] = [];
 			const trackedIds = readTrackedDiscountRedemptionIds(internalMetadata);
 			if (trackedIds.length > 0) {
-				const trackedRows = await ops.findMany(
+				const trackedRows = await ops.findAll(
 					"discount_redemptions",
 					[{ field: "id", value: trackedIds, operator: "in" }],
 					{ lock: "update" },

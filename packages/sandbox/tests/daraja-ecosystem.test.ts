@@ -52,6 +52,7 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 		let rejectValidation = false;
 
 		const sandbox = createSandbox({
+			now: () => new Date("2026-12-31T23:59:59Z"),
 			callbackDelayMs: 0,
 			deliver: async (request) => {
 				const body = await parseDeliveredBody(request);
@@ -144,6 +145,7 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 		);
 		expect(confirmEvent).toBeDefined();
 		expect(confirmEvent?.body.TransID).toBe(acceptedJson.TransID);
+		expect(confirmEvent?.body).toMatchObject({ TransTime: "20270101025959" });
 		expect(confirmEvent?.body.BillRefNumber).toBe("INV-001");
 
 		// 4. Insufficient customer balance fails cleanly
@@ -175,6 +177,7 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 	it("handles B2C disbursements, reversals, duplicate reversal refusal, transaction status, and account balance", async () => {
 		const deliveredCallbacks: DeliveredDarajaCallback[] = [];
 		const sandbox = createSandbox({
+			now: () => new Date("2026-12-31T23:59:59Z"),
 			callbackDelayMs: 0,
 			deliver: async (request) => {
 				const body = await parseDeliveredBody(request);
@@ -301,6 +304,13 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 		expect(statusCb?.body.Result?.ResultCode).toBe(0);
 		expect(revCb?.body.Result?.ResultCode).toBe(0);
 		expect(dupRevCb?.body.Result?.ResultCode).toBe(21);
+		expect(balCb?.body.Result).toMatchObject({
+			ResultParameters: {
+				ResultParameter: expect.arrayContaining([
+					{ Key: "BOCompletedTime", Value: 20270101025959 },
+				]),
+			},
+		});
 		expect(JSON.stringify(balCb?.body)).toContain("Working Account|KES|");
 
 		// 6. Reset clears ledger

@@ -1,5 +1,12 @@
 import { randomBytes } from "node:crypto";
 
+import {
+	createEvmAdapter,
+	EVM_NETWORKS,
+	EVM_PROVIDER_ID,
+	type ViemModule,
+} from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { Currency } from "@senly/shared";
 import { encodeFunctionData, parseAbi, parseSignature, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -13,12 +20,6 @@ import type {
 } from "@/core/payments/contract";
 import { matchReceipt } from "@/core/payments/match-receipt";
 import { loadCatalogPeer } from "@/core/providers/catalog";
-import {
-	createEvmAdapter,
-	EVM_NETWORKS,
-	EVM_PROVIDER_ID,
-	type ViemModule,
-} from "@/core/providers/stablecoins";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	PaymentAttemptMatchKeyRecord,
@@ -82,7 +83,10 @@ describe.skipIf(unavailable !== null)(
 			);
 			await anvil.mine(3);
 			// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-			const viem = (await loadCatalogPeer("evm")) as ViemModule;
+			const viem = (await loadCatalogPeer(
+				"evm",
+				STABLECOIN_CATALOG,
+			)) as ViemModule;
 			adapter = createEvmAdapter({
 				viem,
 				networks: [

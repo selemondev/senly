@@ -32,7 +32,7 @@ import {
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	debitBalance,
 	lockCustomer,
@@ -42,21 +42,19 @@ import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import { moneyOptionForCurrency } from "@/core/init/money-options";
 import {
-	isOnAmountStep,
-	providerAmountStep,
-} from "@/core/payments/money-scale";
+	requestProviderBalance,
+	latestProviderBalance,
+} from "@/core/payments/account-balance";
+import { isOnAmountStep } from "@/core/payments/money-scale";
 import { withServedPaymentError } from "@/core/payments/provider-errors";
 import { authorizePayoutAction } from "@/core/payouts/actor";
-import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
-import { requireDarajaAdapter } from "@/core/providers/daraja";
-import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
-import { issueAccountBalanceQuery } from "@/core/providers/daraja/issued-requests";
 import {
-	findLastAccountBalance,
-	findPayoutBalanceShortfall,
-} from "@/core/providers/daraja/last-account-balance";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
+	payoutRecipient,
+	payoutStep,
+	preparePayout,
+	preflightPayout,
+} from "@/core/payouts/provider";
 import { enqueuePayoutSendJob } from "@/core/queue/queues/jobs";
 import type {
 	AccountBalanceRequestBody,
@@ -75,7 +73,7 @@ import {
 	payoutListRequestSchema,
 	payoutProcessRequestSchema,
 	payoutRetrieveRequestSchema,
-	PUBLISHED_CURRENCIES,
+	publishedCurrencySchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext, ProviderMetadata } from "@/core/types/context";
@@ -187,27 +185,27 @@ export const payoutResponseOpenApiSchema = {
 		customer_id: { type: "string" },
 		amount: {
 			type: "integer",
-			description: "Amount paid out, in KES minor units; a multiple of 100",
+			description: "Amount paid out, in minor units of the payout currency",
 		},
 		from_balance: {
 			type: "boolean",
 			description:
 				"Whether the payout pays out money the customer holds as balance",
 		},
-		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
+		currency: { type: "string", enum: publishedCurrencySchema.options },
 		status: {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
 		},
-		provider: { type: "string", enum: ["DARAJA"] },
+		provider: { type: "string", minLength: 1 },
 		phone_number: {
 			type: "string",
-			description: "The M-PESA number that receives the money",
+			description: "The phone number that receives the money",
 		},
 		receiver_party_public_name: {
 			type: "string",
 			nullable: true,
-			description: "The recipient name that M-PESA reports once it pays",
+			description: "The recipient name that the provider reports once it pays",
 		},
 		originator_conversation_id: { type: "string" },
 		conversation_id: { type: "string", nullable: true },
@@ -215,13 +213,13 @@ export const payoutResponseOpenApiSchema = {
 		fee: {
 			type: "integer",
 			nullable: true,
-			description: "The M-PESA charge booked for the payout, in minor units",
+			description: "The provider fee booked for the payout, in minor units",
 		},
 		provider_metadata: {
 			type: "object",
 			nullable: true,
 			description:
-				"M-PESA references and send state. A payout that needs attention holds reconciliation (pending, reason).",
+				"Provider references and send state. A payout that needs attention holds reconciliation (pending, reason).",
 		},
 		idempotency_key: { type: "string", nullable: true },
 		last_error: lastErrorOpenApi("payout"),
@@ -241,7 +239,7 @@ export const payoutResponseOpenApiSchema = {
 	},
 };
 
-const accountBalanceAppSchema = { type: "string", enum: ["primary", "b2c"] };
+const accountBalanceAppSchema = { type: "string", minLength: 1 };
 
 export const createPayout = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -259,14 +257,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 					summary: "Create a payout",
 					tags: ["Payouts"],
 					description:
-						"Create a payout of M-PESA money to a customer's phone number. Requires an " +
-						"Idempotency-Key header. The payout starts in PENDING status and is sent " +
-						"through POST /payouts/:id/process. M-PESA pays whole shillings only, so " +
-						"the amount must be a multiple of 100. The recipient is the phone number " +
-						"on the customer record. A payout with from_balance debits the customer balance " +
-						"when created and returns 409 CUSTOMER_BALANCE_INSUFFICIENT when the balance is below " +
-						"the amount; a failed or canceled payout returns the amount to the balance. " +
-						"A failed payout is never retried: create a new one.",
+						"Create a pending payout to the customer's phone number. Send an Idempotency-Key header. The currency must identify one payout provider. Set from_balance to reserve funds until the payout succeeds, fails or is canceled. Call POST /payouts/:id/process to send it.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
@@ -278,7 +269,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request or Idempotency-Key, the amount is not in whole shillings or is above the largest single payout, or the customer phone number is not an M-PESA number",
+							"Invalid request, idempotency key, amount or payout recipient",
 							[
 								"IDEMPOTENCY_KEY_REQUIRED",
 								"IDEMPOTENCY_KEY_TOO_LONG",
@@ -297,6 +288,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 								"IDEMPOTENCY_IN_PROGRESS",
 								"IDEMPOTENCY_OWNERSHIP_LOST",
 								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								"PAYOUT_RECIPIENT_CHANGED",
 								"PAYOUT_DAILY_LIMIT_EXCEEDED",
 								"CUSTOMER_BALANCE_INSUFFICIENT",
@@ -317,10 +309,24 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 			const { customer_id, amount, currency, description, metadata } = ctx.body;
 			const fromBalance = ctx.body.from_balance ?? false;
 			const idempotencyScope = `payout.create:${customer_id}`;
+			const customer =
+				await ctx.context.internalAdapter.findCustomerById(customer_id);
+			if (!customer) {
+				throw new ApiError(
+					`Customer ${customer_id} not found`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
 			const expectedPhone =
 				ctx.body.expected_phone_number === undefined
 					? undefined
-					: normalizePhoneNumber(ctx.body.expected_phone_number);
+					: payoutRecipient(
+							ctx.context,
+							currency,
+							ctx.body.expected_phone_number,
+							customer.test_clock_id,
+						);
 			const idempotencyRequest = {
 				expected_phone_number: expectedPhone,
 				customer_id,
@@ -339,14 +345,10 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 				return ctx.json(replay.body, { status: replay.status ?? 201 });
 			}
 
-			const step = providerAmountStep(
-				ctx.context.paymentRegistry.router(),
-				"DARAJA",
-				currency,
-			);
+			const step = payoutStep(ctx.context, currency, customer.test_clock_id);
 			if (!isOnAmountStep(amount, step)) {
 				throw new ApiError(
-					`M-PESA pays whole shillings only: payout amount ${amount} must be a multiple of ${step}`,
+					`Payout amount ${amount} must be a multiple of ${step}`,
 					"PAYOUT_AMOUNT_OFF_STEP",
 					400,
 				);
@@ -363,15 +365,6 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			const customer =
-				await ctx.context.internalAdapter.findCustomerById(customer_id);
-			if (!customer) {
-				throw new ApiError(
-					`Customer ${customer_id} not found`,
-					"CUSTOMER_NOT_FOUND",
-					404,
-				);
-			}
 			if (!customer.phone_number) {
 				throw new ApiError(
 					`Customer ${customer_id} has no phone number to receive the payout`,
@@ -379,7 +372,12 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 					400,
 				);
 			}
-			const phoneNumber = normalizePhoneNumber(customer.phone_number);
+			const phoneNumber = payoutRecipient(
+				ctx.context,
+				currency,
+				customer.phone_number,
+				customer.test_clock_id,
+			);
 			if (expectedPhone !== undefined && phoneNumber !== expectedPhone)
 				throw new ApiError(
 					"The customer phone number changed. Review the payout recipient again.",
@@ -387,6 +385,15 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 					409,
 				);
 
+			const target = await preparePayout(
+				ctx.context,
+				amount,
+				currency,
+				phoneNumber,
+				customer.id,
+				fromBalance,
+				customer.test_clock_id ?? false,
+			);
 			await authorizePayoutAction(ctx.context.options, {
 				action: "create",
 				customerId: customer_id,
@@ -451,7 +458,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 											amount,
 											currency,
 											recipient_identifier: phoneNumber,
-											originator_conversation_id: crypto.randomUUID(),
+											...target,
 											description,
 											idempotency_key: idempotencyKey,
 											metadata,
@@ -577,9 +584,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 					summary: "Process a payout",
 					tags: ["Payouts"],
 					description:
-						"Send a PENDING payout. Moves the payout to PROCESSING and queues the M-PESA B2C request. " +
-						"A payout that failed is not sent again: create a new payout. " +
-						"The request is refused when no B2C initiator is configured, or when the last M-PESA balance read of the B2C account is lower than the payout amount.",
+						"Queue a pending payout with its original provider and recipient. Create a new payout after a confirmed failure.",
 					responses: {
 						"200": {
 							description: "Payout processing started",
@@ -596,7 +601,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 						"404": payoutNotFoundResponse,
 						"409": errorResponseOpenApi(
 							409,
-							"The payout is already processing, no B2C initiator is configured, or the last read of the B2C account holds less than the payout amount",
+							"The payout is already processing, the provider is unavailable or its balance is too low",
 							[
 								"PAYOUT_ALREADY_PROCESSING",
 								"PAYMENT_CAPABILITY_UNSUPPORTED",
@@ -608,7 +613,8 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 									properties: {
 										account: {
 											type: "string",
-											description: "The M-PESA account that the payout debits",
+											description:
+												"The provider account that the payout debits",
 										},
 										available_amount: {
 											type: "integer",
@@ -638,57 +644,8 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 
 			// SAFETY: payouts.status is stored as a PayoutStatus enum value.
 			transitionPayout(existing.status as PayoutStatus, { type: "PROCESS" });
-			ctx.context.paymentRegistry.assertActive(
-				existing.provider,
-				"operator",
-				existing.test_clock_id,
-			);
-			const providerAdapter = ctx.context.paymentRegistry.adapter(
-				existing.provider,
-				existing.test_clock_id,
-			);
-			const supportsCurrency =
-				providerAdapter
-					?.describe()
-					.networks.some((network) =>
-						network.assets.some((asset) => asset.unit === existing.currency),
-					) ?? false;
-			if (!supportsCurrency) {
-				throw new ApiError(
-					`Provider ${existing.provider} cannot disburse payouts in ${existing.currency}`,
-					"PAYMENT_CAPABILITY_UNSUPPORTED",
-					409,
-					{ provider: existing.provider, currency: existing.currency },
-				);
-			}
+			await preflightPayout(ctx.context, existing);
 			const queues = requirePayoutQueues(ctx);
-
-			if (!existing.test_clock_id) {
-				if (!isDarajaInitiatorConfigured("b2c")) {
-					throw new ApiError(
-						"Payouts need a Daraja B2C initiator name and a security credential (DARAJA_B2C_* or the primary DARAJA_* variables); neither is configured",
-						"PAYMENT_CAPABILITY_UNSUPPORTED",
-						409,
-					);
-				}
-				const shortfall = await findPayoutBalanceShortfall(
-					ctx.context.options.redis,
-					{ amount: existing.amount },
-				);
-				if (shortfall) {
-					throw new ApiError(
-						`The M-PESA ${shortfall.account} held ${formatMoney(money(shortfall.available, existing.currency))} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the payout of ${formatMoney(money(existing.amount, existing.currency))}`,
-						"PAYOUT_PROVIDER_BALANCE_INSUFFICIENT",
-						409,
-						{
-							account: shortfall.account,
-							available_amount: shortfall.available,
-							balance_read_at: new Date(shortfall.recorded_at).toISOString(),
-						},
-					);
-				}
-			}
-
 			await authorizePayoutAction(ctx.context.options, {
 				action: "process",
 				customerId: existing.customer_id,
@@ -1143,10 +1100,10 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AccountBalanceRequestBody },
 				openapi: openapi({
-					summary: "Request an M-PESA account balance",
+					summary: "Request an account balance",
 					tags: ["Payouts"],
 					description:
-						"Ask M-PESA for the balance of the B2C or primary shortcode. M-PESA answers later; GET /account_balance returns the last answer.",
+						"Set app to the provider registration key. Omit it for a single payout account. Read the reply later with GET /account_balance.",
 					responses: {
 						"200": {
 							description: "Account Balance query sent",
@@ -1171,57 +1128,32 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request, or M-PESA is inactive on this server",
-							["PAYMENT_METHOD_INACTIVE"],
+							"Unknown account or inactive provider",
+							["VALIDATION_ERROR", "PAYMENT_METHOD_INACTIVE"],
+						),
+						"503": errorResponseOpenApi(
+							503,
+							"The provider did not confirm the request",
+							["PAYMENT_NETWORK_UNAVAILABLE"],
 						),
 						"409": errorResponseOpenApi(
 							409,
-							"No initiator and security credential configured",
+							"The account is ambiguous or cannot receive balance requests",
 							["PAYMENT_CAPABILITY_UNSUPPORTED"],
 						),
 					},
 				}),
 			},
 		},
-		async (ctx) => {
-			ctx.context.paymentRegistry.assertActive("DARAJA", "operator");
-			const rawApp = ctx.body?.app ?? "b2c";
-			if (rawApp !== "primary" && rawApp !== "b2c") {
-				throw new ApiError(
-					`Invalid app '${rawApp}'; expected 'primary' or 'b2c'`,
-					"VALIDATION_ERROR",
-					400,
-					{ param: "app" },
-				);
-			}
-			const app = rawApp;
-			if (!isDarajaInitiatorConfigured(app)) {
-				throw new ApiError(
-					"Account Balance queries need a Daraja initiator name and a security credential; neither is configured",
-					"PAYMENT_CAPABILITY_UNSUPPORTED",
-					409,
-				);
-			}
-
-			const ack = await issueAccountBalanceQuery(
-				requireDarajaAdapter(ctx.context.paymentRegistry.adapter("DARAJA"))
-					.directClient,
-				ctx.context.options.redis,
-				{ app },
-				{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-			);
-
-			return ctx.json(
-				{
-					object: "account_balance_request" as const,
-					app,
-					originator_conversation_id: ack.OriginatorConversationID,
-					conversation_id: ack.ConversationID,
-					requested_at: nowUnix(),
-				},
+		async (ctx) =>
+			ctx.json(
+				await requestProviderBalance(
+					ctx.context,
+					ctx.body?.app,
+					ctx.request?.signal,
+				),
 				{ status: 200 },
-			);
-		},
+			),
 	);
 
 export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
@@ -1236,11 +1168,19 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LatestAccountBalanceRequest },
 				openapi: openapi({
-					summary: "Retrieve the last M-PESA account balance",
+					summary: "Retrieve the latest account balance",
 					tags: ["Payouts"],
 					description:
-						"Return the last Account Balance answer that M-PESA sent for the B2C or primary shortcode. read_at and completed_at are null and accounts is empty when no answer was recorded.",
+						"Return the latest reported balance for each account and currency. read_at and completed_at are null and accounts is empty when no answer was recorded.",
 					responses: {
+						"400": errorResponseOpenApi(400, "Unknown balance account", [
+							"VALIDATION_ERROR",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The account is ambiguous, unavailable or has conflicting reports",
+							["PAYMENT_CAPABILITY_UNSUPPORTED", "ACCOUNT_BALANCE_CONFLICT"],
+						),
 						"200": {
 							description: "Last account balance",
 							headers: { ...commonHeaders },
@@ -1255,13 +1195,13 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 												type: "integer",
 												nullable: true,
 												description:
-													"When Senly recorded the answer, in unix seconds",
+													"When Senly recorded the latest answer, in Unix seconds",
 											},
 											completed_at: {
 												type: "integer",
 												nullable: true,
 												description:
-													"When M-PESA completed the query, in unix seconds",
+													"When the provider reported the latest balance, in Unix seconds",
 											},
 											accounts: accountBalanceAccountsOpenApi,
 										},
@@ -1273,28 +1213,8 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 				}),
 			},
 		},
-		async (ctx) => {
-			const rawApp = ctx.query.app ?? "b2c";
-			if (rawApp !== "primary" && rawApp !== "b2c") {
-				throw new ApiError(
-					`Invalid app '${rawApp}'; expected 'primary' or 'b2c'`,
-					"VALIDATION_ERROR",
-					400,
-					{ param: "app" },
-				);
-			}
-			const app = rawApp;
-			const last = await findLastAccountBalance(ctx.context.options.redis, app);
-
-			return ctx.json(
-				{
-					object: "account_balance" as const,
-					app,
-					read_at: last ? Math.floor(last.recorded_at / 1000) : null,
-					completed_at: last?.completed_at ?? null,
-					accounts: last?.accounts ?? [],
-				},
-				{ status: 200 },
-			);
-		},
+		async (ctx) =>
+			ctx.json(await latestProviderBalance(ctx.context, ctx.query.app), {
+				status: 200,
+			}),
 	);

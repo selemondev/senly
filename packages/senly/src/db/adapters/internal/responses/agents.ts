@@ -9,6 +9,7 @@ import type {
 	AgentOrderResponse,
 	AgentQuoteResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type {
 	DbAgentAuthorizationPolicy,
 	DbAgentIdentity,
@@ -42,7 +43,7 @@ export const agentAuthorizationPolicyResponse = (
 	name: result.name,
 	active: result.active,
 	limits: limits.map((entry) => ({
-		currency: entry.currency,
+		currency: parsePublishedCurrency(entry.currency),
 		max_amount: entry.max_amount,
 	})),
 	// SAFETY: the 2026-11-26 policy request schemas only accept published provider ids.
@@ -89,7 +90,7 @@ export const agentQuoteResponse = (
 		customer_id: addPrefix("customers", result.customer_id),
 		mode: result.mode,
 		provider: result.provider,
-		currency: result.currency,
+		currency: parsePublishedCurrency(result.currency),
 		status: result.status,
 		total_amount: result.total_amount,
 		approval_required: result.approval_required,
@@ -120,7 +121,7 @@ export const agentOrderResponse = (
 		customer_id: addPrefix("customers", result.customer_id),
 		mode: result.mode,
 		provider: result.provider,
-		currency: result.currency,
+		currency: parsePublishedCurrency(result.currency),
 		status: result.status,
 		total_amount: result.total_amount,
 		approval_required: result.approval_required,

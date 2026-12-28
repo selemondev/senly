@@ -182,7 +182,7 @@ export const createWebhookDeliveriesMethods = (
 		},
 
 		findWebhookDeliveriesByEndpoint: async (endpointId) => {
-			const results = await findMany("webhook_deliveries", [
+			const results = await findAll("webhook_deliveries", [
 				{ field: "endpoint_id", value: endpointId },
 			]);
 			return results.map(webhookDeliveryResponse);

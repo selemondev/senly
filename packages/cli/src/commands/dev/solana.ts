@@ -7,7 +7,7 @@ import {
 	SOLANA_LOCAL_MINT_DECIMALS,
 	SOLANA_LOCAL_USDC_MINT,
 	solanaMintAccountFile,
-} from "@senly/core/dev-chains";
+} from "@senly/provider/dev-chains";
 import {
 	findAssociatedTokenPda,
 	getCreateAssociatedTokenIdempotentInstructionAsync,

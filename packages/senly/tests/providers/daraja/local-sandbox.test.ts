@@ -1,13 +1,27 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { createProviderRegistry } from "@senly/provider";
+import { darajaCallbackSourceIps } from "@senly/provider/catalog";
+import { daraja, registerPaybillUrls } from "@senly/provider/daraja";
+import {
+	createDarajaClient,
+	createDarajaTransport,
+} from "@senly/provider/daraja/client";
+import {
+	parseAccountBalanceResult,
+	parseStkCallbackBody,
+	transactionStatusResultSchema,
+} from "@senly/provider/daraja/contracts";
+import { isAllowedDarajaCallbackIp } from "@senly/provider/daraja/protocol";
 import { SANDBOX_PASSKEY } from "@senly/sandbox";
 import { type SandboxServer, serve } from "@senly/sandbox/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { darajaCallbackSourceIps } from "@/core/providers/catalog";
-import { parseStkCallbackBody } from "@/core/providers/daraja/contracts";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+import {
+	darajaClientOptions,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 interface ReceivedCallback {
 	path: string;
@@ -15,7 +29,6 @@ interface ReceivedCallback {
 	body: string;
 }
 
-const originalEnvironment = { ...process.env };
 const NO_CANCEL = { signal: new AbortController().signal };
 
 let sandbox: SandboxServer;
@@ -48,40 +61,113 @@ beforeEach(async () => {
 	// SAFETY: a TCP server listening on a port reports an AddressInfo, never a pipe path.
 	receiverUrl = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`;
 	sandbox = await serve({ port: 0, callbackRetryDelaysMs: [] });
-	Object.assign(process.env, {
-		NODE_ENV: "test",
-		DARAJA_API_URL: sandbox.url,
-		DARAJA_CONSUMER_KEY: "local-key",
-		DARAJA_CONSUMER_SECRET: "local-secret",
-		DARAJA_BUSINESS_SHORT_CODE: "174379",
-		DARAJA_PASS_KEY: SANDBOX_PASSKEY,
-	});
 });
 
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await sandbox.close();
 	receiver.closeAllConnections();
 	receiver.close();
-	for (const key of Object.keys(process.env)) {
-		if (!(key in originalEnvironment)) delete process.env[key];
-	}
-	Object.assign(process.env, originalEnvironment);
 });
 
-const loadClient = async () => {
-	const { getToken, invalidateToken } =
-		await import("@/core/providers/daraja/constant");
-	const { initFetch } = await import("@/core/utils/fetch");
-	const { resolveDarajaApiUrl } =
-		await import("@/core/providers/daraja/settings");
-	const { createDarajaClient } = await import("@/core/providers/daraja/client");
-	initFetch({ baseURL: resolveDarajaApiUrl(), getToken, invalidateToken });
-	return createDarajaClient({ baseURL: receiverUrl });
+const loadClient = () => {
+	const settings = {
+		...TEST_DARAJA_SETTINGS,
+		apiUrl: sandbox.url,
+		collect: {
+			...TEST_DARAJA_SETTINGS.collect,
+			consumerKey: "local-key",
+			consumerSecret: "local-secret",
+			passKey: SANDBOX_PASSKEY,
+		},
+	};
+	const request = createDarajaTransport(settings, () => {});
+	return createDarajaClient({
+		...darajaClientOptions(request, () => receiverUrl),
+		settings: () => settings,
+	});
 };
 
 describe("Senly's Daraja client against the local sandbox", () => {
+	it("registers Paybill and verifies a local prompt through the configured provider", async () => {
+		for (const [name, value] of Object.entries({
+			NODE_ENV: "development",
+			DARAJA_API_URL: sandbox.url,
+			DARAJA_CONSUMER_KEY: "local-key",
+			DARAJA_CONSUMER_SECRET: "local-secret",
+			DARAJA_PASS_KEY: SANDBOX_PASSKEY,
+			DARAJA_BUSINESS_SHORT_CODE: "174379",
+			DARAJA_C2B_ENABLED: "true",
+			DARAJA_CALLBACK_TOKEN_SECRET:
+				"local-test-callback-secret-for-payment-tests",
+		}))
+			vi.stubEnv(name, value);
+		const options = {
+			providers: { mobile: daraja() },
+			mode: "test" as const,
+			baseURL: receiverUrl + "/billing",
+		};
+		const registry = await createProviderRegistry(options);
+		try {
+			const registration = await registerPaybillUrls({
+				options,
+				callbacks: registry.callbacks,
+				responseType: "Completed",
+			});
+			expect(registration.status).toBe("registered");
+			expect(new URL(registration.confirmation_url).origin).toBe(receiverUrl);
+			const quote = {
+				sessionId: "local",
+				money: { amount: 25000, currency: "KES" as const },
+			};
+			const plan = await registry.payments.prepare({
+				...quote,
+				optionId: registry.payments.options(quote)[0]!.id,
+				reference: "local-payment",
+				idempotencyKey: "once",
+				payer: { phone: "0708000001" },
+			});
+			if (plan.kind !== "ready") throw new Error("Expected a payment attempt");
+			const sent = await registry.payments.collect(
+				plan.attempt,
+				NO_CANCEL.signal,
+			);
+			if (sent.kind !== "started" || !sent.evidence)
+				throw new Error("Expected a prompt");
+			await sandbox.sandbox.callbacksSettled();
+			const [callback] = received;
+			if (!callback) throw new Error("Expected a callback");
+			const url = new URL(callback.path, receiverUrl);
+			const event = await registry.dispatch(
+				{
+					method: "POST",
+					path: url.pathname,
+					query: url.searchParams,
+					headers: new Headers(),
+					receivedAt: new Date(),
+					sourceIp: callback.sourceAddress,
+					body: new TextEncoder().encode(callback.body),
+				},
+				NO_CANCEL.signal,
+			);
+			if (event.kind !== "event" || !event.event.evidence)
+				throw new Error("Expected callback evidence");
+			expect(
+				await registry.payments.query(
+					{
+						...plan.attempt,
+						providerReference: sent.providerReference,
+						evidence: [sent.evidence, event.event.evidence],
+					},
+					NO_CANCEL.signal,
+				),
+			).toMatchObject({ status: "succeeded", money: quote.money });
+		} finally {
+			await registry.shutdown();
+		}
+	});
 	it("pays an STK prompt the customer approves and trusts the sandbox callback", async () => {
-		const client = await loadClient();
+		const client = loadClient();
 
 		const ack = await client.stkPush(
 			{
@@ -135,5 +221,31 @@ describe("Senly's Daraja client against the local sandbox", () => {
 				}),
 			),
 		).toBe(true);
+	});
+	it("receives a balance with the issued IDs, account amounts and Nairobi completion time", async () => {
+		const start = Math.floor(Date.now() / 1000);
+		const ack = await loadClient().accountBalance(
+			{
+				result_url: receiverUrl + "/balance",
+				timeout_url: receiverUrl + "/timeout",
+			},
+			NO_CANCEL,
+		);
+		await sandbox.sandbox.callbacksSettled();
+		expect(received).toHaveLength(1);
+		const report = parseAccountBalanceResult(
+			transactionStatusResultSchema.parse(JSON.parse(received[0]!.body)),
+		);
+		expect(report).toMatchObject({
+			conversation_id: ack.ConversationID,
+			originator_conversation_id: ack.OriginatorConversationID,
+			success: true,
+		});
+		expect(report.accounts.map((row) => row.name)).toEqual([
+			"Working Account",
+			"Utility Account",
+		]);
+		expect(report.completed_at).toBeGreaterThanOrEqual(start * 1000);
+		expect(report.completed_at).toBeLessThanOrEqual(Date.now());
 	});
 });

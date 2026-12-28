@@ -1,3 +1,4 @@
+import type { Currency } from "@senly/shared";
 import { Alert, AlertDescription } from "@senly/ui/react/alert";
 import {
 	AlertDialog,
@@ -39,6 +40,7 @@ import { useFieldErrors } from "../../components/use-field-errors";
 import { WriteForm } from "../../components/write-form";
 import { isStaleSubscriptionWrite } from "../../lib/domain-errors";
 import { formatMoney } from "../../lib/domain-format";
+import { amountExample, majorText } from "../../lib/money-input";
 import {
 	useCancelSubscription,
 	useCancelSubscriptionChange,
@@ -48,7 +50,7 @@ import {
 	useSetSubscriptionBillingThreshold,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { majorText, toMinorUnits } from "../prices/price-form";
+import { thresholdVerdict } from "./threshold-form";
 
 type DialogProps = {
 	subscription: Pick<SubscriptionFull, "id">;
@@ -546,54 +548,40 @@ export const SubscriptionResumeDialog = ({
 	);
 };
 
-const thresholdVerdict = (
-	amount: string,
-):
-	| { state: "invalid"; errors: string }
-	| { state: "ready"; amountGte: number | null } => {
-	const text = amount.trim();
-	const amountGte = text === "" ? null : toMinorUnits(text);
-	if (
-		amountGte === 0 ||
-		(amountGte !== null && amountGte > 2_147_483_647) ||
-		(text !== "" && amountGte === null)
-	) {
-		return {
-			state: "invalid",
-			errors: "Enter an amount from 0.01 to 21,474,836.47, such as 1,000.00.",
-		};
-	}
-	return { state: "ready", amountGte };
-};
-
 export const SubscriptionThresholdDialog = ({
 	subscription,
+	currency,
 	landing,
 	open,
 	onOpenChange,
-}: DialogProps & { subscription: SubscriptionFull }): ReactElement => {
+}: DialogProps & {
+	subscription: SubscriptionFull;
+	currency: Currency;
+}): ReactElement => {
 	const client = useDomainClient();
 	const save = useSetSubscriptionBillingThreshold(client, subscription.id);
 	const { moved, landed, failed } = useLanding(open, onOpenChange);
 	const amountId = useId();
 	const current = subscription.billingThresholdAmountGte;
-	const currency = subscription.plan?.currency ?? null;
 	const [amount, setAmount] = useState("");
 	const [error, setError] = useFieldErrors(
 		amount,
 		(next) =>
-			verdictErrors<string | undefined>(thresholdVerdict(next), undefined),
+			verdictErrors<string | undefined>(
+				thresholdVerdict(next, currency),
+				undefined,
+			),
 		undefined,
 	);
 
 	useEffect(() => {
 		if (!open) return;
-		setAmount(current === null ? "" : majorText(current));
+		setAmount(current === null ? "" : majorText(current, currency));
 		setError(undefined);
-	}, [open, current, setError]);
+	}, [open, current, currency, setError]);
 
 	const submit = (): void => {
-		const verdict = thresholdVerdict(amount);
+		const verdict = thresholdVerdict(amount, currency);
 		if (verdict.state === "invalid") {
 			setError(verdict.errors);
 			return;
@@ -639,7 +627,7 @@ export const SubscriptionThresholdDialog = ({
 						id={amountId}
 						inputMode="decimal"
 						value={amount}
-						placeholder="1,000.00"
+						placeholder={amountExample(1000, currency)}
 						disabled={save.isPending}
 						autoComplete="off"
 						spellCheck={false}
@@ -647,11 +635,9 @@ export const SubscriptionThresholdDialog = ({
 							setAmount(event.target.value)
 						}
 					/>
-					{currency === null ? null : (
-						<InputGroupAddon>
-							<InputGroupText>{currency}</InputGroupText>
-						</InputGroupAddon>
-					)}
+					<InputGroupAddon>
+						<InputGroupText>{currency}</InputGroupText>
+					</InputGroupAddon>
 				</InputGroup>
 				<FieldError match={error !== undefined}>{error}</FieldError>
 			</Field>

@@ -94,6 +94,7 @@ export const createSubscriptionsMethods = (
 		adjustPendingProration,
 		applyItemsProration,
 		billingThresholds,
+		countBy,
 		create,
 		createSubscriptionPeriodInvoice,
 		cursorPage,
@@ -118,7 +119,7 @@ export const createSubscriptionsMethods = (
 		refuseRepeatedPrices,
 		refuseSharedMeterSubscription,
 		resolveInvoiceDiscounts,
-		roundInvoiceToWholeShilling,
+		roundInvoiceToPaymentStep,
 		update,
 	} = ctx;
 	const runningMode = ctx.options.runningPaymentMode;
@@ -200,7 +201,8 @@ export const createSubscriptionsMethods = (
 						);
 					}
 
-					const resolvedCurrency = subscriptionCurrency ?? price.currency;
+					const resolvedCurrency: Currency =
+						subscriptionCurrency ?? price.currency;
 					subscriptionCurrency = resolvedCurrency;
 					const resolved = amounts.get(price.id);
 					if (!resolved) {
@@ -540,13 +542,17 @@ export const createSubscriptionsMethods = (
 						: null;
 					const chargeable =
 						!subscription.days_until_due && total > 0 && chargePhone !== null
-							? ((await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
+							? ((await roundInvoiceToPaymentStep(invoice.id))?.amount_due ??
 								total)
 							: total;
 					if (!subscription.days_until_due && chargeable > 0) {
 						if (effectivePaymentMethod && chargePhone !== null) {
 							const paymentIntentTimestamps = createTimestampPair();
-							assertCatalogProvider(effectivePaymentMethod.payment_provider);
+							assertCatalogProvider(
+								effectivePaymentMethod.payment_provider,
+								undefined,
+								ctx.options.paymentRegistry?.().catalog,
+							);
 							await create("payment_intents", {
 								customer_id: subscription.customer_id,
 								test_clock_id: customer.test_clock_id,
@@ -589,7 +595,7 @@ export const createSubscriptionsMethods = (
 
 				const prices = [...priceMap.values()];
 				const priceOptions = await loadPriceCurrencyOptionsMap(
-					findMany,
+					findAll,
 					prices.map((p) => p.id),
 				);
 				return subscriptionResponse(
@@ -610,7 +616,7 @@ export const createSubscriptionsMethods = (
 			]);
 			if (!subscription) return null;
 
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
@@ -618,17 +624,14 @@ export const createSubscriptionsMethods = (
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
 			const allPrices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: priceIds, operator: "in" },
 						])
 					: [];
 
 			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
 			const prices = [...priceMap.values()];
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
-			);
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 			return subscriptionResponse(
 				subscription,
 				items,
@@ -674,7 +677,7 @@ export const createSubscriptionsMethods = (
 					}
 				}
 
-				const existingItems = await findMany(
+				const existingItems = await findAll(
 					"subscription_items",
 					[
 						{ field: "subscription_id", value: subscriptionId },
@@ -686,7 +689,7 @@ export const createSubscriptionsMethods = (
 					...new Set(existingItems.map((item) => item.price_id)),
 				];
 				const existingPrices = existingPriceIds.length
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: existingPriceIds, operator: "in" },
 						])
 					: [];
@@ -699,8 +702,8 @@ export const createSubscriptionsMethods = (
 				const effectivePaymentMethodId =
 					data.payment_method_id ?? current.payment_method_id;
 
-				let nextItems = existingItems;
-				let nextPrices: DbPrice[] = [];
+				let nextItems: readonly DbSubscriptionItem[] = existingItems;
+				let nextPrices: readonly DbPrice[] = [];
 				let intervalChanged = false;
 				let billedUsageBefore = false;
 				const changedAt = now();
@@ -839,27 +842,19 @@ export const createSubscriptionsMethods = (
 					const keptIds = kept.flatMap((existing) =>
 						existing ? [existing.id] : [],
 					);
-					const assignedSeats = new Map<string, number>();
-					const seats = keptIds.length
-						? await findMany(
-								"subscription_seats",
-								[
-									{
-										field: "subscription_item_id",
-										value: keptIds,
-										operator: "in",
-									},
-									{ field: "status", value: SeatStatus.ASSIGNED },
-								],
-								{ select: ["subscription_item_id"] },
-							)
+					const seatCounts = keptIds.length
+						? await countBy("subscription_seats", "subscription_item_id", [
+								{
+									field: "subscription_item_id",
+									value: keptIds,
+									operator: "in",
+								},
+								{ field: "status", value: SeatStatus.ASSIGNED },
+							])
 						: [];
-					for (const seat of seats) {
-						assignedSeats.set(
-							seat.subscription_item_id,
-							(assignedSeats.get(seat.subscription_item_id) ?? 0) + 1,
-						);
-					}
+					const assignedSeats = new Map(
+						seatCounts.map(({ key, count }) => [String(key), count]),
+					);
 
 					const replacedItems: DbSubscriptionItem[] = [];
 					for (const [index, item] of data.items.entries()) {
@@ -996,7 +991,7 @@ export const createSubscriptionsMethods = (
 						]),
 					].sort();
 					if (intentIds.length > 0) {
-						await findMany(
+						await findAll(
 							"payment_intents",
 							[{ field: "id", value: intentIds, operator: "in" }],
 							{ lock: "update", sortBy: { field: "id", direction: "asc" } },
@@ -1128,7 +1123,7 @@ export const createSubscriptionsMethods = (
 				if (nextPrices.length === 0) {
 					const priceIds = nextItems.map((item) => item.price_id);
 					nextPrices = priceIds.length
-						? await findMany("prices", [
+						? await findAll("prices", [
 								{ field: "id", operator: "in", value: priceIds },
 							])
 						: [];
@@ -1180,7 +1175,7 @@ export const createSubscriptionsMethods = (
 				}
 
 				const nextPriceOptions = await loadPriceCurrencyOptionsMap(
-					findMany,
+					findAll,
 					nextPrices.map((p) => p.id),
 				);
 				return subscriptionResponse(
@@ -1227,7 +1222,7 @@ export const createSubscriptionsMethods = (
 			}
 
 			const subscriptionIds = data.map((s) => s.id);
-			const allItems = await findMany("subscription_items", [
+			const allItems = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
 				{ field: "ended_at", value: null },
 			]);
@@ -1235,22 +1230,17 @@ export const createSubscriptionsMethods = (
 			const priceIds = [...new Set(allItems.map((i) => i.price_id))];
 			const allPrices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: priceIds, operator: "in" },
 						])
 					: [];
 
-			const itemsBySubscription = new Map<string, typeof allItems>();
-			for (const item of allItems) {
-				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
-				existing.push(item);
-				itemsBySubscription.set(item.subscription_id, existing);
-			}
-
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
+			const itemsBySubscription = Map.groupBy(
+				allItems,
+				(item) => item.subscription_id,
 			);
+
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 			const subscriptions = data.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
 				return subscriptionResponse(
@@ -1273,11 +1263,11 @@ export const createSubscriptionsMethods = (
 			const filters: Where[] = [{ field: "customer_id", value: customerId }];
 			if (status) filters.push({ field: "status", value: status });
 
-			const subscriptions = await findMany("subscriptions", filters);
+			const subscriptions = await findAll("subscriptions", filters);
 			if (!subscriptions.length) return [];
 
 			const subscriptionIds = subscriptions.map((s) => s.id);
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
 				{ field: "ended_at", value: null },
 			]);
@@ -1285,22 +1275,17 @@ export const createSubscriptionsMethods = (
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
 			const prices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: priceIds, operator: "in" },
 						])
 					: [];
 
-			const itemsBySubscription = new Map<string, typeof items>();
-			for (const item of items) {
-				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
-				existing.push(item);
-				itemsBySubscription.set(item.subscription_id, existing);
-			}
-
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
+			const itemsBySubscription = Map.groupBy(
+				items,
+				(item) => item.subscription_id,
 			);
+
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
 				return subscriptionResponse(
@@ -1337,11 +1322,11 @@ export const createSubscriptionsMethods = (
 			];
 			if (status) filters.push({ field: "status", value: status });
 
-			const subscriptions = await findMany("subscriptions", filters);
+			const subscriptions = await findAll("subscriptions", filters);
 			if (!subscriptions.length) return [];
 
 			const subscriptionIds = subscriptions.map((s) => s.id);
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
 				{ field: "ended_at", value: null },
 			]);
@@ -1349,22 +1334,17 @@ export const createSubscriptionsMethods = (
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
 			const prices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: priceIds, operator: "in" },
 						])
 					: [];
 
-			const itemsBySubscription = new Map<string, typeof items>();
-			for (const item of items) {
-				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
-				existing.push(item);
-				itemsBySubscription.set(item.subscription_id, existing);
-			}
-
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
+			const itemsBySubscription = Map.groupBy(
+				items,
+				(item) => item.subscription_id,
 			);
+
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
 				return subscriptionResponse(
@@ -1451,7 +1431,7 @@ export const createSubscriptionsMethods = (
 
 			if (!updated) return null;
 
-			const subscriptionItems = await findMany("subscription_items", [
+			const subscriptionItems = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
@@ -1459,7 +1439,7 @@ export const createSubscriptionsMethods = (
 			const priceIds = [...new Set(subscriptionItems.map((i) => i.price_id))];
 			const allPrices =
 				priceIds.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{ field: "id", value: priceIds, operator: "in" },
 						])
 					: [];
@@ -1467,10 +1447,7 @@ export const createSubscriptionsMethods = (
 			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
 
 			const prices = [...priceMap.values()];
-			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
-				priceIds,
-			);
+			const priceOptions = await loadPriceCurrencyOptionsMap(findAll, priceIds);
 
 			return subscriptionResponse(
 				updated,

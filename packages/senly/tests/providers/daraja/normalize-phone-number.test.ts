@@ -1,15 +1,15 @@
+import {
+	normalizePhoneNumber,
+	tryNormalizePhoneNumber,
+} from "@senly/provider/daraja/protocol";
 import { describe, expect, test } from "vitest";
 
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import {
-	normalizePhoneNumber,
-	tryNormalizePhoneNumber,
-} from "@/core/providers/daraja/utils";
-import {
 	customerCreateSchema,
 	paymentIntentCreateRequestSchema,
 	paymentMethodCreateRequestSchema,
-} from "@/core/schemas";
+} from "@/core/schemas/versions/2026-11-26/api";
 
 const thrown = (run: () => void) => {
 	try {
@@ -80,7 +80,7 @@ describe("phone numbers sent to M-PESA", () => {
 		});
 	});
 
-	test("the payment method and payment intent APIs refuse a Kenyan landline as phone_number while customers take any E.164 number", () => {
+	test("the November payment method and payment intent APIs refuse a Kenyan landline as phone_number while customers take any E.164 number", () => {
 		const landline = "+254202345678";
 		expect({
 			customer: customerCreateSchema.safeParse({

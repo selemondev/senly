@@ -1,3 +1,5 @@
+import { ApiError } from "@senly/errors";
+import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import {
 	AuditAction,
 	AuditActor,
@@ -14,23 +16,25 @@ import {
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now } from "@/core/context/clock";
+import { PAYMENT_METHOD_CONFIRMATION_KIND } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { defaultAmountStep } from "@/core/payments/money-scale";
 import { phonePayer } from "@/core/payments/payer-identifier";
+import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type {
 	CustomerPortalPaymentMethod,
 	CustomerPortalPaymentMethodConfirmation,
 } from "@/core/schemas";
-import { PUBLISHED_CURRENCY } from "@/core/schemas";
 
 import { commitDefaultChange } from "./actions";
 import type { PortalRouteContext, PortalSession } from "./session";
 
-export const PAYMENT_METHOD_CONFIRMATION_KIND = "payment_method_confirmation";
-const CONFIRMATION_CURRENCY = PUBLISHED_CURRENCY;
+export { PAYMENT_METHOD_CONFIRMATION_KIND };
+type PhoneConfirmation = NonNullable<
+	ReturnType<ProviderRegistry["phoneConfirmation"]>
+>;
 
 export type PortalAddPaymentMethodResult =
 	| { status: 201; body: CustomerPortalPaymentMethod }
@@ -52,20 +56,19 @@ const requestPhoneConfirmation = async (
 	ctx: PortalRouteContext,
 	portal: PortalSession,
 	phoneNumber: string,
+	{ provider, currency, amount }: PhoneConfirmation,
 ): Promise<CustomerPortalPaymentMethodConfirmation> => {
-	const providerRules = ctx.context.paymentRegistry
-		.router()
-		.amountRulesForProvider("DARAJA", CONFIRMATION_CURRENCY);
-	const confirmationAmount =
-		providerRules?.min ?? defaultAmountStep(CONFIRMATION_CURRENCY);
 	const route = await resolveConfirm(ctx.context, {
 		intent: {
 			id: null,
-			amount: confirmationAmount,
-			currency: CONFIRMATION_CURRENCY,
+			amount,
+			currency,
 			test_clock_id: portal.customer.test_clock_id,
 		},
-		paymentMethod: { provider: "DARAJA", phone: phoneNumber },
+		paymentMethod: {
+			provider,
+			phone: phoneNumber,
+		},
 	});
 	const queues = requirePayQueues(ctx);
 	const { internalAdapter } = ctx.context;
@@ -79,6 +82,9 @@ const requestPhoneConfirmation = async (
 		const payer = await internalAdapter.findPaymentIntentPayer(intent.id);
 		if (
 			payer?.phone_number === phoneNumber &&
+			payer.provider === provider &&
+			intent.currency === currency &&
+			intent.amount === amount &&
 			(await isPaymentAttemptOpen(internalAdapter, intent, now().getTime()))
 		) {
 			return confirmationBody(intent, phoneNumber);
@@ -93,12 +99,12 @@ const requestPhoneConfirmation = async (
 			requireTransaction: true,
 			execute: async () => {
 				const created = await internalAdapter.createPaymentIntent({
-					amount: confirmationAmount,
-					currency: CONFIRMATION_CURRENCY,
+					amount,
+					currency,
 					phone_number: phoneNumber,
 					customer_id: customerId,
-					provider: "DARAJA",
-					description: `KES 1 to confirm the M-PESA number ${maskPhoneNumber(phoneNumber)}`,
+					provider,
+					description: `Confirm the phone number ${maskPhoneNumber(phoneNumber)}`,
 					metadata: {
 						kind: PAYMENT_METHOD_CONFIRMATION_KIND,
 						customer_portal_session_id: portal.sessionId,
@@ -162,7 +168,7 @@ const requestPhoneConfirmation = async (
 
 	await enqueueAttemptSendOrFail(ctx.context, queues, route, result.confirmed, {
 		beforeEnqueue: () =>
-			consumeStkPromptAllowance(ctx.context, {
+			consumePhonePromptAllowance(ctx.context, {
 				paymentLinkId: customerId,
 				phoneNumber,
 				testClockId: result.confirmed.test_clock_id ?? null,
@@ -177,7 +183,15 @@ export const addPortalPaymentMethod = async (
 	portal: PortalSession,
 	body: { phone_number?: string },
 ): Promise<PortalAddPaymentMethodResult> => {
-	const phoneNumber = requirePaymentPhoneNumber(body);
+	const registry = ctx.context.paymentRegistry;
+	const quote = registry.phoneConfirmation(
+		Boolean(portal.customer.test_clock_id),
+	);
+	const phoneNumber = requirePaymentPhoneNumber(
+		body,
+		quote?.currency,
+		registry.catalog,
+	);
 	const saved =
 		await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
 			portal.customer.id,
@@ -186,15 +200,20 @@ export const addPortalPaymentMethod = async (
 	if (saved) {
 		return {
 			status: 201,
-			body: await commitDefaultChange(ctx, portal, "", {
-				phoneNumber,
+			body: await commitDefaultChange(ctx, portal, saved.id, {
 				portalAction: "payment_method.create",
 			}),
 		};
 	}
+	if (!quote)
+		throw new ApiError(
+			SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
+			"PAYMENT_METHOD_INACTIVE",
+			400,
+		);
 	return {
 		status: 202,
-		body: await requestPhoneConfirmation(ctx, portal, phoneNumber),
+		body: await requestPhoneConfirmation(ctx, portal, phoneNumber, quote),
 	};
 };
 
@@ -214,7 +233,7 @@ export const completePaymentMethodConfirmation = async (
 	const customer = await internalAdapter.findCustomerById(intent.customer_id);
 	if (!customer || customer.deleted_at !== null) return;
 	const payer = await internalAdapter.findPaymentIntentPayer(intent.id);
-	if (!payer?.phone_number) return;
+	if (!payer?.phone_number || !payer.provider) return;
 	const parsedSessionId = z
 		.string()
 		.safeParse(intent.metadata.customer_portal_session_id);
@@ -227,6 +246,7 @@ export const completePaymentMethodConfirmation = async (
 		"",
 		{
 			phoneNumber: payer.phone_number,
+			provider: payer.provider,
 			portalAction: "payment_method.confirm",
 		},
 	);

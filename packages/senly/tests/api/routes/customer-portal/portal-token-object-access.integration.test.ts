@@ -81,7 +81,7 @@ describe.skipIf(unavailable !== null)(
 			const bMethod = await created<{ id: string }>("/payment_methods", {
 				customer_id: b.id,
 				phone_number: "+254713009999",
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			const bInvoices = await app.request<{ data: { id: string }[] }>(
 				"GET",

@@ -1,4 +1,4 @@
-import { type Currency, Discount, parseCurrency } from "@senly/shared";
+import { type Currency, Discount } from "@senly/shared";
 
 import {
 	objectMode,
@@ -14,6 +14,11 @@ import type {
 	PriceTierResponse,
 } from "@/core/schemas";
 import { dunningOverrideSchema } from "@/core/schemas/versions/2026-11-26/api/dunning-override.schema";
+import {
+	PUBLISHED_CURRENCIES,
+	parsePublishedCurrency,
+	type PublishedCurrency,
+} from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import { type DunningOverride } from "@/core/subscriptions/retry-policy";
 import type {
 	DbCustomer,
@@ -38,8 +43,10 @@ export const formatPriceCurrencyOptions = (
 ): PriceResponse["currency_options"] => {
 	const options: PriceResponse["currency_options"] = {};
 	for (const row of rows) {
-		const currency = parseCurrency(row.currency);
-		const entry: NonNullable<PriceResponse["currency_options"][Currency]> = {
+		const currency = parsePublishedCurrency(row.currency);
+		const entry: NonNullable<
+			PriceResponse["currency_options"][PublishedCurrency]
+		> = {
 			unit_amount:
 				row.unit_amount === null ? null : exactInteger(row.unit_amount),
 		};
@@ -58,7 +65,7 @@ export const formatPriceTierCurrencyOptions = (
 ): PriceTierResponse["currency_options"] => {
 	const options: PriceTierResponse["currency_options"] = {};
 	for (const row of rows) {
-		options[parseCurrency(row.currency)] = {
+		options[parsePublishedCurrency(row.currency)] = {
 			unit_amount: exactInteger(row.unit_amount),
 			flat_amount: exactInteger(row.flat_amount),
 		};
@@ -71,7 +78,7 @@ export const formatDiscountCurrencyOptions = (
 ): DiscountResponse["currency_options"] => {
 	const options: DiscountResponse["currency_options"] = {};
 	for (const row of rows) {
-		options[parseCurrency(row.currency)] = {
+		options[parsePublishedCurrency(row.currency)] = {
 			amount_off: row.amount_off === null ? null : exactInteger(row.amount_off),
 			minimum_amount: exactInteger(row.minimum_amount ?? 0),
 			maximum_discount_amount: exactInteger(row.maximum_discount_amount ?? 0),
@@ -98,7 +105,11 @@ export const customerResponse = (
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
-	balances,
+	balances: Object.fromEntries(
+		PUBLISHED_CURRENCIES.flatMap((code) =>
+			balances[code] === undefined ? [] : [[code, balances[code]]],
+		),
+	),
 	// SAFETY: customers.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
@@ -165,7 +176,7 @@ export const priceResponse = (
 	product_id: addPrefix("products", result.product_id),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	unit_amount: result.unit_amount,
-	currency: result.currency,
+	currency: parsePublishedCurrency(result.currency),
 	currency_options: currencyOptions,
 	model: result.model,
 	type: result.type,
@@ -246,7 +257,7 @@ export const discountResponse = (
 		type: isPercentage ? Discount.PERCENTAGE : Discount.FIXED_AMOUNT,
 		percent_off: percentOff,
 		amount_off: amountOff,
-		currency: result.currency ? parseCurrency(result.currency) : null,
+		currency: result.currency ? parsePublishedCurrency(result.currency) : null,
 		minimum_amount: exactInteger(result.minimum_amount ?? 0),
 		maximum_discount_amount: exactInteger(result.maximum_discount_amount ?? 0),
 		currency_options: currencyOptions,

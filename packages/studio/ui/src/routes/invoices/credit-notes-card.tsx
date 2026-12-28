@@ -4,7 +4,6 @@ import { Ban, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
-import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
 import type {
 	CreditNoteSummary,
 	InvoiceFull,
@@ -19,7 +18,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
-import { useCreditNoteList } from "../../lib/queries";
+import { useInvoiceCredits } from "../../lib/queries";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
 	CREDIT_NOTE_STATUS_LABELS,
@@ -118,10 +117,6 @@ export const InvoiceCreditNotesCard = ({
 	readOnly: string | null;
 }): ReactElement => {
 	const client = useDomainClient();
-	const list = useCreditNoteList(client, {
-		invoice: invoice.id,
-		limit: DOMAIN_LIST_LIMIT_MAX,
-	});
 	const [issuing, setIssuing] = useState(false);
 	const [voiding, setVoiding] = useState<{
 		open: boolean;
@@ -129,22 +124,33 @@ export const InvoiceCreditNotesCard = ({
 	}>({ open: false, note: null });
 	const outcomes = creditNoteOutcomesFor(invoice.status);
 
+	const list = useInvoiceCredits(
+		client,
+		invoice,
+		outcomes.length > 0 && readOnly === null,
+	);
+	const unavailable =
+		readOnly ?? (list.isPending ? "Loading credit notes" : null);
+
 	const issue =
 		outcomes.length === 0 ? null : (
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={readOnly !== null}
+				disabled={unavailable !== null}
 				focusableWhenDisabled
 				aria-label={
-					readOnly === null
+					unavailable === null
 						? undefined
-						: disabledActionLabel("Issue credit note", readOnly)
+						: disabledActionLabel("Issue credit note", unavailable)
 				}
-				onClick={() => setIssuing(true)}
+				onClick={() => {
+					if (list.isError) void list.refetch();
+					else setIssuing(true);
+				}}
 			>
 				<Plus aria-hidden="true" data-icon="inline-start" />
-				Issue credit note
+				{list.isError ? "Retry loading credit notes" : "Issue credit note"}
 			</Button>
 		);
 
@@ -185,8 +191,6 @@ export const InvoiceCreditNotesCard = ({
 		[invoice.status, readOnly],
 	);
 
-	const notes = list.data?.data ?? [];
-
 	return (
 		<>
 			<RelatedPagedTable
@@ -199,11 +203,11 @@ export const InvoiceCreditNotesCard = ({
 				stickyLastColumn
 				actions={issue}
 			/>
-			{outcomes.length === 0 ? null : (
+			{outcomes.length === 0 || !list.isSuccess ? null : (
 				<CreditNoteSheet
 					invoice={invoice}
 					lines={lines}
-					notes={list.data === undefined || list.data.hasMore ? null : notes}
+					notes={list.data}
 					open={issuing}
 					onOpenChange={setIssuing}
 				/>

@@ -7,6 +7,7 @@ import {
 	formatDuration,
 	formatListDate,
 	formatListTime,
+	formatMoney,
 	formatMoneyCompact,
 	formatRecordTime,
 	formatStreamTime,
@@ -100,7 +101,21 @@ describe("formatListTime", () => {
 	});
 });
 
+it("labels account balances with the currency code at its native precision", () => {
+	expect(formatMoney(183, "JPY", "code").replace(/\s/g, " ")).toBe("JPY 183");
+	expect(formatMoney(10025, "KWD", "code").replace(/\s/g, " ")).toBe(
+		"KWD 10.025",
+	);
+});
 describe("formatMoneyCompact", () => {
+	it("uses Senly precision even when the browser currency table differs", () => {
+		expect(plain(formatMoney(12345, "UYW"))).toBe("UYW 1.2345");
+		expect(plain(formatMoneyCompact(10_000, "UYW"))).toBe("UYW 1");
+		expect(plain(formatMoney(-9007199254740991, "USD"))).toBe(
+			"-$90,071,992,547,409.91",
+		);
+	});
+
 	it("drops decimals for whole amounts and keeps them otherwise", () => {
 		expect(plain(formatMoneyCompact(150_000, "KES"))).toBe("KES 1,500");
 		expect(plain(formatMoneyCompact(150_050, "KES"))).toBe("KES 1,500.50");

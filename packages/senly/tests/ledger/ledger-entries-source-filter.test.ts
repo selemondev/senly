@@ -59,6 +59,7 @@ const rows: Row[] = [
 ];
 
 const adapter = partialFake<DBAdapter>({
+	countBy: async () => [{ key: "KES", count: rows.length }],
 	findMany: async (input) => {
 		const eq = (input.where ?? []).filter(
 			(clause) => clause.operator === undefined || clause.operator === "eq",
@@ -146,7 +147,7 @@ describe("ledger entry source filters", () => {
 
 	it("exports the same entries as the list", async () => {
 		const lines = await readCsv(
-			ledgerEntriesCsv(adapter, {
+			await ledgerEntriesCsv(adapter, {
 				source_type: "payment_intent",
 				source_id: PAYMENT,
 			}),
@@ -154,6 +155,32 @@ describe("ledger entry source filters", () => {
 
 		expect(lines).toHaveLength(2);
 		expect(lines.every((line) => line.includes(`,${PAYMENT},`))).toBe(true);
+	});
+
+	it("refuses to begin a CSV with an unknown currency", async () => {
+		const invalid = partialFake<DBAdapter>({
+			countBy: async () => [{ key: "ZZZ", count: 1 }],
+		});
+		await expect(
+			ledgerEntriesCsv(invalid, {}, "2026-12-27"),
+		).rejects.toMatchObject({
+			errorCode: "LEDGER_CURRENCY_INVALID",
+			statusCode: 500,
+		});
+	});
+
+	it("aborts the stream if a new unsupported currency appears after the export begins", async () => {
+		const concurrent = partialFake<DBAdapter>({
+			countBy: async () => [{ key: "KES", count: 1 }],
+			findMany: async () => [rows[0]!, { ...rows[1]!, currency: "JPY" }],
+		});
+		const stream = await ledgerEntriesCsv(concurrent, {}, "2026-11-26");
+		const reader = stream.getReader();
+		expect((await reader.read()).done).toBe(false);
+		await expect(reader.read()).rejects.toMatchObject({
+			errorCode: "LEDGER_CURRENCY_UNSUPPORTED",
+			context: { currency: "JPY", api_version: "2026-11-26" },
+		});
 	});
 });
 

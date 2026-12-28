@@ -1,7 +1,7 @@
-import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
+import { providerPaymentError } from "@senly/errors";
+import { MPESA_ERROR_SOURCE } from "@senly/provider/daraja/errors";
+import { DARAJA_STK_FINAL_FAILURE_CODES } from "@senly/provider/daraja/protocol";
 import { describe, expect, test } from "vitest";
-
-import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 

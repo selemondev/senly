@@ -16,6 +16,7 @@ import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import {
 	mergeIntentUserMetadata,
+	resolvedIntentProvider,
 	storedIntentPhone,
 	storedIntentProvider,
 	withIntentPayerMetadata,
@@ -26,17 +27,18 @@ import {
 } from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
-	claimStkSend,
-	openStkRound,
+	claimPromptSend,
+	openPromptRound,
 	type PreparedAttemptData,
 	readAttemptRound,
-	stkAttemptReference,
-	stkNotBefore,
-	stkSendPhase,
+	promptAttemptReference,
+	promptNotBefore,
+	promptSendPhase,
 	writeDirectAttemptState,
 } from "@/core/payments/attempts/attempt-rounds";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
+import { requireSaleCurrency } from "@/core/payments/sale-currency";
 import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
@@ -69,7 +71,7 @@ type PaymentIntentsMethodKeys =
 	| "findSucceededPaymentIntentsCompletedBetween"
 	| "findStalePaymentIntents"
 	| "markPaymentIntentsStatusChecked"
-	| "findPaymentIntentsAwaitingStkResult"
+	| "findPaymentIntentsAwaitingPromptResult"
 	| "findLivePaymentIntentsInFlight"
 	| "findUnconfirmedPaymentInitiations"
 	| "updatePaymentIntentStatusIfCurrent"
@@ -239,9 +241,15 @@ export const createPaymentIntentsMethods = (
 		) => {
 			const { currency, provider, phone_number, metadata, ...rest } = intent;
 			if (provider !== undefined) {
-				assertCatalogProvider(provider);
+				const registry = ctx.options.paymentRegistry?.();
+				assertCatalogProvider(
+					provider,
+					registry?.configured,
+					registry?.catalog,
+				);
 			}
 			if (!options?.receivedPayment) {
+				requireSaleCurrency(currency);
 				refuseAmountOffStep(intent.amount, currency, amountRules(currency));
 			}
 			const timestamps = createTimestampPair();
@@ -281,25 +289,17 @@ export const createPaymentIntentsMethods = (
 				{ field: "id", value: intentId },
 			]);
 			if (!result) return null;
-			let phone_number = storedIntentPhone(result.metadata);
-			let provider = storedIntentProvider(result.metadata);
-			if (
-				(phone_number === null || provider === null) &&
-				result.latest_attempt_id
-			) {
-				const attempt = await internalAdapter.findPaymentAttempt(
-					addPrefix("payment_attempts", result.latest_attempt_id),
-				);
-				if (attempt) {
-					if (phone_number === null && attempt.payer_type === "phone") {
-						phone_number = attempt.payer_identifier;
-					}
-					if (provider === null) {
-						provider = attempt.provider;
-					}
-				}
-			}
-			return { phone_number, provider };
+			const attempt = result.latest_attempt_id
+				? await internalAdapter.findPaymentAttempt(
+						addPrefix("payment_attempts", result.latest_attempt_id),
+					)
+				: null;
+			return {
+				phone_number:
+					storedIntentPhone(result.metadata) ??
+					(attempt?.payer_type === "phone" ? attempt.payer_identifier : null),
+				provider: resolvedIntentProvider(result.metadata, attempt ?? undefined),
+			};
 		},
 
 		findPaymentIntentByIdempotencyKey: async (key) => {
@@ -506,12 +506,34 @@ export const createPaymentIntentsMethods = (
 
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.reconciliation)
-				filters.push({
+			if (where?.reconciliation) {
+				const marked: Where = {
 					field: "reconciliation_required_at",
 					value: null,
 					operator: "ne",
+				};
+				filters.push({
+					field: "id",
+					operator: "in",
+					value: {
+						model: "payment_intents",
+						field: "id",
+						where: [
+							{ ...marked, connector: "OR" },
+							{
+								field: "id",
+								operator: "in",
+								connector: "OR",
+								value: {
+									model: "payment_attempts",
+									field: "payment_intent_id",
+									where: [marked],
+								},
+							},
+						],
+					},
 				});
+			}
 			filters.push(...matchAny("status", where?.status));
 			const { rows: results, hasMore } = await cursorPage(
 				"payment_intents",
@@ -663,7 +685,7 @@ export const createPaymentIntentsMethods = (
 					);
 					if (!result) return null;
 					const beforeAttempt = await hydrateOne(result);
-					const attempt = await openStkRound(
+					const attempt = await openPromptRound(
 						{
 							adapter,
 							internalAdapter,
@@ -691,7 +713,7 @@ export const createPaymentIntentsMethods = (
 		findPaymentIntentsByCustomer: async (customerId, status) => {
 			const filters: Where[] = [{ field: "customer_id", value: customerId }];
 			if (status) filters.push({ field: "status", value: status });
-			const results = await findMany("payment_intents", filters);
+			const results = await findAll("payment_intents", filters);
 			return hydrateMany(results);
 		},
 
@@ -755,7 +777,7 @@ export const createPaymentIntentsMethods = (
 					const latest = await latestAttemptsOf(findMany, rows);
 					for (const row of rows) {
 						const attempt = latest.get(addPrefix("payment_intents", row.id));
-						if (!attempt || stkAttemptReference(attempt) === null) continue;
+						if (!attempt || promptAttemptReference(attempt) === null) continue;
 						const hydrated = paymentIntentResponse(
 							row,
 							attempt,
@@ -803,7 +825,7 @@ export const createPaymentIntentsMethods = (
 			});
 		},
 
-		findPaymentIntentsAwaitingStkResult: async (
+		findPaymentIntentsAwaitingPromptResult: async (
 			phoneNumbers: string[],
 			since: Date,
 		) => {
@@ -914,8 +936,8 @@ export const createPaymentIntentsMethods = (
 				const latest = await latestAttemptsOf(findMany, page);
 				for (const row of page) {
 					const attempt = latest.get(addPrefix("payment_intents", row.id));
-					if (attempt && stkAttemptReference(attempt) !== null) continue;
-					const notBefore = stkNotBefore(attempt);
+					if (attempt && promptAttemptReference(attempt) !== null) continue;
+					const notBefore = promptNotBefore(attempt);
 					if (
 						(!notBefore || notBefore <= before) &&
 						(!attempt?.sent_at || attempt.sent_at <= before)
@@ -1077,13 +1099,13 @@ export const createPaymentIntentsMethods = (
 					return {
 						claimed: false as const,
 						paymentIntent,
-						phase: stkSendPhase(
+						phase: promptSendPhase(
 							await readAttemptRound(internalAdapter, paymentIntentId),
 							attempt,
 						),
 					};
 				}
-				const claim = await claimStkSend(
+				const claim = await claimPromptSend(
 					{ adapter, internalAdapter },
 					paymentIntentId,
 					attempt,

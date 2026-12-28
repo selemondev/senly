@@ -1,8 +1,4 @@
 import { ProviderUnavailableError } from "@senly/errors";
-import { describe, expect, it } from "vitest";
-
-import type { TransferFact } from "@/core/payments/contract";
-import { activate } from "@/core/providers/activation";
 import {
 	canonicalTronAddress,
 	canonicalTronTransaction,
@@ -20,7 +16,11 @@ import {
 	tronSimulatedAccount,
 	tronSources,
 	validateTronNetwork,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import { describe, expect, it } from "vitest";
+
+import type { TransferFact } from "@/core/payments/contract";
+import { activate } from "@/core/providers/activation";
 import type { Catalog, CatalogNetwork } from "@/core/providers/types";
 import {
 	createNileAdapter,

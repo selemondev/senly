@@ -249,14 +249,14 @@ export function createDemoCheckout(input: {
 			return demoTotals(currency, input.discounted);
 		},
 		async pay({ selection }) {
-			if ("id" in selection || selection.type === "mobile_money") {
+			if (!("type" in selection) || selection.type === "mobile_money") {
 				attempt = null;
 				mobileMoney = {
 					view: {
 						type: "mobile_money",
 						id: `att_demo_${Date.now()}`,
 						stage: "awaiting_approval",
-						network: "id" in selection ? "mpesa" : selection.network,
+						network: "type" in selection ? selection.network : "mpesa",
 						reference: null,
 						expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
 						serverTime: new Date().toISOString(),
@@ -265,6 +265,13 @@ export function createDemoCheckout(input: {
 				};
 				return { nextAction: { type: "approve_on_phone" } };
 			}
+			if (selection.type !== "stablecoin")
+				return {
+					nextAction: {
+						type: "failed",
+						message: "Select mobile money or a stablecoin for this demo.",
+					},
+				};
 			const solana = selection.network === SOLANA_NETWORK.id;
 			const now = Date.now();
 			const usdCents = demoTotals("USD", input.discounted).total;

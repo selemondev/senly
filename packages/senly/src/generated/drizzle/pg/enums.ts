@@ -340,6 +340,8 @@ export const paymentAttemptFlow = pgEnum("payment_attempt_flow", [
 	"PUSH_PROMPT",
 	"PAYER_TRANSFER",
 	"UNSOLICITED",
+	"HOSTED",
+	"POPUP",
 ]);
 
 export const paymentAttemptStatus = pgEnum("payment_attempt_status", [

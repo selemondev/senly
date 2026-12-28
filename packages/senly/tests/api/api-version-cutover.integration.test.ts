@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	Currency,
@@ -19,6 +20,7 @@ import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webh
 import { createPaymentContext } from "@/core/context/create-payment-context";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import { servedPaymentError } from "@/core/payments/provider-errors";
 import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -28,18 +30,16 @@ import {
 	paymentIntentResponseSchema,
 	paymentMethodResponseSchema,
 	paymentReceiptResponseSchema,
+	productCreateRequestSchema,
 	webhookEndpointCreateRequestSchema,
-} from "@/core/schemas";
+} from "@/core/schemas/versions/2026-11-26/api";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { JsonValue } from "@/core/utils/metadata";
-import {
-	assertSupportedApiVersion,
-	DEFAULT_VERSION,
-} from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { assertSupportedApiVersion } from "@/core/utils/version";
+import { createPaybillRegistry } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -64,6 +64,7 @@ import {
 	waitFor,
 } from "../webhooks/webhook-delivery-kit";
 
+const PINNED_VERSION = "2026-11-26";
 const BASE = "https://api.acme.test/api/billing";
 const skipReason = pgUnavailableReason() ?? redisUnavailableReason();
 
@@ -96,7 +97,7 @@ describe("AC 1: options.version startup validation", () => {
 
 	it("rejects a missing API version before startup and names the supported pin", async () => {
 		const options = partialFake<SenlyOptions>({});
-		const required = /API version is required.*version: "2026-11-26"/;
+		const required = /API version is required.*version: "2026-12-27"/;
 		expect(createSenly).toThrow(required);
 		expect(() => createSenly(options)).toThrow(required);
 		await expect(createPaymentContext(unusedAdapter, options)).rejects.toThrow(
@@ -154,7 +155,7 @@ describe("AC 4: error code renames, deletions, and unknown-code fallback", () =>
 		const registry = createTestPaymentRegistry();
 		const served = servedPaymentError(
 			registry,
-			{ provider: "DARAJA" },
+			{ provider: "daraja" },
 			{
 				type: "payment_error",
 				code: "legacy_unrecognized_code_xyz",
@@ -189,6 +190,7 @@ describe.skipIf(skipReason !== null)(
 			path: string,
 			body?: JsonValue,
 			headers?: Record<string, string>,
+			serve = handler,
 		) => {
 			const init: RequestInit = {
 				method,
@@ -200,16 +202,23 @@ describe.skipIf(skipReason !== null)(
 			if (body !== undefined) {
 				init.body = JSON.stringify(body);
 			}
-			const response = await handler(new Request(`${BASE}${path}`, init));
+			const response = await serve(new Request(`${BASE}${path}`, init));
 			const json = await response.json().catch(() => null);
 			return { status: response.status, json, headers: response.headers };
 		};
 
 		beforeAll(async () => {
 			vi.stubEnv("SENLY_SECRET", "test-instance-secret-0123456789abcdef");
-			stubDarajaCollectEnv();
 			await loadBullmq();
-			database = await createTestDatabase();
+			paymentRegistry = await createPaybillRegistry("600000");
+			database = await createTestDatabase(
+				PINNED_VERSION,
+				() => paymentRegistry,
+			);
+			const twin = ClockPrompt.from("daraja", daraja(), database);
+			if (!twin)
+				throw new Error("Expected a simulated phone payment provider.");
+			paymentRegistry.registerTwin(twin);
 			redis = await createTestRedis();
 			redisClient = new Redis({ host: redis.host, port: redis.port });
 			receiver = await startReceiver();
@@ -217,19 +226,19 @@ describe.skipIf(skipReason !== null)(
 			const prefix = `test-cutover-${randomUUID().slice(0, 8)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			workers = await startWorkers({
+				apiVersion: PINNED_VERSION,
 				database,
 				connection: redis.connection,
 				prefix,
 				queues,
 			});
-			paymentRegistry = createTestPaymentRegistry();
 
 			const ctx = partialFake<PaymentContext>({
 				appName: "Acme",
 				baseURL: BASE,
 				tunnelURL: "",
 				secret: "test-instance-secret-0123456789abcdef",
-				version: DEFAULT_VERSION,
+				version: PINNED_VERSION,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				internalQueues: queues,
@@ -249,7 +258,7 @@ describe.skipIf(skipReason !== null)(
 					appName: "Acme",
 					baseURL: "https://api.acme.test",
 					basePath: "/api/billing",
-					version: DEFAULT_VERSION,
+					version: PINNED_VERSION,
 					redis: ioRedisAdapter({ client: redisClient }),
 					testClocks: true,
 					rateLimit: { enabled: false },
@@ -268,7 +277,72 @@ describe.skipIf(skipReason !== null)(
 			await redisClient?.quit().catch(() => {});
 			await redis?.teardown().catch(() => {});
 			await database?.teardown().catch(() => {});
+			paymentRegistry?.shutdown();
 		}, 60_000);
+
+		it("persists currency-native prices and their options only on the expanded API pin", async () => {
+			const current = await createPaymentContext(
+				database.adapter,
+				partialFake<SenlyOptions>({
+					appName: "Acme",
+					baseURL: "https://api.acme.test",
+					basePath: "/api/billing",
+					version: "2026-12-27",
+					redis: ioRedisAdapter({ client: redisClient }),
+					rateLimit: { enabled: false },
+				}),
+			);
+			current.internalQueues = queues;
+			current.paymentRegistry = paymentRegistry;
+			const serve = router(current, { routeServerOnly: "all" }).handler;
+			const product = await current.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({ name: "Local prices" }),
+			);
+			const body = {
+				product_id: product.id,
+				unit_amount: 3501,
+				currency: Currency.NGN,
+				currency_options: {
+					...Object.fromEntries(
+						Object.values(Currency)
+							.filter((code) => code !== Currency.NGN)
+							.map((code, i) => [code, { unit_amount: (i + 1) * 100 }]),
+					),
+					JPY: { unit_amount: 901 },
+					KWD: { unit_amount: 1234 },
+				},
+			};
+			const rejected = await apiCall("POST", "/prices", body);
+			expect(rejected.status).toBe(400);
+			const created = await apiCall("POST", "/prices", body, undefined, serve);
+			expect(created.status, JSON.stringify(created.json)).toBe(201);
+			expect(created.headers.get("X-Senly-Version")).toBe("2026-12-27");
+			expect(created.json).toMatchObject(body);
+			const read = await apiCall(
+				"GET",
+				`/prices/${created.json.id}`,
+				undefined,
+				undefined,
+				serve,
+			);
+			expect(read.json).toMatchObject(body);
+			const listed = await apiCall(
+				"GET",
+				"/prices?currency=NGN",
+				undefined,
+				undefined,
+				serve,
+			);
+			expect(listed.json).toMatchObject({
+				data: [
+					expect.objectContaining({
+						id: created.json.id,
+						currency: Currency.NGN,
+						unit_amount: 3501,
+					}),
+				],
+			});
+		});
 
 		it("AC 2: redelivers a pre-cutover 2026-08-27 event with its exact stored payload and header senly-version: 2026-08-27, and sends 2026-11-26 for new events", async () => {
 			const endpoint = await database.internalAdapter.createWebhookEndpoint(
@@ -276,7 +350,7 @@ describe.skipIf(skipReason !== null)(
 					webhookEndpointCreateRequestSchema.parse({
 						url: "https://hooks.example.com/pre-cutover",
 						enabled_events: [EventsEnum.CUSTOMER_CREATED],
-						api_version: DEFAULT_VERSION,
+						api_version: PINNED_VERSION,
 					}),
 				),
 			);
@@ -343,7 +417,7 @@ describe.skipIf(skipReason !== null)(
 					webhookEndpointCreateRequestSchema.parse({
 						url: "https://hooks.example.com/post-cutover",
 						enabled_events: [EventsEnum.CUSTOMER_CREATED],
-						api_version: DEFAULT_VERSION,
+						api_version: PINNED_VERSION,
 					}),
 				),
 			);
@@ -356,7 +430,7 @@ describe.skipIf(skipReason !== null)(
 				data: { customer: freshCustomer },
 				object_type: "customer",
 				object_id: freshCustomer.id,
-				api_version: DEFAULT_VERSION,
+				api_version: PINNED_VERSION,
 			});
 			await enqueueWebhookDeliveriesForEvent(freshEvent, {
 				internalAdapter: database.internalAdapter,
@@ -506,7 +580,7 @@ describe.skipIf(skipReason !== null)(
 
 			const pm = await database.internalAdapter.createPaymentMethod({
 				customer_id: customerId,
-				provider: "DARAJA",
+				provider: "daraja",
 				payer: { type: "phone", value: "+254712345678" },
 			});
 			const pmGet = await apiCall("GET", `/payment_methods/${pm.id}`);
@@ -516,7 +590,7 @@ describe.skipIf(skipReason !== null)(
 			expect(JSON.stringify(parsedPm)).not.toContain("254712345678");
 
 			const receipt = await database.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: `RCPT_${randomUUID().slice(0, 8)}`,
 				payment_reference: "INV-MASK",
 				amount: 150_000,
@@ -557,7 +631,7 @@ describe.skipIf(skipReason !== null)(
 
 			const attempt1 = await database.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				amount: 10_000,
@@ -581,7 +655,7 @@ describe.skipIf(skipReason !== null)(
 
 			const attempt2 = await database.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				amount: 10_000,
@@ -605,7 +679,7 @@ describe.skipIf(skipReason !== null)(
 
 			const attempt3 = await database.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				amount: 10_000,
@@ -644,7 +718,7 @@ describe.skipIf(skipReason !== null)(
 			expect(attemptTypes).toContain(EventsEnum.PAYMENT_ATTEMPT_FAILED);
 			expect(attemptTypes).toContain(EventsEnum.PAYMENT_ATTEMPT_SUCCEEDED);
 			expect(
-				attemptEvents.every((row) => row.api_version === DEFAULT_VERSION),
+				attemptEvents.every((row) => row.api_version === PINNED_VERSION),
 			).toBe(true);
 			expect(
 				attemptEvents.every(
@@ -653,7 +727,7 @@ describe.skipIf(skipReason !== null)(
 			).toBe(true);
 
 			const receipt1 = await database.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: `EVTR_${randomUUID().slice(0, 8)}`,
 				payment_reference: "INV-EVT-1",
 				amount: 10_000,
@@ -677,7 +751,7 @@ describe.skipIf(skipReason !== null)(
 			});
 
 			const receipt2 = await database.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: `EVTR_${randomUUID().slice(0, 8)}`,
 				payment_reference: "INV-EVT-2",
 				amount: 10_000,
@@ -718,7 +792,7 @@ describe.skipIf(skipReason !== null)(
 			expect(receiptTypes).toContain(EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW);
 			expect(receiptTypes).toContain(EventsEnum.PAYMENT_RECEIPT_DROPPED);
 			expect(
-				receiptEvents.every((row) => row.api_version === DEFAULT_VERSION),
+				receiptEvents.every((row) => row.api_version === PINNED_VERSION),
 			).toBe(true);
 		}, 30_000);
 
@@ -795,7 +869,7 @@ describe.skipIf(skipReason !== null)(
 						webhookEndpointCreateRequestSchema.parse({
 							url: "https://hooks.example.com/always-fail",
 							enabled_events: [EventsEnum.CUSTOMER_CREATED],
-							api_version: DEFAULT_VERSION,
+							api_version: PINNED_VERSION,
 						}),
 					),
 				);
@@ -808,7 +882,7 @@ describe.skipIf(skipReason !== null)(
 				data: { customer: failCustomer },
 				object_type: "customer",
 				object_id: failCustomer.id,
-				api_version: DEFAULT_VERSION,
+				api_version: PINNED_VERSION,
 			});
 			await enqueueWebhookDeliveriesForEvent(triggerEvent, {
 				internalAdapter: database.internalAdapter,
@@ -842,7 +916,7 @@ describe.skipIf(skipReason !== null)(
 			expect(failingEvents).toHaveLength(1);
 			expect(failingEvents[0]).toMatchObject({
 				type: EventsEnum.WEBHOOK_ENDPOINT_DELIVERY_FAILING,
-				api_version: DEFAULT_VERSION,
+				api_version: PINNED_VERSION,
 				sequence: 1,
 			});
 			receiver.answer = () => ({ status: 200 });
@@ -855,7 +929,7 @@ describe.skipIf(skipReason !== null)(
 					appName: "Acme",
 					baseURL: "https://api.acme.test",
 					basePath: "/api/billing",
-					version: DEFAULT_VERSION,
+					version: PINNED_VERSION,
 					redis: ioRedisAdapter({ client: redisClient }),
 					rateLimit: { enabled: false },
 				}),
@@ -872,7 +946,7 @@ describe.skipIf(skipReason !== null)(
 							EventsEnum.PAYMENT_ATTEMPT_FAILED,
 							EventsEnum.PAYMENT_RECEIPT_SETTLED,
 						],
-						api_version: DEFAULT_VERSION,
+						api_version: PINNED_VERSION,
 					}),
 				),
 			);
@@ -889,7 +963,7 @@ describe.skipIf(skipReason !== null)(
 
 			const attempt = await wiredCtx.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				amount: 12_000,
@@ -920,7 +994,7 @@ describe.skipIf(skipReason !== null)(
 				},
 			);
 			await wiredCtx.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: `IMM_${randomUUID().slice(0, 8)}`,
 				payment_reference: "INV-IMM",
 				amount: 12_000,

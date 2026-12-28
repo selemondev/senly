@@ -1,0 +1,605 @@
+import type { ProviderErrors as PaymentErrorCatalog } from "@senly/errors";
+import { isCurrency } from "@senly/shared";
+import { getEnvVar } from "@senly/std-env";
+
+import {
+	assertProviderKey,
+	providerCallbackRoutes,
+	defineCallback,
+} from "./callbacks";
+import type {
+	BoundCallback,
+	CallbackHandlers,
+	CallbackRelayPolicies,
+	CallbackRoutes,
+} from "./callbacks";
+import { configFields, readConfig } from "./config";
+import type { ProviderConfig, ResolvedConfig } from "./config";
+import type {
+	Currency,
+	CheckoutExperience,
+	CheckoutInput,
+	CollectInput,
+	PayerResult,
+	CheckoutOptions,
+	PaymentMethod,
+	PaymentMethods,
+	PromptSimulation,
+	ProviderMode,
+	ProviderOperations,
+	RequiredOperations,
+	FinalTransfer,
+	TransferFact,
+	SendInput,
+} from "./contract";
+import { errorResolver } from "./errors";
+import type { ProviderErrors } from "./errors";
+import type { MaintenancePorts } from "./maintenance";
+import { bindOperations } from "./operations";
+import type { ReconciliationPort } from "./reconciliation";
+import type { SplitPayoutFactory } from "./splits";
+import { isText } from "./validation";
+
+export interface ProviderConnection {
+	readonly readEnv?: (name: string) => string | undefined;
+	/** Absolute URL of the Senly handler, including its base path. */
+	readonly baseURL: string;
+	readonly mode: ProviderMode;
+	/** Stable registration key used in callback URLs. Defaults to the provider ID. */
+	readonly key?: string;
+}
+
+export interface ProviderContext<
+	C extends ProviderConfig,
+	R extends CallbackRoutes,
+	Channel extends string = string,
+> {
+	readonly key: string;
+	readonly mode: ProviderMode;
+	/** Enabled channel IDs for this merchant, in selection order. */
+	readonly channel: readonly Channel[];
+	readonly checkout: CheckoutOptions;
+	readonly config: ResolvedConfig<C>;
+	readonly callbacks: { url(name: keyof R & string): string };
+}
+
+export type FundingRule = { readonly name: string; readonly maxAgeMs: number };
+export type ProviderFunding = Readonly<
+	Partial<Record<"refund" | "payout", FundingRule>>
+>;
+
+type EventNames<R extends CallbackRoutes> = {
+	[K in keyof R]: "event" extends R[K]["kind"] ? Exclude<K, ""> : never;
+}[keyof R] &
+	string;
+
+interface ProviderRuntime<R extends CallbackRoutes = CallbackRoutes> {
+	readonly funding?: "event" extends R[keyof R]["kind"]
+		? ProviderFunding
+		: never;
+	readonly relay?: CallbackRelayPolicies<R>;
+	readonly account?: string;
+	readonly maintenance?: "event" extends R[keyof R]["kind"]
+		? MaintenancePorts<EventNames<R>>
+		: MaintenancePorts<never> & { balance?: never };
+	readonly splitPayout?: SplitPayoutFactory;
+	readonly payoutRules?: Readonly<
+		Partial<
+			Record<
+				Currency,
+				{ readonly step: number; readonly min: number; readonly max: number }
+			>
+		>
+	>;
+	readonly reconciliation?: ReconciliationPort;
+	verifyTransfer?(
+		input: TransferFact,
+		signal: AbortSignal,
+	): Promise<FinalTransfer | null>;
+	normalizeRecipient?(value: string): string | null;
+	readonly payoutCurrencies?: readonly Currency[];
+	preparePayer?(input: CollectInput): PayerResult;
+	shutdown?(): void | Promise<void>;
+}
+
+type Adapter<
+	M extends PaymentMethods,
+	R extends CallbackRoutes,
+> = ProviderRuntime<R> &
+	RequiredOperations<M> &
+	(keyof R extends never
+		? { callbacks?: never }
+		: { callbacks: CallbackHandlers<R> });
+
+type SupportedConfirmation<M extends PaymentMethod> = {
+	readonly confirmationCurrency?: NoInfer<M["currencies"][number]>;
+};
+
+export interface ProviderDefinition<
+	Id extends string,
+	M extends PaymentMethods,
+	C extends ProviderConfig,
+	R extends CallbackRoutes,
+> {
+	readonly id: Id;
+	readonly name: string;
+	readonly version: 1;
+	readonly methods: M & {
+		readonly [K in keyof M]: SupportedConfirmation<M[K]>;
+	};
+	readonly config?: C;
+	readonly errors?: ProviderErrors<NoInfer<Id>>;
+	readonly paymentErrors?: () => PaymentErrorCatalog;
+	enabledCallbacks?(
+		env: (name: string) => string | undefined,
+	): readonly (keyof R & string)[];
+	readonly callbacks?: R;
+	/** Require HTTPS even when testing on localhost. */
+	readonly requiresHttps?:
+		| boolean
+		| ((read: (name: string) => string | undefined) => boolean);
+	create(
+		context: ProviderContext<C, R, keyof M & string>,
+	): Adapter<M, R> | Promise<Adapter<M, R>>;
+}
+
+export interface ConnectedProvider<
+	E extends CheckoutExperience = CheckoutExperience,
+>
+	extends
+		ProviderRuntime,
+		ProviderOperations<E extends "provider" ? CheckoutInput : SendInput> {
+	readonly id: string;
+	readonly key: string;
+	readonly mode: ProviderMode;
+	readonly methods: PaymentMethods;
+	readonly checkout: CheckoutOptions<E>;
+	readonly callbacks: readonly BoundCallback[];
+}
+
+export interface PaymentProvider<
+	Id extends string = string,
+	E extends CheckoutExperience = CheckoutExperience,
+> {
+	readonly [
+		field: `${string}${"Key" | "Secret" | "Token" | "Password" | "Credential"}`
+	]: never;
+	readonly id: Id;
+	readonly name: string;
+	readonly version: 1;
+	readonly methods: PaymentMethods;
+	readonly checkout: CheckoutOptions<E>;
+	readonly config: ProviderConfig;
+	readonly callbacks: CallbackRoutes;
+	readonly requiresHttps?: boolean;
+	readonly testClockOnly?: true;
+	readonly errorFor: ReturnType<typeof errorResolver>;
+	readonly paymentErrors?: () => PaymentErrorCatalog;
+	inspect(readEnv?: ProviderConnection["readEnv"]): {
+		readonly enabledCallbacks?: readonly string[];
+		readonly missing: readonly string[];
+	};
+	connect(connection: ProviderConnection): Promise<ConnectedProvider<E>>;
+}
+
+export interface ProviderOptions<
+	Channel extends string = string,
+	E extends CheckoutExperience = CheckoutExperience,
+> {
+	/** Enable one or more payment channels. Omit to enable all compatible channels. */
+	readonly channel?: Channel | readonly Channel[];
+	/** Choose who displays the channel picker. Defaults to Senly. */
+	readonly checkout?: CheckoutOptions<E>;
+}
+
+type CheckoutChannel<M extends PaymentMethods> = {
+	[K in keyof M]: Extract<M[K]["flow"], "HOSTED" | "POPUP"> extends never
+		? never
+		: K;
+}[keyof M] &
+	string;
+
+type ProviderCheckoutOptions<M extends PaymentMethods> = [
+	CheckoutChannel<M>,
+] extends [never]
+	? never
+	: ProviderOptions<CheckoutChannel<M>>;
+
+export function definePaymentMethod<const M extends PaymentMethod>(
+	method: M & SupportedConfirmation<M>,
+): M {
+	validatePaymentMethod(method);
+	return method;
+}
+
+function simulationCodes(failures: PromptSimulation["failures"]) {
+	const codes = Object.freeze({
+		insufficient_funds: failures?.insufficient_funds,
+		no_response: failures?.no_response,
+		cancelled: failures?.cancelled,
+		wrong_pin: failures?.wrong_pin,
+	});
+	if (!Object.values(codes).every(isText))
+		throw new TypeError("Supply a provider code for each simulated failure.");
+	return codes;
+}
+
+function promptSimulation(method: PaymentMethod): PromptSimulation | undefined {
+	const simulation = method.simulation;
+	if (simulation === undefined) return;
+	const outcome = simulation?.outcome;
+	if (method.flow !== "PUSH_PROMPT")
+		throw new TypeError("Only phone prompts support simulation.");
+	if (!(outcome instanceof Function))
+		throw new TypeError("A simulated prompt needs an outcome function.");
+	const { failures, transfer, refundStep } = simulation;
+	const codes = simulationCodes(failures);
+	const { refundFailures, payoutFailures } = simulation;
+	const closedAccount = transfer?.closedAccount;
+	const response =
+		transfer === undefined
+			? undefined
+			: Object.freeze({
+					accepted: transfer?.accepted,
+					invalidAccount: transfer?.invalidAccount,
+					invalidAmount: transfer?.invalidAmount,
+					...(closedAccount !== undefined && { closedAccount }),
+				});
+	if (response && !Object.values(response).every(isText))
+		throw new TypeError("Supply all simulated transfer response codes.");
+	return Object.freeze({
+		failures: codes,
+		...(refundFailures !== undefined && {
+			refundFailures: simulationCodes(refundFailures),
+		}),
+		...(payoutFailures !== undefined && {
+			payoutFailures: simulationCodes(payoutFailures),
+		}),
+		...(refundStep && { refundStep: Object.freeze({ ...refundStep }) }),
+		...(response && { transfer: response }),
+		outcome(payer: string) {
+			const result = outcome(payer);
+			if (
+				result !== "success" &&
+				!(isText(result) && Object.hasOwn(codes, result))
+			)
+				throw new TypeError("Unknown simulated payment outcome.");
+			return result;
+		},
+	});
+}
+
+function validatePaymentMethod(method: PaymentMethod) {
+	if (
+		!isText(method.name) ||
+		!isText(method.type) ||
+		(method.normalizePhone !== undefined &&
+			(method.flow !== "PUSH_PROMPT" ||
+				!(method.normalizePhone instanceof Function))) ||
+		(method.decimals !== undefined &&
+			(!Number.isInteger(method.decimals) ||
+				method.decimals < 0 ||
+				method.decimals > 38 ||
+				method.flow !== "PAYER_TRANSFER")) ||
+		[method.type, method.network, method.asset].some(
+			(value) =>
+				value !== undefined &&
+				(!isText(value) || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(value)),
+		) ||
+		!["PUSH_PROMPT", "HOSTED", "POPUP", "PAYER_TRANSFER"].includes(method.flow)
+	) {
+		throw new TypeError(
+			"Expected a payment method name, type and supported flow.",
+		);
+	}
+	if (
+		!Array.isArray(method.currencies) ||
+		!method.currencies.length ||
+		!Array.from(method.currencies).every(
+			(currency) => isText(currency) && isCurrency(currency),
+		) ||
+		new Set(method.currencies).size !== method.currencies.length
+	) {
+		throw new TypeError(
+			"A payment method needs a unique list of supported currencies.",
+		);
+	}
+	if (
+		method.confirmationCurrency !== undefined &&
+		(method.flow !== "PUSH_PROMPT" ||
+			!method.currencies.includes(method.confirmationCurrency))
+	)
+		throw new TypeError(
+			"Choose a confirmation currency supported by the phone prompt.",
+		);
+	validateAmountRules(method);
+	return promptSimulation(method);
+}
+
+function validateAmountRules(method: PaymentMethod) {
+	for (const [currency, value] of [
+		...Object.entries(method.amountStep ?? {}),
+		...Object.entries(method.simulation?.refundStep ?? {}),
+		...Object.entries(method.minimumAmount ?? {}),
+		...Object.entries(method.maximumAmount ?? {}),
+	]) {
+		if (
+			!isCurrency(currency) ||
+			!method.currencies.includes(currency) ||
+			!Number.isSafeInteger(value) ||
+			value < 1
+		) {
+			throw new TypeError(
+				"Specify a positive minor-unit step, minimum or maximum for a supported currency.",
+			);
+		}
+	}
+	for (const currency of method.currencies) {
+		const step = method.amountStep?.[currency] ?? 1;
+		const minimum = method.minimumAmount?.[currency] ?? 1;
+		const maximum = method.maximumAmount?.[currency] ?? Number.MAX_SAFE_INTEGER;
+		if (maximum - (maximum % step) < minimum)
+			throw new TypeError(
+				"The payment limits must allow at least one amount on the currency step.",
+			);
+	}
+}
+
+function selectMethods(
+	methods: PaymentMethods,
+	channel: string | readonly string[],
+): PaymentMethods {
+	const selected = isText(channel) ? [channel] : channel;
+	if (
+		!Array.isArray(selected) ||
+		!selected.length ||
+		selected.length !== new Set(selected).size
+	)
+		throw new TypeError(
+			"Select at least one channel and list each channel once.",
+		);
+	const active: Record<string, PaymentMethod> = Object.create(null);
+	for (const id of selected) {
+		assertProviderKey(id);
+		const method = Object.hasOwn(methods, id) && methods[id];
+		if (!method) throw new TypeError(`Unknown payment channel "${id}".`);
+		const simulation = validatePaymentMethod(method);
+		const { name, type, flow, currencies, network, asset, decimals } = method;
+		active[id] = Object.freeze({
+			...(flow === "PUSH_PROMPT"
+				? {
+						flow,
+						...(simulation && { simulation }),
+						...(method.confirmationCurrency && {
+							confirmationCurrency: method.confirmationCurrency,
+						}),
+					}
+				: { flow }),
+			...(method.normalizePhone && { normalizePhone: method.normalizePhone }),
+			...(method.minimumAmount && {
+				minimumAmount: Object.freeze({ ...method.minimumAmount }),
+			}),
+			...(method.maximumAmount && {
+				maximumAmount: Object.freeze({ ...method.maximumAmount }),
+			}),
+			...(method.amountStep && {
+				amountStep: Object.freeze({ ...method.amountStep }),
+			}),
+			decimals,
+			network,
+			asset,
+			name,
+			type,
+			currencies: Object.freeze([...currencies] as const),
+		});
+	}
+	return Object.freeze(active);
+}
+
+function providerCheckoutMethods(methods: PaymentMethods, explicit: boolean) {
+	const enabled: string[] = [];
+	const flows = new Map<string, PaymentMethod["flow"]>();
+	for (const [id, method] of Object.entries(methods)) {
+		if (method.flow !== "HOSTED" && method.flow !== "POPUP") {
+			if (explicit)
+				throw new TypeError(
+					`Channel "${id}" does not support provider checkout.`,
+				);
+			continue;
+		}
+		for (const currency of method.currencies) {
+			const flow = flows.get(currency);
+			if (flow && flow !== method.flow)
+				throw new TypeError(
+					`Choose either hosted or popup channels for ${currency}.`,
+				);
+			flows.set(currency, method.flow);
+		}
+		enabled.push(id);
+	}
+	if (!enabled.length)
+		throw new TypeError(
+			"Provider checkout requires a hosted or popup channel.",
+		);
+	return enabled.length === Object.keys(methods).length
+		? methods
+		: selectMethods(methods, enabled);
+}
+
+/** Defines a provider factory. Credentials are resolved only during inspection or connection. */
+export function definePaymentProvider<
+	const Id extends string,
+	const M extends PaymentMethods,
+	const C extends ProviderConfig = Record<never, never>,
+	const R extends CallbackRoutes = Record<never, never>,
+>(definition: ProviderDefinition<Id, M, C, R>) {
+	const { id, name, version, requiresHttps = false } = definition;
+	const needsHttps = (read: ProviderConnection["readEnv"] = getEnvVar) =>
+		requiresHttps instanceof Function ? requiresHttps(read) : requiresHttps;
+	assertProviderKey(id);
+	if (version !== 1 || !isText(name))
+		throw new TypeError("Expected a provider name and contract version 1.");
+	const methods = selectMethods(
+		definition.methods,
+		Object.keys(definition.methods),
+	);
+	const errorFor = errorResolver(id, definition.errors);
+	const paymentErrors = definition.paymentErrors?.();
+	if (
+		paymentErrors?.providerId !== undefined &&
+		paymentErrors.providerId !== id
+	)
+		throw new TypeError(
+			"The payment error catalog belongs to another provider.",
+		);
+	const config = configFields(definition.config);
+	const callbacks: CallbackRoutes = Object.freeze(
+		Object.fromEntries(
+			Object.entries(definition.callbacks ?? {}).map(([key, route]) => [
+				key,
+				Object.freeze(defineCallback(route)),
+			]),
+		),
+	);
+	if (
+		Object.values(methods).some((method) => method.flow === "PUSH_PROMPT") &&
+		!Object.values(callbacks).some((route) => route.kind === "event")
+	) {
+		throw new TypeError("Phone prompts require a verified event callback.");
+	}
+
+	type Channel = keyof M & string;
+	function configure(): PaymentProvider<Id, "default">;
+	function configure(
+		options: ProviderCheckoutOptions<M> & {
+			checkout: CheckoutOptions<"provider">;
+		},
+	): PaymentProvider<Id, "provider">;
+	function configure(
+		options?: ProviderOptions<Channel, "default">,
+	): PaymentProvider<Id, "default">;
+	function configure(
+		options: ProviderOptions<Channel, "default"> | ProviderCheckoutOptions<M>,
+	): PaymentProvider<Id>;
+	function configure(
+		options: ProviderOptions<Channel> = {},
+	): PaymentProvider<Id> {
+		if ("methods" in options)
+			throw new TypeError('Use "channel" to select payment channels.');
+		const selected =
+			options.channel !== undefined
+				? selectMethods(methods, options.channel)
+				: methods;
+		const checkout = Object.freeze({
+			experience:
+				options.checkout === undefined
+					? "default"
+					: options.checkout?.experience,
+		});
+		if (checkout.experience !== "default" && checkout.experience !== "provider")
+			throw new TypeError(
+				'Expected checkout experience "default" or "provider".',
+			);
+		const active =
+			checkout.experience === "provider"
+				? providerCheckoutMethods(selected, options.channel !== undefined)
+				: selected;
+		// SAFETY: selectMethods accepts only the provider's declared keys.
+		const channel = Object.freeze(Object.keys(active) as Channel[]);
+		return Object.freeze({
+			id,
+			name,
+			version,
+			methods: active,
+			checkout,
+			config,
+			callbacks,
+			get requiresHttps() {
+				return needsHttps();
+			},
+			errorFor,
+			...(paymentErrors && { paymentErrors: () => paymentErrors }),
+			inspect(readEnv?: ProviderConnection["readEnv"]) {
+				const missing = readConfig(config, readEnv).missing;
+				const enabledCallbacks = definition.enabledCallbacks?.(
+					readEnv ?? getEnvVar,
+				);
+				return enabledCallbacks ? { missing, enabledCallbacks } : { missing };
+			},
+			async connect({ key = id, mode, baseURL, readEnv }: ProviderConnection) {
+				if (mode !== "test" && mode !== "live")
+					throw new TypeError("Expected test or live mode.");
+				const routes = providerCallbackRoutes(
+					callbacks,
+					baseURL,
+					key,
+					mode,
+					needsHttps(readEnv),
+				);
+				if (!routes)
+					throw new TypeError(name + " requires an HTTPS callback URL.");
+				const adapter = await definition.create({
+					key,
+					mode,
+					channel,
+					checkout,
+					config: readConfig(config, readEnv).resolve(),
+					callbacks: { url: routes.url },
+				});
+				try {
+					const bound = routes.bind(
+						adapter.callbacks ?? {},
+						adapter.relay,
+						definition.enabledCallbacks?.(readEnv ?? getEnvVar),
+					);
+					return Object.freeze({
+						id,
+						key,
+						mode,
+						methods: active,
+						checkout,
+						callbacks: bound,
+						verifyTransfer: adapter.verifyTransfer?.bind(adapter),
+						reconciliation: adapter.reconciliation,
+						account: adapter.account,
+						maintenance: adapter.maintenance,
+						funding:
+							adapter.funding &&
+							Object.freeze(
+								Object.fromEntries(
+									Object.entries(adapter.funding).map(([key, rule]) => [
+										key,
+										Object.freeze({ ...rule }),
+									]),
+								),
+							),
+						splitPayout: adapter.splitPayout,
+						payoutRules:
+							adapter.payoutRules &&
+							Object.freeze(
+								Object.fromEntries(
+									Object.entries(adapter.payoutRules).map(
+										([currency, rule]) => [
+											currency,
+											Object.freeze({ ...rule }),
+										],
+									),
+								),
+							),
+						normalizeRecipient: adapter.normalizeRecipient?.bind(adapter),
+						payoutCurrencies:
+							adapter.payoutCurrencies &&
+							Object.freeze([...adapter.payoutCurrencies]),
+						preparePayer: adapter.preparePayer?.bind(adapter),
+						shutdown: adapter.shutdown?.bind(adapter),
+						...bindOperations(active, adapter, checkout.experience),
+					});
+				} catch (error) {
+					await adapter.shutdown?.();
+					throw error;
+				}
+			},
+		});
+	}
+	return configure;
+}

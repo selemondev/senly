@@ -1,7 +1,7 @@
 import { PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
-import { wasStkPromptSent } from "@/core/payments/attempts/attempt-rounds";
+import { wasPromptSent } from "@/core/payments/attempts/attempt-rounds";
 import {
 	DEFAULT_DUNNING_CONFIG,
 	MAX_DUNNING_PROMPTS_PER_DAY,
@@ -125,7 +125,7 @@ describe("per-day prompt cap in planNextRetry", () => {
 	});
 });
 
-describe("wasStkPromptSent", () => {
+describe("wasPromptSent", () => {
 	const PROMPT_FLOW: PaymentAttemptRecord["flow"] = "PUSH_PROMPT";
 	const sent = (
 		status: PaymentIntentStatus,
@@ -134,7 +134,7 @@ describe("wasStkPromptSent", () => {
 			sent_at: Date | null;
 		}>,
 	) =>
-		wasStkPromptSent(
+		wasPromptSent(
 			{
 				listPaymentAttemptsForIntent: async () =>
 					attempts.map((attempt) => ({

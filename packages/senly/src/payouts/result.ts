@@ -1,36 +1,30 @@
-import type { PaymentError } from "@senly/errors/types";
+import { type PaymentError } from "@senly/errors/types";
+import { ProviderRequestStatus } from "@senly/machines";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
+import type { ResolvedProviderError } from "@senly/provider";
 import {
 	type Currency,
 	EventsEnum,
 	type Money,
 	money,
 	PayoutStatus,
-	ProviderCallbackOutcome,
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
-import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
+import {
+	isUniqueConstraintViolation,
+	violatesConstraint,
+} from "@/core/idempotency";
 import {
 	paymentErrorForOwner,
-	type PaymentErrorRegistry,
-	providerResultError,
+	configuredFailure,
 } from "@/core/payments/provider-errors";
-import { storedProviderPayload } from "@/core/queue/workers/provider-calls";
-import { runOnRowClock } from "@/core/queue/workers/shared";
+import { serializeProviderPayload } from "@/core/providers/provider-events";
 import type { EventResponse } from "@/core/schemas";
-import type {
-	InternalAdapter,
-	PaymentContext,
-	PayoutRecord,
-} from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
-import type { PayoutResultJobData } from "@/core/types/queues.interface";
+import type { PaymentContext, PayoutRecord } from "@/core/types/context";
 
 import { emitPayoutLifecycle } from "./lifecycle";
 import {
@@ -39,24 +33,25 @@ import {
 	returnPayoutBalance,
 } from "./payout-balance";
 import { postSettledPayout } from "./payout-ledger";
+import { samePayout } from "./provider";
 import {
 	FAILABLE_PAYOUT_STATUSES,
 	readPayoutMetadataObject,
-	SUCCEEDABLE_PAYOUT_STATUSES,
 } from "./send-state";
 
 const AMOUNT_MISMATCH_REASON = "payout_amount_mismatch";
 
-const SUCCEEDED_AFTER_CANCEL_REASON = "payout_succeeded_after_cancel";
-
-type ReviewReason =
-	| typeof AMOUNT_MISMATCH_REASON
-	| typeof SUCCEEDED_AFTER_CANCEL_REASON;
+export type ConfiguredReviewReason =
+	| "payment_mismatch"
+	| "invalid_provider_response"
+	| "payout_checks_exhausted"
+	| "payout_receipt_conflict";
+type ReviewReason = ConfiguredReviewReason | typeof AMOUNT_MISMATCH_REASON;
 
 type PayoutOutcome =
 	| { kind: "ignored" }
 	| { kind: "succeeded" }
-	| { kind: "failed"; error: PaymentError }
+	| { kind: "failed"; error: Omit<PaymentError, "code"> & { code: string } }
 	| { kind: "review"; reason: ReviewReason };
 
 type PayoutChange = {
@@ -71,57 +66,61 @@ const NOT_APPLIED: PayoutChange = {
 	outcome: { kind: "ignored" },
 };
 
-const resultFields = (data: PayoutResultJobData) => ({
-	payout_result: {
-		source: data.source,
-		result_code: data.result_code,
-		result_desc: data.result_description,
-		transaction_id: data.provider_transaction_id ?? null,
-		paid_amount: data.paid_amount ?? null,
-		completed_at: data.completed_at ?? null,
-	},
-});
-
-type PayoutResultFields = ReturnType<typeof resultFields>["payout_result"];
-
-interface PaidPayoutMetadata {
-	payout_result: PayoutResultFields;
-	reconciliation?: {
-		pending: boolean;
-		reason: ReviewReason;
-		flagged_at_ms: number;
-	};
-	balance_reclaimed?: number;
-	balance_reclaim_shortfall?: number;
-}
-
 const feeFor = (
 	context: PaymentContext,
 	amount: Money<Currency>,
 ): number | null => {
 	const fee = context.options.payouts?.fee?.(amount);
-	return fee !== undefined && Number.isInteger(fee) && fee >= 0 ? fee : null;
+	return fee !== undefined && Number.isSafeInteger(fee) && fee >= 0
+		? fee
+		: null;
 };
 
-const applyPayoutResult = async (
-	data: PayoutResultJobData,
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	apiVersion: string,
-	payout: PayoutRecord,
-) => {
-	const reportsPaid = data.result_code === 0;
-	const rawPayload = await storedProviderPayload(
-		internalAdapter,
-		data.provider_callback_id,
-		{
-			result_code: data.result_code,
-			result_desc: data.result_description,
-			transaction_id: data.provider_transaction_id ?? null,
-		},
-	);
+export class PayoutReceiptConflict extends Error {}
 
+export async function settleConfiguredPayout(
+	context: PaymentContext,
+	payout: PayoutRecord,
+	sealed: string,
+	account: string,
+	verified:
+		| { kind: "failed"; error: ResolvedProviderError }
+		| {
+				kind: "succeeded";
+				receipt: string;
+				providerReference: string;
+				money: Money<Currency>;
+				occurredAt: Date;
+		  }
+		| { kind: "review"; reason: ConfiguredReviewReason },
+	{
+		eventId,
+		payloadHash,
+		evidence,
+	}: {
+		eventId: string;
+		payloadHash: string;
+		evidence: { processed(): Promise<void> } | null;
+	},
+) {
+	const { adapter, internalAdapter, version: apiVersion } = context;
+	const resultFields = {
+		payout_result: {
+			source: "status",
+			result_code:
+				verified.kind === "succeeded"
+					? 0
+					: verified.kind === "failed"
+						? verified.error.code
+						: verified.reason,
+			result_desc: "Payout " + verified.kind,
+			transaction_id: verified.kind === "succeeded" ? verified.receipt : null,
+			paid_amount: verified.kind === "succeeded" ? verified.money.amount : null,
+			completed_at:
+				verified.kind === "succeeded" ? verified.occurredAt.getTime() : null,
+		},
+	};
+	const rawPayload = serializeProviderPayload(resultFields.payout_result);
 	let balanceEvent: EventResponse | null = null;
 	const change = await (async () => {
 		try {
@@ -130,14 +129,27 @@ const applyPayoutResult = async (
 				execute: async (): Promise<PayoutChange> => {
 					await internalAdapter.lockCustomer(payout.customer_id);
 					balanceEvent = null;
+					const current = await internalAdapter.lockPayout(payout.id);
+					if (!current) return NOT_APPLIED;
+					const state = await internalAdapter.findPayoutSendState(current.id);
+					if (
+						!samePayout(current, payout) ||
+						current.status !== PayoutStatus.PROCESSING ||
+						current.conversation_id !== payout.conversation_id ||
+						!state ||
+						state.configured !== sealed ||
+						state.send_status === ProviderRequestStatus.NOT_SENT ||
+						state.send_status === ProviderRequestStatus.EXHAUSTED
+					)
+						return NOT_APPLIED;
 					const providerEvent = await internalAdapter.createProviderEventRecord(
 						{
-							provider: data.provider,
-							provider_account_id: data.provider_account_id,
-							event_id: data.provider_event_id,
+							provider: payout.provider,
+							provider_account_id: account,
+							event_id: eventId,
 							event_type: "payout.result",
 							raw_payload: rawPayload,
-							payload_hash: data.provider_event_payload_hash,
+							payload_hash: payloadHash,
 							status: ProviderEventRecordStatus.PROCESSING,
 						},
 					);
@@ -153,10 +165,8 @@ const applyPayoutResult = async (
 						return finish(null, { kind: "ignored" });
 					};
 
-					const current = await internalAdapter.lockPayout(data.payout_id);
-					if (!current) return ignored();
-
 					const metadata = readPayoutMetadataObject(current.provider_metadata);
+					delete metadata.reconciliation;
 					const flagReview = async (
 						reason: ReviewReason,
 						error: PaymentError,
@@ -170,7 +180,8 @@ const applyPayoutResult = async (
 								last_error: error,
 								provider_metadata: {
 									...metadata,
-									...resultFields(data),
+									...resultFields,
+									configured_payout: sealed,
 									reconciliation: {
 										pending: true,
 										reason,
@@ -184,7 +195,31 @@ const applyPayoutResult = async (
 							: ignored();
 					};
 
-					const settleAsPaid = async (status: PayoutStatus) => {
+					if (verified.kind === "review")
+						return flagReview(
+							verified.reason,
+							paymentErrorForOwner(
+								context.paymentRegistry,
+								current,
+								"payout_outcome_unknown",
+								realClock.now(),
+							),
+						);
+
+					if (verified.kind === "succeeded") {
+						if (
+							verified.money.currency !== current.currency ||
+							verified.money.amount !== current.amount
+						)
+							return flagReview(
+								AMOUNT_MISMATCH_REASON,
+								paymentErrorForOwner(
+									context.paymentRegistry,
+									current,
+									"payout_amount_mismatch",
+									realClock.now(),
+								),
+							);
 						const fee = feeFor(
 							context,
 							money(current.amount, current.currency),
@@ -198,136 +233,55 @@ const applyPayoutResult = async (
 										current,
 										{
 											apiVersion,
-											requestId: `cb:${data.provider_event_id}`,
+											requestId: `cb:${eventId}`,
 										},
 									)
 								: null;
 						const fromBalance = held > 0 ? held : (reclaim?.reclaimed ?? 0);
-						const paidMetadata: PaidPayoutMetadata = {
-							...metadata,
-							...resultFields(data),
-						};
-						if (status === PayoutStatus.CANCELED) {
-							paidMetadata.reconciliation = {
-								pending: true,
-								reason: SUCCEEDED_AFTER_CANCEL_REASON,
-								flagged_at_ms: realClock.now().getTime(),
-							};
-						}
-						if (reclaim) {
-							paidMetadata.balance_reclaimed = reclaim.reclaimed;
-							paidMetadata.balance_reclaim_shortfall =
-								current.amount - reclaim.reclaimed;
-						}
-						const paidUpdate: Parameters<
-							InternalAdapter["updatePayoutStatusIfCurrent"]
-						>[2] = {
-							status,
-							succeeded_at: now(),
-							fee,
-							provider_metadata: paidMetadata,
-						};
-						if (status === PayoutStatus.SUCCEEDED) {
-							paidUpdate.failed_at = null;
-							paidUpdate.last_error = null;
-						}
-						if (data.provider_transaction_id) {
-							paidUpdate.provider_reference = data.provider_transaction_id;
-						}
-						if (data.receiver_party_public_name) {
-							paidUpdate.receiver_party_public_name =
-								data.receiver_party_public_name;
-						}
-						if (status === PayoutStatus.CANCELED) {
-							paidUpdate.last_error = paymentErrorForOwner(
-								context.paymentRegistry,
-								{ provider: current.provider },
-								"payout_late_success",
-								realClock.now(),
-							);
-						}
+
 						const paid = await internalAdapter.updatePayoutStatusIfCurrent(
 							current.id,
-							[current.status],
-							paidUpdate,
+							[PayoutStatus.PROCESSING],
+							{
+								status: PayoutStatus.SUCCEEDED,
+								send_status: ProviderRequestStatus.ANSWERED,
+								conversation_id: verified.providerReference,
+								provider_reference: verified.receipt,
+								succeeded_at: verified.occurredAt,
+								failed_at: null,
+								last_error: null,
+								fee,
+								provider_metadata: {
+									...metadata,
+									...resultFields,
+									...(reclaim && {
+										balance_reclaimed: reclaim.reclaimed,
+										balance_reclaim_shortfall:
+											current.amount - reclaim.reclaimed,
+									}),
+								},
+							},
 						);
 						if (!paid) return ignored();
 						balanceEvent = reclaim?.event ?? null;
 						await postSettledPayout(adapter, paid, fromBalance);
-						return finish(
-							paid,
-							status === PayoutStatus.CANCELED
-								? { kind: "review", reason: SUCCEEDED_AFTER_CANCEL_REASON }
-								: { kind: "succeeded" },
-						);
-					};
-
-					if (reportsPaid) {
-						const statusAllowsPaid =
-							current.status === PayoutStatus.CANCELED ||
-							SUCCEEDABLE_PAYOUT_STATUSES.includes(current.status);
-						if (!statusAllowsPaid) return ignored();
-						const providerSupportsCurrency =
-							!context.paymentRegistry?.has(
-								data.provider,
-								current.test_clock_id ?? null,
-							) ||
-							context.paymentRegistry
-								.adapter(data.provider, current.test_clock_id ?? null)
-								.describe()
-								.networks.some((network) =>
-									network.assets.some(
-										(asset) => asset.unit === current.currency,
-									),
-								);
-						if (!providerSupportsCurrency) {
-							return flagReview(
-								AMOUNT_MISMATCH_REASON,
-								paymentErrorForOwner(
-									context.paymentRegistry,
-									{ provider: current.provider },
-									"payout_amount_mismatch",
-									realClock.now(),
-								),
-							);
-						}
-						if (
-							data.paid_amount !== undefined &&
-							data.paid_amount !== current.amount
-						) {
-							return flagReview(
-								AMOUNT_MISMATCH_REASON,
-								paymentErrorForOwner(
-									context.paymentRegistry,
-									{ provider: current.provider },
-									"payout_amount_mismatch",
-									realClock.now(),
-								),
-							);
-						}
-						return settleAsPaid(
-							current.status === PayoutStatus.CANCELED
-								? PayoutStatus.CANCELED
-								: PayoutStatus.SUCCEEDED,
-						);
+						return finish(paid, { kind: "succeeded" });
 					}
-
-					if (current.status !== PayoutStatus.PROCESSING) return ignored();
-					const lastError = providerResultError(
-						context,
-						{ provider: data.provider },
+					const lastError = configuredFailure(
+						context.paymentRegistry,
+						current,
 						"payout",
-						String(data.result_code),
-						realClock.now(),
+						verified.error,
 					);
 					const failed = await internalAdapter.updatePayoutStatusIfCurrent(
 						current.id,
 						FAILABLE_PAYOUT_STATUSES,
 						{
 							status: PayoutStatus.FAILED,
+							send_status: ProviderRequestStatus.ANSWERED,
 							failed_at: now(),
 							last_error: lastError,
-							provider_metadata: { ...metadata, ...resultFields(data) },
+							provider_metadata: { ...metadata, ...resultFields },
 						},
 					);
 					if (!failed) return ignored();
@@ -335,7 +289,7 @@ const applyPayoutResult = async (
 						internalAdapter,
 						adapter,
 						failed,
-						{ apiVersion, requestId: `cb:${data.provider_event_id}` },
+						{ apiVersion, requestId: `cb:${eventId}` },
 					);
 					return finish(failed, { kind: "failed", error: lastError });
 				},
@@ -345,7 +299,7 @@ const applyPayoutResult = async (
 						object_type: "payout",
 						object_id: payout.id,
 						api_version: apiVersion,
-						request_id: `cb:${data.provider_event_id}`,
+						request_id: `cb:${eventId}`,
 					};
 					const { outcome } = result;
 					if (outcome.kind === "succeeded") {
@@ -379,7 +333,11 @@ const applyPayoutResult = async (
 								review: {
 									reason: outcome.reason,
 									payout_amount: payout.amount,
-									paid_amount: data.paid_amount ?? null,
+									paid_amount:
+										verified.kind === "succeeded" &&
+										verified.money.currency === payout.currency
+											? verified.money.amount
+											: null,
 								},
 							},
 							idempotency_key: generateEventIdempotencyKey(
@@ -400,10 +358,22 @@ const applyPayoutResult = async (
 							processed_at: realClock.now(),
 						},
 					);
+					if (result.outcome.kind !== "review") await evidence?.processed();
 				},
 			});
 		} catch (error) {
 			if (isUniqueConstraintViolation(error)) {
+				const saved = await internalAdapter.findProviderEventRecord(
+					payout.provider,
+					account,
+					eventId,
+				);
+				if (
+					(saved && saved.payload_hash !== payloadHash) ||
+					violatesConstraint(error, "payouts_provider_reference_key")
+				)
+					throw new PayoutReceiptConflict();
+				if (!saved) throw error;
 				balanceEvent = null;
 				return { result: NOT_APPLIED, event: null };
 			}
@@ -413,34 +383,11 @@ const applyPayoutResult = async (
 	await runCustomerBalanceEffects(context, { event: balanceEvent });
 
 	const { outcome } = change.result;
-	if (!change.result.payout || outcome.kind === "ignored") {
-		await recordCallbackOutcome(context, data.provider_callback_id, {
-			outcome: change.result.providerEvent
-				? ProviderCallbackOutcome.PROCESSED
-				: ProviderCallbackOutcome.DUPLICATE,
-		});
-		return;
-	}
-	const callbackOutcome: Parameters<typeof recordCallbackOutcome>[2] = {
-		outcome:
-			outcome.kind === "review"
-				? ProviderCallbackOutcome.REFUSED
-				: ProviderCallbackOutcome.PROCESSED,
-		provider_event_record_id: change.result.providerEvent?.id,
-	};
-	if (outcome.kind === "review") {
-		callbackOutcome.outcome_code = outcome.reason;
-	}
-	await recordCallbackOutcome(
-		context,
-		data.provider_callback_id,
-		callbackOutcome,
-	);
-
+	if (!change.result.payout || outcome.kind === "ignored") return;
 	if (outcome.kind === "review") {
 		context.logger.error(
 			new Error(
-				`Payout ${payout.id}: M-PESA reported a result Senly did not settle (${outcome.reason}); left for reconciliation`,
+				`Payout ${payout.id}: the provider reported a result Senly did not settle (${outcome.reason}); left for reconciliation`,
 			),
 			{
 				details: {
@@ -483,96 +430,4 @@ const applyPayoutResult = async (
 					: undefined,
 		},
 	);
-};
-
-export const applyPayoutCheckOutcome = (
-	input: {
-		payoutId: string;
-		provider: string;
-		account: string;
-		eventId: string;
-		eventPayloadHash: string;
-		outcome: "succeeded" | "failed" | "expired" | "canceled";
-		providerCode?: string;
-		receipt?: string | null;
-		amount?: number;
-	},
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	apiVersion: string,
-) =>
-	handlePayoutResult(
-		{
-			payout_id: input.payoutId,
-			provider: input.provider,
-			provider_account_id: input.account,
-			provider_event_id: input.eventId,
-			provider_event_payload_hash: input.eventPayloadHash,
-			source: "status",
-			result_code:
-				input.outcome === "succeeded"
-					? 0
-					: (input.providerCode ?? input.outcome),
-			result_description: `Payout ${input.outcome}`,
-			provider_transaction_id: input.receipt ?? undefined,
-			paid_amount: input.amount,
-		},
-		context,
-		internalAdapter,
-		adapter,
-		apiVersion,
-	);
-
-export const handlePayoutResult = async (
-	data: PayoutResultJobData,
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	apiVersion: string,
-) => {
-	const payout = await internalAdapter.findPayoutById(data.payout_id);
-	if (!payout) {
-		throw new Error(`Payout ${data.payout_id} not found`);
-	}
-	return runOnRowClock(internalAdapter, payout.test_clock_id, () =>
-		applyPayoutResult(
-			data,
-			context,
-			internalAdapter,
-			adapter,
-			apiVersion,
-			payout,
-		),
-	);
-};
-
-export const markPayoutResultExhausted = (
-	registry: PaymentErrorRegistry,
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	payoutId: string,
-	providerEventId: string,
-) =>
-	runWithTransaction(adapter, async () => {
-		const payout = await internalAdapter.lockPayout(payoutId);
-		if (!payout || payout.status !== PayoutStatus.PROCESSING) return;
-		const flaggedAt = realClock.now();
-		await internalAdapter.updatePayout(payoutId, {
-			last_error: paymentErrorForOwner(
-				registry,
-				{ provider: payout.provider },
-				"payout_result_unapplied",
-				flaggedAt,
-			),
-			provider_metadata: {
-				...readPayoutMetadataObject(payout.provider_metadata),
-				exhausted_result_event_id: providerEventId,
-				reconciliation: {
-					pending: true,
-					reason: "payout_result_unapplied",
-					flagged_at_ms: flaggedAt.getTime(),
-				},
-			},
-		});
-	});
+}

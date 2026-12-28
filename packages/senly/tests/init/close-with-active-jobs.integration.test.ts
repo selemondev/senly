@@ -19,6 +19,8 @@ import {
 import type { createSenly as CreateSenlyFn } from "@/core/init";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { emptyAdapterFactory } from "@/test-support/empty-adapter";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -26,30 +28,6 @@ import {
 } from "@/test-support/redis-harness";
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;
-
-const emptyAdapterFactory = () => ({
-	async create() {
-		throw new Error("replacement test never writes");
-	},
-	async findOne() {
-		return null;
-	},
-	async findMany() {
-		return { rows: [], total: 0 };
-	},
-	async count() {
-		return 0;
-	},
-	async update() {
-		throw new Error("replacement test never writes");
-	},
-	async delete() {
-		throw new Error("replacement test never deletes");
-	},
-	async transaction(fn: () => Promise<void>) {
-		await fn();
-	},
-});
 
 type CreateSenly = typeof CreateSenlyFn;
 
@@ -91,17 +69,16 @@ describeRedis("Senly close() with jobs running", () => {
 		});
 		await client.connect();
 		clients.push(client);
-		// SAFETY: the stub adapter answers reads with empty results, and ioredis' overloads don't fit the adapter's structural client type.
-		const senly = createSenly({
-			version: "2026-11-26",
+		const senly = createSenly<SenlyOptions>({
+			version: DEFAULT_VERSION,
 			appName: "close-active-jobs-test",
 			baseURL: "http://127.0.0.1:0",
 			database: emptyAdapterFactory,
-			redis: ioRedisAdapter({ client: client as never }),
+			redis: ioRedisAdapter({ client }),
 			telemetry: { enabled: false },
 			logger: silentLogger,
 			...options,
-		} as never) as Payment<SenlyOptions>;
+		});
 		await senly.$context;
 		return senly;
 	};
@@ -133,10 +110,6 @@ describeRedis("Senly close() with jobs running", () => {
 			"SENLY_SECRET",
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		);
-		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
-		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("SENLY_STUDIO", undefined);
 	});
 

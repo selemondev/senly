@@ -15,7 +15,6 @@ import {
 	BENEFIT_FULFILLMENT_ID_PREFIX,
 	CHECKOUT_SESSION_ID_PREFIX,
 	CUSTOMER_ID_PREFIX,
-	INVOICE_ID_PREFIX,
 	isoFromDate,
 	isoFromUnix,
 	LICENSE_KEY_ID_PREFIX,
@@ -25,7 +24,7 @@ import {
 	SUBSCRIPTION_ID_PREFIX,
 	toBenefitGrantSummaries,
 	toBenefitSummaries,
-	toDiscountRedemption,
+	toDiscountRedemptions,
 	toPriceListRows,
 	toUsageEventRows,
 	unixFromDate,
@@ -35,7 +34,6 @@ import type { RawRow, RelationDef } from "./read-shared";
 import { eventsOf, ownedBy } from "./read-shared";
 
 const USAGE_EVENT_ID_PREFIX = "uev_";
-const DISCOUNT_REDEMPTION_ID_PREFIX = "dr_";
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
 const priceStatus = (value: string): DomainWhere[] =>
@@ -113,15 +111,6 @@ type BenefitProductRaw = {
 	id: string;
 	name: string;
 	active: boolean;
-	created_at: Date;
-};
-
-type DiscountRedemptionRaw = {
-	id: string;
-	customer_id: string;
-	invoice_id: string | null;
-	subscription_id: string | null;
-	discount_amount: number | string;
 	created_at: Date;
 };
 
@@ -430,39 +419,10 @@ export const CATALOG_RELATIONS = {
 	"discounts.redemptions": {
 		model: "discount_redemptions",
 		scope: ownedBy("discount_id"),
-		columns: { created: "created_at", amount: "discount_amount" },
+		columns: { created: "created_at", currency: "currency" },
 		search: [],
 		filters: {},
-		rows: async (ctx, raw) => {
-			// SAFETY: `discounts.redemptions` queries `discount_redemptions`, whose rows conform to `DiscountRedemptionRaw`.
-			const redemptions = raw as DiscountRedemptionRaw[];
-			const names = await readCustomerNames(
-				ctx,
-				redemptions.map(
-					(redemption) => `${CUSTOMER_ID_PREFIX}${redemption.customer_id}`,
-				),
-			);
-			return redemptions.map((redemption) => {
-				const customerId = `${CUSTOMER_ID_PREFIX}${redemption.customer_id}`;
-				return toDiscountRedemption(
-					{
-						id: `${DISCOUNT_REDEMPTION_ID_PREFIX}${redemption.id}`,
-						customer_id: customerId,
-						invoice_id: prefixedOrNull(
-							INVOICE_ID_PREFIX,
-							redemption.invoice_id,
-						),
-						subscription_id: prefixedOrNull(
-							SUBSCRIPTION_ID_PREFIX,
-							redemption.subscription_id,
-						),
-						discount_amount: Number(redemption.discount_amount),
-						created_at: unixFromDate(redemption.created_at),
-					},
-					names.get(customerId) ?? null,
-				);
-			});
-		},
+		rows: toDiscountRedemptions,
 	},
 	"discounts.events": eventsOf("discount"),
 } satisfies {

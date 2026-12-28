@@ -1,7 +1,10 @@
 import { Buffer } from "node:buffer";
 
+import { readCallbackBody } from "../../../payments/inbound/body-limit";
+import { isAllowedIp } from "../../../payments/inbound/callback-ip";
 import type {
 	CallbackKind,
+	RelayCallback,
 	HeaderPairs,
 	NoticeDetails,
 	NoticeEvent,
@@ -12,10 +15,8 @@ import {
 	ALARM_FLOOR_MS,
 	BODY_CHUNK_BYTES,
 	CONNECT_HEADER,
-	callbackKind,
+	callbackKey,
 	fromBase64,
-	isAllowedIp,
-	MAX_CALLBACK_BYTES,
 	MAX_QUEUED_CALLBACKS,
 	NOTICE_BATCH,
 	NOTICE_LIMIT,
@@ -69,8 +70,8 @@ type RelayNamespace = {
 
 export type RelayEnv = {
 	RELAY: RelayNamespace;
-	CALLBACK_PATHS: string;
-	ALLOWED_IPS: string;
+	CALLBACKS: string;
+	EXPOSE?: "callbacks" | "app";
 	RELAY_KEY: string;
 	RETENTION_MS?: string;
 	MAX_QUEUED?: string;
@@ -94,6 +95,14 @@ const isTestClockPath = (pathname: string): boolean =>
 		return decoded.toLowerCase() === "test_clocks";
 	});
 
+class CallbackTooLarge extends Error {}
+
+const unavailable = () =>
+	new Response(null, {
+		status: 503,
+		headers: { "retry-after": "30", "cache-control": "no-store" },
+	});
+
 const NO_BODY_STATUS = new Set([101, 204, 205, 304]);
 
 const closeQuietly = (
@@ -107,13 +116,6 @@ const closeQuietly = (
 			reason,
 		);
 	} catch {}
-};
-
-const ACCEPTED: Record<CallbackKind, string> = {
-	stk: '{"ResultCode":0,"ResultDesc":"Accepted"}',
-	c2b_confirmation: '{"ResultCode":0,"ResultDesc":"Accepted"}',
-	c2b_validation: '{"ResultCode":"0","ResultDesc":"Accepted"}',
-	plugin: '{"ResultCode":0,"ResultDesc":"Accepted"}',
 };
 
 const page = (status: number, title: string, text: string): Response =>
@@ -140,6 +142,7 @@ const appFailed = (message: string) =>
 
 const pairs = (headers: Headers): HeaderPairs => [...headers.entries()];
 
+const REPLAY_BATCH = 32;
 const GENERATION_TAG = "g:";
 
 type PendingRequest = {
@@ -162,6 +165,7 @@ type NoticeInput = {
 };
 
 export class SenlyRelay {
+	private readonly callbacks: ReadonlyMap<string, RelayCallback>;
 	private readonly requests = new Map<string, PendingRequest>();
 	private readonly sockets = new Map<string, PendingSocket>();
 
@@ -169,6 +173,11 @@ export class SenlyRelay {
 		private readonly state: RelayState,
 		private readonly env: RelayEnv,
 	) {
+		// SAFETY: provisionRelay validates the policies before serializing the Worker binding.
+		const callbacks = JSON.parse(env.CALLBACKS) as RelayCallback[];
+		this.callbacks = new Map(
+			callbacks.map((callback) => [callbackKey(callback), callback]),
+		);
 		state.blockConcurrencyWhile(async () => {
 			const { sql } = state.storage;
 			sql.exec(
@@ -191,10 +200,15 @@ export class SenlyRelay {
 		}
 
 		const ip = request.headers.get("cf-connecting-ip");
-		// SAFETY: `CALLBACK_PATHS` is serialized from `string[]` by `provisionRelay`.
-		const callbackPaths = JSON.parse(this.env.CALLBACK_PATHS) as string[];
-		const kind = callbackKind(callbackPaths, request.method, url.pathname);
-		if (kind) return this.callback(request, url, kind, ip);
+		const callback = this.callbacks.get(request.method + " " + url.pathname);
+		if (callback && !request.headers.has("upgrade"))
+			return this.callback(request, url, callback, ip);
+		if (
+			this.env.EXPOSE !== "app" ||
+			this.callbacks.has("GET " + url.pathname) ||
+			this.callbacks.has("POST " + url.pathname)
+		)
+			return new Response("Not found.", { status: 404 });
 		return this.proxy(request, url, ip);
 	}
 
@@ -283,13 +297,17 @@ export class SenlyRelay {
 	private async callback(
 		request: Request,
 		url: URL,
-		kind: CallbackKind,
+		policy: RelayCallback,
 		ip: string | null,
 	): Promise<Response> {
-		// SAFETY: `ALLOWED_IPS` is serialized from `string[]` by `provisionRelay`.
-		const allowed = JSON.parse(this.env.ALLOWED_IPS) as string[];
+		const { relay } = policy;
+		const kind = relay.label ?? policy.kind;
 		const path = url.pathname;
-		if (!isAllowedIp(allowed, ip)) {
+		if (
+			relay.delivery !== "return" &&
+			relay.allowedIps &&
+			!isAllowedIp(relay.allowedIps, ip)
+		) {
 			this.addNotices(
 				[
 					{
@@ -304,24 +322,37 @@ export class SenlyRelay {
 			return new Response("Forbidden callback source IP.", { status: 403 });
 		}
 
-		const body = new Uint8Array(await request.arrayBuffer());
-		if (body.byteLength > MAX_CALLBACK_BYTES) {
+		let body: Uint8Array;
+		try {
+			body = await readCallbackBody(request, () => new CallbackTooLarge());
+		} catch (error) {
+			if (!(error instanceof CallbackTooLarge)) throw error;
 			return new Response("Callback body is too large.", { status: 413 });
 		}
 		const headers = pairs(request.headers);
 		const target = `${url.pathname}${url.search}`;
 
-		if (kind === "c2b_validation" && this.app()) {
+		if (relay.delivery !== "queue") {
 			const answer = await this.forward({
 				method: request.method,
 				target,
 				headers,
 				ip,
 				body,
-				timeoutMs: VALIDATION_TIMEOUT_MS,
+				signal: request.signal,
+				timeoutMs:
+					relay.delivery === "validation" ? VALIDATION_TIMEOUT_MS : undefined,
 			});
+			if (relay.delivery !== "validation") return answer ?? unavailable();
 			if (answer && answer.status < 500) return answer;
-			await answer?.body?.cancel();
+			await answer?.body?.cancel().catch(() => {});
+			return relay.rejectionBody
+				? new Response(relay.rejectionBody, {
+						headers: {
+							"content-type": relay.contentType ?? "application/json",
+						},
+					})
+				: unavailable();
 		}
 
 		const id = crypto.randomUUID();
@@ -335,7 +366,20 @@ export class SenlyRelay {
 			ip,
 		};
 		const app = this.app();
-		this.makeRoom();
+		if (this.queueFull()) {
+			this.addNotices(
+				[
+					{
+						event: "callback.dropped",
+						details: { path, method: request.method, ip, kind },
+						at,
+					},
+				],
+				true,
+			);
+			await this.scheduleExpiry();
+			return unavailable();
+		}
 		if (!app) {
 			this.addNotices(
 				[
@@ -357,32 +401,18 @@ export class SenlyRelay {
 		);
 		if (app) this.send(app, { t: "cb", id, at, replay: false, ...payload });
 		await this.scheduleExpiry();
-		return new Response(ACCEPTED[kind], {
-			headers: { "content-type": "application/json" },
+		return new Response(relay.responseBody, {
+			headers: { "content-type": relay.contentType ?? "application/json" },
 		});
 	}
 
-	private makeRoom(): void {
+	private queueFull(): boolean {
 		const { sql } = this.state.storage;
 		const [row] = sql
 			.exec("SELECT COUNT(*) AS n FROM outbox WHERE kind = 'cb'")
 			.toArray();
 		const limit = Number(this.env.MAX_QUEUED ?? MAX_QUEUED_CALLBACKS);
-		const excess = Number(row?.n ?? 0) - limit + 1;
-		if (excess <= 0) return;
-		const oldest = sql
-			.exec(
-				"SELECT seq, at, payload FROM outbox WHERE kind = 'cb' ORDER BY seq LIMIT ?",
-				excess,
-			)
-			.toArray();
-		const last = oldest.at(-1);
-		if (!last) return;
-		sql.exec("DELETE FROM outbox WHERE kind = 'cb' AND seq <= ?", last.seq);
-		console.log(
-			`Dropped ${oldest.length} queued callbacks because the queue was full`,
-		);
-		this.addNotices(this.noticesFor("callback.dropped", oldest), false);
+		return Number(row?.n ?? 0) >= limit;
 	}
 
 	private noticesFor(event: NoticeEvent, rows: RelaySqlRow[]): NoticeInput[] {
@@ -476,12 +506,33 @@ export class SenlyRelay {
 		await this.state.storage.setAlarm(due);
 	}
 
-	private flush(app: WebSocket): void {
-		this.expire();
-		for (const row of this.state.storage.sql
-			.exec("SELECT id, at, kind, payload FROM outbox ORDER BY seq")
-			.toArray()) {
+	private flush(app: WebSocket, after = 0, through?: number): void {
+		const { sql } = this.state.storage;
+		if (through === undefined) {
+			this.expire();
+			through = Number(
+				sql.exec("SELECT MAX(seq) AS seq FROM outbox").toArray()[0]?.seq ?? 0,
+			);
+		}
+		const rows = sql
+			.exec(
+				"SELECT seq, id, at, kind, payload FROM outbox WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?",
+				after,
+				through,
+				REPLAY_BATCH,
+			)
+			.toArray();
+		for (const row of rows) {
 			const payload = JSON.parse(String(row.payload));
+			if (row.kind === "cb") {
+				const path = payload.u.split("?")[0];
+				const policy = this.callbacks.get(payload.m + " " + path)?.relay;
+				if (
+					policy?.delivery !== "queue" ||
+					!isAllowedIp(policy.allowedIps, payload.ip)
+				)
+					continue;
+			}
 			const base = { id: String(row.id), at: Number(row.at), replay: true };
 			this.send(
 				app,
@@ -490,6 +541,8 @@ export class SenlyRelay {
 					: { t: "nt", ...base, ...payload },
 			);
 		}
+		const last = Number(rows.at(-1)?.seq);
+		if (last < through) this.send(app, { t: "next", after: last, through });
 	}
 
 	private async proxy(
@@ -552,7 +605,11 @@ export class SenlyRelay {
 			queue: Promise.resolve(),
 		});
 		const cancel = () => {
-			if (!this.requests.delete(id)) return;
+			const pending = this.requests.get(id);
+			if (!pending) return;
+			this.requests.delete(id);
+			if (pending.writer) void pending.writer.abort().catch(() => {});
+			resolve(null);
 			const live = this.app();
 			if (live) this.send(live, { t: "abort", id });
 		};
@@ -570,13 +627,28 @@ export class SenlyRelay {
 		if (hasBody && input.body) void this.pump(app, id, input.body);
 
 		if (input.timeoutMs === undefined) return answered;
+		const completed = answered.then(async (response) => {
+			if (!response?.body || response.status >= 500) return response;
+			const init = {
+				status: response.status,
+				statusText: response.statusText,
+				headers: response.headers,
+				encodeBody: "manual",
+			};
+			try {
+				return new Response(await response.arrayBuffer(), init);
+			} catch {
+				cancel();
+				return null;
+			}
+		});
 		const timer = Promise.withResolvers<null>();
 		const handle = setTimeout(() => {
 			cancel();
 			timer.resolve(null);
 		}, input.timeoutMs);
 		try {
-			return await Promise.race([answered, timer.promise]);
+			return await Promise.race([completed, timer.promise]);
 		} finally {
 			clearTimeout(handle);
 		}
@@ -758,6 +830,9 @@ export class SenlyRelay {
 
 	private async fromApp(frame: RelayToRelay, socket: WebSocket): Promise<void> {
 		switch (frame.t) {
+			case "next":
+				this.flush(socket, frame.after, frame.through);
+				return;
 			case "ready":
 				this.flush(socket);
 				return;

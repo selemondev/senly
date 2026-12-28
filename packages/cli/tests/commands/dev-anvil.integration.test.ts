@@ -4,16 +4,17 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { loadCatalogPeer } from "../../../senly/src/providers/catalog";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import {
 	createEvmAdapter,
 	createEvmFamily,
 	findEvmNetworkById,
 	type ViemModule,
-} from "../../../senly/src/providers/stablecoins";
-import { foldSourceChecks } from "../../../senly/src/providers/stablecoins/adapter";
+	foldSourceChecks,
+} from "@senly/provider/stablecoins";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { loadCatalogPeer } from "../../../senly/src/providers/catalog";
 import {
 	anvilUnavailableReason,
 	createAnvilHarness,
@@ -50,8 +51,8 @@ describe.skipIf(unavailable !== null)(
 				chainId: EVM_LOCAL_CHAIN_ID,
 				slotsInAnEpoch: 1,
 			});
-			// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-			viem = (await loadCatalogPeer("evm")) as ViemModule;
+			// SAFETY: loadCatalogPeer("evm", PROVIDER_CATALOG) returns the installed viem module matching ViemModule.
+			viem = (await loadCatalogPeer("evm", PROVIDER_CATALOG)) as ViemModule;
 		}, 120_000);
 
 		afterEach(async () => {

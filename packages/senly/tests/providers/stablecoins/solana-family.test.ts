@@ -4,11 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { ProviderUnavailableError } from "@senly/errors";
-import * as token from "@solana-program/token";
-import { describe, expect, it, vi } from "vitest";
-
-import type { PrepareInput } from "@/core/payments/contract";
-import { loadProviders } from "@/core/providers/load";
 import {
 	amountMatchKey,
 	canonicalSolanaAddress,
@@ -17,7 +12,12 @@ import {
 	referenceMatchKey,
 	SOLANA_CATALOG_PEERS,
 	solanaReference,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import { describe, expect, it, vi } from "vitest";
+
+import type { PrepareInput } from "@/core/payments/contract";
+import { loadProviders } from "@/core/providers/load";
 import type { CatalogEntry } from "@/core/providers/types";
 import { solanaTestNetwork } from "@/test-support/solana/conformance";
 
@@ -284,7 +284,7 @@ describe("Solana peers", () => {
 				entrypoints: [
 					resolve(
 						import.meta.dirname,
-						"../../../src/providers/stablecoins/solana/twin.ts",
+						"../../../../provider/src/stablecoins/solana/twin.ts",
 					),
 				],
 				target: "bun",

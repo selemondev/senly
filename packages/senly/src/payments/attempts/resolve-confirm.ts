@@ -10,6 +10,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
 
 import { toBaseUnits } from "../asset-amount";
+import { ConfiguredPrompt } from "../configured-prompt";
 import type { NextActionBody } from "../contract";
 import { refuseUnchargeableAmount } from "../money-scale";
 import { isNetworkAvailableForPayment } from "../observe/network-availability";
@@ -21,12 +22,12 @@ import {
 	type AttemptRoundReader,
 } from "./attempt-rounds";
 
-export type LegacyWirePaymentMethod = {
+export type ProviderPhoneMethod = {
 	provider: string;
 	phone: string | null;
 };
 
-export type WirePaymentMethod = ConfirmPaymentMethod | LegacyWirePaymentMethod;
+export type WirePaymentMethod = ConfirmPaymentMethod | ProviderPhoneMethod;
 
 export type ConfirmTarget = {
 	id: string | null;
@@ -71,14 +72,15 @@ const isSavedMethodRef = (
 	method: WirePaymentMethod,
 ): method is { id: string } => "id" in method;
 
-const isLegacyMethod = (
+const isProviderPhoneMethod = (
 	method: WirePaymentMethod,
-): method is LegacyWirePaymentMethod => "provider" in method;
+): method is ProviderPhoneMethod => "provider" in method;
 
-const legacySelection = (
+const providerPhoneSelection = (
 	registry: ProviderRegistry,
 	input: {
 		provider: string;
+		currency: string;
 		phone: string | null;
 		testClockId: string | null;
 		audience?: RefusalAudience;
@@ -88,14 +90,16 @@ const legacySelection = (
 	if (!registry.has(provider, testClockId)) {
 		throw registry.refusal(provider, input.audience ?? "buyer");
 	}
-	const network = registry
+	const [network, other] = registry
 		.adapter(provider, testClockId)
 		.describe()
-		.networks.find(
+		.networks.filter(
 			(candidate) =>
-				candidate.flow === "PUSH_PROMPT" && candidate.payer.type === "phone",
+				candidate.flow === "PUSH_PROMPT" &&
+				candidate.payer.type === "phone" &&
+				candidate.assets.some((asset) => asset.unit === input.currency),
 		);
-	if (!network) {
+	if (!network || other) {
 		throw new ApiError(
 			SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
 			"PAYMENT_METHOD_INACTIVE",
@@ -118,9 +122,10 @@ const wireSelection = async (
 ): Promise<PaymentSelection> => {
 	const testClockId = input.intent.test_clock_id ?? null;
 	const method = input.paymentMethod;
-	if (isLegacyMethod(method)) {
-		return legacySelection(context.paymentRegistry, {
+	if (isProviderPhoneMethod(method)) {
+		return providerPhoneSelection(context.paymentRegistry, {
 			provider: method.provider,
+			currency: input.intent.currency,
 			phone: method.phone,
 			testClockId,
 			audience: input.audience,
@@ -150,9 +155,10 @@ const wireSelection = async (
 						: `Payment method ${method.id} not found`;
 			throw new ApiError(message, "PAYMENT_METHOD_NOT_FOUND", 404);
 		}
-		return legacySelection(context.paymentRegistry, {
+		return providerPhoneSelection(context.paymentRegistry, {
 			provider: saved.provider,
-			phone: saved.payer?.value ?? null,
+			currency: input.intent.currency,
+			phone: saved.payer?.type === "phone" ? saved.payer.value : null,
 			testClockId,
 			audience: input.audience,
 		});
@@ -175,11 +181,11 @@ const wireSelection = async (
 	};
 };
 
-const refuseUnavailableNetwork = async (
+const availableNetwork = async (
 	context: ResolveConfirmContext,
 	selection: PaymentSelection,
 	testClock: boolean,
-): Promise<void> => {
+) => {
 	const registry = context.paymentRegistry;
 	const router = registry.router();
 	const owner = router.byNetwork(selection.network, { testClock });
@@ -207,6 +213,7 @@ const refuseUnavailableNetwork = async (
 			);
 		}
 	}
+	return owner;
 };
 
 const refuseLiveAttempt = async (
@@ -280,13 +287,19 @@ export const resolveConfirm = async (
 ): Promise<PreparedConfirm> => {
 	const testClock = Boolean(input.intent.test_clock_id);
 	const selection = await wireSelection(context, input);
-	await refuseUnavailableNetwork(context, selection, testClock);
-	const route = context.paymentRegistry
-		.router()
-		.route(
-			{ ...selection, payWithReference: input.payWithReference === true },
-			{ currency: input.intent.currency, testClock },
-		);
+	const owner = await availableNetwork(context, selection, testClock);
+	const asset =
+		owner?.adapter instanceof ConfiguredPrompt
+			? input.intent.currency
+			: selection.asset;
+	const route = context.paymentRegistry.router().route(
+		{
+			...selection,
+			asset,
+			payWithReference: input.payWithReference === true,
+		},
+		{ currency: input.intent.currency, testClock },
+	);
 	refuseUnchargeableAmount(input.intent.amount, route.asset);
 	if (input.intent.id !== null) {
 		await refuseLiveAttempt(context.internalAdapter, input.intent.id);

@@ -1,102 +1,99 @@
-import { afterEach, describe, expect, it } from "vitest";
-
 import {
 	resolveC2BUrls,
-	resolveCallbackUrl,
-	resolvePublicBaseUrl,
+	PAYMENT_INTENT_CALLBACK_PATH,
+	resolveDarajaPathUrl,
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
-} from "@/core/providers/daraja/utils";
+} from "@senly/provider/daraja/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const originalEnvironment = { ...process.env };
-
-afterEach(() => {
-	for (const key of Object.keys(process.env)) {
-		if (!(key in originalEnvironment)) delete process.env[key];
-	}
-	Object.assign(process.env, originalEnvironment);
-});
+import { inspectProviders } from "@/core/providers/load";
+import { testDarajaProvider, darajaFixtureEnv } from "@/test-support/daraja";
 
 const BASE = "https://acme.test/api/billing";
-
-describe("resolveCallbackUrl", () => {
-	it("keeps the instance base path", () => {
-		process.env.NODE_ENV = "production";
-		expect(resolveCallbackUrl(BASE)).toBe(
-			"https://acme.test/api/billing/payment_intents/callback",
+afterEach(() => vi.unstubAllEnvs());
+const providers = {
+	shop: testDarajaProvider({
+		...darajaFixtureEnv(),
+		DARAJA_C2B_ENABLED: "true",
+	}),
+};
+const routes = async (
+	baseURL: string | undefined,
+	mode: "live" | "test",
+	tunnel = false,
+) => {
+	const report = await inspectProviders({
+		baseURL,
+		mode,
+		providers,
+		plugins: tunnel ? [{ id: "tunnel" }] : [],
+	});
+	return report.providers.find((p) => p.key === "shop")?.callbacks ?? [];
+};
+describe("public callback discovery", () => {
+	it.each([BASE, BASE + "/"])("keeps the billing path at %s", async (base) => {
+		const callbacks = await routes(base, "live");
+		expect(callbacks.find((c) => c.name === "stk")?.url).toBe(
+			BASE + "/providers/shop/stk",
 		);
-		expect(resolveCallbackUrl(`${BASE}/`)).toBe(
-			"https://acme.test/api/billing/payment_intents/callback",
+		expect(callbacks.find((c) => c.name === "c2bValidation")?.url).toBe(
+			BASE + "/providers/shop/c2b/validation",
+		);
+		expect(callbacks.find((c) => c.name === "c2bConfirmation")?.url).toBe(
+			BASE + "/providers/shop/c2b/confirmation",
 		);
 	});
-
-	it("works for a baseURL without a path", () => {
-		process.env.NODE_ENV = "production";
-		expect(resolveCallbackUrl("https://acme.test")).toBe(
-			"https://acme.test/payment_intents/callback",
-		);
-	});
-
-	it("falls back to SENLY_URL when no baseURL is configured", () => {
-		process.env.NODE_ENV = "production";
-		process.env.SENLY_URL = "https://env.acme.test/api/billing";
-		expect(resolveCallbackUrl(undefined)).toBe(
-			"https://env.acme.test/api/billing/payment_intents/callback",
-		);
-	});
-
-	it("carries the base path onto the tunnel origin in development", () => {
-		process.env.NODE_ENV = "development";
+	it("uses the billing path for a bare origin", async () => {
 		expect(
-			resolveCallbackUrl(
-				"http://localhost:3000/api/billing",
-				"https://t.acme.test",
-			),
-		).toBe("https://t.acme.test/api/billing/payment_intents/callback");
+			(await routes("https://acme.test", "live")).find((c) => c.name === "stk")
+				?.url,
+		).toBe(BASE + "/providers/shop/stk");
 	});
-
-	it("refuses to build a local callback URL without a tunnel in development", () => {
-		process.env.NODE_ENV = "development";
-		expect(() => resolveCallbackUrl(BASE, "")).toThrow(
-			/the development tunnel is not connected/,
-		);
-	});
-
-	it("sends callbacks straight to the app when DARAJA_API_URL is a local sandbox", () => {
-		process.env.NODE_ENV = "development";
-		process.env.DARAJA_API_URL = "http://127.0.0.1:8989";
+	it("reads SENLY_URL when no app URL is present", async () => {
+		vi.stubEnv("SENLY_URL", "https://env.acme.test/custom");
 		expect(
-			resolveCallbackUrl(
-				"http://localhost:3000/api/billing",
-				"https://t.acme.test",
-			),
-		).toBe("http://localhost:3000/api/billing/payment_intents/callback");
-		expect(resolveCallbackUrl("http://localhost:3000/api/billing", "")).toBe(
-			"http://localhost:3000/api/billing/payment_intents/callback",
+			(await routes(undefined, "live")).find((c) => c.name === "stk")?.url,
+		).toBe("https://env.acme.test/custom/providers/shop/stk");
+	});
+	it("uses the development tunnel origin with a scoped test path and leaves production unchanged", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", "t.acme.test");
+		const local = await routes("http://localhost:3000/custom", "test", true);
+		expect(local.find((c) => c.name === "stk")?.url).toMatch(
+			/^https:\/\/t\.acme\.test\/custom\/scopes\/[a-f0-9]{64}\/providers\/shop\/stk$/,
 		);
+		expect(
+			(await routes(BASE, "live", true)).find((c) => c.name === "stk")?.url,
+		).toBe(BASE + "/providers/shop/stk");
+		vi.stubEnv("NODE_ENV", "production");
+		expect(
+			(await routes(BASE, "test", true)).find((c) => c.name === "stk")?.url,
+		).toContain(BASE + "/scopes/");
+	});
+	it("publishes no unreachable HTTP callback without a development tunnel", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		expect(await routes("http://localhost:3000/custom", "test")).toEqual([]);
+		expect(
+			(await routes(BASE, "test")).find((c) => c.name === "stk")?.url,
+		).toContain(BASE + "/scopes/");
+	});
+	it("requires a configured Cloudflare hostname for local tunnel checkout", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", "");
+		await expect(
+			routes("http://localhost:3000/custom", "test", true),
+		).rejects.toThrow("SENLY_TUNNEL_CLOUDFLARE_HOSTNAME");
 	});
 });
 
-describe("resolvePublicBaseUrl", () => {
-	it("returns the baseURL unchanged outside development", () => {
-		process.env.NODE_ENV = "production";
-		expect(resolvePublicBaseUrl(BASE, "https://t.acme.test")).toBe(BASE);
-	});
-
-	it("moves the base path onto the tunnel origin in development", () => {
-		process.env.NODE_ENV = "development";
-		expect(
-			resolvePublicBaseUrl(
-				"http://localhost:3000/api/billing",
-				"https://t.acme.test",
-			),
-		).toBe("https://t.acme.test/api/billing");
-	});
-
-	it("keeps the baseURL in development when no tunnel is connected", () => {
-		process.env.NODE_ENV = "development";
-		expect(resolvePublicBaseUrl(BASE, undefined)).toBe(BASE);
-	});
+it("preserves the local app path for a loopback sandbox client", () => {
+	expect(
+		resolveDarajaPathUrl(
+			PAYMENT_INTENT_CALLBACK_PATH,
+			"http://localhost:3000/api/billing",
+		),
+	).toBe("http://localhost:3000/api/billing/payment_intents/callback");
 });
 
 describe("resolveC2BUrls", () => {

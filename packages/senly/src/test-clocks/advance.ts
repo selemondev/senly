@@ -9,28 +9,17 @@ import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { fixedClock, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	currentPromptRound,
-	readAttemptRound,
-} from "@/core/payments/attempts/attempt-rounds";
-import {
 	conflictingRefundId,
-	isRefundStatusCheckDue,
 	isReversalRecheckDue,
-	markReversalResultNotReceived,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { checkRecordedRefundTransfer } from "@/core/payments/refund-transfer-check";
-import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
-import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
-import { handlePayoutStatusCheck } from "@/core/payouts/status";
-import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import { checkClockPayout } from "@/core/payouts/clock";
 import {
 	handleInvoiceFinalize,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
-import { handlePaymentStatusCheck } from "@/core/queue/workers/payments";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleSubscriptionDunning,
@@ -68,11 +57,7 @@ export type TestClockAdvanceDeps = Pick<
 	| "queues"
 	| "apiVersion"
 	| "breakers"
-	| "darajaAdapter"
-	| "darajaAdapterFor"
 >;
-
-const STATUS_CHECK_MAX_ATTEMPTS = 3;
 
 export const eventRowId = (event: TestClockDueEvent): string => {
 	switch (event.type) {
@@ -89,16 +74,17 @@ export const eventRowId = (event: TestClockDueEvent): string => {
 			return event.invoice_id;
 		case "checkout_expiry":
 			return event.checkout_session_id;
-		case "payment_status_check":
-			return event.payment_intent_id;
+
 		case "meter_credit_expiry":
 			return event.credit_id;
-		case "refund_recheck":
-		case "refund_status_check":
-		case "refund_transfer_check":
-			return event.refund_id;
+		case "payment_status_check":
+			return event.attempt_id;
 		case "payout_status_check":
 			return event.payout_id;
+		case "refund_recheck":
+
+		case "refund_transfer_check":
+			return event.refund_id;
 	}
 };
 
@@ -272,38 +258,37 @@ const runDueEvent = async (
 				throw error;
 			}
 			return;
-		case "payment_status_check": {
-			const intent = await internalAdapter.findPaymentIntentById(
-				event.payment_intent_id,
-			);
-			if (!intent) return;
-			const round = await readAttemptRound(internalAdapter, intent.id);
-			const providerTransactionId = round.latest?.provider_reference ?? null;
-			if (!providerTransactionId) return;
-			await handlePaymentStatusCheck(
-				{
-					payment_intent_id: intent.id,
-					provider: round.latest?.provider ?? "DARAJA",
-					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-					provider_transaction_id: providerTransactionId,
-					initiation_attempt: currentPromptRound(round),
-					attempt: STATUS_CHECK_MAX_ATTEMPTS,
-					max_attempts: STATUS_CHECK_MAX_ATTEMPTS,
-				},
-				context,
-				internalAdapter,
-				queues,
-				deps.breakers,
-				deps.darajaAdapterFor ?? (() => deps.darajaAdapter),
-			);
-			return;
-		}
+
 		case "meter_credit_expiry":
 			await expireMeterCreditWithState(
 				{ ...context, internalAdapter, adapter },
 				event.credit_id,
 			);
 			return;
+		case "payment_status_check": {
+			const attempt = await internalAdapter.findPaymentAttempt(
+				event.attempt_id,
+			);
+			if (
+				!attempt ||
+				attempt.status !== "PENDING" ||
+				attempt.flow !== "PUSH_PROMPT" ||
+				attempt.account !== "simulation:" + attempt.provider ||
+				attempt.next_check_at?.getTime() !== event.at.getTime()
+			)
+				return;
+			const intent = await internalAdapter.findPaymentIntentById(
+				attempt.payment_intent_id,
+			);
+			if (intent?.test_clock_id !== testClockId) return;
+			await handleAttemptCheck(
+				{ attempt_id: attempt.id, network: attempt.network },
+				deps,
+			);
+			return;
+		}
+		case "payout_status_check":
+			return checkClockPayout(context, testClockId, event.payout_id, event.at);
 		case "refund_recheck": {
 			const flagged = await internalAdapter.findRefundById(event.refund_id);
 			const claimantId = flagged ? conflictingRefundId(flagged) : undefined;
@@ -316,34 +301,7 @@ const runDueEvent = async (
 			await requeueStoredReversalResult(queues, flagged, claimant);
 			return;
 		}
-		case "refund_status_check": {
-			const refund = await internalAdapter.findRefundById(event.refund_id);
-			const reference = refund?.provider_reference;
-			if (!refund || !reference || !isRefundStatusCheckDue(refund)) return;
-			const darajaAdapterFor =
-				deps.darajaAdapterFor ?? (() => deps.darajaAdapter);
-			await reconcileStaleRefund(
-				{ id: refund.id },
-				{
-					queryReversalStatus: async () =>
-						issueTransactionStatusQuery(
-							(await darajaAdapterFor(refund.test_clock_id)).directClient,
-							context.options.redis,
-							{ original_conversation_id: reference },
-							{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-						),
-					markReconciliationPending: (statusQueried) =>
-						markReversalResultNotReceived(
-							adapter,
-							internalAdapter,
-							refund.id,
-							statusQueried,
-						),
-					logger: context.logger,
-				},
-			);
-			return;
-		}
+
 		case "refund_transfer_check":
 			await checkRecordedRefundTransfer(context, {
 				refundId: event.refund_id,
@@ -351,20 +309,6 @@ const runDueEvent = async (
 				requestId: `refund-check:${stripPrefix(event.refund_id)}`,
 			});
 			return;
-		case "payout_status_check": {
-			const payout = await internalAdapter.findPayoutById(event.payout_id);
-			if (!payout || !isPayoutStatusCheckDue(payout)) return;
-			await handlePayoutStatusCheck(
-				{ payout_id: payout.id },
-				context,
-				internalAdapter,
-				adapter,
-				async (testClockId) =>
-					(await (deps.darajaAdapterFor?.(testClockId) ?? deps.darajaAdapter))
-						.directClient,
-			);
-			return;
-		}
 	}
 };
 

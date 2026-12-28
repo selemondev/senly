@@ -1,16 +1,17 @@
 import { createHttpCheckoutTransport } from "@senly/billing-core";
+import { solana } from "@senly/provider/solana";
+import {
+	amountMatchKey,
+	referenceMatchKey,
+	SOLANA_LOCAL_NETWORK_ID,
+	solanaReference,
+} from "@senly/provider/stablecoins";
 import { CollectionMethod, Currency } from "@senly/shared";
 import { address } from "@solana/kit";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import type { TransferFact } from "@/core/payments/contract";
-import {
-	amountMatchKey,
-	referenceMatchKey,
-	SOLANA_LOCAL_NETWORK_ID,
-	solanaReference,
-} from "@/core/providers/stablecoins";
 import { adapterConformanceCases } from "@/test-support/conformance/adapter";
 import { familyConformanceCases } from "@/test-support/conformance/family";
 import {
@@ -134,6 +135,7 @@ describe.skipIf(unavailable !== null)(
 			() => {
 				test("settles equal USD invoices independently by amount and by reference after a short transfer", async () => {
 					const app = await createTestClockApp({
+						providers: { solana: solana() },
 						env: {
 							SENLY_SOLANA_LOCAL_ADDRESS: validator.merchant,
 							SENLY_SOLANA_LOCAL_RPC_URLS: validator.rpcUrl,

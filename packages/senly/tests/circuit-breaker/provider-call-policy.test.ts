@@ -208,7 +208,11 @@ const fakeAdapter = () => {
 			async (
 				_input: BalanceRequestInput,
 				_signal: AbortSignal,
-			): Promise<BalanceRequestResult> => ({ kind: "started" }),
+			): Promise<BalanceRequestResult> => ({
+				kind: "started",
+				reference: "request",
+				providerReference: "answer",
+			}),
 		),
 		check: vi.fn(
 			async (

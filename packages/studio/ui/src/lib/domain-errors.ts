@@ -139,13 +139,17 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "The payout's status changed",
 		body: "Its status moved before this action reached the instance, so it no longer applies. The payout has been reloaded with the actions it allows now.",
 	},
+	payout_recipient_changed: {
+		title: "The recipient changed",
+		body: "Select the customer again and review the new phone number.",
+	},
 	payout_recipient_missing: {
-		title: "The customer has no recipient identifier",
-		body: "A payout requires a recipient phone or address on the customer. Add one to the customer, then create the payout again.",
+		title: "The customer has no phone number",
+		body: "Add a phone number to the customer, then create the payout again.",
 	},
 	payout_amount_not_whole: {
-		title: "Payouts go out in whole units",
-		body: "Enter an amount in whole currency units, like 1,500.",
+		title: "Check the payout amount",
+		body: "Use the provider’s minimum amount and increment.",
 	},
 	payout_initiator_not_configured: {
 		title: "Payouts are not set up",

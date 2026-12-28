@@ -45,9 +45,10 @@ it("bundles the @senly/core/schemas browser entry with no server module", async 
 	).toEqual([]);
 }, 60_000);
 
-it("publishes the first catalog provider in the schemas", async () => {
-	const { PROVIDER_CATALOG } = await import("@/core/providers/catalog");
-	const { PUBLISHED_PROVIDER } =
-		await import("@/core/schemas/versions/2026-11-26/api/published-provider");
-	expect(PUBLISHED_PROVIDER).toBe(PROVIDER_CATALOG[0]?.adapterId);
+it("preserves the November payment method default regardless of installed providers", async () => {
+	const { paymentMethodCreateRequestSchema } =
+		await import("@/core/schemas/versions/2026-11-26/api");
+	expect(paymentMethodCreateRequestSchema.shape.provider.parse(undefined)).toBe(
+		"DARAJA",
+	);
 });

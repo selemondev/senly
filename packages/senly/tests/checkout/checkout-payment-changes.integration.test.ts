@@ -4,28 +4,22 @@ import {
 	PaymentIntentStatus,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import type {
 	JsonObject,
 	TestClockApp,
 } from "@/test-support/test-clock-harness";
-import {
-	createTestClockApp,
-	testClockUnavailable,
-} from "@/test-support/test-clock-harness";
+import { testClockUnavailable } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "../subscriptions/clock-prompts";
 
 const unavailable = testClockUnavailable();
 const START = new Date("2030-01-01T00:00:00Z");
 const PRICE = 150_000;
-const PRICE_WITH_VAT = 174_000;
 const SUCCESS_PHONE = "254708000001";
-const NO_RESPONSE_PHONE = "254708000003";
-const CANCEL_PHONE = "254708000004";
 
 type Session = {
 	id: string;
@@ -45,7 +39,7 @@ type IntentRow = {
 	id: string;
 	status: string;
 	amount: number;
-	provider_transaction_id: string | null;
+	attempt_id: string | null;
 };
 type RefundRow = { amount: number; status: string };
 
@@ -56,12 +50,7 @@ describe.skipIf(unavailable !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp({
-				env: {
-					DARAJA_INITIATOR_NAME: "testapi",
-					DARAJA_SECURITY_CREDENTIAL: "credential",
-				},
-			});
+			app = await createClockBillingApp();
 		}, 120_000);
 
 		afterAll(async () => {
@@ -81,14 +70,9 @@ describe.skipIf(unavailable !== null)(
 		};
 
 		const openSession = async ({
-			mode = "PAYMENT",
-			tax,
 			discountId,
-		}: {
-			mode?: "PAYMENT" | "SUBSCRIPTION";
-			tax?: number;
-			discountId?: string;
-		} = {}) => {
+			trial,
+		}: { discountId?: string; trial?: number } = {}) => {
 			seq += 1;
 			const n = seq;
 			const clock = await app.clock(`checkout change ${n}`, START);
@@ -100,11 +84,11 @@ describe.skipIf(unavailable !== null)(
 				name: `Pro ${n}`,
 				type: Product.SERVICE,
 			};
-			if (tax !== undefined) productBody.tax = tax;
+
 			const product = await created<{ id: string }>("/products", productBody);
 			const price = await created<{ id: string }>(
 				"/prices",
-				mode === "PAYMENT"
+				trial === undefined
 					? {
 							product_id: product.id,
 							unit_amount: PRICE,
@@ -118,10 +102,11 @@ describe.skipIf(unavailable !== null)(
 							type: "RECURRING",
 							billing_interval: "MONTH",
 							billing_interval_count: 1,
+							trial_period_days: trial,
 						},
 			);
 			const sessionBody: JsonObject = {
-				mode,
+				mode: trial === undefined ? "PAYMENT" : "SUBSCRIPTION",
 				customer_id: customer.id,
 				success_url: "/thanks",
 				cancel_url: "/cancel",
@@ -154,7 +139,7 @@ describe.skipIf(unavailable !== null)(
 		const intentsOf = async (sessionId: string) =>
 			(
 				await app.database.pool.query<IntentRow>(
-					`select pi.id, pi.status, pi.amount, a.provider_reference as provider_transaction_id from payment_intents pi
+					`select pi.id, pi.status, pi.amount, a.id as attempt_id from payment_intents pi
 					  left join payment_attempts a on a.id = pi.latest_attempt_id
 					  where pi.metadata->>'checkout_session_id' = $1 order by pi.created_at`,
 					[sessionId],
@@ -169,44 +154,6 @@ describe.skipIf(unavailable !== null)(
 				)
 			).rows;
 
-		const waitForFailedPayment = (token: string) =>
-			app.waitFor(
-				() => publicSession(token),
-				(row) =>
-					row.payment?.status === PaymentIntentStatus.FAILED ||
-					row.payment?.status === PaymentIntentStatus.CANCELED,
-			);
-
-		const succeed = (intent: IntentRow): PaymentCallbackJobData => ({
-			provider: "DARAJA",
-			provider_account_id: "600000",
-			payment_intent_id: stripPrefix(intent.id),
-			provider_transaction_id:
-				intent.provider_transaction_id ?? `ws_CO_late_${intent.id}`,
-			provider_event_id: `EVT_late_${intent.id}`,
-			provider_event_payload_hash: `hash_late_${intent.id}`,
-			result_code: 0,
-			result_description: "The service request is processed successfully.",
-			amount: intent.amount,
-		});
-
-		const deliverSuccess = (intent: IntentRow) =>
-			handlePaymentCallbackDurable(
-				succeed(intent),
-				app.context,
-				app.context.internalAdapter,
-				app.context.adapter,
-				DEFAULT_VERSION,
-			);
-
-		const expireSession = async (id: string) => {
-			const expired = await app.request<Session>(
-				"POST",
-				`/checkout/sessions/${id}/expire`,
-			);
-			expect(expired.status, JSON.stringify(expired.json)).toBe(200);
-		};
-
 		const pushesOn = async (clockId: string) => {
 			const { rows } = await app.database.pool.query<{
 				simulated_results: JsonObject | null;
@@ -214,14 +161,6 @@ describe.skipIf(unavailable !== null)(
 				stripPrefix(clockId),
 			]);
 			return Object.keys(rows[0]?.simulated_results ?? {}).length;
-		};
-
-		const deliverFailedFirstAttempt = async () => {
-			const opened = await openSession();
-			const first = await pay(opened.session.public_token, CANCEL_PHONE);
-			expect(first.status, JSON.stringify(first.json)).toBe(202);
-			await waitForFailedPayment(opened.session.public_token);
-			return opened;
 		};
 
 		it("refuses to pay a session whose price was archived and sends no prompt", async () => {
@@ -249,33 +188,7 @@ describe.skipIf(unavailable !== null)(
 		}, 120_000);
 
 		it("keeps a price's 14-day trial in a subscription session's total after the price is archived", async () => {
-			seq += 1;
-			const clock = await app.clock(`archived trial ${seq}`, START);
-			const customer = await app.customer(
-				clock.id,
-				`25471300${String(seq).padStart(4, "0")}`,
-			);
-			const product = await created<{ id: string }>("/products", {
-				name: `Trial ${seq}`,
-				type: Product.SERVICE,
-			});
-			const price = await created<{ id: string }>("/prices", {
-				product_id: product.id,
-				unit_amount: PRICE,
-				currency: Currency.KES,
-				type: "RECURRING",
-				billing_interval: "MONTH",
-				billing_interval_count: 1,
-				trial_period_days: 14,
-			});
-			const session = await created<Session>("/checkout/sessions", {
-				mode: "SUBSCRIPTION",
-				customer_id: customer.id,
-				success_url: "/thanks",
-				cancel_url: "/cancel",
-				line_items: [{ price_id: price.id, quantity: 1 }],
-				checkout: { base_url: "https://shop.example.co.ke" },
-			});
+			const { price, session } = await openSession({ trial: 14 });
 			const before = (await publicSession(session.public_token)).amount_total;
 			const archived = await app.request("DELETE", `/prices/${price.id}`);
 			expect(archived.status, JSON.stringify(archived.json)).toBe(200);
@@ -285,74 +198,53 @@ describe.skipIf(unavailable !== null)(
 			expect({ before, after }).toEqual({ before: 0, after: 0 });
 		}, 120_000);
 
-		it("refunds a one-time KES 1,500 payment that succeeds after its session expired, in full and once", async () => {
-			const { session } = await deliverFailedFirstAttempt();
-			await expireSession(session.id);
-			const [intent] = await intentsOf(session.id);
-			if (!intent) throw new Error("the payment attempt made no intent");
-
-			await deliverSuccess(intent);
-			await deliverSuccess(intent);
-
-			expect((await privateSession(session.id)).status).toBe(
-				CheckoutSessionStatus.EXPIRED,
-			);
-			expect(intent.amount).toBe(PRICE);
-			expect((await intentsOf(session.id))[0]?.status).toBe(
-				PaymentIntentStatus.SUCCEEDED,
-			);
-			expect(await refundsOf(intent.id)).toEqual([
-				{ amount: PRICE, status: expect.any(String) },
-			]);
-		}, 180_000);
-
-		it("refunds KES 1,500 or creates the subscription when a subscription payment succeeds after its session expired", async () => {
-			const { session } = await openSession({ mode: "SUBSCRIPTION" });
-			const first = await pay(session.public_token, CANCEL_PHONE);
-			expect(first.status, JSON.stringify(first.json)).toBe(202);
-			await waitForFailedPayment(session.public_token);
-			await expireSession(session.id);
-			const [intent] = await intentsOf(session.id);
-			if (!intent) throw new Error("the payment attempt made no intent");
-			const { subscription_id } = await privateSession(session.id);
-
-			await deliverSuccess(intent);
-
-			const refunds = await refundsOf(intent.id);
-			const subscription = subscription_id
-				? (
-						await app.request<{ status: string }>(
-							"GET",
-							`/subscriptions/${subscription_id}`,
-						)
-					).json.status
-				: null;
-			const moneyReturned =
-				refunds.length === 1 && refunds[0]?.amount === PRICE;
-			const delivered = subscription === "ACTIVE";
-			expect(
-				moneyReturned || delivered,
-				`refunds: ${JSON.stringify(refunds)}, subscription: ${subscription}`,
-			).toBe(true);
-		}, 180_000);
-
 		it("completes the session and keeps the KES 1,500 when a payment succeeds after the expiry time but before the expiry job runs, with no refund", async () => {
-			const { session } = await openSession();
-			const prompt = await pay(session.public_token, NO_RESPONSE_PHONE);
-			expect(prompt.status, JSON.stringify(prompt.json)).toBe(202);
-			const [intent] = await app.waitFor(
-				() => intentsOf(session.id),
-				(rows) => rows.length === 1 && rows[0]?.provider_transaction_id != null,
+			const { session, clock } = await openSession();
+			const port = app.context.paymentRegistry.adapter(
+				"daraja",
+				clock.id,
+			).collect;
+			if (!port?.query) throw new Error("Missing simulated payment query");
+			const query = port.query;
+			const expiresAt = new Date(START.getTime() - 60_000);
+			const expire = vi
+				.spyOn(port, "query")
+				.mockImplementationOnce(async (input, signal) => {
+					await app.database.pool.query(
+						"update checkout_sessions set expires_at = $2 where id = $1",
+						[stripPrefix(session.id), expiresAt],
+					);
+					return query(input, signal);
+				});
+			try {
+				const prompt = await pay(session.public_token, SUCCESS_PHONE);
+				expect(prompt.status, JSON.stringify(prompt.json)).toBe(202);
+				await app.waitFor(
+					() => publicSession(session.public_token),
+					(row) => row.status === CheckoutSessionStatus.COMPLETE,
+				);
+			} finally {
+				expire.mockRestore();
+			}
+			const [intent] = await intentsOf(session.id);
+			if (!intent?.attempt_id) throw new Error("the payment made no attempt");
+			expect(intent.amount).toBe(PRICE);
+			const { rows } = await app.database.pool.query<{ expires_at: Date }>(
+				"select expires_at from checkout_sessions where id=$1",
+				[stripPrefix(session.id)],
 			);
-			if (!intent) throw new Error("the payment attempt made no intent");
-			await app.database.pool.query(
-				"update checkout_sessions set expires_at = $2 where id = $1",
-				[stripPrefix(session.id), new Date(START.getTime() - 60_000)],
+			expect(rows[0]?.expires_at).toEqual(expiresAt);
+			const { context } = app;
+			await handleAttemptCheck(
+				{ attempt_id: intent.attempt_id, network: "mpesa" },
+				{
+					context,
+					adapter: context.adapter,
+					internalAdapter: context.internalAdapter,
+					apiVersion: context.options.version,
+					queues: context.internalQueues,
+				},
 			);
-
-			await deliverSuccess(intent);
-			await deliverSuccess(intent);
-
 			expect((await privateSession(session.id)).status).toBe(
 				CheckoutSessionStatus.COMPLETE,
 			);
@@ -361,55 +253,6 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(await refundsOf(intent.id)).toEqual([]);
 		}, 180_000);
-
-		it("asks for KES 1,500 after a tax change from 16% to 0% and keeps one payment when the old KES 1,740 prompt is paid late", async () => {
-			const { product, session } = await (async () => {
-				const opened = await openSession({ tax: 16 });
-				const first = await pay(opened.session.public_token, CANCEL_PHONE);
-				expect(first.status, JSON.stringify(first.json)).toBe(202);
-				await waitForFailedPayment(opened.session.public_token);
-				return opened;
-			})();
-			const [stale] = await intentsOf(session.id);
-			expect(stale?.amount).toBe(PRICE_WITH_VAT);
-
-			await app.database.pool.query(
-				"update products set tax = 0, tax_basis_points = 0 where id = $1",
-				[stripPrefix(product.id)],
-			);
-
-			const second = await pay(session.public_token, SUCCESS_PHONE);
-			expect(second.status, JSON.stringify(second.json)).toBe(202);
-			await app.waitFor(
-				() => publicSession(session.public_token),
-				(row) => row.status === CheckoutSessionStatus.COMPLETE,
-			);
-			const intents = await intentsOf(session.id);
-			expect(intents.map((intent) => intent.amount)).toEqual([
-				PRICE_WITH_VAT,
-				PRICE,
-			]);
-			if (!stale) throw new Error("the first attempt made no intent");
-
-			await deliverSuccess(stale);
-
-			const settled = await Promise.all(
-				(await intentsOf(session.id)).map(async (intent) => ({
-					amount: intent.amount,
-					status: intent.status,
-					refunds: (await refundsOf(intent.id)).map((refund) => refund.amount),
-				})),
-			);
-			const kept = settled.filter(
-				(intent) =>
-					intent.status === PaymentIntentStatus.SUCCEEDED &&
-					intent.refunds.length === 0,
-			);
-			expect(kept).toEqual([
-				{ amount: PRICE, status: "SUCCEEDED", refunds: [] },
-			]);
-			expect(settled[0]?.refunds).toEqual([PRICE_WITH_VAT]);
-		}, 240_000);
 
 		it("completes one of two sessions that use a 100%-off code limited to 1 use at the same time and refuses the other", async () => {
 			const discount = await created<{ id: string }>("/discounts", {

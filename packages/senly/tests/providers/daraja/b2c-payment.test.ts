@@ -1,789 +1,387 @@
-import {
-	ApiError,
-	MPESA_ERROR_SOURCE,
-	providerPaymentError,
-} from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { setDefaultTimeout } from "bun:test";
+import { randomUUID } from "node:crypto";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import { formatDarajaTimestamp } from "@senly/provider/daraja/protocol";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Redis } from "ioredis";
 import {
-	parseB2CResult,
-	parseTransactionStatusResultBody,
-} from "@/core/providers/daraja/contracts";
-import {
-	classifyProviderInitiationFailure,
-	isFinalProviderRefusal,
-	isRequestNotSent,
-} from "@/core/providers/daraja/initiation-outcome";
-import {
-	findIssuedRequest,
-	issueB2CPayment,
-	issuedRequestKey,
-} from "@/core/providers/daraja/issued-requests";
-import {
-	darajaCallbackOutcome,
-	processDarajaCallback,
-} from "@/core/providers/daraja/process";
-import type { B2CPaymentRequest } from "@/core/providers/daraja/types";
-import type { $fetch } from "@/core/utils/fetch";
-import { NO_CANCEL } from "@/test-support/daraja";
-import { partialFake } from "@/test-support/partial-fake";
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+import * as z from "zod";
 
-interface SentB2CBody {
-	OriginatorConversationID?: string;
-	InitiatorName?: string;
-	SecurityCredential?: string;
-	CommandID?: string;
-	Amount?: number;
-	PartyA?: string;
-	PartyB?: string;
-	Remarks?: string;
-	QueueTimeOutURL?: string;
-	ResultURL?: string;
-	Occasion?: string;
+import { createSenly } from "@/core/init";
+import {
+	handlePayoutCheck,
+	handlePayoutSend,
+} from "@/core/queue/workers/neutral-payouts";
+import type { SenlyOptions } from "@/core/types/init";
+import type { JsonValue } from "@/core/utils/metadata";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
+import {
+	createTestDatabase,
+	type TestDatabase,
+} from "@/test-support/pg-harness";
+import { createTestRedis, type TestRedis } from "@/test-support/redis-harness";
+
+const request = z.object({
+	OriginatorConversationID: z.string(),
+	ResultURL: z.url(),
+	QueueTimeOutURL: z.url(),
+	PartyB: z.string(),
+	Amount: z.number(),
+});
+type Sent = z.infer<typeof request>;
+const conversation = "AG_20191219_00005797af5d7d75f652";
+function completed(reference: string, available = "123.45") {
+	const completedAt = formatDarajaTimestamp(Date.now() - 1000).replace(
+		/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
+		"$3.$2.$1 $4:$5:$6",
+	);
+	return {
+		ResultType: 0,
+		ResultCode: 0,
+		ResultDesc: "The service request is processed successfully.",
+		OriginatorConversationID: reference,
+		ConversationID: conversation,
+		TransactionID: "NLJ7RT61SV",
+		ResultParameters: {
+			ResultParameter: [
+				{ Key: "TransactionAmount", Value: 10 },
+				{ Key: "TransactionReceipt", Value: "NLJ7RT61SV" },
+				{ Key: "ReceiverPartyPublicName", Value: "254708374149 - John Doe" },
+				{ Key: "TransactionCompletedDateTime", Value: completedAt },
+				{ Key: "B2CUtilityAccountAvailableFunds", Value: available },
+			],
+		},
+	};
 }
 
-const fetchMock = vi.fn();
-const fetch = partialFake<typeof $fetch>(fetchMock);
+describe("Daraja B2C payouts through the registered callback", () => {
+	setDefaultTimeout(60_000);
+	let db: TestDatabase;
+	let redis: TestRedis;
+	let client: Redis;
+	let billing: ReturnType<typeof createSenly<SenlyOptions>>;
+	const latest = () =>
+		billing.$api.latestAccountBalance({ query: { app: "mobile" } });
+	const successes = async () =>
+		(await db.pool.query("select id from events where type='payout.succeeded'"))
+			.rowCount;
+	const sends: Sent[] = [];
+	let beforeAck: (sent: Sent) => Promise<void>;
 
-const client = () =>
-	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
-
-const ack = {
-	OriginatorConversationID: "oc-payout-1",
-	ConversationID: "AG_20191219_00005797af5d7d75f652",
-	ResponseCode: "0",
-	ResponseDescription: "Accept the service request successfully.",
-};
-
-const request = {
-	originator_conversation_id: "oc-payout-1",
-	phone_number: "0712345678",
-	amount: 150_000,
-	command_id: "BusinessPayment" as const,
-	remarks: "Balance payout",
-};
-
-const sentBody = (): SentB2CBody => {
-	const [, init] = fetchMock.mock.calls.at(-1) ?? [];
-	return JSON.parse(String(init?.body));
-};
-
-const rejection = async <T>(call: () => Promise<T>): Promise<Error> => {
-	try {
-		await call();
-	} catch (error) {
-		if (!(error instanceof Error)) {
-			throw error;
-		}
-		return error;
-	}
-	throw new Error("expected the call to reject");
-};
-
-const unsentRejection = async <T>(call: () => Promise<T>) => {
-	const error = await rejection(call);
-	expect(isRequestNotSent(error)).toBe(true);
-	return error;
-};
-
-const documentedResult = (overrides?: {
-	ResultType?: number | string;
-	ResultCode?: number | string;
-	OriginatorConversationID?: string;
-	ConversationID?: string;
-}) => {
-	const resultParameters: Array<{ Key: string; Value: number | string }> = [
-		{ Key: "TransactionAmount", Value: 10 },
-		{ Key: "TransactionReceipt", Value: "NLJ7RT61SV" },
-		{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
-		{ Key: "B2CChargesPaidAccountAvailableFunds", Value: -4510.0 },
-		{
-			Key: "ReceiverPartyPublicName",
-			Value: "254708374149 - John Doe",
-		},
-		{ Key: "TransactionCompletedDateTime", Value: "19.12.2019 11:45:50" },
-		{ Key: "B2CUtilityAccountAvailableFunds", Value: 10116.0 },
-		{ Key: "B2CWorkingAccountAvailableFunds", Value: 900000.0 },
-	];
-	return {
-		Result: {
-			ResultType: 0,
-			ResultCode: 0,
-			ResultDesc: "The service request is processed successfully.",
-			OriginatorConversationID: "oc-payout-1",
-			ConversationID: "AG_20191219_00005797af5d7d75f652",
-			TransactionID: "NLJ7RT61SV",
-			ResultParameters: {
-				ResultParameter: resultParameters,
-			},
-			ReferenceData: {
-				ReferenceItem: {
-					Key: "QueueTimeoutURL",
-					Value:
-						"https://internalsandbox.safaricom.co.ke/mpesa/b2cresults/v1/submit",
-				},
-			},
-			...overrides,
-		},
-	};
-};
-
-beforeEach(() => {
-	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
-	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
-	fetchMock.mockResolvedValue({ data: ack, error: null });
-});
-
-afterEach(() => {
-	vi.unstubAllEnvs();
-	fetchMock.mockReset();
-});
-
-describe("B2C v3 payment request", () => {
-	test("posts to /mpesa/b2c/v3/paymentrequest", async () => {
-		await client().b2cPayment(request, NO_CANCEL);
-
-		expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
-			"/mpesa/b2c/v3/paymentrequest",
-		);
-	});
-
-	test("sends the documented v3 fields with the caller's OriginatorConversationID", async () => {
-		await client().b2cPayment(
-			{ ...request, occasion: "Refund of balance" },
-			NO_CANCEL,
-		);
-
-		expect(sentBody()).toEqual({
-			OriginatorConversationID: "oc-payout-1",
-			InitiatorName: "testapi",
-			SecurityCredential: "precomputed-credential",
-			CommandID: "BusinessPayment",
-			Amount: 1500,
-			PartyA: "174379",
-			PartyB: "254712345678",
-			Remarks: "Balance payout",
-			QueueTimeOutURL: "https://acme.test/api/billing/payment_intents/callback",
-			ResultURL: "https://acme.test/api/billing/payment_intents/callback",
-			Occasion: "Refund of balance",
+	beforeAll(async () => {
+		db = await createTestDatabase();
+		redis = await createTestRedis();
+		client = new Redis({
+			host: redis.host,
+			port: redis.port,
+			lazyConnect: true,
 		});
-	});
-
-	test("leaves Occasion out when the caller sends none", async () => {
-		await client().b2cPayment(request, NO_CANCEL);
-
-		expect(sentBody()).not.toHaveProperty("Occasion");
-	});
-
-	test("sends explicit result and timeout URLs unchanged", async () => {
-		await client().b2cPayment(
-			{
-				...request,
-				result_url: "https://acme.test/b2c/result",
-				timeout_url: "https://acme.test/b2c/timeout",
-			},
-			NO_CANCEL,
-		);
-
-		expect(sentBody()).toMatchObject({
-			ResultURL: "https://acme.test/b2c/result",
-			QueueTimeOutURL: "https://acme.test/b2c/timeout",
-		});
-	});
-
-	test.each(["SalaryPayment", "BusinessPayment", "PromotionPayment"] as const)(
-		"accepts the %s command",
-		async (command_id) => {
-			await client().b2cPayment({ ...request, command_id }, NO_CANCEL);
-
-			expect(sentBody().CommandID).toBe(command_id);
-		},
-	);
-
-	test("returns the acknowledgement ids", async () => {
-		await expect(
-			client().b2cPayment(request, NO_CANCEL),
-		).resolves.toMatchObject({
-			ConversationID: "AG_20191219_00005797af5d7d75f652",
-			OriginatorConversationID: "oc-payout-1",
-		});
-	});
-
-	test("never replaces the caller's OriginatorConversationID", async () => {
-		await client().b2cPayment(
-			{
-				...request,
-				originator_conversation_id: "merchant-chosen-id",
-			},
-			NO_CANCEL,
-		);
-
-		expect(sentBody().OriginatorConversationID).toBe("merchant-chosen-id");
-	});
-
-	it.each([
-		["a missing OriginatorConversationID", { originator_conversation_id: "" }],
-		["a blank OriginatorConversationID", { originator_conversation_id: "  " }],
-		["a fractional-shilling amount", { amount: 150_050 }],
-		["a zero amount", { amount: 0 }],
-		["a negative amount", { amount: -100 }],
-		["an unknown command", { command_id: "TransferPayment" }],
-		["a one-character Remarks", { remarks: "x" }],
-		["a phone number that is not an M-PESA mobile", { phone_number: "12345" }],
-	])("refuses %s before anything is sent", async (_, patch) => {
-		const error = await unsentRejection(() =>
-			client().b2cPayment(
-				Object.assign<B2CPaymentRequest, object>({ ...request }, patch),
-				NO_CANCEL,
-			),
-		);
-
-		expect(fetchMock).not.toHaveBeenCalled();
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "definitive_rejection",
-		});
-	});
-
-	test("refuses a request without an initiator before anything is sent", async () => {
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
-
-		const error = await unsentRejection(() =>
-			client().b2cPayment(request, NO_CANCEL),
-		);
-
-		expect(error.message).toMatch(/initiator/i);
-		expect(fetchMock).not.toHaveBeenCalled();
-	});
-});
-
-describe("the second Daraja app for B2C", () => {
-	beforeEach(() => {
-		vi.stubEnv("DARAJA_B2C_SHORT_CODE", "600998");
-		vi.stubEnv("DARAJA_B2C_INITIATOR_NAME", "payouts-api");
-		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "b2c-credential");
-	});
-
-	test("uses the B2C short code, initiator and credential", async () => {
-		await client().b2cPayment(request, NO_CANCEL);
-
-		expect(sentBody()).toMatchObject({
-			PartyA: "600998",
-			InitiatorName: "payouts-api",
-			SecurityCredential: "b2c-credential",
-		});
-	});
-
-	test("falls back to the primary initiator and short code when B2C ones are unset", async () => {
-		vi.stubEnv("DARAJA_B2C_SHORT_CODE", "");
-		vi.stubEnv("DARAJA_B2C_INITIATOR_NAME", "");
-		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
-
-		await client().b2cPayment(request, NO_CANCEL);
-
-		expect(sentBody()).toMatchObject({
-			PartyA: "174379",
-			InitiatorName: "testapi",
-			SecurityCredential: "precomputed-credential",
-		});
-	});
-
-	test("does not take the primary credential when the B2C initiator is set without its own", async () => {
-		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
-
-		const error = await unsentRejection(() =>
-			client().b2cPayment(request, NO_CANCEL),
-		);
-
-		expect(error.message).toMatch(/security credential/i);
-		expect(fetchMock).not.toHaveBeenCalled();
-	});
-});
-
-const providerRejection = async <T>(call: () => Promise<T>) => {
-	const error = await rejection(call);
-	if (!(error instanceof ApiError)) throw error;
-	return error;
-};
-
-describe("B2C rejections", () => {
-	test("a non-zero ResponseCode maps through the B2C error map", async () => {
-		fetchMock.mockResolvedValue({
-			data: { ...ack, ResponseCode: "2001" },
-			error: null,
-		});
-
-		const error = await providerRejection(() =>
-			client().b2cPayment(request, NO_CANCEL),
-		);
-
-		expect(error.errorCode).toBe("payout_initiator_rejected");
-		expect(error.context?.provider_code).toBe("2001");
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "definitive_rejection",
-		});
-	});
-
-	test("500.002.1001 (duplicate OriginatorConversationID) is a definitive outcome", async () => {
-		fetchMock.mockResolvedValue({
-			data: null,
-			error: {
-				status: 500,
-				errorCode: "500.002.1001",
-				errorMessage: "Duplicate OriginatorConversationID",
-			},
-		});
-
-		const error = await providerRejection(() =>
-			client().b2cPayment(request, NO_CANCEL),
-		);
-
-		expect(error.errorCode).toBe("duplicate_transaction");
-		expect(error.context?.provider_code).toBe("500.002.1001");
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "definitive_rejection",
-		});
-		expect(isFinalProviderRefusal(error)).toBe(false);
-	});
-
-	test.each(["500.003.1001", "500.001.1002", "500.002.2000"])(
-		"another 5xx code (%s) stays an ambiguous outcome",
-		async (errorCode) => {
-			fetchMock.mockResolvedValue({
-				data: null,
-				error: { status: 500, errorCode, errorMessage: "Internal error" },
+		await client.connect();
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("SENLY_SECRET", randomUUID() + randomUUID());
+		vi.stubEnv("SENLY_STUDIO", "1");
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			if (
+				init.method === "GET" &&
+				url.startsWith("https://sandbox.safaricom.co.ke/oauth/")
+			)
+				return Response.json({ access_token: "token", expires_in: 3599 });
+			if (url !== "https://sandbox.safaricom.co.ke/mpesa/b2c/v3/paymentrequest")
+				throw new Error("Unexpected provider request");
+			const sent = request.parse(JSON.parse(String(init.body)));
+			sends.push(sent);
+			await beforeAck(sent);
+			return Response.json({
+				OriginatorConversationID: sent.OriginatorConversationID,
+				ConversationID: sends.length === 1 ? conversation : "AG_other_payout",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
 			});
-
-			const error = await providerRejection(() =>
-				client().b2cPayment(request, NO_CANCEL),
-			);
-
-			expect(classifyProviderInitiationFailure(error)).toEqual({
-				kind: "ambiguous_transport_failure",
-			});
-		},
-	);
-
-	test("an unreadable acknowledgement is an ambiguous outcome", async () => {
-		fetchMock.mockResolvedValue({
-			data: { ResponseCode: "0" },
-			error: null,
 		});
-
-		const error = await providerRejection(() =>
-			client().b2cPayment(request, NO_CANCEL),
-		);
-
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "ambiguous_transport_failure",
+		billing = createSenly<SenlyOptions>({
+			version: DEFAULT_VERSION,
+			baseURL: "https://merchant.example",
+			trustSocketAddress: true,
+			mode: "test",
+			database: () => db.adapter,
+			redis: ioRedisAdapter({ client }),
+			providers: {
+				mobile: testDarajaProvider({
+					...darajaFixtureEnv(),
+					DARAJA_B2C_INITIATOR_NAME: "sender",
+					DARAJA_B2C_SECURITY_CREDENTIAL: "test-credential",
+				}),
+			},
+			telemetry: { enabled: false },
 		});
+		await billing.$context;
+	}, 180_000);
+
+	beforeEach(async () => {
+		await db.reset();
+		sends.length = 0;
+		beforeAck = async () => {};
 	});
-});
-
-describe("B2C error map", () => {
-	const AT = new Date("2030-01-01T00:00:00.000Z");
-
-	it.each([
-		["1", "payout_insufficient_balance"],
-		["2", "payout_amount_rejected"],
-		["3", "payout_amount_rejected"],
-		["4", "payout_limit_exceeded"],
-		["8", "payout_limit_exceeded"],
-		["11", "payout_not_accepted"],
-		["21", "payout_initiator_rejected"],
-		["2001", "payout_initiator_rejected"],
-		["2006", "payout_not_accepted"],
-		["2028", "payout_not_accepted"],
-		["2040", "payout_recipient_rejected"],
-		["8006", "payout_credential_locked"],
-		["SFC_IC0003", "payout_initiator_rejected"],
-		["500.002.1001", "duplicate_transaction"],
-	])("B2C code %s maps to %s", (code, expected) => {
-		expect(
-			providerPaymentError("payout", code, AT, MPESA_ERROR_SOURCE).error.code,
-		).toBe(expected);
-	});
-
-	it("2001 means invalid initiator information for B2C, not a wrong PIN", () => {
-		expect(
-			providerPaymentError("payout", "2001", AT, MPESA_ERROR_SOURCE).error,
-		).toMatchObject({
-			type: "authentication_error",
-			code: "payout_initiator_rejected",
-			provider_code: "2001",
-		});
-	});
-
-	it("an unlisted code becomes unknown_error", () => {
-		expect(
-			providerPaymentError("payout", "99999", AT, MPESA_ERROR_SOURCE).error
-				.code,
-		).toBe("unknown_error");
-	});
-
-	it("every B2C error has a message, action and docs URL that name no customer payment", () => {
-		for (const code of ["1", "2001", "8006", "11", "2", "4", "2040"]) {
-			const error = providerPaymentError(
-				"payout",
-				code,
-				AT,
-				MPESA_ERROR_SOURCE,
-			).error;
-			for (const field of [error.message, error.action, error.url]) {
-				expect(field.trim()).not.toBe("");
-			}
-			expect(`${error.message} ${error.action}`).not.toMatch(/refund/i);
+	afterAll(async () => {
+		try {
+			await billing?.close();
+		} finally {
+			client?.disconnect();
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+			await Promise.all([db?.teardown(), redis?.teardown()]);
 		}
 	});
-});
 
-describe("parseB2CResult", () => {
-	test("reads Safaricom's documented success Result with numeric parameter values", () => {
-		const parsed = parseB2CResult(documentedResult());
-
-		expect(parsed).toMatchObject({
-			conversation_id: "AG_20191219_00005797af5d7d75f652",
-			originator_conversation_id: "oc-payout-1",
-			result_code: 0,
-			result_type: 0,
-			success: true,
-			transaction_id: "NLJ7RT61SV",
-			transaction_receipt: "NLJ7RT61SV",
-			amount: 1000,
-			recipient_is_registered_customer: true,
-			receiver_party_public_name: "254708374149 - John Doe",
-			charges_paid_account_funds: -451_000,
-			utility_account_funds: 1_011_600,
-			working_account_funds: 90_000_000,
-		});
-	});
-
-	test("reads the completion time as Nairobi time", () => {
-		expect(parseB2CResult(documentedResult()).completed_at).toBe(
-			Date.UTC(2019, 11, 19, 8, 45, 50),
-		);
-	});
-
-	test.each(["0", "1"])("accepts a string ResultType %s", (ResultType) => {
-		const parsed = parseB2CResult(documentedResult({ ResultType }));
-
-		expect(parsed.result_type).toBe(Number(ResultType));
-	});
-
-	test("accepts a string ResultCode and still reads success", () => {
-		const parsed = parseB2CResult(documentedResult({ ResultCode: "0" }));
-
-		expect(parsed.success).toBe(true);
-		expect(parsed.result_code).toBe(0);
-	});
-
-	test("a failed Result without parameters is not a success and keeps its code", () => {
-		const parsed = parseB2CResult({
-			Result: {
-				ResultType: "0",
-				ResultCode: "2001",
-				ResultDesc: "The initiator information is invalid.",
-				OriginatorConversationID: "oc-payout-1",
-				ConversationID: "AG_failed",
-				TransactionID: "NLJ0000000",
-			},
-		});
-
-		expect(parsed).toMatchObject({
-			success: false,
-			result_code: 2001,
-			result_desc: "The initiator information is invalid.",
-		});
-		expect(parsed.amount).toBeUndefined();
-		expect(parsed.utility_account_funds).toBeUndefined();
-	});
-
-	test("a Result without a ResultCode value of 0 never reads as success", () => {
-		expect(parseB2CResult(documentedResult({ ResultCode: "" })).success).toBe(
-			false,
-		);
-	});
-
-	test("reads a recipient that is not a registered customer", () => {
-		const body = documentedResult();
-		body.Result.ResultParameters.ResultParameter[2] = {
-			Key: "B2CRecipientIsRegisteredCustomer",
-			Value: "N",
-		};
-
-		expect(parseB2CResult(body).recipient_is_registered_customer).toBe(false);
-	});
-
-	test.each([
-		[10, 1000],
-		[10.5, 1050],
-		["250000", 25_000_000],
-		["99.99", 9999],
-	])("reads TransactionAmount %s as %s minor units", (value, expected) => {
-		const body = documentedResult();
-		body.Result.ResultParameters.ResultParameter[0] = {
-			Key: "TransactionAmount",
-			Value: value,
-		};
-
-		expect(parseB2CResult(body).amount).toBe(expected);
-	});
-
-	test("reads a single ResultParameter object instead of an array", () => {
-		const parsed = parseB2CResult({
-			Result: {
-				...documentedResult().Result,
-				ResultParameters: {
-					ResultParameter: { Key: "TransactionReceipt", Value: "NLJ7RT61SV" },
-				},
-			},
-		});
-
-		expect(parsed.transaction_receipt).toBe("NLJ7RT61SV");
-	});
-
-	test("the shared Result schema accepts a string ResultType for status results too", () => {
-		expect(
-			parseTransactionStatusResultBody(documentedResult({ ResultType: "0" }))
-				.result_type,
-		).toBe(0);
-	});
-
-	test("rejects a body that is not a Result", () => {
-		expect(() => parseB2CResult({ Body: {} })).toThrow();
-	});
-});
-
-describe("issuing a B2C payment", () => {
-	const redisStub = () => {
-		const store = new Map<string, unknown>();
-		const order: string[] = [];
-		return {
-			store,
-			order,
-			redis: {
-				// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
-				get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-				set: async <T>(key: string, value: T) => {
-					order.push(`set:${key}`);
-					store.set(key, value);
-				},
-			},
-		};
-	};
-
-	test("records the ID before the HTTP call and the ConversationID after it", async () => {
-		const { redis, order, store } = redisStub();
-		const b2cPayment = vi.fn(async () => {
-			order.push("send");
-			return ack;
-		});
-
-		await issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL);
-
-		expect(order).toEqual([
-			`set:${issuedRequestKey("oc-payout-1")}`,
-			"send",
-			`set:${issuedRequestKey("oc-payout-1")}`,
-		]);
-		expect(store.get(issuedRequestKey("oc-payout-1"))).toEqual({
-			kind: "b2c",
-			conversation_id: ack.ConversationID,
-		});
-	});
-
-	test("sends nothing when the ID cannot be recorded", async () => {
-		const b2cPayment = vi.fn(async () => ack);
-		const redis = {
-			set: async () => {
-				throw new Error("redis down");
-			},
-		};
-
-		await expect(
-			issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL),
-		).rejects.toThrow("redis down");
-		expect(b2cPayment).not.toHaveBeenCalled();
-	});
-
-	test("keeps the recorded ID when the call fails", async () => {
-		const { redis } = redisStub();
-		const b2cPayment = vi.fn(async () => {
-			throw new Error("socket hang up");
-		});
-
-		await expect(
-			issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL),
-		).rejects.toThrow("socket hang up");
-		await expect(findIssuedRequest(redis, "oc-payout-1")).resolves.toEqual({
-			kind: "b2c",
-		});
-	});
-});
-
-describe("B2C Results on the shared callback route", () => {
-	const setup = async (issued?: { conversation_id?: string }) => {
-		const store = new Map<string, unknown>();
-		if (issued) {
-			store.set(issuedRequestKey("oc-payout-1"), { kind: "b2c", ...issued });
-		}
-		const redis = {
-			// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-			set: async <T>(key: string, value: T) => {
-				store.set(key, value);
-			},
-		};
-		const internalAdapter = {
-			findPayoutByOriginatorConversationId: vi.fn(async () => null),
-			createEvent: vi.fn(async () => ({ id: "evt_1" })),
-			findRefundByProviderReference: vi.fn(async () => null),
-			findRefundById: vi.fn(async () => null),
-			findTransactionByProviderReference: vi.fn(async () => null),
-			findProviderEventRecord: vi.fn(async () => null),
-			updateTransactionStatusIfCurrent: vi.fn(async () => null),
-			createProviderEventRecord: vi.fn(async () => null),
-		};
-		const add = vi.fn(async () => ({ id: "job_1" }));
-		// SAFETY: processDarajaCallback only accesses these internalAdapter, internalQueues, and options.redis members.
-		const context = {
-			internalAdapter,
-			internalQueues: { payment: { add } },
-			options: { redis },
-		} as never;
-		return { context, internalAdapter, add };
-	};
-
-	test("matches the Result of an issued payout", async () => {
-		const { context, add } = await setup({
-			conversation_id: "AG_20191219_00005797af5d7d75f652",
-		});
-
-		const outcome = await processDarajaCallback(context, documentedResult());
-
-		expect(outcome).toMatchObject({
-			kind: "b2c_result",
-			matched: true,
-			interim: false,
-			result: { success: true, amount: 1000 },
-		});
-		expect(add).not.toHaveBeenCalled();
-	});
-
-	test("matches a Result that arrives before the acknowledgement was recorded", async () => {
-		const { context } = await setup({});
-
-		const outcome = await processDarajaCallback(context, documentedResult());
-
-		expect(outcome).toMatchObject({ kind: "b2c_result", matched: true });
-	});
-
-	test("does not match a Result for an ID that was never issued", async () => {
-		const { context, add } = await setup();
-
-		const outcome = await processDarajaCallback(context, documentedResult());
-
-		expect(outcome).toMatchObject({
-			kind: "transaction_status",
-			matched: false,
-			rejection: "unknown_originator_conversation",
-		});
-		expect(add).not.toHaveBeenCalled();
-	});
-
-	test("refuses a Result whose ConversationID differs from the acknowledged one", async () => {
-		const { context } = await setup({ conversation_id: "AG_other" });
-
-		const outcome = await processDarajaCallback(context, documentedResult());
-
-		expect(outcome).toMatchObject({
-			kind: "b2c_result",
-			matched: false,
-			rejection: "conversation_mismatch",
-		});
-	});
-
-	test("flags a Result with ResultType 1 as interim", async () => {
-		const { context } = await setup({
-			conversation_id: "AG_20191219_00005797af5d7d75f652",
-		});
-
-		const outcome = await processDarajaCallback(
+	async function start(phone = "+254708374149") {
+		const context = await billing.$context;
+		const deps = {
 			context,
-			documentedResult({ ResultType: "1" }),
+			internalAdapter: context.internalAdapter,
+			adapter: context.adapter,
+			apiVersion: DEFAULT_VERSION,
+		} as const;
+		const customer = await billing.customers.create({
+			first_name: "Amina",
+			last_name: "Kamau",
+			email: randomUUID() + "@example.com",
+			phone_number: phone,
+		});
+		const payout = await billing.payouts.create(
+			{
+				customer_id: customer.id,
+				amount: 1000,
+				currency: "KES",
+				from_balance: false,
+			},
+			{ idempotencyKey: randomUUID() },
 		);
+		const { id, originator_conversation_id: reference } = payout;
+		await billing.payouts.process({ id });
+		return {
+			reference,
+			send: () => handlePayoutSend({ payout_id: id }, deps),
+			read: () => billing.payouts.retrieve({ id }),
+			check: () => handlePayoutCheck({ payout_id: id, attempt: 0 }, deps),
+		};
+	}
 
-		expect(outcome).toMatchObject({
-			kind: "b2c_result",
-			matched: true,
-			interim: true,
-		});
-	});
-
-	test("matches a queue timeout body that names an issued payout", async () => {
-		const { context } = await setup({});
-
-		const outcome = await processDarajaCallback(context, {
-			OriginatorConversationID: "oc-payout-1",
-			ResultDesc: "The service request timed out",
-		});
-
-		expect(outcome).toMatchObject({
-			kind: "b2c_timeout",
-			matched: true,
-			originator_conversation_id: "oc-payout-1",
-		});
-	});
-
-	test("leaves a timeout body for an unissued ID with the Transaction Status timeouts", async () => {
-		const { context } = await setup();
-
-		const outcome = await processDarajaCallback(context, {
-			OriginatorConversationID: "oc-payout-1",
-		});
-
-		expect(outcome).toMatchObject({ kind: "transaction_status_timeout" });
-	});
-
-	test("records the B2C kind and outcome of a matched Result in the callback log", async () => {
-		const { context } = await setup({});
-
-		const outcome = darajaCallbackOutcome(
-			await processDarajaCallback(context, documentedResult()),
+	async function post(url: string, body: JsonValue) {
+		const response = await billing.handler(
+			new Request(url, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+			{ remoteAddress: "203.0.113.8" },
 		);
+		return response.status;
+	}
 
-		expect(outcome).toMatchObject({
-			kind: "b2c_result",
-			outcome: "processed",
-			provider_reference: "oc-payout-1",
-			receipt_number: "NLJ7RT61SV",
+	test("persists a result delivered before the acknowledgement and settles replayed proof once", async () => {
+		const payout = await start();
+		const body = { Result: completed(payout.reference) };
+		let earlyStatus = 0;
+		beforeAck = async (sent) => {
+			earlyStatus = await post(sent.ResultURL, body);
+		};
+		await Promise.all([payout.send(), payout.send()]);
+		expect(earlyStatus).toBe(200);
+		expect(sends).toMatchObject([
+			{
+				OriginatorConversationID: payout.reference,
+				Amount: 10,
+				PartyB: "254708374149",
+			},
+		]);
+		expect(await payout.read()).toMatchObject({
+			status: "PROCESSING",
+			conversation_id: conversation,
+		});
+		expect(await latest()).toMatchObject({ accounts: [], read_at: null });
+		await payout.check();
+		expect(await payout.read()).toMatchObject({
+			status: "SUCCEEDED",
+			provider: "mobile",
+			provider_reference: "NLJ7RT61SV",
 			amount: 1000,
+			currency: "KES",
+		});
+		expect(await latest()).toMatchObject({
+			accounts: [
+				{ name: "Utility Account", currency: "KES", available: 12345 },
+			],
+		});
+		expect(await post(sends[0]!.ResultURL, body)).toBe(200);
+		await payout.check();
+		expect(await successes()).toBe(1);
+	});
+
+	test("a failed callback update rolls back the payout and its balance until retry", async () => {
+		const payout = await start();
+		await payout.send();
+		expect(
+			await post(sends[0]!.ResultURL, { Result: completed(payout.reference) }),
+		).toBe(200);
+		const { rows } = await db.pool.query<{ id: string }>(
+			"select id from provider_event_records where provider = 'mobile' and status = 'processing'",
+		);
+		const { internalAdapter } = await billing.$context;
+		const update = internalAdapter.updateProviderEventRecord;
+		const write = vi
+			.spyOn(internalAdapter, "updateProviderEventRecord")
+			.mockImplementation(async (id, patch) => {
+				const record = await update(id, patch);
+				if (id === rows[0]?.id) throw new Error("callback write failed");
+				return record;
+			});
+		try {
+			await expect(payout.check()).rejects.toThrow("callback write failed");
+		} finally {
+			write.mockRestore();
+		}
+		expect(await payout.read()).toMatchObject({
+			status: "PROCESSING",
+			provider_reference: null,
+		});
+		expect(await latest()).toMatchObject({ accounts: [], read_at: null });
+		expect(await successes()).toBe(0);
+		await payout.check();
+		expect(await successes()).toBe(1);
+		expect(await payout.read()).toMatchObject({
+			status: "SUCCEEDED",
+			provider_reference: "NLJ7RT61SV",
+		});
+		expect(await latest()).toMatchObject({
+			accounts: [
+				{ name: "Utility Account", currency: "KES", available: 12345 },
+			],
 		});
 	});
 
-	test("logs an interim and a mismatched Result under their own outcomes", async () => {
-		const interim = await setup({});
-		const mismatch = await setup({ conversation_id: "AG_other" });
+	test("a failed claim cannot send funds", async () => {
+		const payout = await start();
+		const { internalAdapter } = await billing.$context;
+		const claim = vi
+			.spyOn(internalAdapter, "updatePayout")
+			.mockRejectedValueOnce(new Error("cannot save the claim"));
+		try {
+			await expect(payout.send()).rejects.toThrow("cannot save the claim");
+		} finally {
+			claim.mockRestore();
+		}
+		expect(sends).toHaveLength(0);
+		await payout.send();
+		expect(sends).toHaveLength(1);
+	});
 
+	test("a lost acknowledgement keeps the payout reserved even after a signed result", async () => {
+		const payout = await start();
+		beforeAck = async () => {
+			throw new Error("socket hang up");
+		};
+		expect(await payout.send()).toMatchObject({ status: "outcome_unknown" });
 		expect(
-			darajaCallbackOutcome(
-				await processDarajaCallback(
-					interim.context,
-					documentedResult({ ResultType: 1 }),
-				),
-			),
-		).toMatchObject({ outcome: "interim_result" });
+			await post(sends[0]!.ResultURL, { Result: completed(payout.reference) }),
+		).toBe(200);
+		await payout.check();
+		await payout.send();
+		expect(sends).toHaveLength(1);
+		expect(await payout.read()).toMatchObject({
+			status: "PROCESSING",
+			conversation_id: null,
+			originator_conversation_id: payout.reference,
+		});
+		expect(await latest()).toMatchObject({ accounts: [], read_at: null });
+	});
+
+	test("records a timeout and an interim result once each and keeps different payouts separate", async () => {
+		const payout = await start();
+		await payout.send();
+		const { ResultURL, QueueTimeOutURL } = sends[0]!;
+		const timeout = { OriginatorConversationID: payout.reference };
+		expect(await post(QueueTimeOutURL, timeout)).toBe(200);
+		expect(await post(QueueTimeOutURL, timeout)).toBe(200);
 		expect(
-			darajaCallbackOutcome(
-				await processDarajaCallback(mismatch.context, documentedResult()),
-			),
-		).toMatchObject({
-			outcome: "unmatched",
-			outcome_code: "conversation_mismatch",
+			await post(ResultURL, {
+				Result: { ...completed(payout.reference), ResultType: "1" },
+			}),
+		).toBe(200);
+		await payout.check();
+		expect(await payout.read()).toMatchObject({
+			status: "PROCESSING",
+			provider_reference: null,
+		});
+		const records = async () =>
+			(
+				await db.pool.query(
+					"select status from provider_event_records where provider='mobile'",
+				)
+			).rows;
+		expect(await records()).toEqual([
+			{ status: "ignored" },
+			{ status: "ignored" },
+		]);
+
+		const other = await start("+254708374150");
+		await other.send();
+		expect(
+			await post(sends[1]!.QueueTimeOutURL, {
+				OriginatorConversationID: other.reference,
+			}),
+		).toBe(200);
+		await other.check();
+		expect(await other.read()).toMatchObject({
+			status: "PROCESSING",
+			provider_reference: null,
+		});
+		expect(await records()).toEqual([
+			{ status: "ignored" },
+			{ status: "ignored" },
+			{ status: "ignored" },
+		]);
+		expect(await successes()).toBe(0);
+	});
+
+	test("an unissued ID and a different conversation cannot settle the payout or supply its balance", async () => {
+		const payout = await start();
+		await payout.send();
+		const { ResultURL } = sends[0]!;
+		const result = completed(payout.reference);
+		expect(await post(ResultURL, { Result: completed("unissued") })).toBe(403);
+		expect(
+			await post(ResultURL, {
+				Result: {
+					...completed(payout.reference, "999.99"),
+					ConversationID: "AG_other",
+				},
+			}),
+		).toBe(200);
+		await payout.check();
+		expect(await payout.read()).toMatchObject({
+			status: "PROCESSING",
+			provider_reference: null,
+		});
+		expect(await latest()).toMatchObject({ accounts: [], read_at: null });
+		expect(await post(ResultURL, { Result: result })).toBe(200);
+		await payout.check();
+		expect(await latest()).toMatchObject({
+			accounts: [
+				{ name: "Utility Account", currency: "KES", available: 12345 },
+			],
+		});
+		expect(await payout.read()).toMatchObject({
+			status: "SUCCEEDED",
+			provider_reference: "NLJ7RT61SV",
 		});
 	});
 });

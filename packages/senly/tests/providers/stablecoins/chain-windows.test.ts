@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest";
-
 import {
 	EVM_NETWORKS,
 	SOLANA_NETWORKS,
 	TRON_NETWORKS,
-} from "@/core/providers/stablecoins/registry";
+} from "@senly/provider/stablecoins";
+import { describe, expect, it } from "vitest";
 
 const NETWORKS = [...EVM_NETWORKS, ...SOLANA_NETWORKS, ...TRON_NETWORKS];
 

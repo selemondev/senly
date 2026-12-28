@@ -3,7 +3,6 @@ import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { AttemptFlow } from "../payments/contract";
 import type { SettleCheckCounts } from "../payments/settle-check";
-import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
 import type { RetryClass } from "../subscriptions/retry-policy";
 
 export interface WebhookDeliveryJobData {
@@ -79,78 +78,6 @@ export interface RefundResultJobData {
 	retired_originator_conversation_id?: string;
 	retired_reversal_amount?: number;
 	provider_callback_id?: string;
-}
-
-export interface RefundReversalStatusCheckJobData {
-	refund_id: string;
-}
-
-export interface PayoutInitiationJobData {
-	payout_id: string;
-	provider: string;
-	provider_account_id: string;
-}
-
-export interface PayoutResultJobData {
-	payout_id: string;
-	provider: string;
-	provider_account_id: string;
-	provider_event_id: string;
-	provider_event_payload_hash: string;
-	source: "result" | "status";
-	result_code: number | string;
-	result_description: string;
-	provider_transaction_id?: string;
-	paid_amount?: number;
-	receiver_party_public_name?: string;
-	utility_account_funds?: number;
-	working_account_funds?: number;
-	charges_paid_account_funds?: number;
-	completed_at?: number;
-	provider_callback_id?: string;
-}
-
-export interface PayoutStatusCheckJobData {
-	payout_id: string;
-}
-
-export interface C2BConfirmationVerificationJobData {
-	transaction_id: string;
-	transaction_time: string;
-	amount: number;
-	business_short_code: string;
-	bill_ref_number: string;
-	attempt: number;
-	provider_callback_id?: string;
-}
-
-export interface C2BTransactionStatusVerificationJobData {
-	transaction_id: string;
-	attempt: number;
-	confirmation: ProtectedC2BConfirmation;
-	provider_callback_id?: string;
-	checks?: SettleCheckCounts;
-	retry?: boolean;
-}
-
-export interface C2BHeldConfirmationJobData {
-	transaction_id: string;
-	confirmation: ProtectedC2BConfirmation;
-	provider_callback_id?: string;
-}
-
-export interface StkReceiptVerificationJobData {
-	callback: PaymentCallbackJobData;
-	attempt: number;
-}
-
-export interface StkPromptChargeCheckJobData {
-	payment_intent_id: string;
-	checkout_request_id: string;
-	provider_account_id: string;
-	attempt: number;
-	provider_confirmed_paid?: boolean;
-	stk_query_retries?: number;
 }
 
 export interface AttemptSendJobData {
@@ -234,6 +161,7 @@ export type PaymentJobData =
 	| { type: "attempt_check"; data: AttemptCheckJobData }
 	| { type: "attempt_expire"; data: AttemptExpireJobData }
 	| { type: "attempt_remainder"; data: AttemptRemainderJobData }
+	| { type: "reconcile_transfers"; source: string }
 	| { type: "attempt_sweep" }
 	| { type: "x402_lapsed_sweep" }
 	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
@@ -244,48 +172,14 @@ export type PaymentJobData =
 	| { type: "refund_check"; data: RefundCheckJobData }
 	| { type: "payout_send"; data: PayoutSendJobData }
 	| { type: "payout_check"; data: PayoutCheckJobData }
-	| { type: "payment_initiation"; data: PaymentInitiationJobData }
-	| { type: "callback"; data: PaymentCallbackJobData }
-	| { type: "status_check"; data: PaymentStatusCheckJobData }
-	| { type: "status_poll" }
 	| { type: "refund_status_sweep" }
 	| { type: "payout_status_sweep" }
-	| { type: "pull_recovery_sweep" }
 	| { type: "ledger_conservation_check" }
 	| { type: "revenue_recognition_sweep" }
 	| { type: "checkout_session_expiry_sweep" }
 	| { type: "agent_order_approval_expiry_sweep" }
 	| { type: "idempotency_record_purge" }
-	| { type: "retention_purge" }
-	| { type: "refund_initiation"; data: RefundInitiationJobData }
-	| { type: "refund_result"; data: RefundResultJobData }
-	| { type: "payout_initiation"; data: PayoutInitiationJobData }
-	| { type: "payout_result"; data: PayoutResultJobData }
-	| { type: "payout_status_check"; data: PayoutStatusCheckJobData }
-	| {
-			type: "refund_reversal_status_check";
-			data: RefundReversalStatusCheckJobData;
-	  }
-	| {
-			type: "c2b_confirmation_verification";
-			data: C2BConfirmationVerificationJobData;
-	  }
-	| {
-			type: "c2b_transaction_status_verification";
-			data: C2BTransactionStatusVerificationJobData;
-	  }
-	| {
-			type: "c2b_held_confirmation";
-			data: C2BHeldConfirmationJobData;
-	  }
-	| {
-			type: "stk_receipt_verification";
-			data: StkReceiptVerificationJobData;
-	  }
-	| {
-			type: "stk_prompt_charge_check";
-			data: StkPromptChargeCheckJobData;
-	  };
+	| { type: "retention_purge" };
 
 export interface InvoiceFinalizeJobData {
 	invoice_id: string;
@@ -571,6 +465,7 @@ export type EmailJobData =
 	  };
 
 export interface CallbackIntakeJobData {
+	kind?: "provider_event";
 	sealed: string;
 	size: number;
 }

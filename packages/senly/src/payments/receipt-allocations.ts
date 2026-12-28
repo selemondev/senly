@@ -234,7 +234,7 @@ export const recordIntentReceiptAllocation = async (
 export const listReceiptAllocations = (
 	adapter: DBAdapter,
 	receiptId: string,
-): Promise<DbPaymentReceiptAllocation[]> =>
+): Promise<readonly DbPaymentReceiptAllocation[]> =>
 	getAdapterOperations(adapter).findAll("payment_receipt_allocations", [
 		{ field: "receipt_id", value: stripPrefix(receiptId) },
 	]);

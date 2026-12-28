@@ -1,41 +1,40 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
 	createDarajaClient,
-	type DarajaFetch,
-} from "@/core/providers/daraja/client";
-import { stkPushRequestSchema } from "@/core/providers/daraja/contracts";
-import { NO_CANCEL } from "@/test-support/daraja";
+	type DarajaClientOptions,
+} from "@senly/provider/daraja/client";
+import { stkPushRequestSchema } from "@senly/provider/daraja/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.fn<DarajaFetch>();
+import { providerCallbackBase } from "@/core/plugins/tunnel/tunnel-url";
+import { NO_CANCEL, darajaClientOptions } from "@/test-support/daraja";
+
+const fetchMock = vi.fn<DarajaClientOptions["request"]>();
 
 const LOCAL_BASE = "http://localhost:3000/api/billing";
 const TUNNEL = "https://t.acme.test";
 
+const useTunnel = () =>
+	vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", new URL(TUNNEL).hostname);
+const createClient = (baseURL: () => string, mode: "test" | "live" = "test") =>
+	createDarajaClient(
+		darajaClientOptions(fetchMock, () =>
+			providerCallbackBase(baseURL(), mode, [{ id: "tunnel" }]),
+		),
+	);
+
 const createClientWithLateTunnel = () => {
-	const ctx = { tunnelURL: "" };
-	const client = createDarajaClient({
-		baseURL: LOCAL_BASE,
-		getTunnelURL: () => ctx.tunnelURL,
-		fetch: fetchMock,
-	});
-	ctx.tunnelURL = TUNNEL;
+	const client = createClient(() => LOCAL_BASE);
+	useTunnel();
 	return client;
 };
 
 const sentBody = () => {
-	const [, init] = fetchMock.mock.calls[0]!;
+	const [init] = fetchMock.mock.calls[0]!;
 	return JSON.parse(init.body);
 };
 
 beforeEach(() => {
 	vi.stubEnv("NODE_ENV", "development");
-	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
-	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
 	fetchMock.mockResolvedValue({
 		data: {
 			ResponseCode: "0",
@@ -161,13 +160,9 @@ describe("result and confirmation URLs in development", () => {
 
 describe("base URL inferred after the client was created", () => {
 	const createClientWithLateBaseURL = () => {
-		const ctx = { baseURL: "", tunnelURL: TUNNEL };
-		const client = createDarajaClient({
-			baseURL: ctx.baseURL,
-			getBaseURL: () => ctx.baseURL,
-			getTunnelURL: () => ctx.tunnelURL,
-			fetch: fetchMock,
-		});
+		useTunnel();
+		const ctx = { baseURL: "" };
+		const client = createClient(() => ctx.baseURL);
 		ctx.baseURL = LOCAL_BASE;
 		return client;
 	};
@@ -209,13 +204,8 @@ describe("base URL inferred after the client was created", () => {
 describe("result and confirmation URLs in production", () => {
 	it("ignores the tunnel and uses the baseURL", async () => {
 		vi.stubEnv("NODE_ENV", "production");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600998");
-		vi.stubEnv("SENLY_URL", "https://acme.test/api/billing");
-		const client = createDarajaClient({
-			baseURL: "https://acme.test/api/billing",
-			getTunnelURL: () => TUNNEL,
-			fetch: fetchMock,
-		});
+		useTunnel();
+		const client = createClient(() => "https://acme.test/api/billing", "live");
 
 		await client.reversalRequest(
 			{
@@ -230,7 +220,7 @@ describe("result and confirmation URLs in production", () => {
 		);
 		await client.registerC2BUrls({ response_type: "Completed" }, NO_CANCEL);
 
-		const [reversal, status, c2b] = fetchMock.mock.calls.map(([, init]) =>
+		const [reversal, status, c2b] = fetchMock.mock.calls.map(([init]) =>
 			JSON.parse(init.body),
 		);
 		expect(reversal.ResultURL).toBe(

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { LoadedConfig } from "../../src/core/config";
-import { resolveDevApp, URL_ENV } from "../../src/core/dev-app";
+import { apiErrorAgent, resolveDevApp, URL_ENV } from "../../src/core/dev-app";
 import { CliError } from "../../src/core/errors";
 
 const loaded = (
@@ -91,4 +91,22 @@ describe("resolveDevApp lookup order", () => {
 			expect(error).toMatchObject({ reason: "missing_url" });
 		}
 	});
+});
+
+it("keeps valid server instructions and ignores conflicting retry delays", () => {
+	const agent = {
+		retry: "after_wait",
+		needs_customer: false,
+		instruction: "Check again.",
+	};
+	expect(apiErrorAgent({ error: { agent } })).toBeUndefined();
+	expect(
+		apiErrorAgent({
+			error: { agent: { ...agent, retry: "none", wait_seconds: 5 } },
+		}),
+	).toBeUndefined();
+	const valid = { ...agent, wait_seconds: 5 };
+	expect(
+		apiErrorAgent({ error: { agent: { ...valid, detail: "internal" } } }),
+	).toEqual(valid);
 });

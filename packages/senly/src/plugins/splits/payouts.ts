@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { DEFAULT_CURRENCY } from "@senly/shared";
+import { compareMoney, DEFAULT_CURRENCY, money } from "@senly/shared";
 import * as z from "zod";
 
 import { runInSavepoint, runWithTransaction } from "@/core/context";
@@ -237,17 +237,17 @@ export const buildSplitCallbackUrls = (
 			503,
 		);
 	}
-	const callbackToken = transport.signCallbackToken(splitPayoutId, at);
+
 	return {
 		resultUrl: buildCallbackUrl(
 			trimmedBase,
 			transport.resultCallbackPath,
-			callbackToken,
+			transport.signCallbackToken(splitPayoutId, at, "result"),
 		),
 		timeoutUrl: buildCallbackUrl(
 			trimmedBase,
 			transport.timeoutCallbackPath,
-			callbackToken,
+			transport.signCallbackToken(splitPayoutId, at, "timeout"),
 		),
 	};
 };
@@ -885,10 +885,12 @@ export const dispatchSplitPayoutJob = async (
 		}
 	}
 
-	const shortfall = await transport.findBalanceShortfall({
-		amount: payout.netAmount,
-	});
-	if (shortfall !== null) {
+	const requested = money(payout.netAmount, payout.currency);
+	const shortfall = await transport.findBalanceShortfall(requested);
+	if (
+		shortfall?.available?.currency === requested.currency &&
+		compareMoney(shortfall.available, requested) < 0
+	) {
 		await failAndNotify(FLOAT_SHORTFALL_FAILURE_CODE, true);
 		return;
 	}
@@ -928,6 +930,7 @@ export const dispatchSplitPayoutJob = async (
 	try {
 		const timeoutMs = transport.callTimeoutMs ?? DEFAULT_DISPATCH_TIMEOUT_MS;
 		ack = await transport.sendPayout({
+			currency: payout.currency,
 			originatorConversationId,
 			phoneNumber: recipient.destination.phoneNumber,
 			amount: payout.netAmount,
@@ -999,6 +1002,7 @@ export const settleSplitPayoutCallback = async (
 		attestedSplitPayoutId = transport.verifyCallbackToken(
 			input.token,
 			receivedAt,
+			input.kind,
 		);
 		if (!attestedSplitPayoutId) {
 			throw new ApiError(
@@ -1040,9 +1044,14 @@ export const settleSplitPayoutCallback = async (
 
 	const resolvedStatusOriginatorId =
 		originatorConversationId && transport.resolveStatusQueryOriginatorId
-			? await transport.resolveStatusQueryOriginatorId(originatorConversationId)
+			? await transport.resolveStatusQueryOriginatorId(
+					originatorConversationId,
+					conversationId,
+				)
 			: null;
 
+	if (parsedResult?.isStatusQueryResult && resolvedStatusOriginatorId === null)
+		return { handled: false };
 	if (resolvedStatusOriginatorId !== null) {
 		if (parsedTimeout) {
 			return { handled: false };
@@ -1067,13 +1076,6 @@ export const settleSplitPayoutCallback = async (
 			originatorConversationId,
 			conversationId,
 		});
-		if (
-			!candidate &&
-			parsedResult?.isStatusQueryResult &&
-			attestedSplitPayoutId !== null
-		) {
-			candidate = await findSplitPayoutById(ctx.adapter, attestedSplitPayoutId);
-		}
 	} else if (attestedSplitPayoutId) {
 		candidate = await findSplitPayoutById(ctx.adapter, attestedSplitPayoutId);
 	}
@@ -1109,24 +1111,53 @@ export const settleSplitPayoutCallback = async (
 		return { handled: false };
 	}
 
-	const recordFundsSafely = async (funds: {
-		completedAt?: number;
-		utilityAccountFunds?: number;
-		workingAccountFunds?: number;
-		chargesPaidAccountFunds?: number;
-	}): Promise<void> => {
+	if (parsedResult?.success) {
+		if (
+			!parsedResult.payment ||
+			!parsedResult.transactionId?.trim() ||
+			!Number.isFinite(new Date(parsedResult.completedAt).getTime())
+		)
+			return { handled: false };
+		const { amount, currency, recipient } = parsedResult.payment;
+		const target = await findRecipientById(ctx.adapter, candidate.recipientId);
+		if (
+			!target ||
+			recipient !== target.destination.phoneNumber ||
+			currency !== candidate.currency ||
+			amount !== candidate.netAmount
+		)
+			return { handled: false };
+	}
+	if (parsedTimeout && transport.queryPayoutStatus) {
+		if (candidate.status !== "processing") return { handled: false };
+		await ctx.jobs.enqueue<ReconcilePayoutStatusJobPayload>(
+			SPLIT_JOB_RECONCILE_PAYOUT,
+			{ splitPayoutId: candidate.id, attempt: 1 },
+			{
+				delay: deps?.reconcileDelayMs ?? DEFAULT_RECONCILE_DELAY_MS,
+				jobId: `split-reconcile-${candidate.id}-1`,
+			},
+		);
+		return { handled: true };
+	}
+
+	const fundingBalance = parsedResult?.fundingBalance;
+	const recordFundsSafely = async (): Promise<void> => {
+		if (
+			!fundingBalance ||
+			fundingBalance.available?.currency !== candidate.currency ||
+			!Number.isSafeInteger(fundingBalance.available.amount)
+		)
+			return;
 		try {
-			await transport.recordAccountFunds(funds);
+			await transport.recordAccountFunds(fundingBalance);
 		} catch (error) {
 			ctx.logger?.warn("Failed to record split payout account funds", error);
 		}
 	};
 
-	if (parsedResult && parsedResult.success) {
-		const completedAt =
-			parsedResult.completedAt !== undefined
-				? new Date(parsedResult.completedAt)
-				: receivedAt;
+	if (parsedResult?.success) {
+		const completedAt = new Date(parsedResult.completedAt);
 
 		const settlementOutcome = await runWithTransaction(
 			ctx.adapter,
@@ -1186,12 +1217,7 @@ export const settleSplitPayoutCallback = async (
 			},
 		);
 
-		await recordFundsSafely({
-			completedAt: parsedResult.completedAt,
-			utilityAccountFunds: parsedResult.utilityAccountFunds,
-			workingAccountFunds: parsedResult.workingAccountFunds,
-			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
-		});
+		await recordFundsSafely();
 
 		return { handled: true };
 	}
@@ -1231,14 +1257,7 @@ export const settleSplitPayoutCallback = async (
 		}
 	}
 
-	if (parsedResult) {
-		await recordFundsSafely({
-			completedAt: parsedResult.completedAt,
-			utilityAccountFunds: parsedResult.utilityAccountFunds,
-			workingAccountFunds: parsedResult.workingAccountFunds,
-			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
-		});
-	}
+	await recordFundsSafely();
 
 	return { handled: true };
 };

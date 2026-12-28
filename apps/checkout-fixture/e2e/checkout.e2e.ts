@@ -12,6 +12,48 @@ type HorizontalMetrics = {
 
 describe("Mobile payment contract", () => {
 	for (const framework of FRAMEWORKS) {
+		test(`${framework}: resumes hosted checkout after a redirect without submitting again`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await app.open(`/${framework}?wallets=none&scenario=hosted-return`);
+			await expect(screen.getByText("RETURN-0042")).toBeVisible();
+			expect(
+				await browser.evaluate(
+					() =>
+						Array.from(document.querySelectorAll("dt"))
+							.find((field) => field.textContent?.trim() === "Paid with")
+							?.nextElementSibling?.textContent?.trim() ?? null,
+				),
+			).toBe("Card");
+			expect(
+				await browser.evaluate(
+					() => window.__checkoutFixture?.payKeys.length ?? null,
+				),
+			).toBe(0);
+		});
+		test(`${framework}: hosted checkout uses the same Pay button and waits for confirmation`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await app.open(`/${framework}?wallets=none&scenario=hosted`);
+			await browser.locator('input[type="email"]').fill("amina@example.test");
+			await browser.locator('input[autocomplete="given-name"]').fill("Amina");
+			await browser
+				.locator('input[autocomplete="family-name"]')
+				.fill("Wanjiru");
+			await screen.getByRole("radio", "Card").tap();
+			const payments = () =>
+				browser.evaluate(
+					() => window.__checkoutFixture?.payKeys.length ?? null,
+				);
+			expect(await payments()).toBe(0);
+			await screen.getByRole("button", "Pay").tap();
+			await expect(screen.getByText("CARD-0042")).toBeVisible();
+			expect(await payments()).toBe(1);
+		});
 		test(`${framework}: portal shows how to start a renewal payment`, async ({
 			app,
 			browser,

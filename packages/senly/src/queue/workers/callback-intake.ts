@@ -1,22 +1,18 @@
 import type { Job } from "bullmq";
 import * as z from "zod";
 
-import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
-import { C2B_VALIDATION_PATH } from "@/core/providers/daraja/callback-paths";
 import {
 	type CallbackIntakeEnvelope,
 	markReplayedCallback,
 	openCallbackIntake,
-} from "@/core/providers/daraja/callback-replay";
+} from "@/core/payments/inbound/callback-replay";
+import { replayConfiguredEvent } from "@/core/payments/inbound/configured";
+import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
 import { unrecoverableError } from "@/core/queue/bullmq";
 import type { PaymentContext } from "@/core/types/context";
 import type { CallbackIntakeJobData } from "@/core/types/queues.interface";
 
 type Deliver = (request: Request) => Promise<Response>;
-
-type ReplayResult =
-	| { status: number }
-	| { skipped: "c2b_validation_answered_at_intake" };
 
 const errorEnvelope = z.object({ error: z.object({ code: z.string() }) });
 
@@ -28,30 +24,27 @@ const errorCodeOf = async (response: Response): Promise<string> => {
 };
 
 export const replayCallbackIntake = (ctx: PaymentContext) => {
-	const allowedExtraPaths = collectPluginCallbackIntakePaths(
-		ctx.options.plugins,
-	);
+	const pluginPaths = collectPluginCallbackIntakePaths(ctx.options.plugins);
 	let deliver: Promise<Deliver> | undefined;
-	return async (job: Job<CallbackIntakeJobData>): Promise<ReplayResult> => {
+	return async (
+		job: Job<CallbackIntakeJobData>,
+	): Promise<{ status: number }> => {
+		if (job.data.kind === "provider_event") {
+			await replayConfiguredEvent(ctx, job.data.sealed);
+			return { status: 200 };
+		}
 		let envelope: CallbackIntakeEnvelope;
 		try {
-			envelope = openCallbackIntake(
-				job.data.sealed,
-				ctx.secret,
-				allowedExtraPaths,
-			);
+			envelope = openCallbackIntake(job.data.sealed, ctx.secret, pluginPaths);
 		} catch (error) {
 			if (error instanceof z.ZodError) {
 				throw unrecoverableError(
-					`callback-intake job ${job.id} could not be replayed: its callback path is not registered by any active plugin or core callback route.`,
+					`callback-intake job ${job.id} could not be replayed: its callback path is not registered by any active plugin.`,
 				);
 			}
 			throw unrecoverableError(
 				`callback-intake job ${job.id} could not be opened: it was stored under a different instance secret or changed in Redis. Set SENLY_SECRET to the value the intake process ran with, then retry the job.`,
 			);
-		}
-		if (envelope.path.split("?")[0] === C2B_VALIDATION_PATH) {
-			return { skipped: "c2b_validation_answered_at_intake" };
 		}
 		if (!ctx.baseURL) {
 			throw new Error(

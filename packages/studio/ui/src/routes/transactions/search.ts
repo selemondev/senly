@@ -47,6 +47,7 @@ export const transactionQueryFromSearch = (
 
 export type LedgerGroup = {
 	entryGroupId: string;
+	currency: string;
 	legs: LedgerEntry[];
 	balanced: boolean;
 };
@@ -55,10 +56,16 @@ export const groupLedgerEntries = (entries: LedgerEntry[]): LedgerGroup[] => {
 	const groups: LedgerGroup[] = [];
 	const byId = new Map<string, LedgerGroup>();
 	for (const entry of entries) {
-		let group = byId.get(entry.entryGroupId);
+		const key = `${entry.entryGroupId}:${entry.currency}`;
+		let group = byId.get(key);
 		if (group === undefined) {
-			group = { entryGroupId: entry.entryGroupId, legs: [], balanced: true };
-			byId.set(entry.entryGroupId, group);
+			group = {
+				entryGroupId: entry.entryGroupId,
+				currency: entry.currency,
+				legs: [],
+				balanced: true,
+			};
+			byId.set(key, group);
 			groups.push(group);
 		}
 		group.legs.push(entry);
@@ -66,10 +73,10 @@ export const groupLedgerEntries = (entries: LedgerEntry[]): LedgerGroup[] => {
 	for (const group of groups) {
 		const net = group.legs.reduce(
 			(sum, leg) =>
-				sum + (leg.direction === "DEBIT" ? leg.amount : -leg.amount),
-			0,
+				sum + BigInt(leg.direction === "DEBIT" ? leg.amount : -leg.amount),
+			0n,
 		);
-		group.balanced = net === 0;
+		group.balanced = net === 0n;
 	}
 	return groups;
 };

@@ -1,18 +1,20 @@
 import { SenlyError } from "@senly/errors";
+import { authorizationMatchKey } from "@senly/provider";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { ModelMap } from "@/core/db/hooks";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
-import type { ProviderPayer } from "@/core/payments/contract/network";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
+import type { ProviderPayer } from "@/core/payments/contract";
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
 import {
 	isRemovedX402Payer,
 	removedX402Payer,
 } from "@/core/payments/x402/payment-keys";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
+
+import { isConfiguredCharge } from "./attempts/intent-provider-state";
 
 export type PayerIdentifierType = ProviderPayer["type"];
 
@@ -332,8 +334,9 @@ export const removePayer = async (
 					...extraScrub,
 				];
 				const scrubOpts: ScrubOptions = { exactValues: exactScrub };
-				const scrubbedRaw =
-					row.raw !== null && row.raw !== undefined
+				const scrubbedRaw = isConfiguredCharge({ raw: row.raw })
+					? null
+					: row.raw !== null && row.raw !== undefined
 						? scrubSensitiveValues(row.raw, scrubValues, scrubOpts)
 						: row.raw;
 				const scrubbedNextAction =

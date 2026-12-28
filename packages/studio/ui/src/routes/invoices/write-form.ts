@@ -13,11 +13,13 @@ import type {
 	PriceSummary,
 } from "../../../../src/lanes/domain/contract";
 import {
-	AMOUNT_TOO_LARGE,
+	amountFormat,
+	amountLimit,
+	amountTooLarge,
 	INTEGER_MAX,
 	majorText,
 	toMinorUnits,
-} from "../prices/price-form";
+} from "../../lib/money-input";
 
 export const COLLECTION_METHOD_LABELS: Record<InvoiceCollectionMethod, string> =
 	{
@@ -31,10 +33,6 @@ const DAYS = "Enter a whole number of days from 1 to 3,650";
 const DESCRIPTION_REQUIRED = "Enter a description";
 export const QUANTITY = "Enter a whole quantity, 1 or more";
 const AMOUNT_REQUIRED = "Enter an amount";
-const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
-const LINE_TOO_LARGE =
-	"Lower the quantity or the unit amount: a line can bill up to 21,474,836.47";
 
 const WHOLE = /^\d+$/u;
 
@@ -200,19 +198,24 @@ export const emptyLineForm = (): LineFormValues => ({
 	unitAmount: "",
 });
 
-export const lineFormFrom = (line: InvoiceLine): LineFormValues => ({
+export const lineFormFrom = (
+	line: InvoiceLine,
+	currency: string,
+): LineFormValues => ({
 	priceId: line.priceId,
 	description: line.description,
 	quantity: String(line.quantity),
-	unitAmount: majorText(line.unitAmount),
+	unitAmount: majorText(line.unitAmount, currency),
 });
 
 export const withPickedPrice = (
 	values: LineFormValues,
 	pick: PickedPrice | null,
+	currency: string,
 ): LineFormValues => {
 	if (pick === null) return { ...values, priceId: null };
 	const { price, productName } = pick;
+	if (price.currency !== currency) return values;
 	return {
 		...values,
 		priceId: price.id,
@@ -220,33 +223,35 @@ export const withPickedPrice = (
 		unitAmount:
 			price.unitAmount === null
 				? values.unitAmount
-				: majorText(price.unitAmount),
+				: majorText(price.unitAmount, price.currency),
 	};
 };
 
-const lineTrace = (values: LineFormValues): string =>
+const lineTrace = (values: LineFormValues, currency: string): string =>
 	JSON.stringify([
 		values.priceId,
 		values.description.trim(),
 		numberOrText(positiveWhole(values.quantity), values.quantity),
-		numberOrText(toMinorUnits(values.unitAmount.trim()), values.unitAmount),
+		numberOrText(toMinorUnits(values.unitAmount, currency), values.unitAmount),
 	]);
 
 export const lineFormDirty = (
 	shown: LineFormValues,
 	values: LineFormValues,
-): boolean => lineTrace(values) !== lineTrace(shown);
+	currency: string,
+): boolean => lineTrace(values, currency) !== lineTrace(shown, currency);
 
 type ParsedAmount =
 	| { ok: true; value: number }
 	| { ok: false; message: string };
 
-const unitAmountFrom = (text: string): ParsedAmount => {
+const unitAmountFrom = (text: string, currency: string): ParsedAmount => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { ok: false, message: AMOUNT_REQUIRED };
-	const minor = toMinorUnits(trimmed);
-	if (minor === null) return { ok: false, message: AMOUNT_FORMAT };
-	if (minor > INTEGER_MAX) return { ok: false, message: AMOUNT_TOO_LARGE };
+	const minor = toMinorUnits(trimmed, currency);
+	if (minor === null) return { ok: false, message: amountFormat(currency) };
+	if (minor > INTEGER_MAX)
+		return { ok: false, message: amountTooLarge(currency) };
 	return { ok: true, value: minor };
 };
 
@@ -254,7 +259,7 @@ type ParsedLine =
 	| { state: "invalid"; errors: LineFormErrors }
 	| { state: "ok"; description: string; quantity: number; unitAmount: number };
 
-const parseLine = (values: LineFormValues): ParsedLine => {
+const parseLine = (values: LineFormValues, currency: string): ParsedLine => {
 	const errors: LineFormErrors = {};
 	const description = values.description.trim();
 	if (description === "") errors.description = DESCRIPTION_REQUIRED;
@@ -267,10 +272,10 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 	}
 	const quantity = positiveWhole(values.quantity);
 	if (quantity === null) errors.quantity = QUANTITY;
-	const unit = unitAmountFrom(values.unitAmount);
+	const unit = unitAmountFrom(values.unitAmount, currency);
 	if (!unit.ok) errors.unitAmount = unit.message;
 	if (quantity !== null && unit.ok && quantity * unit.value > INTEGER_MAX) {
-		errors.quantity = LINE_TOO_LARGE;
+		errors.quantity = `Lower the quantity or the unit amount: a line can bill up to ${amountLimit(currency)}`;
 	}
 	if (
 		errors.description !== undefined ||
@@ -287,17 +292,17 @@ export const validateLineCreate = (
 	values: LineFormValues,
 	currency: string,
 ): LineCreateVerdict => {
-	const parsed = parseLine(values);
-	if (parsed.state === "invalid") return parsed;
 	const parsedCurrency = publishedCurrencySchema.safeParse(
 		currency.trim().toUpperCase(),
 	);
 	if (!parsedCurrency.success) {
 		return {
 			state: "invalid",
-			errors: { description: "Choose a supported currency" },
+			errors: { unitAmount: "Choose a supported currency" },
 		};
 	}
+	const parsed = parseLine(values, parsedCurrency.data);
+	if (parsed.state === "invalid") return parsed;
 	const input: InvoiceLineCreateInputDraft = {
 		description: parsed.description,
 		quantity: parsed.quantity,
@@ -311,8 +316,9 @@ export const validateLineCreate = (
 export const lineUpdatePatch = (
 	shown: LineFormValues,
 	values: LineFormValues,
+	currency: string,
 ): LineUpdateVerdict => {
-	const parsed = parseLine(values);
+	const parsed = parseLine(values, currency);
 	if (parsed.state === "invalid") return parsed;
 	const input: InvoiceLineUpdateInput = {};
 	if (parsed.description !== shown.description.trim()) {
@@ -321,7 +327,7 @@ export const lineUpdatePatch = (
 	if (parsed.quantity !== positiveWhole(shown.quantity)) {
 		input.quantity = parsed.quantity;
 	}
-	if (parsed.unitAmount !== toMinorUnits(shown.unitAmount)) {
+	if (parsed.unitAmount !== toMinorUnits(shown.unitAmount, currency)) {
 		input.unit_amount = parsed.unitAmount;
 	}
 	if (values.priceId !== shown.priceId) input.price_id = values.priceId;

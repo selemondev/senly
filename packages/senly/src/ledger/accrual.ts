@@ -288,9 +288,11 @@ const takeDeferred = async (
 			{ field: "recognized_at", value: null },
 			{ field: "amount", value: 0, operator: "gt" },
 		]);
-		slices.sort((a, b) => b.recognize_at.getTime() - a.recognize_at.getTime());
+		const newestFirst = slices.toSorted(
+			(a, b) => b.recognize_at.getTime() - a.recognize_at.getTime(),
+		);
 		let conflict = false;
-		for (const slice of slices) {
+		for (const slice of newestFirst) {
 			if (taken >= wanted) break;
 			const take = Math.min(exactInteger(slice.amount), wanted - taken);
 			const claimed = await ops.update(
@@ -419,105 +421,62 @@ export const recognizeDueRevenue = async (
 	return recognized;
 };
 
-const sumReceivable = async (
-	adapter: LedgerAdapter,
-	sourceType: string,
-	sourceIds: string[],
-): Promise<number> => {
-	if (sourceIds.length === 0) return 0;
-	const sums = await getAdapterOperations(adapter).sumBy(
-		"ledger_entries",
-		"direction",
-		"amount",
-		[
-			{ field: "account", value: LedgerAccount.CUSTOMER_RECEIVABLE },
-			{ field: "source_type", value: sourceType },
-			{ field: "source_id", value: sourceIds, operator: "in" },
-		],
-	);
-	const total = (direction: LedgerDirection) =>
-		exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
-	return total(LedgerDirection.DEBIT) - total(LedgerDirection.CREDIT);
-};
+const creditNoteVoidSource = (id: string) => `${id}:void`;
 
-const sumVatPayable = async (
-	adapter: LedgerAdapter,
-	sourceType: string,
-	sourceIds: string[],
-): Promise<number> => {
-	if (sourceIds.length === 0) return 0;
-	const sums = await getAdapterOperations(adapter).sumBy(
-		"ledger_entries",
-		"direction",
-		"amount",
-		[
-			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-			{ field: "source_type", value: sourceType },
-			{ field: "source_id", value: sourceIds, operator: "in" },
-		],
-	);
-	const total = (direction: LedgerDirection) =>
-		exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
-	return total(LedgerDirection.CREDIT) - total(LedgerDirection.DEBIT);
-};
+export const creditNoteLedgerSources = (id: string) => [
+	id,
+	creditNoteVoidSource(id),
+];
 
-export const invoiceOutstandingVat = async (
+async function invoiceAccountBalance(
 	adapter: LedgerAdapter,
 	invoiceId: string,
-): Promise<number> => {
+	account: LedgerAccount.CUSTOMER_RECEIVABLE | LedgerAccount.VAT_PAYABLE,
+): Promise<number> {
 	const ops = getAdapterOperations(adapter);
-	const [payments, movements, creditNotes] = await Promise.all([
-		ops.findAll("payment_intents", [{ field: "invoice_id", value: invoiceId }]),
-		ops.findAll("customer_balance_transactions", [
-			{ field: "invoice_id", value: invoiceId },
-		]),
-		ops.findAll("credit_notes", [{ field: "invoice_id", value: invoiceId }]),
-	]);
-	const ids = (rows: ReadonlyArray<{ id?: string }>) =>
-		rows.map((row) => String(row.id));
-	const parts = await Promise.all([
-		sumVatPayable(adapter, "invoice", [invoiceId]),
-		sumVatPayable(adapter, "invoice_tax_point", [invoiceId]),
-		sumVatPayable(adapter, "invoice_void", [invoiceId]),
-		sumVatPayable(adapter, "vat_bad_debt_relief", [invoiceId]),
-		sumVatPayable(adapter, "payment_intent", ids(payments)),
-		sumVatPayable(adapter, "customer_balance_transaction", ids(movements)),
-		sumVatPayable(
-			adapter,
+	const where = [{ field: "invoice_id", value: invoiceId }];
+	const payments = await ops.findAll("payment_intents", where);
+	const movements = await ops.findAll("customer_balance_transactions", where);
+	const creditNotes = await ops.findAll("credit_notes", where);
+	const vat = account === LedgerAccount.VAT_PAYABLE;
+	const sources: [string, string[]][] = [["invoice", [invoiceId]]];
+	if (vat)
+		sources.push(
+			["invoice_tax_point", [invoiceId]],
+			["invoice_void", [invoiceId]],
+		);
+	sources.push(
+		["vat_bad_debt_relief", [invoiceId]],
+		["payment_intent", payments.map((row) => row.id)],
+		["customer_balance_transaction", movements.map((row) => row.id)],
+		[
 			"credit_note",
-			creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
-		),
-	]);
-	return parts.reduce((sum, part) => exactInteger(sum + part), 0);
-};
+			creditNotes.flatMap((note) => creditNoteLedgerSources(note.id)),
+		],
+	);
+	let balance = 0;
+	for (const [sourceType, sourceIds] of sources) {
+		if (!sourceIds.length) continue;
+		const sums = await ops.sumBy("ledger_entries", "direction", "amount", [
+			{ field: "account", value: account },
+			{ field: "source_type", value: sourceType },
+			{ field: "source_id", value: sourceIds, operator: "in" },
+		]);
+		const total = (direction: LedgerDirection) =>
+			exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
+		const debit = total(LedgerDirection.DEBIT);
+		const credit = total(LedgerDirection.CREDIT);
+		balance = exactInteger(balance + (vat ? credit - debit : debit - credit));
+	}
+	return balance;
+}
 
-export const invoiceReceivable = async (
+export const invoiceOutstandingVat = (
 	adapter: LedgerAdapter,
 	invoiceId: string,
-): Promise<number> => {
-	const ops = getAdapterOperations(adapter);
-	const [payments, movements, creditNotes] = await Promise.all([
-		ops.findAll("payment_intents", [{ field: "invoice_id", value: invoiceId }]),
-		ops.findAll("customer_balance_transactions", [
-			{ field: "invoice_id", value: invoiceId },
-		]),
-		ops.findAll("credit_notes", [{ field: "invoice_id", value: invoiceId }]),
-	]);
-	const ids = (rows: ReadonlyArray<{ id?: string }>) =>
-		rows.map((row) => String(row.id));
-	const parts = await Promise.all([
-		sumReceivable(adapter, "invoice", [invoiceId]),
-		sumReceivable(adapter, "vat_bad_debt_relief", [invoiceId]),
-		sumReceivable(adapter, "payment_intent", ids(payments)),
-		sumReceivable(adapter, "customer_balance_transaction", ids(movements)),
-		sumReceivable(
-			adapter,
-			"credit_note",
-			creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
-		),
-	]);
-	return parts.reduce((sum, part) => exactInteger(sum + part), 0);
-};
+) => invoiceAccountBalance(adapter, invoiceId, LedgerAccount.VAT_PAYABLE);
+export const invoiceReceivable = (adapter: LedgerAdapter, invoiceId: string) =>
+	invoiceAccountBalance(adapter, invoiceId, LedgerAccount.CUSTOMER_RECEIVABLE);
 
 const outstandingRounding = async (
 	adapter: LedgerAdapter,
@@ -525,11 +484,11 @@ const outstandingRounding = async (
 	refundIds: readonly string[],
 ): Promise<number> => {
 	const ops = getAdapterOperations(adapter);
-	const [creditNotes, movements] = await Promise.all([
-		ops.findAll("credit_notes", [{ field: "invoice_id", value: invoiceId }]),
-		ops.findAll("customer_balance_transactions", [
-			{ field: "invoice_id", value: invoiceId },
-		]),
+	const creditNotes = await ops.findAll("credit_notes", [
+		{ field: "invoice_id", value: invoiceId },
+	]);
+	const movements = await ops.findAll("customer_balance_transactions", [
+		{ field: "invoice_id", value: invoiceId },
 	]);
 	const sums = await ops.sumBy("ledger_entries", "direction", "amount", [
 		{ field: "account", value: LedgerAccount.ROUNDING_DIFFERENCES },
@@ -537,7 +496,7 @@ const outstandingRounding = async (
 			field: "source_id",
 			value: [
 				invoiceId,
-				...creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
+				...creditNotes.flatMap((note) => creditNoteLedgerSources(note.id)),
 				...movements.map((movement) => movement.id),
 				...refundIds,
 			],
@@ -582,13 +541,11 @@ export const withRoundingReturned = async (
 		{ field: "id", value: invoiceId },
 	]);
 	if (!invoice) return group;
-	const [creditNotes, refunds] = await Promise.all([
-		ops.findAll("credit_notes", [
-			{ field: "invoice_id", value: invoiceId },
-			{ field: "voided_at", value: null },
-		]),
-		invoiceRefunds(adapter, invoiceId),
+	const creditNotes = await ops.findAll("credit_notes", [
+		{ field: "invoice_id", value: invoiceId },
+		{ field: "voided_at", value: null },
 	]);
+	const refunds = await invoiceRefunds(adapter, invoiceId);
 	const creditNoteRefunds = new Set(
 		creditNotes.flatMap((note) => (note.refund_id ? [note.refund_id] : [])),
 	);
@@ -817,7 +774,7 @@ export const postCreditNoteReductionVoided = async (
 				amount,
 				tax: vat,
 				currency: creditNote.currency,
-				sourceId: `${creditNote.id}:void`,
+				sourceId: creditNoteVoidSource(creditNote.id),
 			}),
 		),
 	);

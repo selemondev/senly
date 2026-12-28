@@ -10,8 +10,8 @@
     "build:beta": "bun run build",
     "start": "fumapress start",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.snippets.json",
-    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
-    "check:snippet-types": "node scripts/check-twoslash.ts",
+    "check-types": "node scripts/check-package-paths.ts && tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
+    "check:snippet-types": "node scripts/check-package-paths.ts && node scripts/check-twoslash.ts",
     "capture:studio": "bun scripts/capture-studio.ts",
     "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit && bun --cwd=../.. run test:cli-capture",
     "test:e2e": "e2e run"

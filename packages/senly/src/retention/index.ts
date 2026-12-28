@@ -16,7 +16,7 @@ export type RetentionOptions = {
 	webhookPayloadDays?: number;
 	/** Days a finished webhook delivery row is kept; default 90. */
 	webhookDeliveryDays?: number;
-	/** Days M-PESA callback log rows are kept; a whole number of at least 1, default 90. */
+	/** Days to keep provider callback logs. Use a positive whole number. @default 90 */
 	callbackLogDays?: number;
 	/** Days a failed plugin hook delivery row is kept; a whole number of at least 1, default 90. */
 	pluginHookFailureDays?: number;

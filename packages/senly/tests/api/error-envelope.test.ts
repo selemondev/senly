@@ -4,6 +4,11 @@ import {
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	guidanceForErrorCode,
 } from "@senly/errors";
+import {
+	darajaApiErrors,
+	darajaErrors,
+	MPESA_PROVIDER_ERRORS,
+} from "@senly/provider/daraja/errors";
 import type { EndpointOptions } from "better-call";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { DatabaseError } from "pg";
@@ -11,12 +16,15 @@ import { describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { createPaymentEndpoint, router, toCallError } from "@/core/api";
+import { errorResponse } from "@/core/api/error-response";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { SenlyPluginEndpointTree } from "@/core/plugins/types";
 import type { PaymentContext } from "@/core/types/context";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
+import { routeProbe } from "@/test-support/payment-registry";
 
 type JsonBody = Record<string, JsonRecordValue>;
 
@@ -114,6 +122,23 @@ const asPluginNamespaces = (
 
 const pluginNamespaces = asPluginNamespaces({
 	probe: {
+		providerFailure: throwing("/probe/provider", () =>
+			new ApiError(
+				"Unreadable reply.",
+				darajaApiErrors.invalidResponse().code,
+				502,
+			).forProvider(darajaApiErrors.providerId),
+		),
+		publicProviderFailure: throwing(
+			"/probe/public-provider",
+			() =>
+				new ApiError(
+					"Unreadable reply.",
+					darajaApiErrors.invalidResponse().code,
+					502,
+				).forProvider(darajaApiErrors.providerId),
+			{ public: true },
+		),
 		badRequest: throwing(
 			"/probe/400",
 			() => new ApiError("Bad.", "CHECKOUT_SESSION_NOT_PAYABLE", 400),
@@ -253,6 +278,11 @@ const testContext = partialFake<PaymentContext>({
 	paymentRegistry: createInactivePaymentRegistry(),
 	internalAdapter: partialFake<PaymentContext["internalAdapter"]>({
 		findCheckoutSessionByPublicToken: async () => null,
+		findInvoiceByPaymentToken: async () => ({
+			id: "inv_1",
+			status: "OPEN",
+			currency: "KES",
+		}),
 	}),
 });
 
@@ -278,6 +308,115 @@ const expectEnvelope = async (
 };
 
 describe("error envelope", () => {
+	test("an untagged callback error uses the provider registered for that route", async () => {
+		const path = "/probe/provider-callback";
+		const paymentRegistry = new ProviderRegistry().register(
+			routeProbe("GET", path),
+		);
+		const { code, message, action, agent } =
+			darajaApiErrors.invalidCallbackToken();
+		const callback = createPaymentEndpoint(
+			path,
+			{ method: "GET", metadata: { inbound: true } },
+			async () => {
+				throw new ApiError(message, code, 403);
+			},
+		);
+		const endpoint = router(
+			{
+				...testContext,
+				paymentRegistry,
+				pluginNamespaces: asPluginNamespaces({ probe: { callback } }),
+			},
+			{ routeServerOnly: "all" },
+		);
+		const response = await endpoint.handler(new Request(BASE + path));
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			error: { code, action, agent },
+		});
+	});
+
+	test("the router adds registered provider guidance only to private responses", async () => {
+		const { error } = await (
+			await handler(new Request(`${BASE}/probe/provider`))
+		).json();
+		const { action, agent } = darajaApiErrors.invalidResponse();
+		expect(error).toMatchObject({ action, agent, status: 502 });
+		expect(error).not.toHaveProperty("providerId");
+		const publicBody = await (
+			await handler(new Request(`${BASE}/probe/public-provider`))
+		).json();
+		expect(publicBody.error).not.toHaveProperty("action");
+		expect(publicBody.error).not.toHaveProperty("agent");
+	});
+
+	test("API guidance follows the owner when two providers use the same code", () => {
+		const paymentRegistry = createInactivePaymentRegistry();
+		const { code, message, action, agent } =
+			darajaApiErrors.invalidCallbackToken();
+		const other = {
+			action: "Check the other account.",
+			agent: { ...agent, instruction: "Check the other receipt." },
+		};
+		paymentRegistry.registerWording({
+			id: "OTHER",
+			describe: () => ({
+				networks: [
+					{ id: "a", name: "A" },
+					{ id: "b", name: "B" },
+				],
+			}),
+			errors: {
+				...MPESA_PROVIDER_ERRORS,
+				providerId: "other",
+				apiGuidance: { [code]: other },
+			},
+		});
+		const read = (error: ApiError) =>
+			errorResponse(error, "req", { paymentRegistry }).body.error;
+		const owned = (id: string) =>
+			new ApiError(message, code, 403).forProvider(id);
+		expect(read(owned("daraja"))).toMatchObject({ action, agent });
+		expect(read(owned("OTHER"))).toMatchObject(other);
+		expect(read(owned("other"))).toMatchObject(other);
+		expect(read(owned(darajaApiErrors.providerId))).toMatchObject({
+			action,
+			agent,
+		});
+		const payment = darajaErrors.insufficientFunds();
+		expect(
+			read(
+				new ApiError(payment.message, payment.code, 402).forProvider(
+					payment.providerId,
+				),
+			),
+		).toMatchObject({
+			action: payment.action,
+			agent: payment.agent,
+		});
+		expect(() =>
+			paymentRegistry.registerWording({
+				id: "THIRD",
+				describe: () => ({ networks: [] }),
+				errors: MPESA_PROVIDER_ERRORS,
+			}),
+		).toThrow("provider error ID daraja belongs to daraja");
+		expect(paymentRegistry.errorWording("THIRD")).toBeUndefined();
+		expect(read(owned("UNKNOWN"))).not.toHaveProperty("action");
+		expect(read(new ApiError(message, code, 403))).not.toHaveProperty("agent");
+		const explicit = owned("OTHER");
+		explicit.guidance = { action, agent };
+		expect(read(explicit)).toMatchObject({ action, agent });
+		expect(
+			read(
+				new ApiError("Unavailable.", "SERVICE_UNAVAILABLE", 503).forProvider(
+					"OTHER",
+				),
+			).agent?.retry,
+		).toBe("after_wait");
+	});
+
 	test.each([
 		[400, "invalid_request_error", "CHECKOUT_SESSION_NOT_PAYABLE"],
 		[401, "authentication_error", "INVALID_API_KEY"],

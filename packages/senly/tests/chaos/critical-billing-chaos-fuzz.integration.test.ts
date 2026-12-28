@@ -1,4 +1,9 @@
 import { ApiError } from "@senly/errors";
+import { DARAJA_CATALOG_NETWORK } from "@senly/provider/catalog";
+import {
+	comparePhones,
+	maskedPhoneMatches,
+} from "@senly/provider/daraja/protocol";
 import {
 	AuditActor,
 	BillingInterval,
@@ -37,11 +42,6 @@ import { applySucceededPaymentToInvoice } from "@/core/invoices/settle-invoice";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import { DARAJA_NETWORK_ID } from "@/core/providers/daraja";
-import {
-	comparePhones,
-	maskedPhoneMatches,
-} from "@/core/providers/daraja/utils";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import {
 	agentLineItemRequestSchema,
@@ -376,7 +376,7 @@ describe.skipIf(skip !== null)(
 						payer_is_masked: false,
 						payment_intent_id: intent.id,
 						raw: { provider_receipt_number: receiptNo },
-						network: DARAJA_NETWORK_ID,
+						network: DARAJA_CATALOG_NETWORK.id,
 						asset_id: Currency.KES,
 						asset_amount: "10000",
 					}),

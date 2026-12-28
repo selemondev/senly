@@ -123,21 +123,40 @@ export const createPaymentInstanceStateMethods = (
 				{ field: "provider", value: provider },
 			])),
 
-		hasRecentProviderAttempts: async (targets, since) => {
-			for (const target of targets) {
+		hasRecentProviderAttempts: async ({ except }, since) => {
+			const networks = new Map<string, string[]>();
+			for (const target of except) {
+				const list = networks.get(target.provider) ?? [];
+				list.push(target.network);
+				networks.set(target.provider, list);
+			}
+			const recent: Where[] = [
+				{ field: "created_at", value: since, operator: "gte" },
+			];
+			if (!networks.size) return hasRow("payment_attempts", recent);
+			if (
+				await hasRow("payment_attempts", [
+					...recent,
+					{
+						field: "provider",
+						value: [...networks.keys()],
+						operator: "not_in",
+					},
+				])
+			)
+				return true;
+			for (const [provider, active] of networks) {
 				if (
 					await hasRow("payment_attempts", [
-						{ field: "provider", value: target.provider },
-						{ field: "network", value: target.network },
-						{ field: "created_at", value: since, operator: "gte" },
+						...recent,
+						{ field: "provider", value: provider },
+						{ field: "network", value: active, operator: "not_in" },
 					])
-				) {
+				)
 					return true;
-				}
 			}
 			return false;
 		},
-
 		findProviderNetworkAccount: async (provider, network) => {
 			const row = await findOne("provider_network_accounts", [
 				{ field: "provider", value: provider },

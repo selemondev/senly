@@ -23,7 +23,6 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
@@ -38,8 +37,8 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -51,6 +50,9 @@ import {
 	seedStkPrompt,
 	seedStkRound,
 } from "@/test-support/stk-prompt-attempts";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 40_000;
@@ -72,7 +74,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -89,7 +91,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -131,7 +133,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254700000321" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -187,28 +189,17 @@ describe.skipIf(skip !== null)(
 			const refKey = attempt ? stripPrefix(attempt.id) : intentId;
 			const checkoutRequestId =
 				attempt?.provider_reference ?? `ws_CO_${refKey}`;
-			if (!attempt?.provider_reference) {
-				await kit.internalAdapter.updatePaymentIntent(intentId, {
-					provider_transaction_id: checkoutRequestId,
-				});
-			}
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: checkoutRequestId,
-					provider_event_id: `EVT_${refKey}`,
-					provider_event_payload_hash: `hash_${refKey}`,
-					result_code: PROVIDER_FAILURE_RESULT_CODE,
-					result_description: "The transaction is being processed",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: checkoutRequestId,
+				provider_event_id: `EVT_${refKey}`,
+				provider_event_payload_hash: `hash_${refKey}`,
+				result_code: PROVIDER_FAILURE_RESULT_CODE,
+				result_description: "The transaction is being processed",
+				amount: AMOUNT,
+			});
 		};
 
 		const seedFirstPrompt = async (seeded: SeededInvoice) => {
@@ -217,14 +208,11 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000321",
 				customer_id: seeded.customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: seeded.invoiceId,
 				subscription_id: seeded.subscriptionId,
 			});
 			const intentId = stripPrefix(intent.id);
-			await seedStkPrompt(kit, intentId, `ws_CO_${intentId}`, {
-				key: await seedStkRound(kit, intentId),
-			});
 			await kit.pool.query(
 				"update payment_intents set status = $2 where id = $1",
 				[intentId, PaymentIntentStatus.PROCESSING],
@@ -313,7 +301,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000321",
 					customer_id: seeded.customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: seeded.invoiceId,
 					subscription_id: seeded.subscriptionId,
 				});

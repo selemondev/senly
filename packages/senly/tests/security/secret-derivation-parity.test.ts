@@ -61,11 +61,6 @@ const PURPOSES: readonly {
 		info: "senly:playground-token",
 	},
 	{
-		purpose: "c2b-binding",
-		salt: "senly:instance-key:v1",
-		info: "senly:c2b-binding",
-	},
-	{
 		purpose: "license-key-lookup",
 		salt: "senly:instance-key:v1",
 		info: "senly:license-key-lookup",

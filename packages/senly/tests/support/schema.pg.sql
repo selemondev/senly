@@ -98,6 +98,8 @@ create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
 
 create type "provider_callback_outcome" as enum ('received', 'processed', 'duplicate', 'unmatched', 'refused', 'dropped', 'failed', 'interim_result');
 
+create type "portal_session_kind" as enum ('billing', 'benefits');
+
 create type "credit_note_status" as enum ('ISSUED', 'VOID');
 
 create type "credit_note_outcome" as enum ('REDUCE_AMOUNT_DUE', 'REFUND', 'CUSTOMER_BALANCE');
@@ -108,9 +110,7 @@ create type "limit_usage_operation" as enum ('add', 'set');
 
 create type "plugin_hook_delivery_status" as enum ('pending', 'failed');
 
-create type "portal_session_kind" as enum ('billing', 'benefits');
-
-create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UNSOLICITED');
+create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UNSOLICITED', 'HOSTED', 'POPUP');
 
 create type "payment_attempt_status" as enum ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN', 'SUCCEEDED', 'SUCCEEDED_LATE', 'FAILED', 'SUPERSEDED');
 
@@ -1120,7 +1120,7 @@ create index "transactions_status_idx" on "transactions" ("status", "created_at"
 
 create index "transactions_customer_type_status_idx" on "transactions" ("customer_id", "type", "status");
 
-create unique index "transactions_provider_reference_idx" on "transactions" ("provider_reference");
+create unique index "transactions_provider_reference_key" on "transactions" ("provider", "provider_reference");
 
 create table "payment_receipts" (
   "id" uuid not null primary key,
@@ -1184,6 +1184,8 @@ create index "payment_receipts_transaction_record_idx" on "payment_receipts" ("t
 create index "payment_receipts_payer_retention_idx" on "payment_receipts" ("payer_type", "payer_removed_at", "settled_at");
 
 create index "payment_receipts_payer_retention_updated_idx" on "payment_receipts" ("payer_type", "payer_removed_at", "updated_at");
+
+create index "payment_receipts_network_transaction_account_idx" on "payment_receipts" ("network", "provider_transaction_id", "account");
 
 create unique index "payment_receipts_provider_network_receipt_idx" on "payment_receipts" ("provider", "network", "provider_transaction_id");
 
@@ -1470,9 +1472,7 @@ create unique index "refunds_idempotency_key_idx" on "refunds" ("idempotency_key
 
 create unique index "refunds_reference_idx" on "refunds" ("reference") where "reference" is not null;
 
-create unique index "refunds_provider_reference_idx" on "refunds" ("provider_reference") where "provider_reference" is not null;
-
-create unique index "refunds_external_reversal_reference_idx" on "refunds" ("provider_reference") where "reason" = 'EXTERNAL_REVERSAL';
+create unique index "refunds_provider_reference_key" on "refunds" ("provider", "provider_reference");
 
 create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") where "status" in ('PENDING', 'PROCESSING');
 
@@ -1529,7 +1529,7 @@ create unique index "payouts_idempotency_key_idx" on "payouts" ("idempotency_key
 
 create unique index "payouts_originator_conversation_idx" on "payouts" ("originator_conversation_id");
 
-create unique index "payouts_provider_reference_idx" on "payouts" ("provider_reference") where "provider_reference" is not null;
+create unique index "payouts_provider_reference_key" on "payouts" ("provider", "provider_reference");
 
 create table "payout_limit_locks" (
   "currency" varchar(3) collate pg_catalog.ucs_basic not null primary key,
@@ -2422,14 +2422,6 @@ create table "price_tier_currency_options" (
 
 create unique index "price_tier_currency_options_tier_currency_idx" on "price_tier_currency_options" ("price_tier_id", "currency");
 
-create table "sequences" (
-  "scope" varchar(64) collate pg_catalog.ucs_basic not null,
-  "key" varchar(255) collate pg_catalog.ucs_basic not null,
-  "last_value" integer not null default 0,
-  primary key ("scope", "key"),
-  constraint "sequences_last_value_check" check ("last_value" >= 0)
-);
-
 create table "operator_approvals" (
   "id" uuid not null primary key,
   "action" varchar(64) collate pg_catalog.ucs_basic not null,
@@ -2478,6 +2470,14 @@ create table "provider_network_health" (
   constraint "senly_domain_c6a3f3aa" check ("healthy_since" is null or (isfinite("healthy_since") and "healthy_since" >= '1000-01-01 00:00:00.000000+00' and "healthy_since" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_5bdbd27d" check ("outage_started_at" is null or (isfinite("outage_started_at") and "outage_started_at" >= '1000-01-01 00:00:00.000000+00' and "outage_started_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_1777ec0b" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create table "sequences" (
+  "scope" varchar(64) collate pg_catalog.ucs_basic not null,
+  "key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "last_value" integer not null default 0,
+  primary key ("scope", "key"),
+  constraint "sequences_last_value_check" check ("last_value" >= 0)
 );
 
 create table "vat_bad_debt_reliefs" (
@@ -2541,9 +2541,21 @@ create unique index "x402_payments_identifier_key" on "x402_payments" ("resource
 
 create unique index "x402_payments_attempt_key" on "x402_payments" ("attempt_id");
 
+create table "currencies" (
+  "code" varchar(3) collate pg_catalog.ucs_basic not null primary key,
+  "exponent" integer not null,
+  "active" boolean not null,
+  constraint "currencies_code_check" check ("code" ~ '^[A-Z]{3}$'),
+  constraint "currencies_exponent_check" check ("exponent" in (0, 1, 2, 3, 4))
+);
+
+insert into "currencies" ("code", "exponent", "active") values ('AED', 2, true), ('AFN', 2, true), ('ALL', 2, true), ('AMD', 2, true), ('AOA', 2, true), ('ARS', 2, true), ('AUD', 2, true), ('AWG', 2, true), ('AZN', 2, true), ('BAM', 2, true), ('BBD', 2, true), ('BDT', 2, true), ('BHD', 3, true), ('BIF', 0, true), ('BMD', 2, true), ('BND', 2, true), ('BOB', 2, true), ('BOV', 2, true), ('BRL', 2, true), ('BSD', 2, true), ('BTN', 2, true), ('BWP', 2, true), ('BYN', 2, true), ('BZD', 2, true), ('CAD', 2, true), ('CDF', 2, true), ('CHE', 2, true), ('CHF', 2, true), ('CHW', 2, true), ('CLF', 4, true), ('CLP', 0, true), ('CNY', 2, true), ('COP', 2, true), ('COU', 2, true), ('CRC', 2, true), ('CUP', 2, true), ('CVE', 2, true), ('CZK', 2, true), ('DJF', 0, true), ('DKK', 2, true), ('DOP', 2, true), ('DZD', 2, true), ('EGP', 2, true), ('ERN', 2, true), ('ETB', 2, true), ('EUR', 2, true), ('FJD', 2, true), ('FKP', 2, true), ('GBP', 2, true), ('GEL', 2, true), ('GHS', 2, true), ('GIP', 2, true), ('GMD', 2, true), ('GNF', 0, true), ('GTQ', 2, true), ('GYD', 2, true), ('HKD', 2, true), ('HNL', 2, true), ('HTG', 2, true), ('HUF', 2, true), ('IDR', 2, true), ('ILS', 2, true), ('INR', 2, true), ('IQD', 3, true), ('IRR', 2, true), ('ISK', 0, true), ('JMD', 2, true), ('JOD', 3, true), ('JPY', 0, true), ('KES', 2, true), ('KGS', 2, true), ('KHR', 2, true), ('KMF', 0, true), ('KPW', 2, true), ('KRW', 0, true), ('KWD', 3, true), ('KYD', 2, true), ('KZT', 2, true), ('LAK', 2, true), ('LBP', 2, true), ('LKR', 2, true), ('LRD', 2, true), ('LSL', 2, true), ('LYD', 3, true), ('MAD', 2, true), ('MDL', 2, true), ('MGA', 2, true), ('MKD', 2, true), ('MMK', 2, true), ('MNT', 2, true), ('MOP', 2, true), ('MRU', 2, true), ('MUR', 2, true), ('MVR', 2, true), ('MWK', 2, true), ('MXN', 2, true), ('MXV', 2, true), ('MYR', 2, true), ('MZN', 2, true), ('NAD', 2, true), ('NGN', 2, true), ('NIO', 2, true), ('NOK', 2, true), ('NPR', 2, true), ('NZD', 2, true), ('OMR', 3, true), ('PAB', 2, true), ('PEN', 2, true), ('PGK', 2, true), ('PHP', 2, true), ('PKR', 2, true), ('PLN', 2, true), ('PYG', 0, true), ('QAR', 2, true), ('RON', 2, true), ('RSD', 2, true), ('RUB', 2, true), ('RWF', 0, true), ('SAR', 2, true), ('SBD', 2, true), ('SCR', 2, true), ('SDG', 2, true), ('SEK', 2, true), ('SGD', 2, true), ('SHP', 2, true), ('SLE', 2, true), ('SOS', 2, true), ('SRD', 2, true), ('SSP', 2, true), ('STN', 2, true), ('SVC', 2, true), ('SYP', 2, true), ('SZL', 2, true), ('THB', 2, true), ('TJS', 2, true), ('TMT', 2, true), ('TND', 3, true), ('TOP', 2, true), ('TRY', 2, true), ('TTD', 2, true), ('TWD', 2, true), ('TZS', 2, true), ('UAH', 2, true), ('UGX', 0, true), ('USD', 2, true), ('USN', 2, true), ('UYI', 0, true), ('UYU', 2, true), ('UYW', 4, true), ('UZS', 2, true), ('VED', 2, true), ('VES', 2, true), ('VND', 0, true), ('VUV', 0, true), ('WST', 2, true), ('XAD', 2, true), ('XAF', 0, true), ('XCD', 2, true), ('XCG', 2, true), ('XOF', 0, true), ('XPF', 0, true), ('YER', 2, true), ('ZAR', 2, true), ('ZMW', 2, true), ('ZWG', 2, true);
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "customer_balances" add constraint "customer_balances_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
@@ -2559,9 +2571,13 @@ alter table "customer_balance_transactions" add constraint "customer_balance_tra
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payout_fk" foreign key ("payout_id") references "payouts" ("id") on delete restrict;
 
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "agent_authorization_policies" add constraint "agent_auth_policies_agent_identity_id_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete cascade;
 
 alter table "agent_authorization_policy_limits" add constraint "agent_auth_policy_limits_policy_fk" foreign key ("policy_id") references "agent_authorization_policies" ("id") on delete cascade;
+
+alter table "agent_authorization_policy_limits" add constraint "agent_authorization_policy_limits_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "products" add constraint "products_default_price_id_prices_id_fk_0" foreign key ("default_price_id") references "prices" ("id") on delete set null;
 
@@ -2569,9 +2585,15 @@ alter table "prices" add constraint "prices_product_id_products_id_fk_0" foreign
 
 alter table "prices" add constraint "prices_meter_id_meters_id_fk_1" foreign key ("meter_id") references "meters" ("id") on delete restrict;
 
+alter table "prices" add constraint "prices_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "price_tiers" add constraint "price_tiers_price_id_prices_id_fk_0" foreign key ("price_id") references "prices" ("id") on delete cascade;
 
+alter table "price_tiers" add constraint "price_tiers_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "payment_methods" add constraint "payment_methods_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "discounts" add constraint "discounts_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "discount_products" add constraint "discount_products_discount_id_discounts_id_fk_0" foreign key ("discount_id") references "discounts" ("id") on delete cascade;
 
@@ -2599,6 +2621,8 @@ alter table "discount_redemptions" add constraint "discount_redemptions_invoice_
 
 alter table "discount_redemptions" add constraint "discount_redemptions_subscription_id_subscriptions_id_fk_3" foreign key ("subscription_id") references "subscriptions" ("id") on delete set null;
 
+alter table "discount_redemptions" add constraint "discount_redemptions_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "subscriptions" add constraint "subscriptions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "subscriptions" add constraint "subscriptions_payment_method_id_payment_methods_id_fk_1" foreign key ("payment_method_id") references "payment_methods" ("id") on delete set null;
@@ -2606,6 +2630,8 @@ alter table "subscriptions" add constraint "subscriptions_payment_method_id_paym
 alter table "subscriptions" add constraint "subscriptions_discount_id_discounts_id_fk_2" foreign key ("discount_id") references "discounts" ("id") on delete set null;
 
 alter table "subscriptions" add constraint "subscriptions_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
+alter table "subscriptions" add constraint "subscriptions_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "subscription_items" add constraint "subscription_items_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
 
@@ -2637,6 +2663,8 @@ alter table "invoices" add constraint "invoices_payment_method_id_payment_method
 
 alter table "invoices" add constraint "invoices_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
+alter table "invoices" add constraint "invoices_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "invoice_line_items" add constraint "invoice_line_items_invoice_id_invoices_id_fk_0" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 alter table "invoice_line_items" add constraint "invoice_line_items_subscription_item_id_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete set null;
@@ -2646,6 +2674,8 @@ alter table "invoice_line_items" add constraint "invoice_line_items_price_id_pri
 alter table "invoice_line_items" add constraint "invoice_line_items_discount_id_discounts_id_fk_3" foreign key ("discount_id") references "discounts" ("id") on delete set null;
 
 alter table "invoice_line_items" add constraint "invoice_line_items_meter_id_meters_id_fk_4" foreign key ("meter_id") references "meters" ("id") on delete set null;
+
+alter table "invoice_line_items" add constraint "invoice_line_items_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "webhook_deliveries" add constraint "webhook_deliveries_endpoint_id_webhook_endpoints_id_fk_0" foreign key ("endpoint_id") references "webhook_endpoints" ("id") on delete restrict;
 
@@ -2665,6 +2695,8 @@ alter table "checkout_sessions" add constraint "checkout_sessions_discount_code_
 
 alter table "checkout_sessions" add constraint "checkout_sessions_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
+alter table "checkout_sessions" add constraint "checkout_sessions_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_session_id_fk" foreign key ("session_id") references "checkout_sessions" ("id") on delete cascade;
 
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_price_id_prices_id_fk_1" foreign key ("price_id") references "prices" ("id") on delete restrict;
@@ -2679,9 +2711,13 @@ alter table "payment_intents" add constraint "payment_intents_test_clock_id_test
 
 alter table "payment_intents" add constraint "payment_intent_latest_attempt_fk" foreign key ("latest_attempt_id") references "payment_attempts" ("id") on delete restrict;
 
+alter table "payment_intents" add constraint "payment_intents_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "transactions" add constraint "transactions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "transactions" add constraint "transactions_payment_intent_id_payment_intents_id_fk_1" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
+
+alter table "transactions" add constraint "transactions_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "payment_receipts" add constraint "payment_receipts_matched_invoice_id_invoices_id_fk_0" foreign key ("matched_invoice_id") references "invoices" ("id") on delete set null;
 
@@ -2689,11 +2725,17 @@ alter table "payment_receipts" add constraint "payment_receipts_payment_intent_i
 
 alter table "payment_receipts" add constraint "payment_receipts_transaction_record_id_transactions_id_fk_2" foreign key ("transaction_record_id") references "transactions" ("id") on delete set null;
 
+alter table "payment_receipts" add constraint "payment_receipts_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
+alter table "payment_receipts" add constraint "payment_receipts_settled_currency_registry_fk" foreign key ("settled_currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "payment_receipt_allocations" add constraint "payment_receipt_allocations_receipt_id_fk" foreign key ("receipt_id") references "payment_receipts" ("id") on delete restrict;
 
 alter table "payment_receipt_allocations" add constraint "payment_receipt_allocations_payment_intent_id_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
 alter table "payment_receipt_allocations" add constraint "payment_receipt_allocations_attempt_id_fk" foreign key ("attempt_id") references "payment_attempts" ("id") on delete restrict;
+
+alter table "payment_receipt_allocations" add constraint "payment_receipt_allocations_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "provider_event_records" add constraint "provider_event_records_payment_intent_id_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
@@ -2704,6 +2746,8 @@ alter table "agent_quotes" add constraint "agent_quotes_agent_identity_id_agent_
 alter table "agent_quotes" add constraint "agent_quotes_authorization_policy_id_fk" foreign key ("authorization_policy_id") references "agent_authorization_policies" ("id") on delete restrict;
 
 alter table "agent_quotes" add constraint "agent_quotes_customer_id_customers_id_fk_2" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "agent_quotes" add constraint "agent_quotes_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "agent_orders" add constraint "agent_orders_quote_id_agent_quotes_id_fk_0" foreign key ("quote_id") references "agent_quotes" ("id") on delete restrict;
 
@@ -2719,6 +2763,8 @@ alter table "agent_orders" add constraint "agent_orders_payment_intent_id_paymen
 
 alter table "agent_orders" add constraint "agent_orders_invoice_id_invoices_id_fk_6" foreign key ("invoice_id") references "invoices" ("id") on delete set null;
 
+alter table "agent_orders" add constraint "agent_orders_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "agent_order_approvals" add constraint "agent_order_approvals_order_id_fk" foreign key ("agent_order_id") references "agent_orders" ("id") on delete restrict;
 
 alter table "subscription_schedules" add constraint "subscription_schedules_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
@@ -2733,13 +2779,23 @@ alter table "refunds" add constraint "refunds_customer_id_customers_id_fk_2" for
 
 alter table "refunds" add constraint "refunds_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
+alter table "refunds" add constraint "refunds_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "payouts" add constraint "payouts_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "payouts" add constraint "payouts_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
+alter table "payouts" add constraint "payouts_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
+alter table "payout_limit_locks" add constraint "payout_limit_locks_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "ledger_entries" add constraint "ledger_entries_transaction_id_transactions_id_fk_0" foreign key ("transaction_id") references "transactions" ("id") on delete restrict;
 
+alter table "ledger_entries" add constraint "ledger_entries_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "revenue_recognition_slices" add constraint "revenue_recognition_slices_invoice_id_invoices_id_fk_0" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
+alter table "revenue_recognition_slices" add constraint "revenue_recognition_slices_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "product_benefits" add constraint "product_benefits_product_id_products_id_fk_0" foreign key ("product_id") references "products" ("id") on delete cascade;
 
@@ -2815,6 +2871,8 @@ alter table "provider_callbacks" add constraint "provider_callbacks_payment_rece
 
 alter table "provider_callbacks" add constraint "provider_callbacks_provider_event_record_id_fk_3" foreign key ("provider_event_record_id") references "provider_event_records" ("id") on delete set null;
 
+alter table "provider_callbacks" add constraint "provider_callbacks_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "entitlement_overrides" add constraint "entitlement_overrides_subscription_id_fk" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
 
 alter table "entitlement_overrides" add constraint "entitlement_overrides_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -2829,11 +2887,15 @@ alter table "usage_alerts" add constraint "usage_alerts_subscription_item_fk" fo
 
 alter table "payment_links" add constraint "payment_links_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
+alter table "payment_links" add constraint "payment_links_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "credit_notes" add constraint "credit_notes_invoice_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 alter table "credit_notes" add constraint "credit_notes_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "credit_notes" add constraint "credit_notes_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
+
+alter table "credit_notes" add constraint "credit_notes_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "limit_usage_counters" add constraint "limit_usage_counters_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
@@ -2845,17 +2907,31 @@ alter table "payment_attempts" add constraint "payment_attempts_payment_intent_i
 
 alter table "payment_attempts" add constraint "payment_attempts_receipt_id_payment_receipts_id_fk_1" foreign key ("receipt_id") references "payment_receipts" ("id") on delete restrict;
 
+alter table "payment_attempts" add constraint "payment_attempts_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_keys_attempt_fk" foreign key ("attempt_id") references "payment_attempts" ("id") on delete restrict;
 
 alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_keys_group_fk" foreign key ("group_id") references "payment_reservation_groups" ("id") on delete restrict;
 
+alter table "reporting_values" add constraint "reporting_values_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "discount_currency_options" add constraint "discount_currency_options_discount_id_discounts_id_fk_0" foreign key ("discount_id") references "discounts" ("id") on delete cascade;
+
+alter table "discount_currency_options" add constraint "discount_currency_options_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "price_currency_options" add constraint "price_currency_options_price_id_prices_id_fk_0" foreign key ("price_id") references "prices" ("id") on delete cascade;
 
+alter table "price_currency_options" add constraint "price_currency_options_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;
 
+alter table "price_tier_currency_options" add constraint "price_tier_currency_options_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
+alter table "operator_approvals" add constraint "operator_approvals_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
+
 alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_invoice_id_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
+alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_currency_registry_fk" foreign key ("currency") references "currencies" ("code") on delete restrict on update restrict;
 
 alter table "x402_payments" add constraint "x402_payments_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
@@ -3031,12 +3107,14 @@ insert into "senly_tables" ("table_name", "owner") values ('price_currency_optio
 
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
-insert into "senly_tables" ("table_name", "owner") values ('sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
 insert into "senly_tables" ("table_name", "owner") values ('operator_approvals', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('provider_network_health', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
+insert into "senly_tables" ("table_name", "owner") values ('sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
 insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('x402_payments', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('currencies', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";

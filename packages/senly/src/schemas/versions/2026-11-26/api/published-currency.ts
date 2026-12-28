@@ -1,9 +1,11 @@
-import { Currency, DEFAULT_CURRENCY } from "@senly/shared";
+import { CURRENCIES_2026_11_26 } from "@senly/shared";
 import * as z from "zod";
 
-export const PUBLISHED_CURRENCY: Currency = DEFAULT_CURRENCY;
+export const PUBLISHED_CURRENCIES = CURRENCIES_2026_11_26;
+export const PUBLISHED_CURRENCY = PUBLISHED_CURRENCIES[0];
 
-export const PUBLISHED_CURRENCIES: readonly Currency[] =
-	Object.values(Currency);
+export const publishedCurrencySchema = z.enum(PUBLISHED_CURRENCIES);
 
-export const publishedCurrencySchema = z.enum(Currency);
+export type PublishedCurrency = z.infer<typeof publishedCurrencySchema>;
+export const parsePublishedCurrency = (value: string): PublishedCurrency =>
+	publishedCurrencySchema.parse(value);

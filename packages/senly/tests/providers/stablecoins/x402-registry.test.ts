@@ -1,5 +1,19 @@
 import { ApiError, ProviderUnavailableError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import {
+	createEvmAdapter,
+	EVM_PROVIDER_ID,
+	type HexString,
+	type ViemModule,
+	type ViemPublicClient,
+} from "@senly/provider/evm";
+import {
+	checkEvmX402Row,
+	EVM_NETWORKS,
+	findEvmNetworkById,
+	SOLANA_NETWORKS,
+	TRON_NETWORKS,
+} from "@senly/provider/stablecoins";
 import { describe, expect, it } from "vitest";
 
 import { runWithClock } from "@/core/context/clock";
@@ -14,20 +28,6 @@ import {
 	assertX402NetworkHealthy,
 	X402_HEALTH_PROVIDER,
 } from "@/core/payments/x402/network-health";
-import { createEvmAdapter } from "@/core/providers/stablecoins/evm";
-import { EVM_PROVIDER_ID } from "@/core/providers/stablecoins/evm/settings";
-import type {
-	HexString,
-	ViemModule,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import {
-	checkEvmX402Row,
-	EVM_NETWORKS,
-	findEvmNetworkById,
-	SOLANA_NETWORKS,
-	TRON_NETWORKS,
-} from "@/core/providers/stablecoins/registry";
 import { type NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleNetworkCheck } from "@/core/queue/workers/neutral-receipts";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";

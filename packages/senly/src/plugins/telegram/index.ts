@@ -1,4 +1,4 @@
-import { BenefitGrantStatus, isCurrency } from "@senly/shared";
+import { BenefitGrantStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -10,6 +10,7 @@ import {
 	type SenlyPluginContext,
 } from "@/core/plugins";
 import { unrecoverableError } from "@/core/queue/bullmq";
+import { publishedCurrencySchema } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 
 import {
 	emitChatCheckoutPrompted,
@@ -117,8 +118,6 @@ interface SendBotMessageJobPayload {
 	chatId: string;
 	text: string;
 }
-
-const currencySchema = z.string().refine(isCurrency, "Unsupported currency");
 
 const checkoutItemSchema = z.object({
 	priceId: z.string().trim().min(1),
@@ -1098,7 +1097,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								telegramUserId: z.string().trim().min(1),
 								items: z.array(checkoutItemSchema).min(1),
 								phoneNumber: z.string().trim().min(1).optional(),
-								currency: currencySchema.optional(),
+								currency: publishedCurrencySchema.optional(),
 								idempotencyKey: z.string().trim().min(1).max(255),
 							}),
 						},
@@ -1164,7 +1163,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							body: z.object({
 								telegramUserId: z.string().trim().min(1),
 								items: z.array(checkoutItemSchema).min(1),
-								currency: currencySchema.optional(),
+								currency: publishedCurrencySchema.optional(),
 								messageText: z.string().trim().min(1).max(4096).optional(),
 								buttonLabel: z.string().trim().min(1).max(64).optional(),
 								idempotencyKey: z.string().trim().min(1).max(255),

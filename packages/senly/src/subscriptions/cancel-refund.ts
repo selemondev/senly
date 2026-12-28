@@ -32,11 +32,9 @@ export const splitCancelCredit = (
 	for (const source of sources) {
 		if (remaining <= 0) break;
 		const wanted = Math.min(remaining, source.refundable);
-		const step = source.step ?? 100;
+		const step = source.step ?? 1;
 		const amount =
-			wanted === source.intentRemaining || source.provider !== "DARAJA"
-				? wanted
-				: wanted - (wanted % step);
+			wanted === source.intentRemaining ? wanted : wanted - (wanted % step);
 		if (amount <= 0) continue;
 		refunds.push({ paymentIntentId: source.paymentIntentId, amount });
 		remaining -= amount;

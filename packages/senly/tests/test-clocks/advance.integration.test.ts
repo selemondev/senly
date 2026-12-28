@@ -1,3 +1,4 @@
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -24,7 +25,6 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { createDarajaClient } from "@/core/providers/daraja/client";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
@@ -39,7 +39,6 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION, type ApiVersion } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,7 +52,7 @@ import {
 import { testClockEmail } from "@/test-support/test-clock-harness";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 const START = new Date("2030-01-01T00:00:00Z");
 const FEB_1 = new Date("2030-02-01T00:00:00Z");
 const FEB_3 = new Date("2030-02-03T00:00:00Z");
@@ -67,6 +66,7 @@ const ENV_OVERRIDES = {
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
 		"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+	DARAJA_CALLBACK_TOKEN_SECRET: "dummy-advance-test-callback-secret",
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -101,6 +101,7 @@ describe.skipIf(unavailable !== null)(
 			await client.connect();
 			resetRedis();
 			senly = createSenly<SenlyOptions>({
+				providers: { mobile: daraja() },
 				appName: "advance-test",
 				subscriptions: { upcomingRenewalDays: false },
 				baseURL: BASE_URL,
@@ -134,10 +135,7 @@ describe.skipIf(unavailable !== null)(
 			internalAdapter: { ...context.internalAdapter, ...overrides },
 			queues,
 			apiVersion: DEFAULT_VERSION,
-			breakers: createProviderCircuitBreakers(),
-			darajaAdapter: createTestDarajaAdapter(
-				createDarajaClient({ getBaseURL: () => BASE_URL }),
-			),
+			breakers: createProviderCircuitBreakers(context.paymentRegistry),
 		});
 
 		let seq = 0;
@@ -178,7 +176,7 @@ describe.skipIf(unavailable !== null)(
 				customers === 1
 					? "+254708000001"
 					: `+2547110${String(customers).padStart(5, "0")}`;
-			const internalAdapter = database.internalAdapter;
+			const internalAdapter = context.internalAdapter;
 			const customer = await internalAdapter.createCustomer({
 				email: `advance-${customers}@example.com`,
 				first_name: "Wanjiru",
@@ -188,7 +186,7 @@ describe.skipIf(unavailable !== null)(
 			const method = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			const subscription = await runWithClock(fixedClock(clock.id, START), () =>
 				internalAdapter.createSubscription({
@@ -539,10 +537,16 @@ describe.skipIf(unavailable !== null)(
 			const intent = await post("/payment_intents", {
 				amount: 25_000,
 				currency: Currency.KES,
-				phone_number: "+254711088801",
 				customer_id: customer.id,
 			});
-			await post(`/payment_intents/${intent.id}/confirm`, {});
+			const method = await context.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: "+254711088801" },
+				provider: "mobile",
+			});
+			await post(`/payment_intents/${intent.id}/confirm`, {
+				payment_method: { id: method.id },
+			});
 
 			await startAdvance(clock.id, new Date(START.getTime() + 60_000));
 			await runTestClockAdvance(directDeps(), clock.id);

@@ -3,7 +3,10 @@ import { EventsEnum, WebHookTrigger } from "@senly/shared";
 import { SENLY_HEADERS, STANDARD_HEADERS } from "@senly/webhooks";
 import * as z from "zod";
 
+import { checkoutPaymentResponse } from "../../payments/configured-charge";
 import {
+	paymentAttemptResponseSchema,
+	publishedCurrencySchema,
 	webhookCappedListOf,
 	webhookEventDataSchemaFor,
 	webhookEventSchemaFor,
@@ -30,6 +33,11 @@ import {
 } from "../constant";
 import { getRouterEndpoints } from "../index";
 import { isHiddenFromReference } from "../reference-visibility";
+import {
+	buyerInput,
+	freeSelection,
+} from "../routes/checkout-sessions/configured";
+import { idempotencyKeyParameter } from "../utils/openapi";
 import {
 	type OpenApiJsonObject,
 	type OpenApiJsonValue,
@@ -154,7 +162,18 @@ const isJsonObject = (value: OpenApiJsonValue): value is OpenApiJsonObject =>
 	value instanceof Object && !Array.isArray(value);
 
 // STRUCTURAL: converts arbitrary OpenAPI metadata and JSON Schema nodes into OpenApiJsonValue.
-const toOpenApiJsonValue = (value: unknown): OpenApiJsonValue => {
+const toOpenApiJsonValue = (
+	value: unknown,
+	version?: ApiVersion,
+): OpenApiJsonValue => {
+	if (version && value === publishedCurrencySchema.options) {
+		return [...getSchema(version, "PUBLISHED_CURRENCIES")];
+	}
+	if (version && value === paymentAttemptResponseSchema.shape.flow.options) {
+		return [
+			...getSchema(version, "paymentAttemptResponseSchema").shape.flow.options,
+		];
+	}
 	if (value === null || value === undefined) {
 		return value;
 	}
@@ -168,12 +187,12 @@ const toOpenApiJsonValue = (value: unknown): OpenApiJsonValue => {
 		return value as string | number | boolean;
 	}
 	if (Array.isArray(value)) {
-		return value.map((item) => toOpenApiJsonValue(item));
+		return value.map((item) => toOpenApiJsonValue(item, version));
 	}
 	if (value instanceof Object) {
 		const record: OpenApiJsonObject = {};
 		for (const [key, entryValue] of Object.entries(value)) {
-			record[key] = toOpenApiJsonValue(entryValue);
+			record[key] = toOpenApiJsonValue(entryValue, version);
 		}
 		return record;
 	}
@@ -181,13 +200,16 @@ const toOpenApiJsonValue = (value: unknown): OpenApiJsonValue => {
 };
 
 // STRUCTURAL: converts an untyped metadata object into a mutable OpenApiJsonObject or null.
-const toOpenApiJsonObject = (value: unknown): OpenApiJsonObject | null => {
+const toOpenApiJsonObject = (
+	value: unknown,
+	version: ApiVersion,
+): OpenApiJsonObject | null => {
 	if (!(value instanceof Object) || Array.isArray(value)) {
 		return null;
 	}
 	const record: OpenApiJsonObject = {};
 	for (const [key, entryValue] of Object.entries(value)) {
-		record[key] = toOpenApiJsonValue(entryValue);
+		record[key] = toOpenApiJsonValue(entryValue, version);
 	}
 	return record;
 };
@@ -320,6 +342,7 @@ const readMethods = (value: unknown): string[] => {
 
 // STRUCTURAL: flat-map entries are untyped router objects; endpoints are callable, so functions pass.
 const readEndpoint = (
+	version: ApiVersion,
 	key: string,
 	value: unknown,
 ): DocumentedEndpoint | null => {
@@ -352,7 +375,7 @@ const readEndpoint = (
 		return null;
 	}
 
-	const openapi = toOpenApiJsonObject(metadata?.openapi) ?? {};
+	const openapi = toOpenApiJsonObject(metadata?.openapi, version) ?? {};
 	const senly = metadata?.senly;
 	const topLevelOperationId = options.operationId ?? null;
 	const parsedMetadataOperationId = stringSchema.safeParse(openapi.operationId);
@@ -1338,6 +1361,62 @@ export const listApiVersions = (
 	return { versions, current: versions.at(-1) ?? LATEST_VERSION };
 };
 
+function describeBuyerCheckout(operation: OpenApiOperation) {
+	const parameters = (operation.parameters ??= []);
+	operation.parameters = [
+		...parameters.filter(
+			(item) => !isJsonObject(item) || item.name !== "Idempotency-Key",
+		),
+		{
+			...idempotencyKeyParameter(false),
+			description:
+				"Required for configured payment providers. Reuse this key when retrying the same selection.",
+		},
+	];
+	function extend(
+		body: OpenApiJsonValue,
+		schema: z.ZodType,
+		io: "input" | "output",
+	) {
+		if (!isJsonObject(body) || !isJsonObject(body.content)) return undefined;
+		const json = body.content["application/json"];
+		if (!isJsonObject(json)) return body;
+		return {
+			...body,
+			content: {
+				...body.content,
+				"application/json": {
+					schema: {
+						anyOf: [json.schema, withoutDialect(toJsonSchema(schema, io))],
+					},
+				},
+			},
+		};
+	}
+	const request = extend(
+		operation.requestBody,
+		z.union([buyerInput, freeSelection]),
+		"input",
+	);
+	if (request) operation.requestBody = request;
+	for (const status of ["200", "202"]) {
+		const choices = checkoutPaymentResponse.options.filter(
+			(schema) =>
+				(schema.shape.status.value === "pending") === (status === "202"),
+		);
+		const variants = choices.map((schema) =>
+			schema.extend({ object: z.literal("payment_attempt") }),
+		);
+		const response = extend(
+			operation.responses?.[status],
+			variants.length === 1 ? variants[0]! : z.union(variants),
+			"output",
+		);
+		if (response)
+			operation.responses = { ...operation.responses, [status]: response };
+	}
+}
+
 export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 	input: BuildOpenApiDocumentInput<Options>,
 ): Promise<OpenApiDocument> => {
@@ -1351,7 +1430,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 	const requestComponents = new Set<string>();
 
 	for (const [key, value] of Object.entries(endpoints)) {
-		const endpoint = readEndpoint(key, value);
+		const endpoint = readEndpoint(version, key, value);
 		if (!endpoint) {
 			continue;
 		}
@@ -1444,6 +1523,11 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				takesBody || isJsonObject(endpoint.openapi.requestBody),
 			);
 
+			if (
+				version === "2026-12-27" &&
+				operationId === "payCheckoutSessionByToken"
+			)
+				describeBuyerCheckout(operation);
 			pathItem[method] = operation;
 		}
 	}

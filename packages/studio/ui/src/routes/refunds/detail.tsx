@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { refundAllowsAttachTransaction } from "../../../../src/lanes/domain/contract";
 import type {
 	ProviderCallbackOutcome,
 	RefundFull,
@@ -79,18 +80,21 @@ export const isRefundAwaitingApproval = (
 export const refundAllowsResend = (
 	refund: Pick<
 		RefundFull,
-		"sendStatus" | "status" | "error" | "mode" | "transferStatus"
+		| "sendStatus"
+		| "status"
+		| "error"
+		| "mode"
+		| "transferStatus"
+		| "supportedMode"
 	>,
 ): boolean =>
 	!isRefundOutcomeUnknown(refund) &&
 	!isRefundAwaitingApproval(refund) &&
+	refund.supportedMode === "provider" &&
 	refund.mode === "provider" &&
 	(refund.status === "PENDING" || refund.status === "FAILED");
 
-export const refundAllowsAttachTransaction = (
-	refund: Pick<RefundFull, "status" | "transferStatus">,
-): boolean =>
-	refund.status === "PENDING" && refund.transferStatus === "awaiting_transfer";
+export { refundAllowsAttachTransaction };
 
 export const RefundDetailView = ({
 	refund,

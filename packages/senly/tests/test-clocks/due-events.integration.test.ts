@@ -210,44 +210,29 @@ describe.skipIf(skip !== null)(
 			).toBeNull();
 		});
 
-		it("schedules a payment status check five minutes after a simulated push while the intent is open", async () => {
-			const { clock, customer } = await seedClockedCustomer();
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: "+254708000003",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			await set("payment_intents", intent.id, "status = 'PROCESSING'");
-			await kit.internalAdapter.updatePaymentIntent(intent.id, {
-				provider_transaction_id: "ws_CO_due",
-			});
+		it("a stored prompt result stays on its own clock and does not schedule duplicate billing work", async () => {
+			const { clock } = await seedClockedCustomer();
+			const other = await seedClockedCustomer();
+			const reference = "sim_due";
 			await kit.internalAdapter.recordSimulatedResult(
 				clock.id,
-				"ws_CO_due",
+				reference,
 				"no_response",
 				day(2),
 			);
-			const checkAt = new Date(day(2).getTime() + 5 * 60_000);
-
 			expect(
-				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2)),
+				await kit.internalAdapter.findSimulatedResult(clock.id, reference),
+			).toBe("no_response");
+			expect(
+				await kit.internalAdapter.findSimulatedResult(
+					other.clock.id,
+					reference,
+				),
 			).toBeNull();
-			expect(
-				await kit.internalAdapter.findNextTestClockEvent(clock.id, checkAt),
-			).toEqual({
-				type: "payment_status_check",
-				at: checkAt,
-				payment_intent_id: intent.id,
-			});
-
-			await set("payment_intents", intent.id, "status = 'FAILED'");
 			expect(
 				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(3)),
 			).toBeNull();
 		});
-
 		it("orders events at the same time by type", async () => {
 			const { clock, customer, price } = await seedClockedCustomer();
 			const subscription = await kit.internalAdapter.createSubscription({

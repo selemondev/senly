@@ -9,7 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { PAYOUT_STATUS_STALE_AFTER_MS } from "@/core/payouts/send-state";
+import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
 import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { testDarajaProvider, darajaFixtureEnv } from "@/test-support/daraja";
 import type {
 	JsonObject,
 	TestClockApp,
@@ -65,7 +68,15 @@ describe.skipIf(unavailable !== null)(
 		let phoneSeq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				providers: {
+					mobile: testDarajaProvider({
+						...darajaFixtureEnv(),
+						DARAJA_B2C_INITIATOR_NAME: "payout-test",
+						DARAJA_B2C_SECURITY_CREDENTIAL: "encrypted",
+					}),
+				},
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -153,6 +164,93 @@ describe.skipIf(unavailable !== null)(
 				amount: Number(row.amount),
 			}));
 		};
+
+		const deliverPayoutJob = (id: string) =>
+			handlePayoutSend(
+				{ payout_id: id },
+				{
+					context: app.context,
+					adapter: app.context.adapter,
+					internalAdapter: app.context.internalAdapter,
+					apiVersion: DEFAULT_VERSION,
+				},
+			);
+
+		it("cannot dispatch a simulated payout if its clock is removed or replaced", async () => {
+			const { clock, customer } = await clockWithCustomer("payout identity");
+			const other = await app.clock("unrelated clock", START);
+			const payout = await createPayout(customer.id);
+			await app.context.internalAdapter.updatePayoutStatusIfCurrent(
+				payout.id,
+				[PayoutStatus.PENDING],
+				{ status: PayoutStatus.PROCESSING },
+			);
+			const move = async (id: string | null) =>
+				app.database.pool.query(
+					"update payouts set test_clock_id=$1 where id=$2",
+					[id ? stripPrefix(id) : null, stripPrefix(payout.id)],
+				);
+			for (const id of [other.id, null]) {
+				await move(id);
+				await expect(deliverPayoutJob(payout.id)).rejects.toThrow();
+				expect(
+					await app.context.internalAdapter.findPayoutSendState(payout.id),
+				).toMatchObject({ sent_at: null });
+			}
+			await move(clock.id);
+			expect(app.safaricomCalls()).toEqual([]);
+			expect(await ledgerLegs(payout.id)).toEqual([]);
+		}, 120000);
+
+		it("a real payout cannot be sent after its customer is moved onto a clock", async () => {
+			const clock = await app.clock("changed payout owner", START);
+			const customer = await app.request<{ id: string }>("POST", "/customers", {
+				email: crypto.randomUUID() + "@example.com",
+				first_name: "Test",
+				phone_number: "+" + phone(),
+			});
+			const payout = await createPayout(customer.json.id);
+			await app.context.internalAdapter.updatePayoutStatusIfCurrent(
+				payout.id,
+				[PayoutStatus.PENDING],
+				{ status: PayoutStatus.PROCESSING },
+			);
+			await app.database.pool.query(
+				"update customers set test_clock_id=$1 where id=$2",
+				[stripPrefix(clock.id), stripPrefix(customer.json.id)],
+			);
+			await expect(deliverPayoutJob(payout.id)).rejects.toThrow();
+			expect(app.safaricomCalls()).toEqual([]);
+			expect(await ledgerLegs(payout.id)).toEqual([]);
+		}, 120000);
+
+		it("concurrent deliveries consume one queued outcome and post one balanced payout", async () => {
+			const { clock, customer } = await clockWithCustomer("duplicate send");
+			await queue(clock.id, [
+				{ kind: "payout", outcome: "success" },
+				{ kind: "payout", outcome: "wrong_pin" },
+			]);
+			const payout = await createPayout(customer.id);
+			await app.context.internalAdapter.updatePayoutStatusIfCurrent(
+				payout.id,
+				[PayoutStatus.PENDING],
+				{ status: PayoutStatus.PROCESSING },
+			);
+			await Promise.all([
+				deliverPayoutJob(payout.id),
+				deliverPayoutJob(payout.id),
+			]);
+			expect((await retrieve(payout.id)).status).toBe(PayoutStatus.SUCCEEDED);
+			expect(await ledgerLegs(payout.id)).toHaveLength(2);
+			expect(
+				await payoutEvents(EventsEnum.PAYOUT_SUCCEEDED, payout.id),
+			).toHaveLength(1);
+			expect(
+				(await app.context.internalAdapter.findTestClockById(clock.id))
+					?.outcome_queue,
+			).toEqual([{ kind: "payout", network: "mpesa", outcome: "wrong_pin" }]);
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 120000);
 
 		it("a simulated B2C success settles the payout, posts the ledger and emits payout.succeeded", async () => {
 			const { clock, customer } = await clockWithCustomer("payout success");

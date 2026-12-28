@@ -1,7 +1,5 @@
 import { createHmac } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
-
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	checkStkCallbackToken,
@@ -9,7 +7,8 @@ import {
 	isStkCallbackBody,
 	signCallbackToken,
 	verifyCallbackToken,
-} from "@/core/providers/daraja/callback-token";
+} from "@senly/provider/daraja/protocol";
+import { describe, expect, it } from "vitest";
 
 const SECRET = "test-callback-secret";
 const NOW = new Date("2026-11-13T09:00:00.000Z");

@@ -1,17 +1,4 @@
 import { ProviderUnavailableError } from "@senly/errors";
-import { describe, expect, it, vi } from "vitest";
-
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import type {
-	ChainFamily,
-	ObservedTransfer,
-	PaymentProviderAdapter,
-} from "@/core/payments/contract";
-import { refuseAmountOffStep } from "@/core/payments/money-scale";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { activate } from "@/core/providers/activation";
-import { evmCatalogEntry, PROVIDER_CATALOG } from "@/core/providers/catalog";
-import { loadProviders } from "@/core/providers/load";
 import {
 	canonicalEvmAddress,
 	createChainAdapter,
@@ -33,7 +20,23 @@ import {
 	STABLECOIN_HIGH_VALUE_FROM,
 	STABLECOIN_REQUEST_BUDGET,
 	toEip55Address,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import {
+	STABLECOIN_CATALOG,
+	evmCatalogEntry,
+} from "@senly/provider/stablecoins/catalog";
+import { describe, expect, it, vi } from "vitest";
+
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import type {
+	ChainFamily,
+	ObservedTransfer,
+	PaymentProviderAdapter,
+} from "@/core/payments/contract";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { activate } from "@/core/providers/activation";
+import { loadProviders } from "@/core/providers/load";
 import { providersStartupLine } from "@/core/providers/startup-line";
 import type { CatalogEntry, EnvSnapshot } from "@/core/providers/types";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
@@ -149,7 +152,7 @@ describe("stablecoin registry and evidence pins", () => {
 describe("EVM provider activation and configuration validation", () => {
 	it("activates Base and leaves every other EVM network inactive when SENLY_BASE_ADDRESS and SENLY_BASE_RPC_URLS are set with viem installed", async () => {
 		const report = await loadProviders({
-			catalog: PROVIDER_CATALOG,
+			catalog: STABLECOIN_CATALOG,
 			env: {
 				NODE_ENV: "test",
 				SENLY_BASE_ADDRESS: VALID_RECEIVING_ADDRESS,

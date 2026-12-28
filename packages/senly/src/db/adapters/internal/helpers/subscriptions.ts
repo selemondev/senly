@@ -33,8 +33,8 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 	} = ctx;
 
 	const withoutPausedSubscriptions = async (
-		invoices: DbInvoice[],
-	): Promise<DbInvoice[]> => {
+		invoices: readonly DbInvoice[],
+	): Promise<readonly DbInvoice[]> => {
 		const subscriptionIds = [
 			...new Set(
 				invoices.flatMap((invoice) =>
@@ -45,7 +45,7 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 		if (subscriptionIds.length === 0) return invoices;
 		const paused = new Set(
 			(
-				await findMany("subscriptions", [
+				await findAll("subscriptions", [
 					{ field: "id", value: subscriptionIds, operator: "in" },
 					{ field: "status", value: SubscriptionStatus.PAUSED },
 				])
@@ -71,11 +71,11 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 			}
 		}
 		if (inheriting.length === 0) return dunningOf;
-		const items = (
-			await findAll("subscription_items", [
+		const items = [
+			...(await findAll("subscription_items", [
 				{ field: "subscription_id", value: inheriting, operator: "in" },
-			])
-		).sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
+			])),
+		].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
 		if (items.length === 0) return dunningOf;
 		const prices = await pricesById(items.map((item) => item.price_id));
 		const productIds = [
@@ -188,7 +188,7 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 			if (items.length === 0) return null;
 			const subscriptions = new Map(
 				(
-					await findMany("subscriptions", [
+					await findAll("subscriptions", [
 						{
 							field: "id",
 							value: [...new Set(items.map((item) => item.subscription_id))],
@@ -267,7 +267,7 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 				(other) => other.id !== subscription.id,
 			);
 			if (others.length > 0) {
-				const invoices = await findMany("invoices", [
+				const invoices = await findAll("invoices", [
 					{
 						field: "subscription_id",
 						value: others.map((other) => other.id),
@@ -306,12 +306,12 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 				);
 				if (billing.length > 0) {
 					const billingIds = billing.map((other) => other.id);
-					const live = await findMany("subscription_items", [
+					const live = await findAll("subscription_items", [
 						{ field: "subscription_id", value: billingIds, operator: "in" },
 						{ field: "meter_id", value: meterIds, operator: "in" },
 						{ field: "ended_at", value: null },
 					]);
-					const ended = await findMany("subscription_items", [
+					const ended = await findAll("subscription_items", [
 						{ field: "subscription_id", value: billingIds, operator: "in" },
 						{ field: "meter_id", value: meterIds, operator: "in" },
 						{ field: "ended_at", value: period.start, operator: "gt" },

@@ -55,7 +55,10 @@ import {
 import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-holds";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
-import { findPriceAmountIn } from "@/core/prices/currency-options";
+import {
+	findPriceAmountIn,
+	type ResolvedTiers,
+} from "@/core/prices/currency-options";
 import { billingPeriodStartBefore } from "@/core/subscriptions/billing-period";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -65,7 +68,6 @@ import type {
 	DbDiscount,
 	DbInvoice,
 	DbPrice,
-	DbPriceTier,
 	DbSubscription,
 	DbSubscriptionItem,
 } from "@/core/types/db/schema/db";
@@ -109,7 +111,7 @@ export const createProrationHelpers = (
 		recordProrationRedemption,
 		reportedPriceUsage,
 		resolveInvoiceDiscounts,
-		roundInvoiceToWholeShilling,
+		roundInvoiceToPaymentStep,
 		update,
 	} = ctx;
 
@@ -288,7 +290,7 @@ export const createProrationHelpers = (
 			{ field: "invoice_id", value: baseInvoice.id },
 		]);
 		let draftSamePeriodCredits = 0;
-		const licensedInvoiceLines: typeof invoiceLines = [];
+		const licensedInvoiceLines: (typeof invoiceLines)[number][] = [];
 		for (const line of invoiceLines) {
 			if (
 				baseInvoice.status === InvoiceStatus.DRAFT &&
@@ -530,7 +532,7 @@ export const createProrationHelpers = (
 				maxSupported = 0;
 			} else {
 				const liveItems = (
-					await findMany("subscription_items", [
+					await findAll("subscription_items", [
 						{ field: "subscription_id", value: subscription.id },
 					])
 				).filter((item) => !item.ended_at);
@@ -765,7 +767,7 @@ export const createProrationHelpers = (
 						? requestedCutoff
 						: null;
 				const items = (
-					await findMany("subscription_items", [
+					await findAll("subscription_items", [
 						{ field: "subscription_id", value: subscriptionId },
 					])
 				).filter((item) =>
@@ -822,7 +824,7 @@ export const createProrationHelpers = (
 					covered?: MeteredCoverage;
 					metadata?: Metadata;
 					price?: DbPrice;
-					tiers?: DbPriceTier[];
+					tiers?: ResolvedTiers | undefined;
 				}> = [];
 				const reportedUsagePrices = new Set<string>();
 				const liveMeterIds = new Set<string>();
@@ -1029,17 +1031,10 @@ export const createProrationHelpers = (
 									...price,
 									currency: subscription.currency,
 								};
-					const tiers: DbPriceTier[] =
+					const tiers =
 						resolvedMetered.kind === "tiered"
-							? resolvedMetered.tiers.map((tier) => ({
-									id: tier.id,
-									price_id: price.id,
-									up_to: tier.up_to,
-									unit_amount: tier.unit_amount,
-									flat_amount: tier.flat_amount,
-									currency: subscription.currency,
-								}))
-							: [];
+							? resolvedMetered.tiers
+							: undefined;
 					const priceWindow = covered(meterId, price.id, livePriceIds);
 					const meterCoverage = priceWindow.own;
 					const newUsage = Math.max(
@@ -1149,7 +1144,7 @@ export const createProrationHelpers = (
 						creditsLeft.set(line.meter_id, left - credits);
 						unbilled += meteredRemainder(
 							line.price,
-							line.tiers ?? [],
+							line.tiers,
 							line.covered ?? NO_METERED_COVERAGE,
 							line.measured_usage,
 							credits,
@@ -1257,7 +1252,7 @@ export const createProrationHelpers = (
 					const billableUsage = usage - credits;
 					const billableLine = meteredRemainder(
 						price,
-						line.tiers ?? [],
+						line.tiers,
 						line.covered ?? NO_METERED_COVERAGE,
 						usage,
 						credits,
@@ -1469,7 +1464,7 @@ export const createProrationHelpers = (
 					invoice: await buildInvoiceResponseWithLines(
 						invoice,
 						findMany,
-						ctx.options.runningPaymentMode,
+						ctx.options,
 					),
 					balanceEffects,
 				};
@@ -1595,11 +1590,15 @@ export const createProrationHelpers = (
 
 				if (paymentMethod && chargePhone !== null) {
 					const chargeable =
-						(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
+						(await roundInvoiceToPaymentStep(invoice.id))?.amount_due ??
 						prorationAmount;
 					if (chargeable > 0) {
 						const paymentIntentTimestamps = createTimestampPair();
-						assertCatalogProvider(paymentMethod.payment_provider);
+						assertCatalogProvider(
+							paymentMethod.payment_provider,
+							undefined,
+							ctx.options.paymentRegistry?.().catalog,
+						);
 						const paymentIntent = await create("payment_intents", {
 							customer_id: current.customer_id,
 							test_clock_id: customer.test_clock_id,

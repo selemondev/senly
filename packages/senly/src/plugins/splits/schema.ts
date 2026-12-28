@@ -113,6 +113,11 @@ export const splitRulesSchema = defineTable(
 		archivedAt: column.timestamptz("archived_at"),
 	},
 	(table) => ({
+		currencyFk: foreignKey("split_rules_currency_registry_fk")
+			.columns(table.currency)
+			.references((schema) => schema.currencySchema!.code!)
+			.onDelete("restrict")
+			.onUpdate("restrict"),
 		splitRulesActiveScopeKeyUnique: unique(
 			"split_rules_active_scope_key_unique",
 		).on(table.activeScopeKey),
@@ -167,6 +172,11 @@ export const splitPayoutsSchema = defineTable(
 		completedAt: column.timestamptz("completed_at"),
 	},
 	(table) => ({
+		currencyFk: foreignKey("split_payouts_currency_registry_fk")
+			.columns(table.currency)
+			.references((schema) => schema.currencySchema!.code!)
+			.onDelete("restrict")
+			.onUpdate("restrict"),
 		splitPayoutsIdempotencyKeyUnique: unique(
 			"split_payouts_idempotency_key_unique",
 		).on(table.idempotencyKey),
@@ -227,6 +237,11 @@ export const splitLedgerEntriesSchema = defineTable(
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		currencyFk: foreignKey("split_ledger_entries_currency_registry_fk")
+			.columns(table.currency)
+			.references((schema) => schema.currencySchema!.code!)
+			.onDelete("restrict")
+			.onUpdate("restrict"),
 		splitLedgerEntriesIdempotencyKeyUnique: unique(
 			"split_ledger_entries_idempotency_key_unique",
 		).on(table.idempotencyKey),
@@ -267,6 +282,11 @@ export const splitRefundReceiptsSchema = defineTable(
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		currencyFk: foreignKey("split_refund_receipts_currency_registry_fk")
+			.columns(table.currency)
+			.references((schema) => schema.currencySchema!.code!)
+			.onDelete("restrict")
+			.onUpdate("restrict"),
 		payment: index("split_refund_receipts_payment_idx").on(
 			table.paymentIntentId,
 			table.createdAt,

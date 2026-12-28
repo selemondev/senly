@@ -72,6 +72,14 @@ const canonicalTableNames: ReadonlySet<string> = new Set(
 	canonicalTables.map((table) => table.name),
 );
 
+const primaryIdTables = new Set(
+	canonicalTables
+		.filter((table) => table.columns.id?.primaryKey)
+		.map((table) => table.name),
+);
+export const hasPrimaryId = (table: string): boolean =>
+	primaryIdTables.has(table);
+
 const numericIdTables: ReadonlySet<string> = new Set(
 	canonicalTables.flatMap((table) => {
 		const id = table.columns.id;

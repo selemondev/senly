@@ -278,7 +278,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 			return;
 		}
 		const status = await forwardCallback(frame);
-		if (status === null || status >= 500) return;
+		if (status === null || status < 200 || status >= 300) return;
 		remember(frame.id);
 		if (frame.replay) {
 			options.onNotice?.({
@@ -469,6 +469,15 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 				}
 				localSockets.delete(frame.id);
 				return;
+			case "next": {
+				const current = socket;
+				work = work
+					.then(() => {
+						if (socket === current) transmit(frame);
+					})
+					.catch(() => {});
+				return;
+			}
 			case "cb":
 				work = work.then(() => handleCallback(frame)).catch(() => {});
 				return;

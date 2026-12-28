@@ -656,6 +656,13 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
+			for (const n of [1, 9]) {
+				await q(
+					`insert into provider_callbacks (id,currency,provider,route,kind,headers,outcome,provider_reference,created_at,updated_at)
+ select $1,currency,'OTHER',route,kind,headers,outcome,provider_reference,created_at,updated_at from provider_callbacks where id=$2`,
+					[uid("ca", n), C[n]],
+				);
+			}
 			for (const n of [1, 2]) {
 				await q(
 					`insert into benefits (id, type, name, slug, properties, active, updated_at)

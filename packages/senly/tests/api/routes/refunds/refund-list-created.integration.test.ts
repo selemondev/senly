@@ -17,6 +17,11 @@ import { stripPrefix } from "@/core/db/utils";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	refundFixture,
+	refundNetwork,
+} from "@/test-support/configured-refunds";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -41,13 +46,20 @@ describe.skipIf(skip !== null)(
 	() => {
 		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
+		let fixture: Awaited<ReturnType<typeof refundFixture>>;
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			fixture = await refundFixture();
+			kit = await createTestDatabase(
+				DEFAULT_VERSION,
+				() => fixture.paymentRegistry,
+			);
 			context = partialFake<PaymentContext & { requestId: string }>({
-				options: { version: "2026-11-26" },
-				version: "2026-11-26",
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				paymentRegistry: fixture.paymentRegistry,
+				secret: fixture.secret,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -68,6 +80,7 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			await kit?.teardown();
+			await fixture?.close();
 		});
 
 		beforeEach(async () => {
@@ -80,22 +93,17 @@ describe.skipIf(skip !== null)(
 				first_name: "Akinyi",
 				phone_number: "+254700000001",
 			});
-			const intent = await kit.internalAdapter.createPaymentIntent(
-				{
-					amount: 100_000,
-					currency: Currency.KES,
-					phone_number: "+254700000001",
-					customer_id: customer.id,
-					provider: "DARAJA",
-				},
-				{ receivedPayment: true },
-			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 100_000,
+				currency: Currency.KES,
+				customer_id: customer.id,
+				provider: refundNetwork.provider,
+			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 				{
 					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
 					completed_at: new Date(),
 				},
 			);
@@ -105,13 +113,14 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into refunds
 					   (currency, id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, created_at, updated_at)
-					 values ('KES', $1, $2, $3, 1000, 'DARAJA', $4, $5, $5, $5)`,
+					 values ('KES', $1, $2, $3, 1000, $6, $4, $5, $5, $5)`,
 					[
 						id,
 						stripPrefix(intent.id),
 						stripPrefix(customer.id),
 						RefundStatus.SUCCEEDED,
 						new Date(at),
+						refundNetwork.provider,
 					],
 				);
 				ids.set(at, `ref_${id}`);

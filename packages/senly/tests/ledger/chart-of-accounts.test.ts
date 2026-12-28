@@ -605,7 +605,7 @@ describe("posting builders balance and name only chart accounts", () => {
 					invoice_id: null,
 				}),
 			findRefundsByPaymentIntent: async () => [],
-			sumReversedShillingsByPaymentIntent: async () => 0,
+			sumReversedStepUnitsByPaymentIntent: async () => 0,
 			findTransactionsByPaymentIntent: async () => [],
 		});
 

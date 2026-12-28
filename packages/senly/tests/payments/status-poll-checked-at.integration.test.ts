@@ -1,274 +1,176 @@
-import { setDefaultTimeout } from "bun:test";
+import { AuditActor } from "@senly/shared";
+import { describe, expect, test } from "vitest";
 
-import { Currency } from "@senly/shared";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { runWithTransaction } from "@/core/context";
+import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
-import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
-import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import { createPostgresRuntime } from "@/core/db/runtime";
-import { senlySchema } from "@/core/db/schema";
-import { stripPrefix } from "@/core/db/utils";
-import type { STKQueryResponse } from "@/core/providers/daraja/types";
-import { handlePaymentStatusPoll } from "@/core/queue/workers/payments";
-import type { InternalAdapter } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
-import type { SenlyOptions } from "@/core/types/init";
-import type { InternalQueues } from "@/core/types/queues.interface";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import {
-	seedStkPrompt,
-	seedStkRound,
-} from "@/test-support/stk-prompt-attempts";
-
-const paymentRegistry = createTestPaymentRegistry();
-
-const queryAnswer = (
-	reference: string,
-	resultCode: string,
-): STKQueryResponse => ({
-	ResponseCode: "0",
-	ResponseDescription: "The service request has been accepted successfully",
-	MerchantRequestID: `mr_${reference}`,
-	CheckoutRequestID: reference,
-	ResultCode: resultCode,
-	ResultDesc: "",
-});
-
-const pending = (reference: string): STKQueryResponse =>
-	queryAnswer(reference, "4999");
+import { sweepPrompts } from "./sweep-prompts";
 
 describe.skipIf(integrationUnavailableReason() !== null)(
-	"status poll bookkeeping (real Postgres)",
+	"payment check bookkeeping on PostgreSQL and Redis",
 	() => {
-		setDefaultTimeout(120_000);
-		let kit: TestDatabase;
-		let customerId: string;
-
-		beforeAll(async () => {
-			kit = await createTestDatabase();
-		}, 120_000);
-
-		afterAll(async () => {
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-			customerId = (
-				await kit.internalAdapter.createCustomer({
-					email: `poll-checked-${Date.now()}@example.com`,
-					first_name: "Njeri",
-				})
-			).id;
-		});
-
-		afterEach(() => {
-			vi.restoreAllMocks();
-		});
-
-		const seedIntent = async (
-			reference: string,
-			{
-				status = "PROCESSING",
-				ageMinutes = 20,
-				canceledMinutesAgo,
-				cancellationReason,
-			}: {
-				status?: string;
-				ageMinutes?: number;
-				canceledMinutesAgo?: number;
-				cancellationReason?: string;
-			} = {},
-		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: "+254700000000",
-				customer_id: customerId,
-				provider: "DARAJA",
-			});
-			const id = stripPrefix(intent.id);
-			await seedStkPrompt(kit, id, reference, {
-				key: await seedStkRound(kit, id),
-			});
-			await kit.pool.query(
-				`update payment_intents
-				    set status = $2::payment_intent_status,
-				        canceled_at = case when $2::text = 'CANCELED'
-				          then date_trunc('milliseconds', now() - ($4 || ' minutes')::interval) end,
-				        metadata = coalesce(metadata, '{}'::jsonb) || $5::jsonb,
-				        updated_at = date_trunc('milliseconds', now() - ($3 || ' minutes')::interval)
-				  where id = $1`,
-				[
-					id,
-					status,
-					String(ageMinutes),
-					String(canceledMinutesAgo ?? 0),
-					JSON.stringify(
-						cancellationReason
-							? { cancellation_reason: cancellationReason }
-							: {},
+		const { merchant, sent, poll } = sweepPrompts();
+		async function cancel(
+			id: string,
+			reason: "payment_superseded" | "invoice_voided",
+		) {
+			const h = merchant();
+			const live = await h.intentOf(id);
+			await runWithTransaction(
+				h.db.adapter,
+				() =>
+					cancelUnsentPaymentIntentInTransaction(
+						h.context,
+						live,
+						{
+							apiVersion: DEFAULT_VERSION,
+							audit: { actor_type: AuditActor.API },
+						},
+						reason,
 					),
-				],
+				{ requireTransaction: true },
 			);
-			return id;
-		};
-
-		const row = async (id: string) =>
-			(
-				await kit.pool.query<{
-					checked_at: Date | null;
-					updated_at: string;
-					status: string;
-				}>(
-					`select a.checked_at, i.updated_at::text as updated_at, i.status
-					   from payment_intents i
-					   left join payment_attempts a on a.id = i.latest_attempt_id
-					  where i.id = $1`,
-					[id],
-				)
-			).rows[0]!;
-
-		const stubProvider = (
-			answer: (reference: string) => Promise<STKQueryResponse>,
-		) => {
-			const queried: string[] = [];
-			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
-				createTestDarajaAdapter({
-					stkQuery: async ({ checkout_request_id }) => {
-						queried.push(checkout_request_id);
-						return answer(checkout_request_id);
-					},
-				}),
+		}
+		test("a failed query records its check and leaves the next page free", async () => {
+			const h = merchant();
+			const a = await sent("ws_CO_oldest", 30);
+			const b = await sent("ws_CO_middle", 25);
+			const c = await sent("ws_CO_newest", 20);
+			for (const ref of ["ws_CO_oldest", "ws_CO_middle"])
+				h.queryResults.set(ref, new Error("provider unavailable"));
+			expect(await poll(2)).toMatchObject({ due: 2, errors: 2 });
+			const rows = await Promise.all(
+				[a, b, c].map((row) => h.db.internal.findPaymentAttempt(row.attemptId)),
 			);
-			return queried;
-		};
-
-		const poll = (
-			internalAdapter: InternalAdapter = kit.internalAdapter,
-			limit = 100,
-		) =>
-			handlePaymentStatusPoll(
-				internalAdapter,
-				// SAFETY: a pending answer enqueues nothing, so the queues are never read.
-				{} as InternalQueues,
+			expect(rows.map((row) => row?.checked_at)).toEqual([
+				expect.any(Date),
+				expect.any(Date),
+				null,
+			]);
+			h.queried.length = 0;
+			expect(await poll(2)).toMatchObject({ due: 1, errors: 0 });
+			expect(h.queried).toEqual(["ws_CO_newest"]);
+		});
+		test("checking a pending prompt leaves the payment intent timestamp alone", async () => {
+			const h = merchant();
+			const { id, attemptId } = await sent("ws_CO_quiet", 45);
+			const read = async () =>
+				(
+					await h.db.query(
+						"select updated_at::text from payment_intents where latest_attempt_id = (select id from payment_attempts where provider_reference = 'ws_CO_quiet')",
+					)
+				).rows;
+			const before = await read();
+			expect(before).toHaveLength(1);
+			expect(await poll()).toMatchObject({ due: 1, errors: 0 });
+			expect(
+				(await h.db.internal.findPaymentAttempt(attemptId))?.checked_at,
+			).toBeInstanceOf(Date);
+			expect((await h.intentOf(id)).status).toBe("PROCESSING");
+			expect(await read()).toEqual(before);
+		});
+		test("a replaced prompt remains eligible for one day, a voided invoice does not", async () => {
+			const h = merchant();
+			const recent = await sent("ws_CO_replaced");
+			const voided = await sent("ws_CO_voided");
+			await h.db.internal.updatePaymentAttemptStatusIfCurrent(
+				voided.attemptId,
+				["PENDING"],
 				{
-					paymentRegistry,
-					staleBefore: new Date(Date.now() - 5 * 60_000),
-					limit,
-					onError: () => {},
+					status: "PENDING",
+					reconciliation_required_at: new Date(Date.now() - 3600000),
 				},
 			);
-
-		test("intents whose status query throws are marked as checked, so they cannot hold every slot", async () => {
-			const oldest = await seedIntent("ws_CO_oldest", { ageMinutes: 30 });
-			const middle = await seedIntent("ws_CO_middle", { ageMinutes: 25 });
-			const newest = await seedIntent("ws_CO_newest", { ageMinutes: 20 });
-			const queried = stubProvider(async () => {
-				throw new Error("Daraja is unreachable");
+			await cancel(recent.id, "payment_superseded");
+			await cancel(voided.id, "invoice_voided");
+			await h.queues.payment.obliterate({ force: true });
+			expect(await poll()).toMatchObject({ due: 1, errors: 0 });
+			expect(h.queried).toEqual(["ws_CO_replaced"]);
+			const checked = await h.db.internal.findPaymentAttempt(recent.attemptId);
+			expect(checked).toMatchObject({
+				status: "SUPERSEDED",
+				checked_at: expect.any(Date),
+				next_check_at: expect.any(Date),
 			});
-
-			const first = await poll(kit.internalAdapter, 2);
-			const afterFirst = [
-				(await row(oldest)).checked_at !== null,
-				(await row(middle)).checked_at !== null,
-				(await row(newest)).checked_at !== null,
-			];
-			queried.length = 0;
-			const second = await poll(kit.internalAdapter, 2);
-
-			expect({
-				firstErrored: first.errored,
-				afterFirst,
-				secondPoll: queried,
-				secondCandidates: second.candidates,
-			}).toEqual({
-				firstErrored: 2,
-				afterFirst: [true, true, false],
-				secondPoll: ["ws_CO_newest"],
-				secondCandidates: 1,
-			});
+			const dueAfter = (hours: number) =>
+				h.db.internal.findDuePaymentAttemptChecks(
+					new Date(Date.now() + hours * 3600000),
+					100,
+				);
+			expect(await dueAfter(23)).toMatchObject([{ id: recent.attemptId }]);
+			expect(await dueAfter(25)).toEqual([]);
 		});
-
-		test("polling keeps the updated_at the API shows, on the compiled schema the app runs", async () => {
-			const id = await seedIntent("ws_CO_quiet", { ageMinutes: 45 });
-			const before = await row(id);
-			stubProvider(async (reference) => pending(reference));
-			const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
-			const runtime = await createPostgresRuntime(kit.pool, {
-				portableSchema: senlySchema,
-			});
-			// SAFETY: drizzleAdapter builds a DBAdapter backed by the compiled Postgres runtime for these SenlyOptions.
-			const adapter = drizzleAdapter(runtime)(
-				options,
-			) as DBAdapter<SenlyOptions>;
-			const compiled = createInternalAdapter(adapter);
-
-			await poll(compiled);
-
-			const after = await row(id);
-			expect({
-				updatedAt: after.updated_at,
-				checked: after.checked_at !== null,
-			}).toEqual({ updatedAt: before.updated_at, checked: true });
+		test("an aborted check leaves its payment due without recording a provider call", async () => {
+			const h = merchant();
+			const { attemptId } = await sent("ws_CO_shutdown");
+			const job = { attempt_id: attemptId, network: "mpesa" };
+			await expect(
+				handleAttemptCheck(job, { ...h.deps, signal: AbortSignal.abort() }),
+			).rejects.toThrow();
+			expect(h.queried).toEqual([]);
+			expect(
+				await h.db.internal.findDuePaymentAttemptChecks(new Date(), 10),
+			).toMatchObject([{ id: attemptId, checked_at: null }]);
 		});
-
-		test("a prompt canceled as superseded in the last 24 hours is polled; other canceled intents are not", async () => {
-			const recent = await seedIntent("ws_CO_superseded", {
-				status: "CANCELED",
-				canceledMinutesAgo: 60,
-				cancellationReason: "payment_superseded",
+		test("the reconciliation list includes payments marked by a replaced attempt", async () => {
+			const h = merchant();
+			const replaced = await sent("ws_CO_reconcile");
+			const unmarked = await sent("ws_CO_other");
+			await cancel(replaced.id, "payment_superseded");
+			const page = await h.db.internal.listPaymentIntents(
+				10,
+				undefined,
+				undefined,
+				{ reconciliation: true },
+			);
+			expect(page.data.map((intent) => intent.id)).toEqual([replaced.id]);
+			const direct = await h.createIntent("+254722222222");
+			await h.db.internal.updatePaymentIntent(direct, {
+				reconciliation_required_at: new Date(),
 			});
-			await seedIntent("ws_CO_voided", {
-				status: "CANCELED",
-				canceledMinutesAgo: 60,
-				cancellationReason: "invoice_voided",
-			});
-			await seedIntent("ws_CO_old", {
-				status: "CANCELED",
-				canceledMinutesAgo: 25 * 60,
-				cancellationReason: "payment_superseded",
-			});
-			const queried = stubProvider(async (reference) => pending(reference));
-
-			await poll();
-
-			expect({
-				queried,
-				checked: (await row(recent)).checked_at !== null,
-			}).toEqual({ queried: ["ws_CO_superseded"], checked: true });
+			const first = await h.db.internal.listPaymentIntents(
+				1,
+				undefined,
+				undefined,
+				{ reconciliation: true },
+			);
+			expect(first.has_more).toBe(true);
+			const second = await h.db.internal.listPaymentIntents(
+				1,
+				first.data[0]!.id,
+				undefined,
+				{ reconciliation: true },
+			);
+			expect(second.has_more).toBe(false);
+			expect(
+				[...first.data, ...second.data].map((row) => row.id).sort(),
+			).toEqual([replaced.id, direct].sort());
+			const other = await h.intentOf(unmarked.id);
+			const filtered = await h.db.internal.listPaymentIntents(
+				10,
+				undefined,
+				undefined,
+				{ reconciliation: true, customer_id: other.customer_id },
+			);
+			expect(filtered.data).toEqual([]);
 		});
-
-		test("a failure answer for a canceled intent queues nothing and still marks it checked", async () => {
-			const canceled = await seedIntent("ws_CO_declined", {
-				status: "CANCELED",
-				canceledMinutesAgo: 30,
-				cancellationReason: "payment_superseded",
+		test("a failed replacement check records the result and schedules no more checks", async () => {
+			const h = merchant();
+			const { id, attemptId } = await sent("ws_CO_declined");
+			await cancel(id, "payment_superseded");
+			h.queryResults.set("ws_CO_declined", "1032");
+			expect(await poll()).toMatchObject({ due: 1, errors: 0 });
+			expect((await h.intentOf(id)).status).toBe("CANCELED");
+			expect(await h.db.internal.findPaymentAttempt(attemptId)).toMatchObject({
+				checked_at: expect.any(Date),
+				next_check_at: null,
 			});
-			stubProvider(async (reference) => queryAnswer(reference, "1032"));
-
-			const outcome = await poll();
-
-			expect({
-				errored: outcome.errored,
-				checked: (await row(canceled)).checked_at !== null,
-			}).toEqual({ errored: 0, checked: true });
+			expect(
+				await h.queues.payment.getJobs(["waiting", "delayed", "prioritized"]),
+			).toEqual([]);
 		});
 	},
 );

@@ -6,7 +6,7 @@ import type { ColumnIR, TableIR } from "@senly/schema/engine";
 import { buildSchema } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { SENLY_TABLES_VERSION } from "@/core/db/schema";
+import { senlySchema } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
@@ -73,7 +73,7 @@ const releasedCurrency: ColumnIR = defineTable("before", {
 		.notNull(),
 }).columns.currency;
 
-const current = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
+const previousTables = resolveSenlyTablesAtVersion("2026-11-26").tables;
 
 const integerLiterals = <Node>(node: Node): Node =>
 	JSON.parse(
@@ -110,9 +110,9 @@ const released = (table: TableIR): TableIR => {
 };
 
 const releasedSchema = buildSchema({
-	schemaVersion: SENLY_TABLES_VERSION,
+	schemaVersion: "2026-11-26",
 	tables: Object.fromEntries(
-		Object.entries(current).map(([key, builder]) => [
+		Object.entries(previousTables).map(([key, builder]) => [
 			key,
 			"$ir" in builder ? released(builder.$ir()) : builder,
 		]),
@@ -523,9 +523,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		}, 600_000);
 
 		it("declares no currency default in any table definition", () => {
-			const defaults = Object.values(current).flatMap((builder) => {
-				if (!("$ir" in builder)) return [];
-				const table = builder.$ir();
+			const defaults = senlySchema.tables.flatMap((table) => {
 				return Object.values(table.columns)
 					.filter(
 						(entry) => entry.name === "currency" && entry.default !== undefined,

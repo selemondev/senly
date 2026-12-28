@@ -4,7 +4,8 @@ import { toUnix } from "@/core/db/utils";
 import { maskPayer } from "@/core/payments/payer-identifier";
 import { MASK } from "@/core/payments/progress-events";
 import { isRemovedX402Payer } from "@/core/payments/x402/payment-keys";
-import type { X402PaymentResponse } from "@/core/schemas/versions/2026-11-26/api/x402-payment.schema";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
+import type { X402PaymentResponse } from "@/core/schemas/versions/2026-12-27/api/x402-payment.schema";
 import type { X402PaymentRecord } from "@/core/types/context";
 
 export interface X402PaymentCharge {
@@ -31,7 +32,7 @@ export const x402PaymentResponse = (
 	asset_id: payment.asset_id,
 	payer: { type: "address", display: x402PayerDisplay(payment.payer) },
 	amount: charge.amount,
-	currency: charge.currency,
+	currency: parsePublishedCurrency(charge.currency),
 	agent_identity_id: payment.agent_identity_id,
 	resource_url: payment.resource_url,
 	method: payment.method,

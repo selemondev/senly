@@ -5,8 +5,8 @@ import { initSenly } from "@/core/init/base";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
-import { createDarajaRegistry } from "@/test-support/daraja";
 import { type Fake, partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const CALLBACK_URL = "https://acme.test/api/billing/payment_intents/callback";
 const DISCOUNT_URL =
@@ -60,7 +60,7 @@ const startSenly = (
 	const ctx = partialFake<PaymentContext>({
 		options: { ...fullOptions },
 		pluginNamespaces: {},
-		paymentRegistry: createDarajaRegistry(),
+		paymentRegistry: createTestPaymentRegistry(),
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },

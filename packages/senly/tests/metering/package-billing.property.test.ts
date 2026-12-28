@@ -80,7 +80,8 @@ describe("package billing", () => {
 					const plan = { ...options, size };
 					const packages = packageCount(BigInt(units), plan);
 					const amount = packages * BigInt(plan.rate);
-					const bill = () => meteredLineAmount(priceFor(plan), units, []);
+					const bill = () =>
+						meteredLineAmount(priceFor(plan), units, undefined);
 					if (amount > BigInt(max)) {
 						expect(bill).toThrow(/cannot be billed exactly/);
 					} else {
@@ -129,7 +130,7 @@ describe("package billing", () => {
 						const due = (cumulative - paidPackages) * BigInt(price.rate);
 						const line = meteredRemainder(
 							dbPrice,
-							[],
+							undefined,
 							covered,
 							totalUsage - covered.usage,
 							creditsUsed - covered.credited,
@@ -141,9 +142,9 @@ describe("package billing", () => {
 							covered.credited = creditsUsed;
 							covered.amount += line.amount;
 							paidPackages = cumulative;
-							expect(meteredRemainder(dbPrice, [], covered, 0, 0).amount).toBe(
-								0,
-							);
+							expect(
+								meteredRemainder(dbPrice, undefined, covered, 0, 0).amount,
+							).toBe(0);
 						}
 					}
 					expect(BigInt(covered.amount)).toBe(

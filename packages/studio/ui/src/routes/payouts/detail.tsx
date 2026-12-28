@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { payoutNeedsReview } from "../../../../src/lanes/domain/contract";
 import {
 	CALLBACK_FILTER_LABELS,
 	CALLBACK_TABLE_COLUMNS,
@@ -42,6 +43,7 @@ import { callbackActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { shortId } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import { usePayout } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -51,7 +53,7 @@ import {
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
 	payoutAmount,
-	payoutNoticeTitle,
+	PAYOUT_NOTICE_TITLES,
 	payoutTimeline,
 	processDisabledReason,
 } from "./format";
@@ -112,8 +114,19 @@ export const PayoutDetailPage = (): ReactElement => {
 	const amount = payoutAmount(payout);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const outcomeUnknown = isPayoutOutcomeUnknown(payout);
-	const processReason = processDisabledReason(payout.status, outcomeUnknown);
-	const cancelReason = cancelDisabledReason(payout.status, outcomeUnknown);
+	const reconciliation = payoutNeedsReview(payout)
+		? "Reconcile this payout with the provider first"
+		: null;
+	const processReason =
+		reconciliation ??
+		processDisabledReason(payout.status, outcomeUnknown) ??
+		(payout.sendStatus !== "not_sent"
+			? "This payout has already been sent"
+			: !payout.canProcess
+				? "No configured provider can send this payout"
+				: null);
+	const cancelReason =
+		reconciliation ?? cancelDisabledReason(payout.status, outcomeUnknown);
 
 	const process: DetailAction | undefined = outcomeUnknown
 		? undefined
@@ -161,7 +174,7 @@ export const PayoutDetailPage = (): ReactElement => {
 							}
 						>
 							{outcomeUnknown
-								? "outcome_unknown"
+								? "Outcome unknown"
 								: PAYOUT_STATUS_LABELS[payout.status]}
 						</StatusBadge>
 					}
@@ -170,6 +183,9 @@ export const PayoutDetailPage = (): ReactElement => {
 							{payout.customerName ?? (
 								<span translate="no">{shortId(payout.customerId)}</span>
 							)}
+						</DetailStamp>,
+						<DetailStamp key="provider">
+							{providerLabel(payout.provider)}
 						</DetailStamp>,
 						<DetailStamp key="phone">
 							<span translate="no">{payout.phoneNumber}</span>
@@ -194,26 +210,31 @@ export const PayoutDetailPage = (): ReactElement => {
 			attention={
 				<>
 					{outcomeUnknown ? (
-						<AttentionBanner tone="warning" title="outcome_unknown">
-							The provider start outcome is unknown. Do not resend this payout;
-							reconcile the transfer with the provider first.
+						<AttentionBanner
+							tone="warning"
+							title={PAYOUT_NOTICE_TITLES.outcome_unknown}
+						>
+							The provider may have received this payout. Check the transfer
+							with the provider before taking further action. Do not resend it.
 						</AttentionBanner>
 					) : null}
 					{failed ? (
 						<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
 					) : null}
-					{payout.notices.map((notice) => (
-						<Alert key={notice.kind} variant="warning" role="note">
-							<TriangleAlert aria-hidden="true" />
-							<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
-							{notice.reason === null ? null : (
-								<AlertDescription>
-									{"Reason: "}
-									<code translate="no">{notice.reason}</code>
-								</AlertDescription>
-							)}
-						</Alert>
-					))}
+					{payout.notices
+						.filter((notice) => notice.kind !== "outcome_unknown")
+						.map((notice) => (
+							<Alert key={notice.kind} variant="warning" role="note">
+								<TriangleAlert aria-hidden="true" />
+								<AlertTitle>{PAYOUT_NOTICE_TITLES[notice.kind]}</AlertTitle>
+								{notice.reason === null ? null : (
+									<AlertDescription>
+										{"Reason: "}
+										<code translate="no">{notice.reason}</code>
+									</AlertDescription>
+								)}
+							</Alert>
+						))}
 				</>
 			}
 			main={

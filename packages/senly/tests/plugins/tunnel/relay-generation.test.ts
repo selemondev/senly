@@ -82,8 +82,8 @@ const makeRelay = () => {
 	} satisfies RelayState;
 	const relay = new SenlyRelay(state, {
 		RELAY: partialFake<RelayEnv["RELAY"]>({}),
-		CALLBACK_PATHS: "[]",
-		ALLOWED_IPS: "[]",
+		CALLBACKS: "[]",
+		EXPOSE: "app",
 		RELAY_KEY: KEY,
 	});
 	const join = (tags: string[]) => {

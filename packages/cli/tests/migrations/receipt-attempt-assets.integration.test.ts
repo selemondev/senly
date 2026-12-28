@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import { findEvmNetworkById } from "@senly/provider/stablecoins";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { findEvmNetworkById } from "@/core/providers/stablecoins";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
