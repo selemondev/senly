@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 import { createHttpCheckoutTransport } from "@senly/billing-core";
 import { shared } from "@senly/core";
+import { evm } from "@senly/provider/evm";
+import { tron } from "@senly/provider/tron";
 import { Redis } from "ioredis";
 import { Pool } from "pg";
 
@@ -209,7 +211,11 @@ try {
 
 	const { migrateDatabase, pool } = await import("./database");
 	migrateDatabase();
-	const { senly } = await import("./senly");
+	const { createFixtureSenly } = await import("./create-senly");
+	const senly = createFixtureSenly(
+		tronPayer === null ? { evm: evm() } : { tron: tron() },
+	);
+	await senly.$context;
 
 	const seed = async () => {
 		const product = await senly.products.create({
