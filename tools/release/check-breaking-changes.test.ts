@@ -15,7 +15,7 @@ import {
 	previousTag,
 } from "./check-breaking-changes.ts";
 import { REPO_ROOT } from "./packages.ts";
-import { incrementSemver } from "./release-version.ts";
+import { incrementSemver, peerGuideVersion } from "./release-version.ts";
 
 const commit = (subject: string, body = ""): Commit => ({
 	sha: "0123456789abcdef",
@@ -145,6 +145,7 @@ describe("fromMerge", () => {
 describe("release tags", () => {
 	const repo = mkdtempSync(join(tmpdir(), "senly-release-tags-"));
 	const emptyRepo = mkdtempSync(join(tmpdir(), "senly-release-empty-"));
+	const peerRepo = mkdtempSync(join(tmpdir(), "senly-release-peers-"));
 	const planningRepo = mkdtempSync(join(tmpdir(), "senly-release-plan-"));
 	const git = (cwd: string, ...args: string[]) =>
 		execFileSync(
@@ -166,6 +167,7 @@ describe("release tags", () => {
 	afterAll(() => {
 		rmSync(repo, { recursive: true, force: true });
 		rmSync(emptyRepo, { recursive: true, force: true });
+		rmSync(peerRepo, { recursive: true, force: true });
 		rmSync(planningRepo, { recursive: true, force: true });
 	});
 
@@ -179,6 +181,16 @@ describe("release tags", () => {
 
 	it("returns null before the first release tag", () => {
 		expect(previousTag("0.1.0", emptyRepo)).toBeNull();
+	});
+
+	it("checks peer changes against the upcoming release until the manifest is bumped", async () => {
+		git(peerRepo, "init", "-q");
+		git(peerRepo, "commit", "--allow-empty", "-m", "chore: init");
+		git(peerRepo, "tag", "v1.0.0");
+		expect(await peerGuideVersion("1.0.0", peerRepo)).toBe("1.0.0");
+		git(peerRepo, "commit", "--allow-empty", "-m", "feat: add a provider");
+		expect(await peerGuideVersion("1.0.0", peerRepo)).toBe("1.1.0");
+		expect(await peerGuideVersion("2.0.0", peerRepo)).toBe("2.0.0");
 	});
 
 	it("previews only the fix after the current manifest tag", () => {
