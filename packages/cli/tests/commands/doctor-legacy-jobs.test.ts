@@ -2,7 +2,6 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { LEGACY_PAYMENT_JOB_TYPES } from "@senly/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { loadBullmq } from "../../../senly/src/queue/bullmq";
@@ -253,14 +252,18 @@ describe.skipIf(skipRedis !== null)(
 		});
 
 		it("finds waiting and delayed legacy jobs and clears once removed", async () => {
-			expect(LEGACY_PAYMENT_JOB_TYPES.has("payment_initiation")).toBe(true);
-			expect(
-				LEGACY_PAYMENT_JOB_TYPES.has("c2b_confirmation_verification"),
-			).toBe(true);
-			expect(LEGACY_PAYMENT_JOB_TYPES.has("callback")).toBe(false);
-			expect(LEGACY_PAYMENT_JOB_TYPES.has("refund_result")).toBe(false);
-			expect(LEGACY_PAYMENT_JOB_TYPES.has("payout_result")).toBe(false);
-
+			const retired = [
+				"callback",
+				"c2b_confirmation_verification",
+				"payout_result",
+				"refund_result",
+			];
+			const legacyJobs = await Promise.all(
+				retired.map((type) => queues.payment.add(type, { type, data: {} })),
+			);
+			const current = await queues.payment.add("attempt-sweep", {
+				type: "attempt_sweep",
+			});
 			const waiting = await queues.payment.add(
 				"payment:initiate:DARAJA",
 				{ type: "payment_initiation", data: { payment_intent_id: "pi_old_1" } },
@@ -281,10 +284,9 @@ describe.skipIf(skipRedis !== null)(
 				timeoutMs: 5_000,
 				queuePrefix,
 			});
-			expect(found.map((entry) => entry.type).sort()).toEqual([
-				"payment_initiation",
-				"stk_receipt_verification",
-			]);
+			expect(found.map((entry) => entry.type).sort()).toEqual(
+				[...retired, "payment_initiation", "stk_receipt_verification"].sort(),
+			);
 
 			const dir = await makeProject(redisUrl);
 			try {
@@ -304,6 +306,7 @@ describe.skipIf(skipRedis !== null)(
 					"fail",
 				);
 
+				await Promise.all(legacyJobs.map((job) => job.remove()));
 				await waiting.remove();
 				await delayed.remove();
 
@@ -323,6 +326,7 @@ describe.skipIf(skipRedis !== null)(
 					"pass",
 				);
 
+				await current.remove();
 				await queues.payment.pause();
 				const pausedJob = await queues.payment.add(
 					"payment:initiate:DARAJA",
