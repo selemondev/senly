@@ -2,12 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import type { PublicLogger } from "@senly/logger";
 import { authorizationMatchKey } from "@senly/provider";
-import {
-	createEvmAdapter,
-	EVM_NETWORKS,
-	type ViemModule,
-} from "@senly/provider/stablecoins";
-import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
+import { evm } from "@senly/provider/evm";
+import { EVM_NETWORKS } from "@senly/provider/stablecoins";
 import { Currency, Price, Product } from "@senly/shared";
 import { encodeFunctionData, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -48,7 +44,6 @@ import {
 	voidX402Payment,
 	type X402ProtectOptions,
 } from "@/core/payments/x402/protect";
-import { loadCatalogPeer } from "@/core/providers/catalog";
 import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { sweepLapsedX402Payments } from "@/core/queue/workers/x402-lapsed-sweep";
@@ -79,6 +74,9 @@ import {
 	type FacilitatorTwin,
 } from "@/test-support/x402/facilitator-twin";
 
+const policySchema = agentAuthorizationPolicyCreateRequestSchema.required({
+	allowed_providers: true,
+});
 const PAYER_KEY: Hex =
 	"0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6";
 const RESOURCE = "https://api.example.com/v1/market-data/quote";
@@ -622,29 +620,18 @@ describe.skipIf(unavailable !== null)(
 			]);
 			await anvil.mine(3);
 			twin = await createFacilitatorTwin({ anvil, network: X402_NETWORK });
-			app = await createTestClockApp();
-			// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-			const viem = (await loadCatalogPeer(
-				"evm",
-				STABLECOIN_CATALOG,
-			)) as ViemModule;
-			registry = new ProviderRegistry().register(
-				createEvmAdapter({
-					viem,
-					networks: [
-						{
-							network,
-							receivingAccount: receiving,
-							rpcUrls: [anvil.rpcUrl],
-							assets: [usdc],
-						},
-					],
-				}),
-			);
+			app = await createTestClockApp({
+				providers: { evm: evm() },
+				env: {
+					SENLY_STUDIO: "1",
+					SENLY_BASE_SEPOLIA_ADDRESS: ANVIL_DEFAULT_RECIPIENT,
+					SENLY_BASE_SEPOLIA_RPC_URLS: anvil.rpcUrl,
+				},
+			});
+			registry = app.context.paymentRegistry;
 			context = {
 				...app.context,
 				logger: recordingLogger(app.context.logger, logLines),
-				paymentRegistry: registry,
 				internalQueues: undefined,
 			};
 			const { internalAdapter } = app.context;
@@ -666,7 +653,7 @@ describe.skipIf(unavailable !== null)(
 			).id;
 			policyId = (
 				await internalAdapter.createAgentAuthorizationPolicy(
-					agentAuthorizationPolicyCreateRequestSchema.parse({
+					policySchema.parse({
 						agent_identity_id: identityId,
 						name: "Paid calls",
 						limits: [{ currency: Currency.USD, max_amount: 1_000 }],
@@ -1396,7 +1383,7 @@ describe.skipIf(unavailable !== null)(
 		test("an agent whose policy has no USD ceiling is refused before /verify", async () => {
 			const kesOnly =
 				await app.context.internalAdapter.createAgentAuthorizationPolicy(
-					agentAuthorizationPolicyCreateRequestSchema.parse({
+					policySchema.parse({
 						agent_identity_id: identityId,
 						name: "Shillings only",
 						limits: [{ currency: Currency.KES, max_amount: 150_000 }],

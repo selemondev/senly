@@ -38,6 +38,7 @@ import { transferReceiptKey } from "@/core/payments/contract";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import { priceAvailability } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
+import { withProviderScope } from "@/core/providers/scope";
 import {
 	enqueueReceiptVerifyJob,
 	scheduleAttemptExpireJob,
@@ -1323,15 +1324,18 @@ const serve = async (
 export const createX402Protect =
 	(loadContext: () => Promise<PaymentContext>, options: X402ProtectOptions) =>
 	async (request: Request): Promise<Response> => {
-		let context: PaymentContext | undefined;
+		let paymentRegistry: PaymentContext["paymentRegistry"] | undefined;
 		try {
-			context = await loadContext();
-			return await serve(context, options, request);
+			const context = await loadContext();
+			paymentRegistry = context.paymentRegistry;
+			return await withProviderScope(paymentRegistry, () =>
+				serve(context, options, request),
+			);
 		} catch (error) {
 			const { status, body, headers } = errorResponse(
 				error,
 				requestIdFor(request),
-				{ paymentRegistry: context?.paymentRegistry },
+				{ paymentRegistry },
 			);
 			return Response.json(body, { status, headers });
 		}
