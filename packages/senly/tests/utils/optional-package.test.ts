@@ -1,10 +1,7 @@
 import { OptionalPackageMissingError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
-import {
-	importOptionalPackage,
-	importPeer,
-} from "@/core/utils/optional-package";
+import { importOptionalPackage } from "@/core/utils/optional-package";
 
 const notFound = (specifier: string) =>
 	Object.assign(
@@ -41,11 +38,11 @@ describe("importOptionalPackage", () => {
 	});
 
 	it("names the package when the runtime cannot find it", async () => {
-		const missing = "@senly/package-that-is-never-installed";
+		const missing: string = "@senly/package-that-is-never-installed";
 		const failure = await importOptionalPackage(
 			missing,
 			"a missing feature",
-			() => importPeer(missing),
+			() => import(missing),
 		).catch((error: Error) => error);
 		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
 		if (!(failure instanceof OptionalPackageMissingError)) return;
