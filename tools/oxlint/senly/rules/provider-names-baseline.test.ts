@@ -25,7 +25,7 @@ export const currentTerms = (): Map<string, Set<string>> => {
 			const file = `${root}/${relative.replaceAll("\\", "/")}`;
 			const hits = fileTerms(file, readFileSync(join(REPO_ROOT, file), "utf8"));
 			if (hits.length > 0)
-				terms.set(file, new Set(hits.map((hit) => hit.term)));
+				terms.set(file, new Set(hits.map((hit) => hit.word)));
 		}
 	}
 	return terms;

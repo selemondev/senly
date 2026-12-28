@@ -1,5 +1,13 @@
 import { defineConfig } from "oxlint";
 
+import cli from "./packages/cli/package.json" with { type: "json" };
+
+const cliDevOnly = Object.keys(cli.devDependencies).filter(
+	(name) =>
+		!Object.hasOwn(cli.dependencies, name) &&
+		!Object.hasOwn(cli.peerDependencies, name),
+);
+
 export default defineConfig({
 	ignorePatterns: [
 		"**/dist/**",
@@ -93,6 +101,19 @@ export default defineConfig({
 			files: ["packages/cli/src/**/*.ts"],
 			rules: {
 				"senly/no-direct-terminal-detection": "error",
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						patterns: [
+							{
+								group: cliDevOnly.flatMap((name) => [name, `${name}/**`]),
+								allowTypeImports: true,
+								message:
+									"Declare packages imported at runtime in the CLI dependencies.",
+							},
+						],
+					},
+				],
 			},
 		},
 		{
@@ -105,12 +126,12 @@ export default defineConfig({
 			files: ["packages/senly/src/**/*.ts"],
 			rules: {
 				"senly/no-direct-time-read": "error",
-				"senly/provider-import-boundary": "error",
 			},
 		},
 		{
 			files: ["packages/senly/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
 			rules: {
+				"senly/provider-import-boundary": "error",
 				"senly/no-test-code-in-source": "error",
 			},
 		},
