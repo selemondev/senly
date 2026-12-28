@@ -27,6 +27,7 @@ import {
 	reconcileInflows,
 } from "@/core/ledger/ledger-reconciliation";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	RELOCATED_TRANSFER_CONFLICT_CODE,
 	RELOCATED_TRANSFER_REVIEW_REASON,
@@ -49,9 +50,9 @@ import type {
 } from "@/core/types/queues.interface";
 import type { Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import { runDoctorReceiptsCheck } from "@/test-support/doctor-receipts";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -110,7 +111,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry().register(createEvmTwin()),
+				paymentRegistry: new ProviderRegistry().register(createEvmTwin()),
 				internalQueues: partialFake<InternalQueues>({
 					payment: partialFake({
 						getJobState: async (id: string) =>
@@ -190,7 +191,10 @@ describe.skipIf(skip !== null)(
 				overrides.payerIdentifier === undefined
 					? SENDER_ADDRESS
 					: overrides.payerIdentifier;
-			return getAdapterOperations(kit.adapter).create("payment_receipts", {
+			return getAdapterOperations(
+				kit.adapter,
+				databasePaymentRegistry(),
+			).create("payment_receipts", {
 				provider,
 				provider_transaction_id: transId,
 				payment_reference: transId,
@@ -1527,7 +1531,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry().register(twin),
+				paymentRegistry: new ProviderRegistry().register(twin),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
